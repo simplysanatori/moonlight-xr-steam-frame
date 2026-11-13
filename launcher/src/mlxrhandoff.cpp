@@ -1479,6 +1479,15 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
         if (r.exitCode == 11) {
             r.disconnected = true; // not an error: no dialog, the app list shows the app as running
         }
+        else if (r.exitCode == 10) {
+            // lane sentry-reports (1.4.0): notices, never a crash report
+            r.message = tail.contains("MLXR_SLEPT: ")
+                ? QObject::tr("The headset slept. Start the stream again.")
+                : QObject::tr("Stream Ended") + "\n" + QObject::tr("The PC closed the stream or the network dropped.");
+        }
+        else if (r.exitCode == 3) {
+            r.message = QObject::tr("PC Unreachable") + "\n" + QObject::tr("Check that the PC is on and Apollo or Sunshine is running.");
+        }
         else if (r.exitCode != 0) {
             r.message = lastErrorLine(tail);
             if (r.message.isEmpty()) {

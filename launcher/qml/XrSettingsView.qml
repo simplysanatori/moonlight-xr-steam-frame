@@ -17,6 +17,7 @@ import SdlGamepadKeyNavigation 1.0
 import SystemProperties 1.0
 import MlxrPrefs 1.0
 import MlxrProfiles 1.0
+import MlxrReport 1.0
 
 Flickable {
     id: settingsPage
@@ -1048,6 +1049,15 @@ Flickable {
     }
 
     // ---- shared dialogs ----
+    // Native (lane sentry-reports, 1.4.0): Suggest a Feature with the real keyboard
+    XrReportDialog {
+        id: featureDialog
+    }
+    Connections {
+        target: MlxrReport
+        function onFeatureOffer(canSend) { featureDialog.offerFeature(canSend) }
+    }
+
     NavigableDialog {
         id: listDialog
         property var entries: []      // [{text, reason}]
@@ -2625,6 +2635,21 @@ Flickable {
                     }
                 }
             }
+        }
+
+        // Native (lane sentry-reports, 1.4.0): Suggest a Feature here too (the headset has it on its About tab), and
+        // the crash offers' Don't Ask Again
+        PrefRow {
+            objectName: "suggestFeatureRow"
+            title: qsTr("Suggest a Feature")
+            onClicked: MlxrReport.openFeature()
+        }
+
+        PrefSwitch {
+            objectName: "dontAskRow"
+            title: qsTr("Don't Ask Again")
+            isOn: MlxrReport.dontAsk
+            onSwitched: function(on) { MlxrReport.dontAsk = on }
         }
 
         Label {

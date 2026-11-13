@@ -12,6 +12,9 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QTimer>
+#include <QUuid>
+#include <QDateTime>
+#include <QLocale>
 #include <QtDebug>
 
 namespace {
@@ -24,11 +27,55 @@ QString logDir()
 
 QString headlineFor(const QString& key)
 {
-    if (key == "crashed") return QObject::tr("Moonlight XR Crashed");
+    if (key == "crashed" || key == "abort") return QObject::tr("Moonlight XR Crashed");
     if (key == "out-of-memory") return QObject::tr("Moonlight XR Ran Out of Memory");
-    if (key == "killed") return QObject::tr("Moonlight XR Was Stopped");
     if (key == "device-lost") return QObject::tr("Graphics Driver Stopped Responding");
+    if (key == "xr-lost") return QObject::tr("SteamVR Stopped or Restarted");
+    if (key == "decoder") return QObject::tr("Video Decoder Stopped");
+    if (key == "froze") return QObject::tr("Moonlight XR Stopped Responding");
+    if (key == "killed") return QObject::tr("Moonlight XR Was Stopped");
+    if (key == "launcher") return QObject::tr("Moonlight Crashed");
     return QObject::tr("Moonlight XR Closed Unexpectedly");
+}
+
+QString hintFor(const QString& key)
+{
+    if (key == "crashed" || key == "abort") return QObject::tr("Something went wrong in Moonlight XR.");
+    if (key == "out-of-memory") return QObject::tr("The headset ran low on memory. Close other apps and try again.");
+    if (key == "device-lost") return QObject::tr("Start the stream again. If it repeats, lower the resolution.");
+    if (key == "xr-lost") return QObject::tr("Moonlight XR closed with it. Start the stream again.");
+    if (key == "decoder") return QObject::tr("Start the stream again. If it repeats, try another video codec.");
+    if (key == "froze") return QObject::tr("It was closed after it froze.");
+    if (key == "killed") return QObject::tr("SteamOS or Steam closed it.");
+    if (key == "launcher") return QObject::tr("The flat window closed. Your PCs and settings are kept.");
+    return QObject::tr("No cause was recorded.");
+}
+
+// mlxr-cli's key=value lines
+QString valueOf(const QString& text, const QString& key)
+{
+    for (const QString& l : text.split('\n')) {
+        if (l.startsWith(key + "=")) return l.mid(key.size() + 1);
+    }
+    return QString();
+}
+
+// How a send went, in the approved words; the CLI's reason goes to the log only
+QString sendWords(const QString& kind, const QString& out)
+{
+    const QString result = valueOf(out, "result"), ref = valueOf(out, "ref");
+    if (result == "ok") {
+        return (kind == "feature" ? QObject::tr("Suggestion sent. Thank you! Reference: %1") : QObject::tr("Report sent. Thank you! Reference: %1")).arg(ref);
+    }
+    if (result == "already") return QObject::tr("Already sent. Reference: %1").arg(ref);
+    if (result == "timeout") return QObject::tr("Sentry did not answer. Report saved, try again later.");
+    if (result == "rate-limited") {
+        const int m = qMax(1, valueOf(out, "wait_minutes").toInt());
+        return QObject::tr("Too many reports right now. Report saved, try again in %1 minutes.").arg(m);
+    }
+    if (result == "rejected") return QObject::tr("Report not accepted. Saved as a zip for a GitHub issue.");
+    if (result == "no-dsn") return QObject::tr("This build cannot send. Save makes a zip for a GitHub issue.");
+    return QObject::tr("No connection. Report saved, send it from About later.");
 }
 
 bool s_Watching = false;
@@ -48,6 +95,11 @@ void MlxrReport::startOfRun()
     mlxr_crash_take(nullptr, "launcher", lastLog.constData());
     mlxr_crash_start(nullptr, "launcher", MLXR_VERSION);
     s_Watching = true;
+    // 1.4.0: the GUI thread is alive (the hand-off's event loop runs timers too); a stale heartbeat is a freeze
+    mlxr_crash_heartbeat();
+    auto* beat = new QTimer(get());
+    QObject::connect(beat, &QTimer::timeout, [] { mlxr_crash_heartbeat(); });
+    beat->start(2000);
     qInfo() << "MLXR_LAUNCHER_REPORT: watching this run";
 }
 
@@ -117,68 +169,123 @@ void MlxrReport::runCli(const QStringList& args, const QString& stdinText,
 void MlxrReport::checkPending()
 {
     // the launcher's own first, then the VR client's when it never reached the headset (a crash in VR is
-    // offered in VR)
-    runCli({ "pending", "launcher" }, QString(), [this](int code, const QString& out, const QString&) {
-        auto parse = [](const QString& text, QString* key, bool* inVr, bool* canSend) {
-            for (const QString& l : text.split('\n')) {
-                if (l.startsWith("reason_key=")) *key = l.mid(11);
-                else if (l.startsWith("in_vr=")) *inVr = l.mid(6) == "1";
-                else if (l.startsWith("can_send=")) *canSend = l.mid(9) == "1";
-            }
-        };
-        QString key;
-        bool inVr = false, canSend = false;
+    // offered in VR). --offer counts the showing: a report offered twice already is dropped. Folded crashes
+    // of one kind are one offer.
+    auto hintOf = [](const QString& out, bool launcher) {
+        QString hint = hintFor(launcher ? QString("launcher") : valueOf(out, "reason_key"));
+        const int count = valueOf(out, "count").toInt();
+        const qint64 first = valueOf(out, "first").toLongLong();
+        if (count > 1 && first > 0) {
+            const QString when = QLocale().toString(QDateTime::fromSecsSinceEpoch(first), QLocale::ShortFormat);
+            hint += " " + tr("Crashed %1 times since %2").arg(count).arg(when) + ".";
+        }
+        return hint;
+    };
+    runCli({ "pending", "launcher", "--offer" }, QString(), [this, hintOf](int code, const QString& out, const QString&) {
         if (code == 0) {
-            parse(out, &key, &inVr, &canSend);
-            emit offer("launcher", headlineFor(key), canSend);
+            if (valueOf(out, "muted") == "1") return;   // Don't Ask Again, or two Don't Send answers
+            m_EventId.clear();
+            emit offer("launcher", headlineFor("launcher"), hintOf(out, true), valueOf(out, "can_send") == "1");
             return;
         }
-        runCli({ "pending", "vr" }, QString(), [this, parse](int code, const QString& out, const QString&) {
-            QString key;
-            bool inVr = false, canSend = false;
-            if (code != 0) return;
-            parse(out, &key, &inVr, &canSend);
-            if (!inVr) emit offer("vr", headlineFor(key), canSend);
+        runCli({ "pending", "vr" }, QString(), [this, hintOf](int code, const QString& out, const QString&) {
+            if (code != 0 || valueOf(out, "in_vr") == "1") return;
+            runCli({ "pending", "vr", "--offer" }, QString(), [this, hintOf](int code, const QString& out, const QString&) {
+                if (code != 0 || valueOf(out, "muted") == "1") return;
+                m_EventId.clear();
+                emit offer("vr", headlineFor(valueOf(out, "reason_key")), hintOf(out, false), valueOf(out, "can_send") == "1");
+            });
         });
     });
 }
 
-void MlxrReport::preview(const QString& part, const QString& note)
+void MlxrReport::openFeature()
 {
-    runCli({ "preview", "crash", "--part", part, "--note-file", "/dev/stdin" }, note,
-           [this, part, note](int code, const QString& out, const QString& err) {
-               m_Previewed = code == 0;
-               m_PreviewedPart = part;
-               m_PreviewedNote = note;
-               emit previewReady(code == 0 ? out : err);
-           });
-}
-
-void MlxrReport::send(const QString& part, const QString& note)
-{
-    QStringList args{ "send", "crash", "--part", part, "--note-file", "/dev/stdin" };
-    // what See What's Sent showed, when the note is still the one it showed
-    if (m_Previewed && m_PreviewedPart == part && m_PreviewedNote == note) args << "--previewed";
-    runCli(args, note, [this](int code, const QString&, const QString& err) {
-        m_Previewed = false;
-        qInfo() << "MLXR_LAUNCHER_REPORT: send" << (code == 0 ? "ok" : "failed");
-        emit finished(code == 0, code == 0 ? tr("Report sent") : tr("Report not sent") + (err.isEmpty() ? "" : ": " + err));
+    runCli({ "status" }, QString(), [this](int code, const QString& out, const QString&) {
+        m_EventId.clear();
+        emit featureOffer(code == 0 && valueOf(out, "can_send") == "1");
     });
 }
 
-void MlxrReport::save(const QString& part, const QString& note)
+QStringList MlxrReport::reportArgs(const QString& kind, const QString& part, const QString& area)
 {
-    runCli({ "save", "crash", "--part", part, "--note-file", "/dev/stdin" }, note,
-           [this](int code, const QString& out, const QString& err) {
-               QString path = out.trimmed();
-               if (path.startsWith("wrote ")) path = path.mid(6);
-               emit finished(code == 0, code == 0 ? tr("Report saved") + "\n" + path
-                                                  : tr("Report not saved") + (err.isEmpty() ? "" : ": " + err));
-           });
+    QStringList a{ kind, "--part", part.isEmpty() ? "launcher" : part, "--note-file", "/dev/stdin" };
+    if (kind == "feature") {
+        // one event ID for this suggestion until it is sent or the dialog closes (a crash keeps its own)
+        if (m_EventId.isEmpty()) m_EventId = QUuid::createUuid().toString(QUuid::Id128);
+        a << "--event-id" << m_EventId;
+        if (!area.isEmpty()) a << "--area" << area;
+    }
+    return a;
+}
+
+void MlxrReport::preview(const QString& kind, const QString& part, const QString& note, const QString& area)
+{
+    const QString key = kind + "\n" + part + "\n" + area + "\n" + note;
+    runCli(QStringList{ "preview" } + reportArgs(kind, part, area), note, [this, key](int code, const QString& out, const QString& err) {
+        m_Previewed = code == 0;
+        m_PreviewedKey = key;
+        emit previewReady(code == 0 ? out : err);
+    });
+}
+
+void MlxrReport::send(const QString& kind, const QString& part, const QString& note, const QString& area)
+{
+    QStringList args = QStringList{ "send" } + reportArgs(kind, part, area);
+    // what See What's Sent showed, when the note is still the one it showed
+    if (m_Previewed && m_PreviewedKey == kind + "\n" + part + "\n" + area + "\n" + note) args << "--previewed";
+    runCli(args, note, [this, kind](int code, const QString& out, const QString& err) {
+        m_Previewed = false;
+        const QString result = valueOf(out, "result");
+        qInfo().noquote() << "MLXR_LAUNCHER_REPORT: send:" << (result.isEmpty() ? QString::number(code) : result) << err;
+        if (result == "ok" || result == "already") m_EventId.clear();
+        // sent, kept for later or zipped: the dialog's work is done either way, except with no answer at all
+        emit finished(!result.isEmpty() && result != "no-dsn", result.isEmpty() ? tr("Report not saved") : sendWords(kind, out));
+    });
+}
+
+void MlxrReport::save(const QString& kind, const QString& part, const QString& note, const QString& area)
+{
+    runCli(QStringList{ "save" } + reportArgs(kind, part, area), note, [this, kind](int code, const QString& out, const QString& err) {
+        QString path = out.trimmed();
+        if (path.startsWith("wrote ")) path = path.mid(6);
+        if (code != 0) qInfo().noquote() << "MLXR_LAUNCHER_REPORT: save failed:" << err;
+        emit finished(code == 0, code == 0 ? (kind == "feature" ? tr("Suggestion saved") : tr("Report saved")) + "\n" + path
+                                           : tr("Report not saved"));
+    });
 }
 
 void MlxrReport::dismiss(const QString& part)
 {
     m_Previewed = false;
-    runCli({ "discard", part }, QString(), [](int, const QString&, const QString&) {});
+    m_EventId.clear();
+    runCli({ "dont-send", part }, QString(), [](int, const QString&, const QString&) {});
+}
+
+void MlxrReport::forget()
+{
+    m_Previewed = false;
+    m_EventId.clear();
+}
+
+bool MlxrReport::consentShown() const
+{
+    return mlxr_state_get(nullptr, "consent") != 0;
+}
+
+void MlxrReport::consentDone()
+{
+    mlxr_state_set(nullptr, "consent", 1);
+}
+
+bool MlxrReport::dontAsk() const
+{
+    return mlxr_state_get(nullptr, "dont-ask") != 0;
+}
+
+void MlxrReport::setDontAsk(bool on)
+{
+    if (on == dontAsk()) return;
+    mlxr_state_set(nullptr, "dont-ask", on ? 1 : 0);
+    emit dontAskChanged();
 }
