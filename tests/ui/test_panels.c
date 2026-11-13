@@ -559,6 +559,21 @@ static void test_cog_rows_present(void) {
     CHECK(k >= 0 && r >= 0);
     CHECK(cogKofiButtonAt((hits.hit[k].u0 + hits.hit[k].u1) / 2, (hits.hit[k].v0 + hits.hit[k].v1) / 2));
     CHECK(cogReportButtonAt((hits.hit[r].u0 + hits.hit[r].u1) / 2, (hits.hit[r].v0 + hits.hit[r].v1) / 2));
+    int fe = ui_hits_find(&hits, UI_HIT_BUTTON, UI_BTN_FEATURE, -1);
+    CHECK(fe >= 0 && cogFeatureButtonAt((hits.hit[fe].u0 + hits.hit[fe].u1) / 2, (hits.hit[fe].v0 + hits.hit[fe].v1) / 2));
+    CHECK(ui_hits_find(&hits, UI_HIT_BUTTON, UI_BTN_REPORT_QUEUE, -1) < 0);
+    free(g.base);
+    // reports waiting in a build that can send: Send Saved Reports (lane sentry-reports, 1.4.0)
+    v.report_can_send = 1;
+    v.report_queued = 2;
+    v.report_badge = 1;
+    draw(UI_PANEL_COG, &v, 1.0f, &g);
+    check_hits_inside("about queue");
+    int qb = ui_hits_find(&hits, UI_HIT_BUTTON, UI_BTN_REPORT_QUEUE, -1);
+    CHECK(qb >= 0 && cogQueueButtonAt((hits.hit[qb].u0 + hits.hit[qb].u1) / 2, (hits.hit[qb].v0 + hits.hit[qb].v1) / 2));
+    v.report_can_send = 0;
+    v.report_queued = 0;
+    v.report_badge = 0;
     free(g.base);
 
     // In a room: the Room tab whole, and on the Screen tab Size (where the room can be sized) and
@@ -1045,12 +1060,42 @@ static void test_report_toast_lists(void) {
     ui_draw_report(&cv, &r, &hits);
     CHECK(guard_ok(&g) && ink_pixels(&g) > 1000);
     check_hits_inside("report");
-    static const int ZONES[] = { REPORT_ZONE_NOTE, REPORT_ZONE_CANCEL, REPORT_ZONE_SEND, REPORT_ZONE_ZIP };
-    for (size_t i = 0; i < 4; i++) {
+    // a build that cannot send (1.4.0): the note, Cancel and one Save (the zip), and the three chips
+    static const int ZONES[] = { REPORT_ZONE_NOTE, REPORT_ZONE_CANCEL, REPORT_ZONE_ZIP, REPORT_ZONE_CHIP, REPORT_ZONE_CHIP + 2 };
+    for (size_t i = 0; i < sizeof ZONES / sizeof ZONES[0]; i++) {
         int k = ui_hits_find(&hits, UI_HIT_FIELD, ZONES[i], -1);
         CHECK(k >= 0);
-        if (k >= 0) CHECK(reportZone((hits.hit[k].u0 + hits.hit[k].u1) / 2, (hits.hit[k].v0 + hits.hit[k].v1) / 2) == ZONES[i]);
+        if (k >= 0)
+            CHECK(reportZoneFor((hits.hit[k].u0 + hits.hit[k].u1) / 2, (hits.hit[k].v0 + hits.hit[k].v1) / 2, REPORT_KIND_PROBLEM,
+                                REPORT_FACE_COMPOSE, 0) == ZONES[i]);
     }
+    CHECK(ui_hits_find(&hits, UI_HIT_FIELD, REPORT_ZONE_SEND, -1) < 0);
+    // the first Send's screen: Cancel and Send, nothing else takes a press
+    UiReport rc = r;
+    rc.remote = 1;
+    rc.can_upload = 1;
+    rc.face = REPORT_FACE_CONSENT;
+    ui_cv_clear(&cv);
+    ui_draw_report(&cv, &rc, &hits);
+    CHECK(guard_ok(&g) && ink_pixels(&g) > 1000);
+    CHECK(ui_hits_find(&hits, UI_HIT_FIELD, REPORT_ZONE_UPLOAD, -1) >= 0 && ui_hits_find(&hits, UI_HIT_FIELD, REPORT_ZONE_CANCEL, -1) >= 0);
+    CHECK(ui_hits_find(&hits, UI_HIT_FIELD, REPORT_ZONE_NOTE, -1) < 0 && ui_hits_find(&hits, UI_HIT_FIELD, REPORT_ZONE_SEE, -1) < 0 &&
+          ui_hits_find(&hits, UI_HIT_FIELD, REPORT_ZONE_TAB_FEATURE, -1) < 0);
+    // Suggest a Feature: six Area chips and the count; a Crash with its hint and no chips
+    UiReport rf = r;
+    rf.kind = REPORT_KIND_FEATURE;
+    rf.chip = 2;
+    rf.note_max = 500;
+    ui_cv_clear(&cv);
+    ui_draw_report(&cv, &rf, &hits);
+    CHECK(ui_hits_find(&hits, UI_HIT_FIELD, REPORT_ZONE_CHIP + 5, -1) >= 0 && guard_ok(&g));
+    UiReport rk = r;
+    rk.kind = REPORT_KIND_CRASH;
+    rk.headline = "Moonlight XR Crashed";
+    rk.hint = "Something went wrong in Moonlight XR. Crashed 3 times since Nov 12, 14:02.";
+    ui_cv_clear(&cv);
+    ui_draw_report(&cv, &rk, &hits);
+    CHECK(ui_hits_find(&hits, UI_HIT_FIELD, REPORT_ZONE_CHIP, -1) < 0 && guard_ok(&g));
     // a huge note, no note, no pointers: nothing breaks
     char* big = malloc(20000);
     memset(big, 'w', 19999);

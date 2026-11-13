@@ -27,7 +27,6 @@ static void draw_wrapped(Dc* dc, float size, float x, float first_baseline, floa
 
 // ---- report sheet -------------------------------------------------------------------------------
 
-#define NOTE_LINES 7
 #define REPORT_PAD 14.0f
 
 static void field_box(Dc* dc, float x0, float y0, float x1, float y1, int focused, int hot) {
@@ -61,16 +60,31 @@ static void report_pill(Dc* dc, float l, float t, float r, float b, const char* 
 static const char* report_button_text(const UiReport* r, int zone) {
     switch (zone) {
     case REPORT_ZONE_CANCEL:
+        if (r->face == REPORT_FACE_CONSENT) return ui_str(UIS_CANCEL);
         if (r->kind == REPORT_KIND_CRASH) return ui_str(r->remote ? UIS_REPORT_DONT_SEND : UIS_REPORT_CLOSE);
         return ui_str(UIS_CANCEL);
     case REPORT_ZONE_SEND: return ui_str(UIS_REPORT_SEND);
-    case REPORT_ZONE_ZIP: return ui_str(r->kind == REPORT_KIND_CRASH ? UIS_REPORT_SAVE_CRASH : UIS_NATIVE_REPORT_ZIP);
+    case REPORT_ZONE_ZIP:
+        // a Crash's Save, and the one Save of a build that cannot send: the zip
+        return ui_str(r->kind == REPORT_KIND_CRASH || !r->remote ? UIS_REPORT_SAVE_CRASH : UIS_NATIVE_REPORT_ZIP);
     case REPORT_ZONE_UPLOAD: return ui_str(UIS_REPORT_UPLOAD);
     default: return "";
     }
 }
 
+// Native (lane sentry-reports, 1.4.0): the chips' words, in reportChips order
+static const UiStr AREA_CHIPS[REPORT_AREA_CHIPS] = { UIS_REPORT_AREA_STREAMING, UIS_REPORT_AREA_DISPLAY, UIS_REPORT_AREA_CONTROLS,
+                                                     UIS_REPORT_AREA_AUDIO, UIS_REPORT_AREA_LAUNCHER, UIS_REPORT_AREA_OTHER };
+static const UiStr DURING_CHIPS[REPORT_DURING_CHIPS] = { UIS_REPORT_DURING_STREAM, UIS_REPORT_DURING_MENU, UIS_REPORT_DURING_START };
+
+static int utf8_count(const char* s) {
+    int n = 0;
+    for (; *s; s++) n += ((unsigned char)*s & 0xC0) != 0x80;
+    return n;
+}
+
 #define PREVIEW_LINES 10
+#define NOTE_ROWS 6
 
 void ui_draw_report(UiCanvas* cv, const UiReport* r, UiHits* hits) {
     UiView view;
@@ -81,36 +95,46 @@ void ui_draw_report(UiCanvas* cv, const UiReport* r, UiHits* hits) {
     const char* note = r->note ? r->note : "";
     const float left = REPORT_FIELD_L * dc.nw, right = REPORT_FIELD_R * dc.nw;
     const int crash = r->kind == REPORT_KIND_CRASH, feature = r->kind == REPORT_KIND_FEATURE;
+    const int consent = r->face == REPORT_FACE_CONSENT;
     const int preview = r->face == REPORT_FACE_PREVIEW && r->preview, busy = r->face == REPORT_FACE_BUSY;
 
     dc_sheet(&dc, 32.0f, 0xF0141416u);
     if (crash) {
-        // what happened, where the tabs are for the others
+        // what happened and what to do now, where the tabs are for the others
         char cut[200];
         const char* head = r->headline && *r->headline ? r->headline : ui_str(UIS_REPORT_CRASH_UNEXPECTED);
-        ui_text_ellipsize(dc.font, UI_WEIGHT_REGULAR, 32.0f * dc.k, head, (right - left) * dc.k, UI_ELLIPSIZE_END, cut, sizeof cut, NULL);
-        dc_text(&dc, UI_WEIGHT_REGULAR, 32.0f, dc.nw * 0.5f, 0.085f * dc.nh, UI_ALIGN_CENTER, 0xFFFFFFFFu, cut);
+        ui_text_ellipsize(dc.font, UI_WEIGHT_REGULAR, 30.0f * dc.k, head, (right - left) * dc.k, UI_ELLIPSIZE_END, cut, sizeof cut, NULL);
+        dc_text(&dc, UI_WEIGHT_REGULAR, 30.0f, dc.nw * 0.5f, 0.07f * dc.nh, UI_ALIGN_CENTER, 0xFFFFFFFFu, cut);
+        if (r->hint && *r->hint) {
+            ui_text_ellipsize(dc.font, UI_WEIGHT_REGULAR, 19.0f * dc.k, r->hint, (right - left) * dc.k, UI_ELLIPSIZE_END, cut, sizeof cut, NULL);
+            dc_text(&dc, UI_WEIGHT_REGULAR, 19.0f, dc.nw * 0.5f, 0.118f * dc.nh, UI_ALIGN_CENTER, 0xB0FFFFFFu, cut);
+        }
     } else {
         // Report a Problem and Suggest a Feature: the note stays when the tab changes
         const float gap = 0.01f;
+        const int live = !busy && !consent;
         report_pill(&dc, REPORT_FIELD_L, REPORT_TAB_T, REPORT_TAB_MID - gap, REPORT_TAB_B, ui_str(UIS_REPORT_TAB_PROBLEM), !feature,
-                    !busy && r->hover == REPORT_ZONE_TAB_PROBLEM, 26.0f);
+                    live && r->hover == REPORT_ZONE_TAB_PROBLEM, 26.0f);
         report_pill(&dc, REPORT_TAB_MID + gap, REPORT_TAB_T, REPORT_FIELD_R, REPORT_TAB_B, ui_str(UIS_REPORT_TAB_FEATURE), feature,
-                    !busy && r->hover == REPORT_ZONE_TAB_FEATURE, 26.0f);
-        if (!busy) {
+                    live && r->hover == REPORT_ZONE_TAB_FEATURE, 26.0f);
+        if (live) {
             dc_hit_uv(&dc, UI_HIT_FIELD, REPORT_ZONE_TAB_PROBLEM, 0, REPORT_FIELD_L, REPORT_TAB_T, REPORT_TAB_MID - gap, REPORT_TAB_B, 1);
             dc_hit_uv(&dc, UI_HIT_FIELD, REPORT_ZONE_TAB_FEATURE, 0, REPORT_TAB_MID + gap, REPORT_TAB_T, REPORT_FIELD_R, REPORT_TAB_B, 1);
         }
     }
 
-    // the field: the note, or what is sent, or a word while the report is made or sent
-    float nt = REPORT_NOTE_T * dc.nh, nb = REPORT_NOTE_B * dc.nh;
-    float line_h = ((nb - nt) - 2.0f * REPORT_PAD) / NOTE_LINES;
+    // the field: the note, or what is sent, or a word while the report is made or sent, or the first Send's screen
+    float nt = REPORT_NOTE_T * dc.nh, nb = REPORT_NOTE_B * dc.nh, pb = REPORT_PREVIEW_B * dc.nh;
+    float line_h = ((nb - nt) - 2.0f * REPORT_PAD) / NOTE_ROWS;
     float text_w = (right - left) - 2.0f * REPORT_PAD;
     const float hint_in = 8.0f;
-    if (busy) {
-        field_box(&dc, left, nt, right, nb, 0, 0);
-        dc_text_fit_center(&dc, UI_WEIGHT_REGULAR, 28.0f, dc.nw * 0.5f, (nt + nb) * 0.5f, text_w, 0xC0FFFFFFu,
+    if (consent) {
+        field_box(&dc, left, nt, right, pb, 0, 0);
+        draw_wrapped(&dc, 25.0f, left + 2.0f * REPORT_PAD, nt + 3.0f * REPORT_PAD + 20.0f, 36.0f, text_w - 2.0f * REPORT_PAD,
+                     0xF0FFFFFFu, ui_str(UIS_REPORT_CONSENT), 6);
+    } else if (busy) {
+        field_box(&dc, left, nt, right, pb, 0, 0);
+        dc_text_fit_center(&dc, UI_WEIGHT_REGULAR, 28.0f, dc.nw * 0.5f, (nt + pb) * 0.5f, text_w, 0xC0FFFFFFu,
                            r->preview ? r->preview : ui_str(UIS_REPORT_PREPARING));
     } else if (preview) {
         UiTextLine lines[256];
@@ -121,8 +145,8 @@ void ui_draw_report(UiCanvas* cv, const UiReport* r, UiHits* hits) {
         char label[160];
         snprintf(label, sizeof label, ui_str(UIS_REPORT_PREVIEW_LABEL), page + 1, pages);
         dc_text_fit_left(&dc, UI_WEIGHT_REGULAR, 21.0f, left, nt - 12.0f, right - left, 0xB0FFFFFFu, label);
-        field_box(&dc, left, nt, right, nb, 0, r->hover == REPORT_ZONE_NOTE);
-        float step = ((nb - nt) - 2.0f * REPORT_PAD) / PREVIEW_LINES;
+        field_box(&dc, left, nt, right, pb, 0, r->hover == REPORT_ZONE_NOTE);
+        float step = ((pb - nt) - 2.0f * REPORT_PAD) / PREVIEW_LINES;
         for (int i = page * PREVIEW_LINES; i < n && i < (page + 1) * PREVIEW_LINES; i++) {
             char buf[512];
             int len = lines[i].len < 511 ? lines[i].len : 511;
@@ -131,20 +155,21 @@ void ui_draw_report(UiCanvas* cv, const UiReport* r, UiHits* hits) {
             dc_text(&dc, UI_WEIGHT_REGULAR, 20.0f, left + REPORT_PAD, nt + REPORT_PAD + (float)(i - page * PREVIEW_LINES) * step + step * 0.8f,
                     UI_ALIGN_LEFT, 0xE0FFFFFFu, buf);
         }
-        dc_hit_uv(&dc, UI_HIT_FIELD, REPORT_ZONE_NOTE, 0, REPORT_FIELD_L, REPORT_NOTE_T, REPORT_FIELD_R, REPORT_NOTE_B, 1);
+        dc_hit_uv(&dc, UI_HIT_FIELD, REPORT_ZONE_NOTE, 0, REPORT_FIELD_L, REPORT_NOTE_T, REPORT_FIELD_R, REPORT_PREVIEW_B, 1);
     } else {
         UiStr label = crash ? UIS_REPORT_CRASH_LABEL : feature ? UIS_REPORT_FEATURE_LABEL : UIS_REPORT_NOTE_LABEL;
         dc_text_fit_left(&dc, UI_WEIGHT_REGULAR, 21.0f, left, nt - 12.0f, right - left, 0xB0FFFFFFu, ui_str(label));
         field_box(&dc, left, nt, right, nb, r->focus == REPORT_ZONE_NOTE, r->hover == REPORT_ZONE_NOTE);
         if (!note[0]) {
-            dc_text_fit_left(&dc, UI_WEIGHT_REGULAR, 25.0f, left + REPORT_PAD + hint_in, nt + REPORT_PAD + line_h * 0.78f,
-                             text_w - hint_in, 0x60FFFFFFu, ui_str(feature ? UIS_REPORT_FEATURE_HINT : UIS_REPORT_NOTE_HINT));
+            if (!crash)
+                dc_text_fit_left(&dc, UI_WEIGHT_REGULAR, 25.0f, left + REPORT_PAD + hint_in, nt + REPORT_PAD + line_h * 0.78f,
+                                 text_w - hint_in, 0x60FFFFFFu, ui_str(feature ? UIS_REPORT_FEATURE_HINT : UIS_REPORT_NOTE_HINT));
             if (r->focus == REPORT_ZONE_NOTE) caret(&dc, left + REPORT_PAD, nt + REPORT_PAD, line_h);
         } else {
             UiTextLine lines[64];
             int n = ui_text_wrap(dc.font, UI_WEIGHT_REGULAR, 25.0f * dc.k, note, text_w * dc.k, lines, 64);
             int have = n > 64 ? 64 : n;
-            int first = have > NOTE_LINES ? have - NOTE_LINES : 0;
+            int first = have > NOTE_ROWS ? have - NOTE_ROWS : 0;
             for (int i = first; i < have; i++) {
                 char buf[512];
                 int len = lines[i].len < 511 ? lines[i].len : 511;
@@ -159,23 +184,51 @@ void ui_draw_report(UiCanvas* cv, const UiReport* r, UiHits* hits) {
             }
         }
         dc_hit_uv(&dc, UI_HIT_FIELD, REPORT_ZONE_NOTE, 0, REPORT_FIELD_L, REPORT_NOTE_T, REPORT_FIELD_R, REPORT_NOTE_B, 1);
+
+        // under the field: the warning, and a suggestion's count
+        const float gy = REPORT_GUARD_Y * dc.nh;
+        dc_text_fit_left(&dc, UI_WEIGHT_REGULAR, 18.0f, left + 4.0f, gy, (right - left) * 0.7f, 0x90FFFFFFu, ui_str(UIS_REPORT_NO_NAMES));
+        if (r->note_max > 0) {
+            char count[32];
+            int used = utf8_count(note);
+            snprintf(count, sizeof count, "%d / %d", used, r->note_max);
+            dc_text(&dc, UI_WEIGHT_REGULAR, 18.0f, right - 4.0f, gy, UI_ALIGN_RIGHT, used > r->note_max ? 0xFFFF8070u : 0x90FFFFFFu, count);
+        }
+        // the kind's chips: Area, Happened During (optional; a press on the chosen one clears it)
+        int nchips = reportChips(r->kind);
+        if (nchips > 0) {
+            const float ct = REPORT_CHIP_T * dc.nh, cb = REPORT_CHIP_B * dc.nh;
+            dc_text_fit_left(&dc, UI_WEIGHT_REGULAR, 20.0f, left + 4.0f, (ct + cb) * 0.5f + 7.0f,
+                             (reportChipStart(r->kind) - REPORT_FIELD_L) * dc.nw - 12.0f, 0xB0FFFFFFu,
+                             ui_str(feature ? UIS_REPORT_AREA : UIS_REPORT_DURING));
+            for (int i = 0; i < nchips && i < REPORT_CHIPS_MAX; i++) {
+                float l, rr;
+                reportChipSpan(r->kind, i, &l, &rr);
+                report_pill(&dc, l, REPORT_CHIP_T, rr, REPORT_CHIP_B, ui_str(feature ? AREA_CHIPS[i] : DURING_CHIPS[i]), r->chip == i + 1,
+                            r->hover == REPORT_ZONE_CHIP + i, 19.0f);
+                dc_hit_uv(&dc, UI_HIT_FIELD, REPORT_ZONE_CHIP + i, 0, l, REPORT_CHIP_T, rr, REPORT_CHIP_B, 1);
+            }
+        }
     }
 
     // what goes, and where; See What's Sent (and Back from it) beside it when the build can send
-    const int see = r->remote && !busy;
+    const int see = r->remote && !busy && !consent;
     const float words_r = see ? REPORT_SEE_L * dc.nw - 16.0f : right;
     char goes[400];
-    if (preview) {
+    goes[0] = 0;
+    if (consent || busy) {
+        // the screen says it all
+    } else if (preview) {
         if (r->log_lines > 0 && r->log_name)
             snprintf(goes, sizeof goes, ui_str(UIS_REPORT_PREVIEW_LOGS), r->log_lines, r->log_name, r->vrtiming_lines);
         else snprintf(goes, sizeof goes, "%s", ui_str(UIS_REPORT_PREVIEW_NOTHING));
+    } else if (!r->remote) {
+        snprintf(goes, sizeof goes, "%s", ui_str(UIS_REPORT_NO_DSN));
     } else {
-        UiStr w = crash ? (r->remote ? UIS_REPORT_GOES_CRASH_SEND : UIS_REPORT_GOES_CRASH)
-                : feature ? (r->remote ? UIS_REPORT_GOES_FEATURE_SEND : UIS_REPORT_GOES_FEATURE)
-                : (r->remote ? UIS_REPORT_GOES_SEND : UIS_REPORT_GOES);
+        UiStr w = crash ? UIS_REPORT_GOES_CRASH_SEND : feature ? UIS_REPORT_GOES_FEATURE_SEND : UIS_REPORT_GOES_SEND;
         snprintf(goes, sizeof goes, "%s", ui_str(w));
     }
-    draw_wrapped(&dc, 18.0f, left, 0.665f * dc.nh, 23.0f, words_r - left, 0x99FFFFFFu, goes, see ? 4 : 3);
+    if (goes[0]) draw_wrapped(&dc, 18.0f, left, 0.695f * dc.nh, 22.0f, words_r - left, 0x99FFFFFFu, goes, 3);
     if (see) {
         report_pill(&dc, REPORT_SEE_L, REPORT_SEE_T, REPORT_SEE_R, REPORT_SEE_B, ui_str(preview ? UIS_REPORT_BACK : UIS_REPORT_SEE), 0,
                     r->hover == REPORT_ZONE_SEE, 24.0f);
@@ -189,7 +242,8 @@ void ui_draw_report(UiCanvas* cv, const UiReport* r, UiHits* hits) {
         reportButtonSpan(nbtn, i, &l, &rr);
         int live = 1, primary = 0;
         if (zones[i] == REPORT_ZONE_SEND) { live = r->can_send; primary = !r->remote; }
-        if (zones[i] == REPORT_ZONE_UPLOAD) { live = r->can_upload; primary = 1; }
+        if (zones[i] == REPORT_ZONE_ZIP && !r->remote && !crash) { live = 1; primary = 1; }
+        if (zones[i] == REPORT_ZONE_UPLOAD) { live = consent || r->can_upload; primary = 1; }
         report_button(&dc, l, rr, report_button_text(r, zones[i]), live, primary, r->hover == zones[i]);
         dc_hit_uv(&dc, UI_HIT_FIELD, zones[i], 0, l, REPORT_BTN_T, rr, REPORT_BTN_B, live);
     }

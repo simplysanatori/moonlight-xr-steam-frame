@@ -308,6 +308,10 @@ int cogTabAt(float pu);
 float cogTabLeft(int tab);
 float cogTabRight(int tab);
 int cogKofiButtonAt(float pu, float pv);
+// Native (lane sentry-reports, 1.4.0): the About tab's Suggest a Feature, and Send Saved Reports (only
+// there while reports wait)
+int cogFeatureButtonAt(float pu, float pv);
+int cogQueueButtonAt(float pu, float pv);
 
 // Which part of the report sheet a point on it is over, one of the
 // REPORT_ZONE_ values, u and v across the sheet from its top left
@@ -321,6 +325,11 @@ void reportButtonSpan(int n, int i, float* l, float* r);
 // reportZone for that sheet: the tabs (not for a Crash), See What's Sent (when it can send), the field
 // and the buttons
 int reportZoneFor(float u, float v, int kind, int face, int canSend);
+// Native (lane sentry-reports, 1.4.0): a kind's chips (Suggest a Feature: Area; Report a Problem:
+// Happened During; a Crash none), where the row's words end, and the i-th chip's edges
+int reportChips(int kind);
+float reportChipStart(int kind);
+void reportChipSpan(int kind, int i, float* l, float* r);
 
 // Which of the hand lock hint's two buttons a point on it is over, one of the
 // HINT_ZONE_ values, u and v across the sheet from its top left

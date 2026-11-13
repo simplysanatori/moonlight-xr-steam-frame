@@ -302,6 +302,37 @@ int render_all_panels(const char* dir) {
         UiReport r3 = { "", REPORT_ZONE_NOTE, REPORT_ZONE_ZIP, 0 };
         ui_draw_report(&cv, &r3, NULL);
         save(dir, "report_zip_hot", &cv, 0);
+        // native (lane sentry-reports, 1.4.0): a build that can send, Suggest a Feature with an Area, a Crash, and the
+        // first Send's screen
+        ui_cv_clear(&cv);
+        UiReport r4 = { "Please add a curved 32:9 screen", REPORT_ZONE_NOTE, REPORT_ZONE_NONE, 1 };
+        r4.kind = REPORT_KIND_FEATURE;
+        r4.remote = 1;
+        r4.can_upload = 1;
+        r4.chip = 2;
+        r4.note_max = 500;
+        ui_draw_report(&cv, &r4, NULL);
+        save(dir, "report_feature_send", &cv, 0);
+        ui_cv_clear(&cv);
+        UiReport r5 = { "It froze", REPORT_ZONE_NOTE, REPORT_ZONE_NONE, 1 };
+        r5.remote = 1;
+        r5.can_upload = 1;
+        r5.chip = 1;
+        ui_draw_report(&cv, &r5, NULL);
+        save(dir, "report_problem_send", &cv, 0);
+        ui_cv_clear(&cv);
+        UiReport r6 = { "", 0, REPORT_ZONE_NONE, 0 };
+        r6.kind = REPORT_KIND_CRASH;
+        r6.remote = 1;
+        r6.can_upload = 1;
+        r6.headline = "Graphics Driver Stopped Responding";
+        r6.hint = "Start the stream again. If it repeats, lower the resolution. Crashed 3 times since Nov 12, 14:02.";
+        ui_draw_report(&cv, &r6, NULL);
+        save(dir, "report_crash", &cv, 0);
+        ui_cv_clear(&cv);
+        r5.face = REPORT_FACE_CONSENT;
+        ui_draw_report(&cv, &r5, NULL);
+        save(dir, "report_consent", &cv, 0);
         free(buf);
     }
     // toast

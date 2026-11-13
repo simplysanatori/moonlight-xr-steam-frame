@@ -738,17 +738,27 @@
 // tenths of a percent the preference is stored in
 #define COG_SEP_STEPS 15
 
-// About tab: the app and its version, and no rows, only two buttons: the one
-// that opens the Ko-fi sheet over the one that puts the panel away for the
-// report sheet. Where the buttons sit on the panel.
+// About tab: the app and its version, and no rows, only buttons: the one
+// that opens the Ko-fi sheet over the two that put the panel away for the
+// report sheet (Report a Problem, Suggest a Feature, side by side), and Send
+// Saved Reports under them while reports wait. Where they sit on the panel.
 #define COG_KOFI_L 0.25f
 #define COG_KOFI_R 0.75f
-#define COG_KOFI_T 0.45f
-#define COG_KOFI_B 0.57f
-#define COG_REPORT_L 0.25f
-#define COG_REPORT_R 0.75f
-#define COG_REPORT_T 0.69f
-#define COG_REPORT_B 0.81f
+#define COG_KOFI_T 0.42f
+#define COG_KOFI_B 0.52f
+#define COG_REPORT_L 0.08f
+#define COG_REPORT_R 0.49f
+#define COG_REPORT_T 0.58f
+#define COG_REPORT_B 0.68f
+// Native (lane sentry-reports, 1.4.0)
+#define COG_FEATURE_L 0.51f
+#define COG_FEATURE_R 0.92f
+#define COG_FEATURE_T COG_REPORT_T
+#define COG_FEATURE_B COG_REPORT_B
+#define COG_QUEUE_L 0.25f
+#define COG_QUEUE_R 0.75f
+#define COG_QUEUE_T 0.72f
+#define COG_QUEUE_B 0.80f
 
 // Picture tab rows, in the order they are drawn: the four PICTURE_ values,
 // each a track with a tick at the picture as streamed, which the reset button
@@ -898,7 +908,13 @@
 #define REPORT_FIELD_L 0.05f
 #define REPORT_FIELD_R 0.95f
 #define REPORT_NOTE_T 0.175f
-#define REPORT_NOTE_B 0.60f
+#define REPORT_NOTE_B 0.50f
+// Native (lane sentry-reports, 1.4.0): what is sent (and the word while busy) takes the field and the room
+// under it; the line under the field ("Don't type names or addresses.", a suggestion's count) and the chips
+#define REPORT_PREVIEW_B 0.645f
+#define REPORT_GUARD_Y 0.545f
+#define REPORT_CHIP_T 0.572f
+#define REPORT_CHIP_B 0.642f
 #define REPORT_BTN_T 0.8125f
 #define REPORT_BTN_B 0.9375f
 #define REPORT_CANCEL_L 0.05f
@@ -935,9 +951,17 @@
 #define REPORT_TAB_MID 0.50f
 #define REPORT_SEE_L 0.64f
 #define REPORT_SEE_R 0.95f
-#define REPORT_SEE_T 0.645f
-#define REPORT_SEE_B 0.755f
+#define REPORT_SEE_T 0.665f
+#define REPORT_SEE_B 0.765f
 #define REPORT_BUTTONS_MAX 4
+// Native (lane sentry-reports, 1.4.0): the first Send's one screen (what is masked; Cancel and Send), and
+// the chips: Suggest a Feature's Area, Report a Problem's Happened During (zone REPORT_ZONE_CHIP + i)
+#define REPORT_FACE_CONSENT 3
+#define REPORT_ZONE_CHIP 20
+#define REPORT_SEND_SAVED 30    // IN_REPORT: the About tab's Send Saved Reports (no sheet)
+#define REPORT_AREA_CHIPS 6
+#define REPORT_DURING_CHIPS 3
+#define REPORT_CHIPS_MAX 6
 
 // The button that ends the stream and the prompt it opens. The sheet is drawn
 // in Java like the other panels, one per lit button, so hovering one is

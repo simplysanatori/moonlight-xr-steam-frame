@@ -960,11 +960,36 @@ static void testTheReportParts(void) {
     CHECK(!cogReportButtonAt(0.5f, COG_REPORT_B + 0.01f));
     CHECK(!cogReportButtonAt(0.5f, 0.08f));
 
-    // Ko-fi directly above the report button, with room between the two for
-    // the line under it, and the same width
+    // Ko-fi above the report buttons, with room between, and Report a Problem
+    // and Suggest a Feature side by side, apart, spanning Ko-fi's width and more
+    // (lane sentry-reports, 1.4.0); Send Saved Reports under them
     CHECK(COG_KOFI_T > COG_TAB_BAR_B && COG_KOFI_T < COG_KOFI_B);
-    CHECK(COG_KOFI_B + 0.08f < COG_REPORT_T);
-    CHECK(COG_KOFI_L == COG_REPORT_L && COG_KOFI_R == COG_REPORT_R);
+    CHECK(COG_KOFI_B + 0.05f < COG_REPORT_T);
+    CHECK(COG_REPORT_L <= COG_KOFI_L && COG_FEATURE_R >= COG_KOFI_R && COG_REPORT_R < COG_FEATURE_L);
+    CHECK(COG_FEATURE_T == COG_REPORT_T && COG_FEATURE_B == COG_REPORT_B && COG_FEATURE_R < 1.0f);
+    CHECK(COG_QUEUE_T > COG_REPORT_B && COG_QUEUE_B < 0.88f);
+    float rowV = (COG_REPORT_T + COG_REPORT_B) * 0.5f;
+    CHECK(cogFeatureButtonAt((COG_FEATURE_L + COG_FEATURE_R) * 0.5f, rowV) && !cogReportButtonAt((COG_FEATURE_L + COG_FEATURE_R) * 0.5f, rowV));
+    CHECK(!cogFeatureButtonAt((COG_REPORT_L + COG_REPORT_R) * 0.5f, rowV) && !cogFeatureButtonAt(0.5f, rowV));
+    CHECK(cogQueueButtonAt(0.5f, (COG_QUEUE_T + COG_QUEUE_B) * 0.5f) && !cogQueueButtonAt(0.5f, rowV));
+    // the report sheet's chips sit between the field and the words, each where a press on it lands
+    for (int kind = REPORT_KIND_PROBLEM; kind <= REPORT_KIND_CRASH; kind++) {
+        for (int i = 0; i < reportChips(kind); i++) {
+            float l, r;
+            reportChipSpan(kind, i, &l, &r);
+            CHECK(l >= reportChipStart(kind) && r <= REPORT_FIELD_R + 1e-4f && l < r);
+            CHECK(reportZoneFor((l + r) * 0.5f, (REPORT_CHIP_T + REPORT_CHIP_B) * 0.5f, kind, REPORT_FACE_COMPOSE, 1) == REPORT_ZONE_CHIP + i);
+            CHECK(reportZoneFor((l + r) * 0.5f, (REPORT_CHIP_T + REPORT_CHIP_B) * 0.5f, kind, REPORT_FACE_PREVIEW, 1) != REPORT_ZONE_CHIP + i);
+        }
+    }
+    CHECK(reportChips(REPORT_KIND_FEATURE) == REPORT_AREA_CHIPS && reportChips(REPORT_KIND_PROBLEM) == REPORT_DURING_CHIPS &&
+          reportChips(REPORT_KIND_CRASH) == 0);
+    CHECK(REPORT_NOTE_B < REPORT_GUARD_Y && REPORT_GUARD_Y < REPORT_CHIP_T && REPORT_CHIP_B < REPORT_SEE_T && REPORT_SEE_B < REPORT_BTN_T);
+    // the first Send's screen: Cancel and Send only
+    int cz[REPORT_BUTTONS_MAX];
+    CHECK(reportButtons(REPORT_KIND_PROBLEM, REPORT_FACE_CONSENT, 1, cz) == 2 && cz[0] == REPORT_ZONE_CANCEL && cz[1] == REPORT_ZONE_UPLOAD);
+    // a build that cannot send: Cancel and one Save (the zip) for a problem
+    CHECK(reportButtons(REPORT_KIND_PROBLEM, REPORT_FACE_COMPOSE, 0, cz) == 2 && cz[1] == REPORT_ZONE_ZIP);
     float kofiV = (COG_KOFI_T + COG_KOFI_B) * 0.5f;
     float reportV = (COG_REPORT_T + COG_REPORT_B) * 0.5f;
     CHECK(cogKofiButtonAt(0.5f, kofiV));

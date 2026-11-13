@@ -100,7 +100,9 @@ typedef enum {
     UI_BTN_HOST_CONFIRM,     // Host sheet's confirmation: send (XR_HOST_ZONE_CONFIRM_SEND)
     UI_BTN_HOST_CANCEL,      // Host sheet's confirmation: cancel (XR_HOST_ZONE_CONFIRM_CANCEL)
     UI_BTN_KOFI_OPEN,        // Ko-fi sheet, "Open page" (KOFI_ZONE_OPEN)
-    UI_BTN_HOST_PAGE         // Host sheet: the header button between its pages (XR_HOST_ZONE_PAGE)
+    UI_BTN_HOST_PAGE,        // Host sheet: the header button between its pages (XR_HOST_ZONE_PAGE)
+    UI_BTN_FEATURE,          // About tab: Suggest a Feature (lane sentry-reports, 1.4.0)
+    UI_BTN_REPORT_QUEUE      // About tab: Send Saved Reports, while reports wait
 } UiButton;
 
 typedef struct {
@@ -210,8 +212,11 @@ typedef struct {
     // the run (1 to EYECAL_DOTS), 0 for the tabs
     int access_cal;
     int eyecal_step;
-    // Native (lane sentry-reports): the build can send reports (the About tab says so under its button)
+    // Native (lane sentry-reports): the build can send reports (the About tab says so under its button);
+    // 1.4.0: reports kept for Send Saved Reports, and a crash report waits with its offer muted (a badge)
     int report_can_send;
+    int report_queued;
+    int report_badge;
 } UiView;
 
 // Fills the view's defaults from settings (session toggles included)
@@ -238,6 +243,10 @@ typedef struct {
     int page;                    // which page (wraps)
     int log_lines, vrtiming_lines;   // the preview's line saying what else goes (0, 0: nothing)
     const char* log_name;
+    // Native (lane sentry-reports, 1.4.0)
+    const char* hint;            // a Crash: what to do now, under the headline ("Crashed 3 times since ..." after it)
+    int chip;                    // the chip chosen in the kind's row (1 and up), 0 for none (reportChips)
+    int note_max;                // Suggest a Feature: the most characters (the count shows under the field), 0: none
 } UiReport;
 void ui_draw_report(UiCanvas* cv, const UiReport* r, UiHits* hits);
 

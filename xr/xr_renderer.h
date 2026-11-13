@@ -1502,6 +1502,13 @@ typedef struct XrCtx {
     int reportUploadReady;
     int reportOffer;
     int cogReportHot;
+    // Native (lane sentry-reports, 1.4.0): the About tab's Suggest a Feature and Send Saved Reports under
+    // the ray, how many reports wait to be sent and whether a muted crash report waits (the panels keep
+    // both up to date; xr_report.h)
+    int cogFeatureHot;
+    int cogQueueHot;
+    int reportQueued;
+    int reportBadge;
     XrPosef reportPose;
     float reportW, reportH;
     int cogKofiHot;

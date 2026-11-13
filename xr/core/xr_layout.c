@@ -843,6 +843,29 @@ int cogKofiButtonAt(float pu, float pv) {
     return pu >= COG_KOFI_L && pu <= COG_KOFI_R && pv >= COG_KOFI_T && pv <= COG_KOFI_B;
 }
 
+int cogFeatureButtonAt(float pu, float pv) {
+    return pu >= COG_FEATURE_L && pu <= COG_FEATURE_R && pv >= COG_FEATURE_T && pv <= COG_FEATURE_B;
+}
+
+int cogQueueButtonAt(float pu, float pv) {
+    return pu >= COG_QUEUE_L && pu <= COG_QUEUE_R && pv >= COG_QUEUE_T && pv <= COG_QUEUE_B;
+}
+
+int reportChips(int kind) {
+    return kind == REPORT_KIND_FEATURE ? REPORT_AREA_CHIPS : kind == REPORT_KIND_PROBLEM ? REPORT_DURING_CHIPS : 0;
+}
+
+// the row's words ("Area", "Happened During") take the left of it
+float reportChipStart(int kind) { return kind == REPORT_KIND_FEATURE ? 0.15f : 0.30f; }
+
+void reportChipSpan(int kind, int i, float* l, float* r) {
+    int n = reportChips(kind);
+    const float gap = 0.01f, start = reportChipStart(kind);
+    float w = n > 0 ? (REPORT_FIELD_R - start - (float)(n - 1) * gap) / (float)n : 0.0f;
+    *l = start + (float)i * (w + gap);
+    *r = *l + w;
+}
+
 // The note field across the sheet, then the three buttons side by side under it. Everything else on it is words.
 int reportZone(float u, float v) {
     if (v >= REPORT_BTN_T && v <= REPORT_BTN_B) {
@@ -872,11 +895,18 @@ int reportButtons(int kind, int face, int canSend, int zones[REPORT_BUTTONS_MAX]
         return 0;
     }
     zones[n++] = REPORT_ZONE_CANCEL;   // Cancel, or Don't Send
+    if (face == REPORT_FACE_CONSENT) {
+        zones[n++] = REPORT_ZONE_UPLOAD;   // the first Send's screen: Cancel and Send
+        return n;
+    }
     if (kind == REPORT_KIND_CRASH) {
         zones[n++] = REPORT_ZONE_ZIP;   // Save: the masked crash report's zip
     }
+    else if (kind == REPORT_KIND_PROBLEM && !canSend) {
+        zones[n++] = REPORT_ZONE_ZIP;   // 1.4.0: a build that cannot send has one Save, the zip (with the note)
+    }
     else {
-        zones[n++] = REPORT_ZONE_SEND;  // Save: the note
+        zones[n++] = REPORT_ZONE_SEND;  // Save: the note (a suggestion's zip)
         if (kind == REPORT_KIND_PROBLEM) {
             zones[n++] = REPORT_ZONE_ZIP;   // Save and zip
         }
@@ -905,11 +935,24 @@ int reportZoneFor(float u, float v, int kind, int face, int canSend) {
     if (face == REPORT_FACE_BUSY) {
         return REPORT_ZONE_NONE;
     }
-    if (kind != REPORT_KIND_CRASH && v >= REPORT_TAB_T && v <= REPORT_TAB_B && u >= REPORT_FIELD_L && u <= REPORT_FIELD_R) {
+    if (face == REPORT_FACE_CONSENT) {
+        // the screen's words are nothing; only its two buttons
+    }
+    else if (kind != REPORT_KIND_CRASH && v >= REPORT_TAB_T && v <= REPORT_TAB_B && u >= REPORT_FIELD_L && u <= REPORT_FIELD_R) {
         return u < REPORT_TAB_MID ? REPORT_ZONE_TAB_PROBLEM : REPORT_ZONE_TAB_FEATURE;
     }
-    if (canSend && v >= REPORT_SEE_T && v <= REPORT_SEE_B && u >= REPORT_SEE_L && u <= REPORT_SEE_R) {
+    else if (canSend && v >= REPORT_SEE_T && v <= REPORT_SEE_B && u >= REPORT_SEE_L && u <= REPORT_SEE_R) {
         return REPORT_ZONE_SEE;
+    }
+    else if (face == REPORT_FACE_COMPOSE && v >= REPORT_CHIP_T && v <= REPORT_CHIP_B) {
+        for (int i = 0; i < reportChips(kind); i++) {
+            float l, r;
+            reportChipSpan(kind, i, &l, &r);
+            if (u >= l && u <= r) {
+                return REPORT_ZONE_CHIP + i;
+            }
+        }
+        return REPORT_ZONE_NONE;
     }
     if (v >= REPORT_BTN_T && v <= REPORT_BTN_B) {
         int zones[REPORT_BUTTONS_MAX];
@@ -923,7 +966,8 @@ int reportZoneFor(float u, float v, int kind, int face, int canSend) {
         }
         return REPORT_ZONE_NONE;
     }
-    if (u >= REPORT_FIELD_L && u <= REPORT_FIELD_R && v >= REPORT_NOTE_T && v <= REPORT_NOTE_B) {
+    if (face != REPORT_FACE_CONSENT && u >= REPORT_FIELD_L && u <= REPORT_FIELD_R && v >= REPORT_NOTE_T
+            && v <= (face == REPORT_FACE_PREVIEW ? REPORT_PREVIEW_B : REPORT_NOTE_B)) {
         return REPORT_ZONE_NOTE;
     }
     return REPORT_ZONE_NONE;

@@ -163,9 +163,9 @@
     /* native (lane sentry-reports): the sheet's tabs, the crash offer, Send and See What's Sent */ \
     X(REPORT_TAB_PROBLEM, "native_report_tab_problem", "Report a Problem") \
     X(REPORT_TAB_FEATURE, "native_report_tab_feature", "Suggest a Feature") \
-    X(REPORT_FEATURE_LABEL, "native_report_feature_label", "What would you like?") \
-    X(REPORT_FEATURE_HINT, "native_report_feature_hint", "A feature or a change, in a few words") \
-    X(REPORT_CRASH_LABEL, "native_report_crash_label", "What were you doing? (optional)") \
+    X(REPORT_FEATURE_LABEL, "native_report_feature_label", "What should Moonlight XR do?") \
+    X(REPORT_FEATURE_HINT, "native_report_feature_hint", "One idea, in a sentence or two") \
+    X(REPORT_CRASH_LABEL, "native_report_crash_label", "What you did, what you expected, what happened") \
     X(REPORT_CRASH_CRASHED, "native_report_crash_crashed", "Moonlight XR Crashed") \
     X(REPORT_CRASH_OOM, "native_report_crash_oom", "Moonlight XR Ran Out of Memory") \
     X(REPORT_CRASH_STOPPED, "native_report_crash_stopped", "Moonlight XR Was Stopped") \
@@ -182,18 +182,49 @@
     X(REPORT_GOES_FEATURE_SEND, "native_report_goes_feature_send", "Send shares your words, the app version and the SteamOS and SteamVR versions with the developer, nothing else. Save keeps them on the headset.") \
     X(REPORT_GOES_CRASH, "native_report_goes_crash", "Save keeps a masked zip of the crash in ~/Games/MoonlightXRNative/reports to attach to a GitHub issue.") \
     X(REPORT_GOES_CRASH_SEND, "native_report_goes_crash_send", "Send shares the crash, the main settings and the last lines of the logs with the developer, masked. Save keeps a masked zip on the headset.") \
-    X(REPORT_PREVIEW_LABEL, "native_report_preview_label", "What's Sent: page %d of %d (select it for the next)") \
+    X(REPORT_PREVIEW_LABEL, "native_report_preview_label", "What's Sent: Page %d of %d") \
     X(REPORT_PREVIEW_LOGS, "native_report_preview_logs", "Also sent, masked: the last %d lines of %s and %d of vrtiming.log. A copy is in ~/Games/MoonlightXRNative/reports/outgoing.") \
     X(REPORT_PREVIEW_NOTHING, "native_report_preview_nothing", "Nothing else is sent. A copy is in ~/Games/MoonlightXRNative/reports/outgoing.") \
-    X(REPORT_PREPARING, "native_report_preparing", "Masking the report…") \
+    X(REPORT_PREPARING, "native_report_preparing", "Preparing report…") \
     X(REPORT_SENDING, "native_report_sending", "Sending…") \
-    X(REPORT_SENT, "native_report_sent", "Report sent") \
-    X(REPORT_NOT_SENT, "native_report_not_sent", "Report not sent") \
+    X(REPORT_SENT, "native_report_sent", "Report sent. Thank you! Reference: %s") \
+    X(REPORT_NOT_SENT, "native_report_not_sent", "No connection. Report saved, send it from About later.") \
     X(REPORT_SAVED, "native_report_saved", "Report saved") \
     X(REPORT_NOT_SAVED, "native_report_not_saved", "Report not saved") \
-    X(REPORT_FEATURE_SENT, "native_report_feature_sent", "Suggestion sent") \
+    X(REPORT_FEATURE_SENT, "native_report_feature_sent", "Suggestion sent. Thank you! Reference: %s") \
     X(REPORT_FEATURE_SAVED, "native_report_feature_saved", "Suggestion saved") \
     X(REPORT_SENDS_SEND, "native_report_sends_send", "Send a problem or a feature idea to the developer") \
+    X(REPORT_SEND_TIMEOUT, "native_report_send_timeout", "Sentry did not answer. Report saved, try again later.") \
+    X(REPORT_SEND_LIMITED, "native_report_send_limited", "Too many reports right now. Report saved, try again in %d minutes.") \
+    X(REPORT_SEND_REJECTED, "native_report_send_rejected", "Report not accepted. Saved as a zip for a GitHub issue.") \
+    X(REPORT_SEND_ALREADY, "native_report_send_already", "Already sent. Reference: %s") \
+    X(REPORT_SEND_QUEUE, "native_report_send_queue", "Send Saved Reports (%d)") \
+    X(REPORT_NO_NAMES, "native_report_no_names", "Don't type names or addresses.") \
+    X(REPORT_NO_DSN, "native_report_no_dsn", "This build cannot send. Save makes a zip for a GitHub issue.") \
+    X(REPORT_CONSENT, "native_report_consent", "Reports are sent only when you press Send. PC names, addresses, your user name and Wi-Fi names are masked. No account, no tracking.") \
+    X(REPORT_CRASH_COUNT, "native_report_crash_count", "Crashed %d times since %s") \
+    X(REPORT_CRASH_XR, "native_report_crash_xr", "SteamVR Stopped or Restarted") \
+    X(REPORT_CRASH_DECODER, "native_report_crash_decoder", "Video Decoder Stopped") \
+    X(REPORT_CRASH_FROZE, "native_report_crash_froze", "Moonlight XR Stopped Responding") \
+    X(REPORT_HINT_CRASHED, "native_report_hint_crashed", "Something went wrong in Moonlight XR.") \
+    X(REPORT_HINT_OOM, "native_report_hint_oom", "The headset ran low on memory. Close other apps and try again.") \
+    X(REPORT_HINT_GPU, "native_report_hint_gpu", "Start the stream again. If it repeats, lower the resolution.") \
+    X(REPORT_HINT_XR, "native_report_hint_xr", "Moonlight XR closed with it. Start the stream again.") \
+    X(REPORT_HINT_DECODER, "native_report_hint_decoder", "Start the stream again. If it repeats, try another video codec.") \
+    X(REPORT_HINT_FROZE, "native_report_hint_froze", "It was closed after it froze.") \
+    X(REPORT_HINT_STOPPED, "native_report_hint_stopped", "SteamOS or Steam closed it.") \
+    X(REPORT_HINT_UNEXPECTED, "native_report_hint_unexpected", "No cause was recorded.") \
+    X(REPORT_AREA, "native_report_area", "Area") \
+    X(REPORT_AREA_STREAMING, "native_report_area_streaming", "Streaming") \
+    X(REPORT_AREA_DISPLAY, "native_report_area_display", "Display") \
+    X(REPORT_AREA_CONTROLS, "native_report_area_controls", "Controls") \
+    X(REPORT_AREA_AUDIO, "native_report_area_audio", "Audio") \
+    X(REPORT_AREA_LAUNCHER, "native_report_area_launcher", "Launcher") \
+    X(REPORT_AREA_OTHER, "native_report_area_other", "Other") \
+    X(REPORT_DURING, "native_report_during", "Happened During") \
+    X(REPORT_DURING_STREAM, "native_report_during_stream", "Stream") \
+    X(REPORT_DURING_MENU, "native_report_during_menu", "Menu") \
+    X(REPORT_DURING_START, "native_report_during_start", "Start") \
     X(NATIVE_SLOW_CONN, "native_slow_conn", "Slow connection") \
     /* toasts */ \
     X(TOAST_RATE, "vr_toast_rate", "Display %d Hz") \

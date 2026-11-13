@@ -859,8 +859,21 @@ static void tab_about(Dc* dc) {
     line_fit_center(dc, 19.0f, mid, 0.38f * dc->nh, room, 0xB0FFFFFFu, line, UI_ELLIPSIZE_MIDDLE);
 
     about_button(dc, COG_KOFI_L, COG_KOFI_T, COG_KOFI_R, COG_KOFI_B, ui_str(UIS_KOFI_TITLE), UI_BTN_KOFI);
-    about_button(dc, COG_REPORT_L, COG_REPORT_T, COG_REPORT_R, COG_REPORT_B, ui_str(UIS_REPORT_TITLE), UI_BTN_REPORT);
-    line_fit_center(dc, 17.0f, mid, (COG_REPORT_B + 0.05f) * dc->nh, room, 0x80FFFFFFu, ui_str(v->report_can_send ? UIS_REPORT_SENDS_SEND : UIS_REPORT_SENDS), UI_ELLIPSIZE_END);
+    // Native (lane sentry-reports, 1.4.0): Report a Problem and Suggest a Feature side by side (Title Case),
+    // a quiet dot on the first while a crash report waits with its offer muted, and Send Saved Reports
+    // under them while reports wait
+    about_button(dc, COG_REPORT_L, COG_REPORT_T, COG_REPORT_R, COG_REPORT_B, ui_str(UIS_REPORT_TAB_PROBLEM), UI_BTN_REPORT);
+    about_button(dc, COG_FEATURE_L, COG_FEATURE_T, COG_FEATURE_R, COG_FEATURE_B, ui_str(UIS_REPORT_TAB_FEATURE), UI_BTN_FEATURE);
+    if (v->report_badge)
+        dc_fill_circle(dc, COG_REPORT_R * dc->nw - 16.0f, COG_REPORT_T * dc->nh + 16.0f, 7.0f, 0xE0FFB040u);
+    float words_y = (COG_REPORT_B + 0.05f) * dc->nh;
+    if (v->report_can_send && v->report_queued > 0) {
+        char q[96];
+        snprintf(q, sizeof q, ui_str(UIS_REPORT_SEND_QUEUE), v->report_queued);
+        about_button(dc, COG_QUEUE_L, COG_QUEUE_T, COG_QUEUE_R, COG_QUEUE_B, q, UI_BTN_REPORT_QUEUE);
+        words_y = (COG_QUEUE_B + 0.045f) * dc->nh;
+    }
+    line_fit_center(dc, 17.0f, mid, words_y, room, 0x80FFFFFFu, ui_str(v->report_can_send ? UIS_REPORT_SENDS_SEND : UIS_REPORT_SENDS), UI_ELLIPSIZE_END);
     line_fit_center(dc, 17.0f, mid, 0.915f * dc->nh, room, 0x90FFFFFFu, ui_str(UIS_ABOUT_BUILT_BY), UI_ELLIPSIZE_END);
     line_fit_center(dc, 15.0f, mid, 0.96f * dc->nh, room, 0x70FFFFFFu, ui_str(UIS_ABOUT_BASED_ON), UI_ELLIPSIZE_END);
 }

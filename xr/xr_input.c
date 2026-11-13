@@ -3317,6 +3317,8 @@ static void clearHotState(XrCtx* ctx) {
     ctx->reportHoverZone = REPORT_ZONE_NONE;
     ctx->cogReportHot = 0;
     ctx->cogKofiHot = 0;
+    ctx->cogFeatureHot = 0;
+    ctx->cogQueueHot = 0;
 }
 
 // The picker is modal: while it is open the ray belongs to it and nothing
@@ -3457,6 +3459,14 @@ static void pressReport(XrCtx* ctx, InputFrame* f, int zone) {
     }
     // Native (lane sentry-reports): the tabs, See What's Sent and Send keep the sheet up; the panels put it
     // away once Send went
+    if (zone >= REPORT_ZONE_CHIP && zone < REPORT_ZONE_CHIP + REPORT_CHIPS_MAX) {
+        LOGI("report sheet: chip %d", zone - REPORT_ZONE_CHIP);
+        return;
+    }
+    if (zone == REPORT_ZONE_CANCEL && ctx->reportFace == REPORT_FACE_CONSENT) {
+        LOGEV("report sheet: the first Send's screen, cancelled");
+        return;   // back to the note (the panels turn the face)
+    }
     if (zone == REPORT_ZONE_TAB_PROBLEM || zone == REPORT_ZONE_TAB_FEATURE || zone == REPORT_ZONE_SEE
             || zone == REPORT_ZONE_UPLOAD) {
         if (zone == REPORT_ZONE_TAB_PROBLEM || zone == REPORT_ZONE_TAB_FEATURE) {
@@ -3673,10 +3683,24 @@ static void updateCogPanel(XrCtx* ctx, InputFrame* f) {
         if (face == COG_TAB_ABOUT) {
             ctx->cogReportHot = cogReportButtonAt(pu, pv);
             ctx->cogKofiHot = cogKofiButtonAt(pu, pv);
-            if (ctx->cogReportHot && ctx->triggerEdge[h]) {
+            // Native (lane sentry-reports, 1.4.0): Suggest a Feature beside it, Send Saved Reports under them
+            ctx->cogFeatureHot = cogFeatureButtonAt(pu, pv);
+            ctx->cogQueueHot = ctx->reportCanSend && ctx->reportQueued > 0 && cogQueueButtonAt(pu, pv);
+            if ((ctx->cogReportHot || ctx->cogFeatureHot) && ctx->triggerEdge[h]) {
                 ctx->clickPending = 1;
-                ctx->reportKind = REPORT_KIND_PROBLEM;
+                // the badge: a crash report waits with its offer muted, and this is where it is answered
+                ctx->reportKind = ctx->cogFeatureHot ? REPORT_KIND_FEATURE
+                                : ctx->reportBadge ? REPORT_KIND_CRASH : REPORT_KIND_PROBLEM;
                 openReport(ctx, f);
+                if (ctx->reportKind == REPORT_KIND_CRASH) {
+                    ctx->kbOpen = 0;   // its note is optional
+                }
+                swallowTrigger(ctx, h);
+            }
+            else if (ctx->cogQueueHot && ctx->triggerEdge[h]) {
+                ctx->clickPending = 1;
+                f->out[IN_REPORT] = (float)REPORT_SEND_SAVED;
+                LOGEV("About: send saved reports (%d)", ctx->reportQueued);
                 swallowTrigger(ctx, h);
             }
             else if (ctx->cogKofiHot && ctx->triggerEdge[h]) {
