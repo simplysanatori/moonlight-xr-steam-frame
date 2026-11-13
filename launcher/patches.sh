@@ -25,6 +25,7 @@ workdir)
     (cd "$ROOT" && cp xr/core/xr_bind.c xr/core/xr_bind.h xr/core/xr_gamepad.c xr/core/xr_gamepad.h xr/core/xr_shared.h backend/clipseal.h \
         report/crash.c report/crash.h report/elfid.c report/elfid.h "$WORK/app/streaming/")
     cp "$ROOT"/launcher/qml/*.qml app/gui/
+    cp "$ROOT"/launcher/res/*.svg app/res/
     "${GIT[@]}" add -A >/dev/null && "${GIT[@]}" commit -qm "launcher sources (not exported as a patch)"
     git branch -f base HEAD
     ls "$ROOT"/launcher/patches/*.patch >/dev/null 2>&1 && "${GIT[@]}" am --3way "$ROOT"/launcher/patches/*.patch

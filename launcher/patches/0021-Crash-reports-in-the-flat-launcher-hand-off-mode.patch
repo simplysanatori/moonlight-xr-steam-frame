@@ -3,13 +3,13 @@ From: Moonlight XR Native <noreply@example.invalid>
 Date: Fri, 13 Nov 2026 08:57:59 +0000
 Subject: [PATCH] Crash reports in the flat launcher (hand-off mode)
 
-Moonlight XR Native (lane sentry-reports). app.pro builds mlxrreport.cpp and the VR client's crash watch (report/crash.c, report/elfid.c, copied in by launcher/build.sh), main.cpp registers the MlxrReport singleton, takes the last launcher run's record and watches this run until app.exec() returns, and main.qml shows XrReportDialog when a crash report waits: the launcher's own, or the VR client's when it ended before reaching the headset. Nothing is sent without a press; Don't Send is the default.
+Moonlight XR Native (lane sentry-reports). app.pro builds mlxrreport.cpp and the VR client's crash watch (report/crash.c, report/elfid.c, copied in by launcher/build.sh), main.cpp registers the MlxrReport singleton, takes the last launcher run's record and watches this run until app.exec() returns, and main.qml shows XrReportDialog when a crash report waits: the launcher's own, or the VR client's when it ended before reaching the headset. 1.4.0: a Suggest a Feature button in the toolbar beside Add PC opens it for a suggestion. Nothing is sent without a press; Don't Send is the default.
 ---
  app/app.pro      |  6 ++++++
- app/gui/main.qml |  9 +++++++++
+ app/gui/main.qml | 30 ++++++++++++++++++++++++++++++
  app/main.cpp     | 12 ++++++++++++
- app/qml.qrc      |  1 +
- 4 files changed, 28 insertions(+)
+ app/qml.qrc      |  2 ++
+ 4 files changed, 50 insertions(+)
 
 diff --git a/app/app.pro b/app/app.pro
 index 1f8fc6c..b651d3f 100644
@@ -47,17 +47,45 @@ index 93843b5..3455798 100644
  import MlxrOnStart 1.0
  
  ApplicationWindow {
-@@ -389,6 +390,9 @@ ApplicationWindow {
+@@ -341,6 +342,25 @@ ApplicationWindow {
+                     stackView.currentItem.forceActiveFocus(Qt.TabFocus)
+                 }
+             }
++
++            // Moonlight XR Native (lane sentry-reports, 1.4.0): Suggest a Feature beside Add PC, where it is easy to see
++            NavigableToolButton {
++                id: suggestFeatureButton
++                visible: SystemProperties.nativeVrHandoff && qmltypeof(stackView.currentItem, "PcView")
++
++                iconSource: "qrc:/res/mlxr_suggest.svg"
++
++                ToolTip.delay: 1000
++                ToolTip.timeout: 3000
++                ToolTip.visible: hovered
++                ToolTip.text: qsTr("Suggest a Feature")
++
++                onClicked: MlxrReport.openFeature()
++
++                Keys.onDownPressed: {
++                    stackView.currentItem.forceActiveFocus(Qt.TabFocus)
++                }
++            }
+ 
+             NavigableToolButton {
+                 property string browserUrl: ""
+@@ -389,6 +409,11 @@ ApplicationWindow {
                      if (SystemProperties.nativeVrHandoff) {
                          MlxrUpdate.onUpdateAvailable.connect(xrUpdateAvailable)
                          MlxrUpdate.start()
-+                        // Moonlight XR Native (lane sentry-reports): a crash report waiting from the last run
++                        // Moonlight XR Native (lane sentry-reports): a crash report waiting from the last run, and
++                        // Suggest a Feature (the toolbar's button, Settings, Misc)
 +                        MlxrReport.onOffer.connect(xrReportDialog.offer)
++                        MlxrReport.onFeatureOffer.connect(xrReportDialog.offerFeature)
 +                        MlxrReport.checkPending()
                      }
                  }
  
-@@ -505,6 +509,11 @@ ApplicationWindow {
+@@ -505,6 +530,11 @@ ApplicationWindow {
          helpUrl: "https://github.com/moonlight-stream/moonlight-docs/wiki/Gamepad-Mapping"
      }
  
@@ -113,11 +141,12 @@ diff --git a/app/qml.qrc b/app/qml.qrc
 index d6cfcf7..7f89ed2 100644
 --- a/app/qml.qrc
 +++ b/app/qml.qrc
-@@ -6,6 +6,7 @@
+@@ -6,6 +6,8 @@
          <file>gui/SettingsView.qml</file>
          <file>gui/XrSettingsView.qml</file>
          <file>gui/XrBindingsView.qml</file>
 +        <file>gui/XrReportDialog.qml</file>
++        <file>res/mlxr_suggest.svg</file>
          <file>gui/XrProfilesView.qml</file>
          <file>gui/XrIcon.qml</file>
          <file>gui/StreamSegue.qml</file>

@@ -88,7 +88,7 @@
     X(LOG_FILE_OFF, "vr_panel_log_file_off", "Log file: off") \
     X(ABOUT_BUILT_BY, "vr_panel_built_by", "Built by simplysanatori") \
     X(ABOUT_BASED_ON, "vr_panel_based_on", "Based on Moonlight XR by Sean Gilleece and Moonlight") \
-    X(REPORT_SENDS, "vr_panel_report_sends", "Saves a note on the headset for a bug report") \
+    X(REPORT_SENDS, "vr_panel_report_sends", "Save a problem or a feature idea as a zip for a GitHub issue") \
     X(ROOMS, "vr_panel_rooms", "Rooms") \
     /* environments */ \
     X(ENV_PASSTHROUGH, "vr_environment_passthrough", "Passthrough") \

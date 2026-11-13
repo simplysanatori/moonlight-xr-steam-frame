@@ -1049,15 +1049,6 @@ Flickable {
     }
 
     // ---- shared dialogs ----
-    // Native (lane sentry-reports, 1.4.0): Suggest a Feature with the real keyboard
-    XrReportDialog {
-        id: featureDialog
-    }
-    Connections {
-        target: MlxrReport
-        function onFeatureOffer(canSend) { featureDialog.offerFeature(canSend) }
-    }
-
     NavigableDialog {
         id: listDialog
         property var entries: []      // [{text, reason}]
@@ -2642,12 +2633,13 @@ Flickable {
         PrefRow {
             objectName: "suggestFeatureRow"
             title: qsTr("Suggest a Feature")
-            onClicked: MlxrReport.openFeature()
+            onClicked: MlxrReport.openFeature()   // main.qml's dialog, as the toolbar's button
         }
 
         PrefSwitch {
             objectName: "dontAskRow"
             title: qsTr("Don't Ask Again")
+            summary: qsTr("Crash reports wait with a dot on Report a Problem instead of asking.")
             isOn: MlxrReport.dontAsk
             onSwitched: function(on) { MlxrReport.dontAsk = on }
         }

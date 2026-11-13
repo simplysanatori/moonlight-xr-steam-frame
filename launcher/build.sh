@@ -66,6 +66,7 @@ if [ "$(cat "$BUILD/.stamp" 2>/dev/null)" != "$STAMP" ]; then
     cp launcher/src/* "$BUILD/src/app/streaming/"
     cp $BINDCORE "$BUILD/src/app/streaming/"   # lane wave2-bind-editor: xr_bind.c is pure C, so there is no second parser
     cp launcher/qml/*.qml "$BUILD/src/app/gui/"   # new pages (lane artemis-settings: XrSettingsView.qml)
+    cp launcher/res/*.svg "$BUILD/src/app/res/"   # lane sentry-reports: the toolbar's Suggest a Feature icon (patch 0021)
     cp assets/branding/icon-256.png "$BUILD/src/app/res/moonlight-xr.png"   # window icon (patch 0006)
     # the release version for the Settings page footer (patch 0005)
     printf '#pragma once\n#define MLXR_VERSION "%s"\n' "$(head -n 1 VERSION)" > "$BUILD/src/app/streaming/mlxrversion.h"
