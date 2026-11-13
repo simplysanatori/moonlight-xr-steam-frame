@@ -17,6 +17,9 @@
 #                         time); such a build is not for a release (tools/release.sh)
 #   MLXR_BUNDLE_ROOT=...  where tools/build-bundled-libs.sh puts them
 #                         (default ~/Games/MoonlightXRNative/third-party-build/bundled)
+#   MLXR_SENTRY_DSN=...   the Sentry DSN for the reports' Send button (CI: the repository
+#                         secret); else ~/.config/moonlight-xr-dev/sentry-dsn; with neither
+#                         the build has Save only (tools/sentry-dsn.sh)
 #   SKIP_AUDIT=1          skip the ldd audit (it needs pacman, so it is
 #                         skipped by itself on non-SteamOS hosts)
 set -euo pipefail
@@ -50,10 +53,22 @@ else
     export MLXR_BUNDLED_LIBS_DIR="$BUNDLE_ROOT/dist"   # for launcher/build.sh
 fi
 
+# The reports' Send button: the DSN goes to cmake in a mode-600 file that is deleted right after
+dsn_file="$(mktemp)"
+trap 'rm -f "$dsn_file"' EXIT
+dsn_rc=0
+./tools/sentry-dsn.sh --file "$dsn_file" || dsn_rc=$?
+case $dsn_rc in
+    0) cmake_args+=("-DMLXR_SENTRY_DSN_FILE=$dsn_file") ;;
+    1) cmake_args+=("-DMLXR_SENTRY_DSN_FILE=") ;;
+    *) exit 1 ;;
+esac
+
 BUILD="${BUILD:-build}"
 # Configure every time: it is quick, and it notices a LiteRT that appeared
 # since the last run.
 cmake -S . -B "$BUILD" -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ "${cmake_args[@]}"
+rm -f "$dsn_file"
 nice -n 5 ninja -C "$BUILD" -j"${JOBS:-3}" "$@"
 
 # The flat Moonlight UI (patched moonlight-qt 6.1.0): full builds only, NO_LAUNCHER=1 skips it

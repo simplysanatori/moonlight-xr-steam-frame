@@ -64,6 +64,15 @@ strip_to "$BUILD/backend/mlxr-cli" "$ROOT/app/mlxr-cli"
 strip_to "$BUILD/input/mlxr-gamepad-probe" "$ROOT/app/mlxr-gamepad-probe"
 # the native helpers (Steam shortcut and art, dock icon, Moonlight Qt import, frame timing, Frame controller models): no Python ships
 strip_to "$BUILD/tools/native/mlxr-frame-tools" "$ROOT/app/mlxr-frame-tools"
+# a crash report names each module by its build ID, which tools/upload-symbols.sh uploads the
+# unstripped binaries under: the stripped ones must keep it
+if command -v readelf >/dev/null; then
+    id_of() { readelf -n "$1" 2>/dev/null | sed -n 's/.*Build ID: *//p'; }
+    for b in moonlight-xr backend/mlxr-cli; do
+        id="$(id_of "$ROOT/app/${b#backend/}")"
+        [ -n "$id" ] && [ "$id" = "$(id_of "$BUILD/$b")" ] || { echo "app/${b#backend/} has no build ID, or not the build's"; exit 1; }
+    done
+fi
 install -m755 packaging/moonlight-xr.sh "$ROOT/app/moonlight-xr.sh"
 # The flat Moonlight UI (patched moonlight-qt) with its own Qt (tools/stage-launcher.sh); a release has it
 for f in moonlight-xr-launcher qt.conf lib plugins qml; do

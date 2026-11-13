@@ -141,6 +141,9 @@ jobs:
         env:
           SKIP_AUDIT: '1'       # the ldd audit compares against SteamOS packages
           NO_LAUNCHER: '1'      # the flat launcher comes from the launcher job
+          # the reports' Send button; with the secret unset (or on a fork's pull request) the build has
+          # Save only. tools/sentry-dsn.sh hands it to cmake in a deleted temporary file, never printed.
+          MLXR_SENTRY_DSN: ${{ secrets.MLXR_SENTRY_DSN }}
       - name: Check the libraries the binaries need
         run: |
           B="$HOME/Games/MoonlightXRNative/third-party-build/bundled/dist/lib"

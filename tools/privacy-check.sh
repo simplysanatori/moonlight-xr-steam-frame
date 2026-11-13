@@ -7,7 +7,8 @@
 # Built-in checks (generic, safe to keep in the repository): access tokens and
 # API keys, private keys and certificates, e-mail addresses, MAC addresses,
 # IPv4 addresses, Steam user ids in paths, home directories other than the
-# default /home/steamos. Placeholders used by the tests and docs are allowed:
+# default /home/steamos, Sentry DSNs in text files (a release binary built with
+# one carries it, as Send needs it). Placeholders used by the tests and docs are allowed:
 # 127.x, 0.0.0.0, 192.0.2.x, 198.51.100.x, 203.0.113.x (RFC 5737), 192.168.1.x,
 # 10.35.x.x, 100.64.0.x, 10.0.0.x, 10.1.1.x, 10.9.9.x, multicast, locally administered and all-zero MACs.
 #
@@ -37,6 +38,7 @@ nets_ok = [ipaddress.IPv4Network(n) for n in ("127.0.0.0/8", "0.0.0.0/32", "192.
            "203.0.113.0/24", "192.168.1.0/24", "10.35.0.0/16", "100.64.0.0/24", "10.0.0.0/24", "10.1.1.0/24", "10.9.9.0/24", "224.0.0.0/4", "255.255.255.255/32")]
 ip_ok_text = {"8.8.8.8", "7.1.0.0", "3.23.0.74"}   # a public resolver (default route lookup); host version numbers in tests
 generic = [
+    ("sentry dsn", re.compile(r"\bhttps?://[0-9A-Fa-f]{32}(:[0-9A-Fa-f]{32})?@[A-Za-z0-9.-]+(:\d+)?(/[\w.-]+)*/\d+\b")),
     ("token", re.compile(r"\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}|\bsk-[A-Za-z0-9_-]{20,}|\bAKIA[0-9A-Z]{16}\b|\bxox[abps]-[A-Za-z0-9-]{10,}|\bAIza[0-9A-Za-z_-]{30,}")),
     ("key", re.compile(r"-----BEGIN (RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----\s*\n\s*[A-Za-z0-9+/]{20,}")),
     ("certificate", re.compile(r"-----BEGIN CERTIFICATE-----\s*\n\s*[A-Za-z0-9+/]{20,}")),
