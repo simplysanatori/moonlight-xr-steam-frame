@@ -33,7 +33,7 @@ add_test(NAME backend_test_seed
           ${PROJECT_SOURCE_DIR}/backend/seed-from-moonlight-qt.sh
           unused
           $<TARGET_FILE:mlxr-cli>)
-set_tests_properties(backend_test_seed PROPERTIES TIMEOUT 60)
+set_tests_properties(backend_test_seed PROPERTIES TIMEOUT 60 ENVIRONMENT "MLXR_FRAME_TOOLS=$<TARGET_FILE:mlxr-frame-tools>")
 
 # mlxr-cli end to end against the fake host
 add_executable(backend_fake_host_main fake_host_main.c fake_host.c)

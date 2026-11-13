@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests of tools/probe/doctor.py (the update doctor): the probe diff and the Steam port line.
 
-    test_doctor.py <tools/probe/doctor.py> <docs/probe/openxr-probe.txt> <packaging/steam_cef.py>
+    test_doctor.py <tools/probe/doctor.py> <docs/probe/openxr-probe.txt> <mlxr-frame-tools>
 
 Moonlight XR Native. GPLv3.
 """

@@ -1,0 +1,619 @@
+// Unit and command line tests of the native helpers (tools/native). usage:
+//   test_native_tools MLXR_FRAME_TOOLS FAKE_OPENVR_LIB BRANDING_DIR
+// Everything runs under a temporary HOME; nothing outside it is touched.
+#include <arpa/inet.h>
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <netinet/in.h>
+#include <string>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <thread>
+#include <unistd.h>
+#include <vector>
+
+#include "cef.h"
+#include "dockicon.h"
+#include "json.h"
+#include "seedqt.h"
+#include "util.h"
+#include "vrtiming.h"
+
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "../../../ui/third_party/stb_image_write.h"
+
+using namespace mlxr;
+
+static int g_fail = 0, g_checks = 0;
+#define CHECK(cond, what) do { g_checks++; if (!(cond)) { g_fail++; std::printf("FAIL: %s (line %d)\n", what, __LINE__); } } while (0)
+#define CHECK_EQ(a, b, what) do { g_checks++; std::string _a = (a), _b = (b); if (_a != _b) { g_fail++; std::printf("FAIL: %s\n  got:  [%s]\n  want: [%s]\n", what, _a.c_str(), _b.c_str()); } } while (0)
+
+static std::string g_tool, g_fakeOpenvr, g_branding, g_tmp;
+
+// ---- running the program -------------------------------------------------------------------------------
+struct Run { int code; std::string out; };
+static Run runTool(const std::string& env, const std::string& args, const std::string& stdinText = "") {
+    std::string cmd = "cd / && env " + env + " '" + g_tool + "' " + args + " 2>&1";
+    if (!stdinText.empty()) {
+        std::string f = g_tmp + "/stdin.txt";
+        writeFileAtomic(f, stdinText);
+        cmd = "cd / && env " + env + " '" + g_tool + "' " + args + " < '" + f + "' 2>&1";
+    }
+    FILE* p = popen(cmd.c_str(), "r");
+    Run r{-1, ""};
+    char buf[4096];
+    size_t n;
+    while (p && (n = fread(buf, 1, sizeof buf, p)) > 0) r.out.append(buf, n);
+    int st = p ? pclose(p) : -1;
+    r.code = WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+    return r;
+}
+
+static std::string makeTempDir() {
+    char t[] = "/tmp/mlxr-native-test.XXXXXX";
+    return mkdtemp(t);
+}
+
+// ---- a fake Steam CEF endpoint ---------------------------------------------------------------------------
+class FakeCef {
+public:
+    typedef std::function<std::string(const std::string&)> Answer;   // expression -> JSON value, or "!boom" for an exception
+    explicit FakeCef(std::string title = "SharedJSContext") : title_(std::move(title)) {
+        fd_ = socket(AF_INET, SOCK_STREAM, 0);
+        int one = 1;
+        setsockopt(fd_, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        bind(fd_, (sockaddr*)&a, sizeof a);
+        socklen_t l = sizeof a;
+        getsockname(fd_, (sockaddr*)&a, &l);
+        port = ntohs(a.sin_port);
+        listen(fd_, 8);
+        th_ = std::thread([this] { loop(); });
+    }
+    ~FakeCef() { stop_ = true; shutdown(fd_, SHUT_RDWR); close(fd_); th_.join(); }
+    int port = 0;
+    std::vector<std::string> expressions;
+    Answer answer = [](const std::string&) { return std::string("null"); };
+
+private:
+    static std::string readUntil(int c, const std::string& end) {
+        std::string s;
+        char ch;
+        while (s.size() < end.size() || s.compare(s.size() - end.size(), end.size(), end) != 0) {
+            if (recv(c, &ch, 1, 0) != 1) break;
+            s += ch;
+        }
+        return s;
+    }
+    static std::string frame(int opc, bool fin, const std::string& d) {
+        std::string o;
+        o += (char)((fin ? 0x80 : 0) | opc);
+        if (d.size() < 126) o += (char)d.size();
+        else if (d.size() < 65536) { o += (char)126; o += (char)(d.size() >> 8); o += (char)d.size(); }
+        else { o += (char)127; for (int i = 7; i >= 0; i--) o += (char)((uint64_t)d.size() >> (8 * i)); }
+        return o + d;
+    }
+    void loop() {
+        while (!stop_) {
+            int c = accept(fd_, nullptr, nullptr);
+            if (c < 0) break;
+            std::string head = readUntil(c, "\r\n\r\n");
+            if (head.compare(0, 9, "GET /json") == 0) {
+                std::string body = "[{\"title\": \"Other\", \"webSocketDebuggerUrl\": \"ws://127.0.0.1:1/x\"}, {\"title\": \"" + title_ +
+                                   "\", \"type\": \"page\", \"webSocketDebuggerUrl\": \"ws://127.0.0.1:" + std::to_string(port) + "/devtools/page/SHARED\"}]";
+                std::string resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+                send(c, resp.data(), resp.size(), MSG_NOSIGNAL);
+            } else if (head.find("Upgrade: websocket") != std::string::npos) {
+                std::string resp = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: x\r\n\r\n";
+                send(c, resp.data(), resp.size(), MSG_NOSIGNAL);
+                std::string buf;
+                int op;
+                bool fin;
+                std::string payload;
+                char tmp[4096];
+                size_t used;
+                while ((used = cef::wsParseFrame(buf, op, fin, payload)) == 0) {
+                    ssize_t n = recv(c, tmp, sizeof tmp, 0);
+                    if (n <= 0) break;
+                    buf.append(tmp, (size_t)n);
+                }
+                if (used) {
+                    auto req = Json::parse(payload);
+                    std::string expr = req->find("params")->stringOr("expression", "");
+                    expressions.push_back(expr);
+                    std::string v = answer(expr), body;
+                    if (!v.empty() && v[0] == '!') body = "{\"id\": 1, \"result\": {\"exceptionDetails\": {\"text\": \"" + v.substr(1) + "\"}}}";
+                    else body = "{\"id\": 1, \"result\": {\"result\": {\"type\": \"object\", \"value\": " + v + "}}}";
+                    // an unrelated message first (no id), a ping, then the answer split in two frames
+                    size_t half = body.size() / 2;
+                    std::string out = frame(1, true, "{\"method\": \"Noise\"}") + frame(9, true, "") + frame(1, false, body.substr(0, half)) + frame(0, true, body.substr(half));
+                    send(c, out.data(), out.size(), MSG_NOSIGNAL);
+                    recv(c, tmp, sizeof tmp, 0);
+                }
+            }
+            close(c);
+        }
+    }
+    std::string title_;
+    int fd_;
+    std::atomic<bool> stop_{false};
+    std::thread th_;
+};
+
+static int freePort() {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    bind(fd, (sockaddr*)&a, sizeof a);
+    socklen_t l = sizeof a;
+    getsockname(fd, (sockaddr*)&a, &l);
+    int p = ntohs(a.sin_port);
+    close(fd);
+    return p;
+}
+
+// ---- tests -------------------------------------------------------------------------------------------------
+
+static void testJson() {
+    CHECK_EQ(jsonString("a\"b\\c\n\t\x01"), "\"a\\\"b\\\\c\\n\\t\\u0001\"", "jsonString escapes");
+    CHECK_EQ(jsonString("caf\xC3\xA9 \xE2\x82\xAC \xF0\x9F\x98\x80"), "\"caf\\u00e9 \\u20ac \\ud83d\\ude00\"", "jsonString ensure_ascii, surrogate pairs");
+    auto j = Json::parse("{\"b\": [1, 2.50, -3e2, true, null, \"x\\u00e9\\ud83d\\ude00\"], \"a\": {}, \"c\": []}");
+    CHECK(j.has_value(), "parse");
+    if (!j) return;
+    CHECK_EQ(j->dump(), "{\"b\": [1, 2.50, -3e2, true, null, \"x\\u00e9\\ud83d\\ude00\"], \"a\": {}, \"c\": []}", "dump keeps key order and number text");
+    CHECK_EQ(j->dump(2), "{\n  \"b\": [\n    1,\n    2.50,\n    -3e2,\n    true,\n    null,\n    \"x\\u00e9\\ud83d\\ude00\"\n  ],\n  \"a\": {},\n  \"c\": []\n}", "dump with indent (Python's layout)");
+    CHECK(!Json::parse("{\"a\": }").has_value() && !Json::parse("[1,]").has_value() && !Json::parse("{} x").has_value() && !Json::parse("").has_value(), "bad JSON refused");
+    CHECK_EQ(j->find("b")->items()[5].text(), "x\xC3\xA9\xF0\x9F\x98\x80", "unicode escapes decode to UTF-8");
+}
+
+static void testUtil() {
+    CHECK_EQ(sha256Hex("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "sha256 abc");
+    CHECK_EQ(sha256Hex(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "sha256 empty");
+    CHECK_EQ(sha256Hex(std::string(1000, 'a')), "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3", "sha256 of 1000 a");
+    CHECK_EQ(base64Encode("hello"), "aGVsbG8=", "base64 encode");
+    std::string d;
+    CHECK(base64Decode("aGVs\nbG8=", d) && d == "hello", "base64 decode");
+    CHECK(!base64Decode("aGVs*G8=", d) && !base64Decode("aGVsb", d), "base64 refuses junk and bad length");
+}
+
+static void testWebsocket() {
+    unsigned char mask[4] = {0x37, 0xfa, 0x21, 0x3d};
+    // RFC 6455 section 5.7: a masked "Hello" single-frame text message
+    std::string f = cef::wsTextFrame("Hello", mask);
+    CHECK_EQ(toHex((const unsigned char*)f.data(), f.size()), "818537fa213d7f9f4d5158", "RFC 6455 masked Hello");
+    int op;
+    bool fin;
+    std::string payload;
+    CHECK(cef::wsParseFrame(f, op, fin, payload) == f.size() && op == 1 && fin && payload == "Hello", "parse the masked frame back");
+    for (size_t n : {0u, 125u, 126u, 200u, 65535u, 65536u, 70000u}) {
+        std::string text(n, 'x');
+        for (size_t i = 0; i < n; i++) text[i] = (char)('a' + i % 26);
+        std::string fr = cef::wsTextFrame(text, mask);
+        size_t hdr = n < 126 ? 6 : n < 65536 ? 8 : 14;
+        CHECK(fr.size() == hdr + n, "frame header size by length form");
+        CHECK(cef::wsParseFrame(fr, op, fin, payload) == fr.size() && payload == text, "payload round trip for each length form");
+        CHECK(cef::wsParseFrame(fr.substr(0, fr.size() - 1), op, fin, payload) == 0, "a partial frame is not parsed");
+    }
+    std::string ping("\x89\x00", 2), cont("\x00\x02hi", 4);
+    CHECK(cef::wsParseFrame(ping, op, fin, payload) == 2 && op == 9 && fin, "ping");
+    CHECK(cef::wsParseFrame(cont, op, fin, payload) == 4 && op == 0 && !fin && payload == "hi", "continuation frame, not final");
+}
+
+static void testJs() {
+    std::string js = cef::mainShortcutJs("Moonlight XR for Frame", "Moonlight XR Native", "\"/h/app/moonlight-xr-launcher.sh\"", "\"/h/app\"", "4242");
+    CHECK(js.find("const name=\"Moonlight XR for Frame\", oldname=\"Moonlight XR Native\", exe=\"\\\"/h/app/moonlight-xr-launcher.sh\\\"\", dir=\"\\\"/h/app\\\"\", known='4242';") != std::string::npos,
+          "main shortcut JS declares every value as a JSON string");
+    CHECK(js.find("SteamClient.Apps.AddShortcut(name, exe, dir, '')") != std::string::npos && js.find("SetShortcutLaunchOptions(id, '')") != std::string::npos, "main shortcut JS calls");
+    std::string evil = cef::mainShortcutJs("a\"); alert(1); (\"", "o", "e'x", "d\\", "");
+    CHECK(evil.find("name=\"a\\\"); alert(1); (\\\"\"") != std::string::npos && evil.find("dir=\"d\\\\\"") != std::string::npos, "quotes and backslashes cannot leave the string");
+    bool threw = false;
+    try { cef::mainShortcutJs("n", "o", "e", "d", "1'; alert(1); '"); } catch (const cef::CefError&) { threw = true; }
+    CHECK(threw, "a known appid that is not digits is refused");
+    std::string d = cef::namedShortcutJs("Desktop in VR", "\"/h/app/l.sh\"", "\"/h/app\"", "stream \"Office PC\" \"Desktop\"");
+    CHECK(d.find("opts=\"stream \\\"Office PC\\\" \\\"Desktop\\\"\"") != std::string::npos && d.find("find(a=>a.display_name===name)") != std::string::npos, "named shortcut JS");
+    CHECK_EQ(cef::setIconJs("123", "/x/y_icon.png"), "(()=>{SteamClient.Apps.SetShortcutIcon(123,\"/x/y_icon.png\"); return 1})()", "icon JS");
+    CHECK_EQ(cef::customArtworkJs("123", "QUJD", "png", "0"), "(async()=>{ await SteamClient.Apps.SetCustomArtworkForApp(123, 'QUJD', 'png', 0); return 1 })()", "artwork JS (the old Python's repr form)");
+    threw = false;
+    try { cef::customArtworkJs("12x", "QQ==", "png", "0"); } catch (const cef::CefError&) { threw = true; }
+    CHECK(threw && !cef::validAppId("") && !cef::validAppId("12345678901") && cef::validAppId("2761093165"), "app ids are digits, at most 10");
+    CHECK(cef::jsApiCheck().find("\"ShowDashboard\": t(function () { return SteamClient.OpenVR.VROverlay.ShowDashboard; })") != std::string::npos, "api check JS");
+}
+
+static std::string vdfEntry(unsigned appid, const std::string& name, const std::string& exe) {
+    std::string s("\0" "0\0" "\x02" "appid\0", 10);
+    for (int i = 0; i < 4; i++) s += (char)(appid >> (8 * i));
+    return s + "\x01" "AppName" + std::string(1, '\0') + name + std::string(1, '\0') + "\x01" "Exe" + std::string(1, '\0') + exe + std::string(1, '\0') + "\x08";
+}
+
+static void testVdfAndConf() {
+    unsigned big = 2761093165u;
+    std::string vdf = std::string("\0shortcuts\0", 11) + vdfEntry(111, "Other", "\"/bin/true\"") +
+                      vdfEntry(big, "Moonlight XR for Frame", "\"/h/app/moonlight-xr-launcher.sh\"") + "\x08\x08";
+    auto sc = cef::parseShortcutsVdf(vdf);
+    CHECK(sc.size() == 2 && sc[0].appid == 111 && sc[1].appid == big && sc[1].name == "Moonlight XR for Frame" && sc[1].exe == "\"/h/app/moonlight-xr-launcher.sh\"",
+          "shortcuts.vdf entries, appid little endian unsigned");
+    CHECK(cef::parseShortcutsVdf(std::string("\x02" "appid\0\x01\x02", 9)).empty(), "a truncated entry is skipped");
+
+    std::string home = g_tmp + "/vdfhome";
+    makeDirs(home + "/.local/share/Steam/userdata/1/config");
+    makeDirs(home + "/.local/share/Steam/userdata/2/config");
+    bool f = false;
+    writeIfChanged(home + "/.local/share/Steam/userdata/1/config/shortcuts.vdf",
+                   std::string("\0shortcuts\0", 11) + vdfEntry(222, "Desktop in VR", "\"/h/app/moonlight-xr-launcher.sh\"") + "\x08\x08", f);
+    writeIfChanged(home + "/.local/share/Steam/userdata/2/config/shortcuts.vdf", vdf, f);
+    setenv("HOME", home.c_str(), 1);
+    CHECK_EQ(cef::findShortcutAppid("/h/app", "Desktop in VR"), std::to_string(big), "the shortcut that runs DEST's launcher, skipping the Desktop in VR one");
+    CHECK_EQ(cef::findShortcutAppid("/h/app", ""), "222", "without the skip, the first one");
+    CHECK_EQ(cef::findShortcutAppid("/elsewhere", "x"), "", "none for another DEST");
+    CHECK_EQ(cef::desktopPcFromConf("[hosts]\n1\\hostname=gaming-pc\n2\\hostname=laptop\nsize=2\n\n[mlxr]\nlast_pc=gaming-pc\n"), "gaming-pc", "last_pc wins");
+    CHECK_EQ(cef::desktopPcFromConf("[hosts]\n1\\hostname=gaming-pc\n2\\hostname=laptop\nsize=2\n"), "", "two PCs and no last stream: none");
+    CHECK_EQ(cef::desktopPcFromConf("[hosts]\r\n1\\hostname=gaming pc \r\nsize=1\r\n"), "gaming pc", "the only PC, CRLF, trimmed");
+    CHECK_EQ(cef::desktopPcFromConf("[other]\nlast_pc=x\n"), "", "last_pc only counts in [mlxr]");
+    // the Steam game id of a shortcut: appid << 32 | 0x02000000 (what the .desktop file runs)
+    CHECK(dockicon::desktopText(big).find("Exec=steam steam://rungameid/11858000111846416384\n") != std::string::npos, "game id formula in the .desktop file");
+}
+
+static void testCefClient() {
+    FakeCef cefSrv;
+    cefSrv.answer = [](const std::string& e) {
+        if (e.find("typeof f()") != std::string::npos) return std::string("{\"ShowDashboard\": \"function\", \"userAgent\": \"Steam/1.0 \\u00e9\"}");
+        if (e.find("boom") != std::string::npos) return std::string("!boom");
+        if (e.find("AddShortcut") != std::string::npos) return std::string("4242");
+        return std::string("{\"x\": [1, 2.5, \"s\"]}");
+    };
+    Json r = cef::evaluate("1+1", cefSrv.port);
+    CHECK_EQ(r.dump(), "{\"x\": [1, 2.5, \"s\"]}", "evaluate returns the value despite noise, a ping and a fragmented answer");
+    CHECK(cefSrv.expressions.size() == 1 && cefSrv.expressions[0] == "1+1", "the fake got the expression");
+    bool err = false;
+    try { cef::evaluate("boom", cefSrv.port); } catch (const cef::CefError& e) { err = std::string(e.what()).find("JS exception") == 0 && !dynamic_cast<const cef::CefUnreachable*>(&e); }
+    CHECK(err, "a JS exception is a CefError, not unreachable");
+    Json pr = cef::probe(cefSrv.port);
+    CHECK(pr.find("ok")->asBool(), "probe ok");
+    CHECK_EQ(pr.find("hint")->text(), "Steam's debugging port is fine.", "probe hint");
+    CHECK_EQ(pr.find("userAgent")->text(), "Steam/1.0 \xC3\xA9", "probe user agent");
+    CHECK_EQ(pr.dump().substr(0, 60 + std::to_string(cefSrv.port).size() - 5),
+             "{\"port\": " + std::to_string(cefSrv.port) + ", \"reachable\": true, \"context\": true, \"api\": {\"ShowDashboard\"".substr(0, 60 + std::to_string(cefSrv.port).size() - 5), "probe key order as the old JSON");
+
+    FakeCef noCtx("Other");
+    bool noContext = false;
+    try { cef::evaluate("1", noCtx.port); } catch (const cef::CefError& e) { noContext = std::string(e.what()).find("SharedJSContext not found") == 0; }
+    CHECK(noContext, "no SharedJSContext");
+    Json p2 = cef::probe(noCtx.port);
+    CHECK(p2.find("reachable")->asBool() && !p2.find("context")->asBool() && !p2.find("ok")->asBool() && p2.find("hint")->text().find("no SharedJSContext yet") != std::string::npos, "probe without context");
+
+    int dead = freePort();
+    bool unreachable = false;
+    try { cef::evaluate("1", dead); } catch (const cef::CefUnreachable&) { unreachable = true; }
+    CHECK(unreachable, "nothing listening: CefUnreachable");
+    Json p3 = cef::probe(dead);
+    CHECK(!p3.find("reachable")->asBool() && p3.find("hint")->text().find("does not answer") != std::string::npos, "probe of a closed port");
+
+    FakeCef missing;
+    missing.answer = [](const std::string&) { return std::string("{\"ShowDashboard\": \"missing\", \"userAgent\": \"u\"}"); };
+    Json p4 = cef::probe(missing.port);
+    CHECK(!p4.find("ok")->asBool() && p4.find("hint")->text().find("lacks ShowDashboard") != std::string::npos, "probe: the call is missing");
+
+    // the command line
+    std::string env = "STEAM_CEF_PORT=" + std::to_string(cefSrv.port) + " STEAM_CEF_FLAG_FILE=/nonexistent";
+    Run a = runTool(env, "cef '1+1'");
+    CHECK(a.code == 0 && a.out == "{\"x\": [1, 2.5, \"s\"]}\n", "cef 'expression' prints the result as JSON");
+    Run b = runTool(env, "cef -", "2+2\n");
+    CHECK(b.code == 0 && cefSrv.expressions.back() == "2+2\n", "cef - reads the expression from stdin");
+    CHECK(runTool(env, "cef boom").code == cef::kExitFailed, "cef exit 1 on a JS exception");
+    CHECK(runTool(env, "cef --bogus").code == cef::kExitUsage && runTool(env, "cef").code == cef::kExitUsage, "cef usage exit 2");
+    Run pb = runTool(env, "cef --probe");
+    CHECK(pb.code == 0 && pb.out.find("\"ok\": true") != std::string::npos, "cef --probe exit 0");
+    CHECK(runTool("STEAM_CEF_PORT=" + std::to_string(missing.port), "cef --probe").code == cef::kExitNoApi, "cef --probe exit 4 when the call is missing");
+    Run pd = runTool("STEAM_CEF_PORT=" + std::to_string(dead) + " STEAM_CEF_FLAG_FILE=/nonexistent", "cef --probe");
+    CHECK(pd.code == cef::kExitUnreachable && pd.out.find("\"flagFile\": false") != std::string::npos &&
+              pd.out.find("flag file ~/.steam/steam/.cef-enable-remote-debugging is missing") != std::string::npos,
+          "cef --probe exit 3 and the flag-file hint");
+    Run ud = runTool("STEAM_CEF_PORT=" + std::to_string(dead), "cef 1");
+    CHECK(ud.code == cef::kExitUnreachable && ud.out.find("cannot reach Steam's CEF port") == 0, "cef exit 3 and one line when Steam is not there");
+
+    // steam-shortcut and steam-art through the program
+    Run sc = runTool(env, "steam-shortcut main 'Moonlight XR for Frame' 'Moonlight XR Native' '\"/h/app/l.sh\"' '\"/h/app\"' 777");
+    CHECK(sc.code == 0 && sc.out == "4242\n", "steam-shortcut main prints the appid");
+    CHECK(cefSrv.expressions.back().find("known='777'") != std::string::npos, "...with the known appid in the JS");
+    CHECK(runTool(env, "steam-shortcut main n o e d '1;x'").code == cef::kExitUsage, "a bad known appid is a usage error");
+    Run dsk = runTool(env, "steam-shortcut named 'Desktop in VR' '\"/h/app/l.sh\"' '\"/h/app\"' 'stream \"Office PC\" \"Desktop\"'");
+    CHECK(dsk.code == 0 && cefSrv.expressions.back().find("opts=\"stream \\\"Office PC\\\" \\\"Desktop\\\"\"") != std::string::npos, "steam-shortcut named");
+    std::string png = g_tmp + "/art.png";
+    unsigned char px[4 * 4 * 3];
+    std::memset(px, 90, sizeof px);
+    stbi_write_png(png.c_str(), 4, 4, 3, px, 12);
+    std::string pngData;
+    readFile(png, pngData);
+    Run art = runTool(env, "steam-art custom 555 '" + png + "' 3");
+    CHECK(art.code == 0 && cefSrv.expressions.back() == "(async()=>{ await SteamClient.Apps.SetCustomArtworkForApp(555, '" + base64Encode(pngData) + "', 'png', 3); return 1 })()",
+          "steam-art custom sends the file base64 encoded");
+    std::string jpg = g_tmp + "/art.jpg";
+    writeFileAtomic(jpg, "notreallyjpeg");
+    runTool(env, "steam-art custom 555 '" + jpg + "' 1");
+    CHECK(cefSrv.expressions.back().find("'bm90cmVhbGx5anBlZw==', 'jpeg', 1)") != std::string::npos, "a .jpg is sent with the jpeg mime");
+    runTool(env, "steam-art icon 555 '/x/a_icon.png'");
+    CHECK_EQ(cefSrv.expressions.back(), "(()=>{SteamClient.Apps.SetShortcutIcon(555,\"/x/a_icon.png\"); return 1})()", "steam-art icon");
+    CHECK(runTool(env, "steam-art custom 555/1 '" + png + "' 3").code == cef::kExitUsage && runTool(env, "steam-art custom 555 '" + png + "' 9").code == cef::kExitUsage, "bad appid or kind refused");
+    std::string conf = g_tmp + "/ml.conf";
+    writeFileAtomic(conf, "[hosts]\n1\\hostname=gaming-pc\nsize=1\n");
+    CHECK(runTool("", "last-pc '" + conf + "'").out == "gaming-pc\n", "last-pc");
+}
+
+static void testDockIcon() {
+    std::string home = g_tmp + "/dockhome", dest = g_tmp + "/dockapp";
+    makeDirs(home + "/.local/share/Steam/userdata/1/config");
+    makeDirs(dest + "/assets");
+    std::string cp = "cp -r '" + g_branding + "' '" + dest + "/assets/branding'";
+    CHECK(system(cp.c_str()) == 0, "branding copied");
+    writeFileAtomic(dest + "/moonlight-xr-launcher.sh", "#!/bin/sh\n", 0755);
+    unsigned appid = 2761093165u;
+    bool f = false;
+    writeIfChanged(home + "/.local/share/Steam/userdata/1/config/shortcuts.vdf",
+                   std::string("\0shortcuts\0", 11) + vdfEntry(111, "Other", "\"/bin/true\"") + vdfEntry(appid, "Moonlight XR for Frame", "\"" + dest + "/moonlight-xr-launcher.sh\"") + "\x08\x08", f);
+    std::string env = "HOME='" + home + "' MLXR_VRSERVER_RUNNING=0 MLXR_VRCMD=" + g_tmp + "/no-vrcmd";
+    Run r = runTool(env, "dock-icon install '" + dest + "/'");
+    CHECK_EQ(r.out, "dock icon (steam.app.2761093165): 5 icon/desktop file(s) updated (moonlight-xr-launcher.png in hicolor, moonlight-xr-launcher.desktop); "
+                    "SteamVR app manifest written; added to SteamVR's appconfig.json (SteamVR is not running: it is read at the next SteamVR start)\n",
+             "install output (the appid found in shortcuts.vdf)");
+    int bad = 0;
+    for (int s : {64, 128, 256, 512}) {
+        std::string p = home + "/.local/share/icons/hicolor/" + std::to_string(s) + "x" + std::to_string(s) + "/apps/moonlight-xr-launcher.png", d, src;
+        readFile(p, d);
+        readFile(dest + "/assets/branding/icon-" + std::to_string(s) + ".png", src);
+        if (d.empty() || d != src) bad++;
+    }
+    CHECK(bad == 0, "every icon size installed byte for byte");
+    std::string desk;
+    readFile(home + "/.local/share/applications/moonlight-xr-launcher.desktop", desk);
+    CHECK_EQ(desk, dockicon::desktopText(appid), "the .desktop file");
+    CHECK(desk.find("Icon=moonlight-xr-launcher\n") != std::string::npos && desk.find("StartupWMClass=moonlight-xr-launcher\n") != std::string::npos &&
+              desk.find("NoDisplay=true\n") != std::string::npos,
+          ".desktop ties the window class to the icon");
+    std::string man;
+    readFile(dest + "/moonlight-xr.vrmanifest", man);
+    auto mj = Json::parse(man);
+    CHECK(mj && man.back() == '\n', "manifest is JSON ending in a newline");
+    if (mj) {
+        const Json& app = mj->find("applications")->items()[0];
+        CHECK(app.stringOr("app_key", "") == "steam.app.2761093165" && app.stringOr("binary_path_linux_arm", "") == dest + "/moonlight-xr-launcher.sh" &&
+                  app.stringOr("image_path", "") == dest + "/assets/branding/icon-512.png" && app.find("is_internal")->asBool() &&
+                  app.find("strings")->find("en_us")->stringOr("name", "") == "Moonlight XR for Frame",
+              "manifest fields");
+        CHECK(app.find("image_path_capsule") != nullptr, "the portrait is the capsule image");
+    }
+    CHECK(man.compare(0, 40, "{\n  \"source\": \"builtin\",\n  \"applications\": [") == 0, "manifest layout as json.dumps(indent=2)");
+    std::string ac;
+    readFile(home + "/.config/openvr/config/appconfig.json", ac);
+    CHECK_EQ(ac, "{\n   \"manifest_paths\": [\n      \"" + dest + "/moonlight-xr.vrmanifest\"\n   ]\n}", "appconfig.json (indent 3, no trailing newline)");
+    struct stat s1, s2;
+    std::string manPath = dest + "/moonlight-xr.vrmanifest";
+    stat(manPath.c_str(), &s1);
+    Run again = runTool(env, "dock-icon install '" + dest + "'");
+    stat(manPath.c_str(), &s2);
+    CHECK(again.code == 0 && again.out.find("0 icon/desktop file(s) updated") != std::string::npos && again.out.find("SteamVR app manifest unchanged") != std::string::npos &&
+              again.out.find("added to SteamVR's appconfig.json") == std::string::npos,
+          "a second run changes nothing");
+    CHECK(s1.st_mtime == s2.st_mtime && s1.st_ino == s2.st_ino, "the manifest was not rewritten");
+
+    // a running SteamVR with a vrcmd that succeeds, and one that fails
+    writeFileAtomic(g_tmp + "/vrcmd-ok", "#!/bin/sh\necho \"$@\" > '" + g_tmp + "/vrcmd.args'; [ -z \"$LD_LIBRARY_PATH\" ] || echo LD >> '" + g_tmp + "/vrcmd.args'\n", 0755);
+    Run ok = runTool("LD_LIBRARY_PATH=/x HOME='" + home + "' MLXR_VRSERVER_RUNNING=1 MLXR_VRCMD=" + g_tmp + "/vrcmd-ok", "dock-icon install '" + dest + "' --appid 2761093165");
+    std::string args;
+    readFile(g_tmp + "/vrcmd.args", args);
+    CHECK(ok.out.find("SteamVR app manifest registered with the running SteamVR") != std::string::npos && args == "--appmanifest " + manPath + "\n", "vrcmd gets --appmanifest, without LD_LIBRARY_PATH");
+    writeFileAtomic(g_tmp + "/vrcmd-bad", "#!/bin/sh\nexit 3\n", 0755);
+    Run bad2 = runTool("HOME='" + home + "' MLXR_VRSERVER_RUNNING=1 MLXR_VRCMD=" + g_tmp + "/vrcmd-bad", "dock-icon install '" + dest + "'");
+    CHECK(bad2.out.find("vrcmd could not register it (it loads at the next SteamVR start)") != std::string::npos, "a failing vrcmd is reported");
+    // no shortcut: says so and exits 1
+    Run none = runTool("HOME='" + g_tmp + "/emptyhome' MLXR_VRSERVER_RUNNING=0", "dock-icon install '" + dest + "'");
+    CHECK(none.code == 1 && none.out == "dock icon: no Steam shortcut for this install yet; run install.sh again once the shortcut exists\n", "no shortcut yet");
+    CHECK(runTool(env, "dock-icon").code == 2 && runTool(env, "dock-icon install '" + dest + "' --appid x").code == 2, "usage errors exit 2");
+    Run rm = runTool(env, "dock-icon remove '" + dest + "'");
+    CHECK(rm.code == 0 && rm.out == "dock icon: files removed (SteamVR forgets the manifest at its next start)\n", "remove output");
+    CHECK(!pathExists(manPath) && !pathExists(home + "/.local/share/applications/moonlight-xr-launcher.desktop") &&
+              !pathExists(home + "/.local/share/icons/hicolor/64x64/apps/moonlight-xr-launcher.png"),
+          "remove deletes the files");
+    readFile(home + "/.config/openvr/config/appconfig.json", ac);
+    CHECK_EQ(ac, "{\n   \"manifest_paths\": []\n}", "remove drops the manifest path from appconfig.json");
+    // appconfig editing keeps other keys, order and other paths
+    auto e = dockicon::appconfigEdited("{\"a\": 1, \"manifest_paths\": [\"/x\", \"/y\"], \"z\": {\"k\": true}}", "/n", "/x");
+    CHECK(e && *e == "{\n   \"a\": 1,\n   \"manifest_paths\": [\n      \"/y\",\n      \"/n\"\n   ],\n   \"z\": {\n      \"k\": true\n   }\n}", "appconfig edit keeps everything else");
+    CHECK(!dockicon::appconfigEdited("{\"manifest_paths\": [\"/n\"]}", "/n", "").has_value(), "nothing to change: no write");
+    auto fresh = dockicon::appconfigEdited("", "/n", "");
+    CHECK(fresh && *fresh == "{\n   \"manifest_paths\": [\n      \"/n\"\n   ]\n}", "an absent appconfig.json is made");
+}
+
+static void testSeed() {
+    auto un = [](const std::string& raw) {
+        std::string o;
+        for (unsigned c : seedqt::qtUnescape(raw)) o += c < 256 ? std::string(1, (char)c) : "?";
+        return o;
+    };
+    CHECK_EQ(un("a\\nb\\x41\\x4a\\101\\\\\"q\"w"), "a\nbAJA\\qw", "Qt escapes: C escapes, greedy hex, octal, quotes toggle and vanish");
+    auto v = seedqt::decodeValue("@ByteArray(-----BEGIN X-----\\n\\x01\\0\\377)");
+    CHECK(v.isBytes && v.data == std::string("-----BEGIN X-----\n\x01") + std::string("\0\xFF", 2), "@ByteArray decodes to bytes");
+    auto t = seedqt::decodeValue("  plain text ");
+    CHECK(!t.isBytes && t.data == "plain text", "plain text");
+    auto ini = seedqt::parseIni("; c\n[General]\nkey=v\\n=1\n  [x]\n[hosts]\n1\\uuid = abc\nsize=1\n[General]\nmore=2\r\n");
+    CHECK(ini["General"]["key"] == "v\\n=1" && ini["General"]["more"] == "2" && ini["hosts"]["1\\uuid"] == " abc" && !ini.count("x"),
+          "INI parse: first '=' splits, repeated sections merge, an indented [x] is no section");
+    std::string fakePem = "-----BEGIN CERTIFICATE-----\naGVsbG8=\n-----END CERTIFICATE-----\n";
+    CHECK_EQ(seedqt::pemFingerprint(fakePem), sha256Hex("hello"), "PEM fingerprint is the SHA-256 of the DER");
+    CHECK(seedqt::pemFingerprint("-----BEGIN CERTIFICATE-----\n!!\n-----END CERTIFICATE-----").empty() && seedqt::pemFingerprint("nothing").empty(), "no fingerprint without a certificate");
+    CHECK(seedqt::looksLikeKey("-----BEGIN RSA PRIVATE KEY-----\nx\n-----END RSA PRIVATE KEY-----") && !seedqt::looksLikeKey("-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----"), "key detection");
+
+    // the whole import
+    std::string d = g_tmp + "/seed";
+    makeDirs(d);
+    std::string pem = "-----BEGIN CERTIFICATE-----\\naGVsbG8=\\n-----END CERTIFICATE-----\\n";
+    std::string srv = "-----BEGIN CERTIFICATE-----\\nd29ybGQ=\\n-----END CERTIFICATE-----\\n";
+    std::string key = "-----BEGIN PRIVATE KEY-----\\nS0VZ\\n-----END PRIVATE KEY-----\\n";
+    std::string conf =
+        "[General]\ncertificate=\"@ByteArray(" + pem + ")\"\nkey=\"@ByteArray(" + key + ")\"\nuniqueid=0123456789ABCDEF\n\n[hosts]\n"
+        "1\\hostname=gaming-pc\n1\\uuid=6E1F0C2A-3B4D-4E5F-8A9B-0C1D2E3F4A5B\n1\\manualaddress=\n1\\localaddress=100.64.0.5\n1\\localport=47989\n"
+        "1\\remoteaddress=203.0.113.7\n1\\remoteport=48000\n1\\ipv6address=127.0.0.1\n1\\mac=@ByteArray(\\xaa\\xbb\\xcc\\x1\\x2\\x3)\n"
+        "1\\srvcert=\"@ByteArray(" + srv + ")\"\n1\\apps\\1\\name=Desktop\n1\\apps\\2\\name=Steam\n"
+        "2\\hostname=No uuid\n3\\hostname=laptop\n3\\uuid=ab cd]\n3\\localaddress=localhost\nsize=3\n";
+    writeFileAtomic(d + "/Moonlight.conf", conf);
+    std::string dest = d + "/dest", env = "HOME='" + d + "/h'";
+    Run r = runTool(env, "seed-moonlight-qt --conf '" + d + "/Moonlight.conf' --dest '" + dest + "'");
+    CHECK(r.code == 0, "seed exits 0");
+    std::string want = "source: " + d + "/Moonlight.conf (" + std::to_string(conf.size()) + " bytes)\n"
+        "identity: unique id imported\n"
+        "identity: imported client.pem (sha256 " + sha256Hex("hello") + ") and client.key (" + std::to_string(std::string("-----BEGIN PRIVATE KEY-----\nS0VZ\n-----END PRIVATE KEY-----\n").size() - 1) + " bytes, mode 0600)\n"
+        "host #1: gaming-pc uuid=6E1F0C2A-3B4D-4E5F-8A9B-0C1D2E3F4A5B address=100.64.0.5 extra=203.0.113.7 mac=aa:bb:cc:01:02:03 paired(cert)=yes sha256=" + sha256Hex("world").substr(0, 16) + "... apps=2\n"
+        "host #2 (No uuid): no uuid, skipped\n"
+        "host #3: laptop uuid=ab cd] address=- extra=- mac=- paired(cert)=NO apps=0\n"
+        "hosts: 2 imported into " + dest + "/hosts.ini\n";
+    CHECK_EQ(r.out, want, "seed output");
+    std::string pemOut, keyOut, uid, hosts, cert;
+    readFile(dest + "/client.pem", pemOut);
+    readFile(dest + "/client.key", keyOut);
+    readFile(dest + "/uniqueid", uid);
+    readFile(dest + "/hosts.ini", hosts);
+    CHECK_EQ(pemOut, "-----BEGIN CERTIFICATE-----\naGVsbG8=\n-----END CERTIFICATE-----\n", "client.pem");
+    CHECK_EQ(keyOut, "-----BEGIN PRIVATE KEY-----\nS0VZ\n-----END PRIVATE KEY-----\n", "client.key");
+    CHECK_EQ(uid, "0123456789abcdef\n", "uniqueid lower-cased");
+    CHECK(hosts.compare(0, 72, "# Moonlight XR hosts. Pinned server certificates live in servercerts/.\n\n") == 0 &&
+              hosts.find("[6E1F0C2A-3B4D-4E5F-8A9B-0C1D2E3F4A5B]\nname = gaming-pc\naddress = 100.64.0.5\nextra_addresses = 203.0.113.7\nmac = aa:bb:cc:01:02:03\nhttp_port = 47989\n"
+                         "https_port = 47984\ncert = servercerts/6E1F0C2A-3B4D-4E5F-8A9B-0C1D2E3F4A5B.pem\n") != std::string::npos &&
+              hosts.find("\n[ab cd_]\nname = laptop\nhttp_port = 47989\nhttps_port = 47984\n") != std::string::npos,
+          "hosts.ini keys in the old order, empty values left out, ] in a uuid replaced");
+    readFile(dest + "/servercerts/6E1F0C2A-3B4D-4E5F-8A9B-0C1D2E3F4A5B.pem", cert);
+    CHECK_EQ(cert, "-----BEGIN CERTIFICATE-----\nd29ybGQ=\n-----END CERTIFICATE-----\n", "pinned server cert");
+    auto mode = [](const std::string& p) { struct stat st; stat(p.c_str(), &st); return (unsigned)(st.st_mode & 07777); };
+    CHECK(mode(dest) == 0700 && mode(dest + "/client.key") == 0600 && mode(dest + "/client.pem") == 0644 && mode(dest + "/hosts.ini") == 0600 &&
+              mode(dest + "/servercerts") == 0700 && mode(dest + "/uniqueid") == 0600,
+          "modes");
+    std::string orig;
+    readFile(d + "/Moonlight.conf", orig);
+    CHECK(orig == conf, "the Qt config is untouched");
+    Run again = runTool(env, "seed-moonlight-qt --conf '" + d + "/Moonlight.conf' --dest '" + dest + "'");
+    CHECK(again.code == 0 && again.out.find("identity: destination already has client.pem/client.key, kept (use --force to replace)\n") != std::string::npos &&
+              again.out.find("hosts: 2 imported") != std::string::npos,
+          "an existing identity is kept; hosts are updated in place");
+    std::string hosts2;
+    readFile(dest + "/hosts.ini", hosts2);
+    CHECK(hosts2 == hosts, "a second import leaves hosts.ini the same");
+    // --force with no unique id removes the old one
+    std::string conf2 = conf;
+    conf2.replace(conf2.find("uniqueid=0123456789ABCDEF\n"), 26, "");
+    writeFileAtomic(d + "/Moonlight2.conf", conf2);
+    Run forced = runTool(env, "seed-moonlight-qt --conf '" + d + "/Moonlight2.conf' --dest '" + dest + "' --force");
+    CHECK(forced.out.find("identity: Moonlight stored no unique id; a new one is created on first use\n") != std::string::npos && !pathExists(dest + "/uniqueid"),
+          "--force without a unique id drops the old one");
+    // no identity in the file
+    writeFileAtomic(d + "/empty.conf", "[General]\nfoo=1\n");
+    Run noId = runTool(env, "seed-moonlight-qt --conf '" + d + "/empty.conf' --dest '" + d + "/dest2'");
+    CHECK(noId.code == 4 && noId.out.find("identity: certificate/key not found or unreadable in the [General] section\n") != std::string::npos &&
+              noId.out.find("hosts: 0 imported into") != std::string::npos,
+          "no identity: exit 4");
+    Run noConf = runTool("HOME='" + d + "/nohome'", "seed-moonlight-qt");
+    CHECK(noConf.code == 3 && noConf.out == "no Moonlight Qt config found (looked at the flatpak and native locations); nothing to import\n", "no Qt config: exit 3");
+    // the default config locations
+    makeDirs(d + "/h/.config/Moonlight Game Streaming Project");
+    writeFileAtomic(d + "/h/.config/Moonlight Game Streaming Project/Moonlight.conf", "[General]\n");
+    Run nat = runTool(env + " MLXR_CONFIG_DIR='" + d + "/dest3'", "seed-moonlight-qt");
+    CHECK(nat.out.find("source: " + d + "/h/.config/Moonlight Game Streaming Project/Moonlight.conf") == 0 && pathExists(d + "/dest3"), "native location and MLXR_CONFIG_DIR");
+}
+
+static void testVrtiming() {
+    std::string log = g_tmp + "/vrtiming.log";
+    Run r = runTool("MLXR_OPENVR_LIB='" + g_fakeOpenvr + "'", "vrtiming 3 '" + log + "'");
+    std::string text;
+    readFile(log, text);
+    CHECK(r.code == 0 && r.out == text, "stdout and the file carry the same lines");
+    std::vector<std::string> lines;
+    for (size_t p = 0; p < text.size();) {
+        size_t n = text.find('\n', p);
+        lines.push_back(text.substr(p, n - p));
+        p = n + 1;
+    }
+    CHECK(lines.size() >= 6, "header, rows and footers");
+    if (lines.size() < 6) return;
+    CHECK(lines[0].compare(0, 53, "# scene app pid 4242; per second: compositor frames, ") == 0, "first header line");
+    CHECK(lines[1].size() == 21 && lines[1].compare(0, 2, "# ") == 0 && lines[1][6] == '-', "date line");
+    CHECK_EQ(lines[2], "time      frames reused mispres dropped rp_cpu rp_gpu async motion  compGPU  interval(avg/max)  app(avg/max)  vsyncs", "column header");
+    bool row = false;
+    for (auto& l : lines)
+        if (l.size() > 9 && l[2] == ':' && l[5] == ':' && l.find("2.50") != std::string::npos && l.find("11.10/11.10  ") != std::string::npos && l.find("2.00/2.00  ") != std::string::npos) row = true;
+    CHECK(row, "a per-second row with the compositor's values");
+    CHECK(lines[lines.size() - 2].compare(0, 28, "# window totals: {'frames': ") == 0, "window totals line, in Python's dict format");
+    CHECK(lines.back().compare(0, 50, "# SteamVR cumulative for pid 4242 over the run: pr") == 0 && lines.back().find("frames with depth 0") != std::string::npos, "cumulative line");
+    std::vector<vrtiming::Sample> win = {{1, 2, 1, 0, 1, 2.5f, 11.1f, 2.0f, 2}, {2, 1, 0, 3, 4, 3.5f, 22.2f, 0.0f, 3}};
+    CHECK_EQ(vrtiming::rowText("12:34:56", win), "12:34:56      2      1       1       3      1      0     1      0    3.00    16.65/22.20        2.00/2.00     2.50", "row text");
+    Run noLib = runTool("MLXR_OPENVR_LIB=/nonexistent/lib.so", "vrtiming 1");
+    CHECK(noLib.code == 1, "no library: exit 1");
+}
+
+static void testFrameModelsSmoke() {
+    // a made-up pair: a tetrahedron body, a flat texture; the deep checks are tests/frame-models/test_converter.py
+    std::string root = g_tmp + "/rm";
+    for (const char* hand : {"left", "right"}) {
+        std::string name = std::string("frame_controller_") + hand, d = root + "/" + name;
+        makeDirs(d);
+        const char* obj = "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nvt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 -1\nvn 0 -1 0\nvn -1 0 0\nvn 1 1 1\n"
+                          "f 1/1/1 3/3/1 2/2/1\nf 1/1/2 2/2/2 4/1/2\nf 1/1/3 4/1/3 3/3/3\nf 2/2/4 3/3/4 4/1/4\n";
+        writeFileAtomic(d + "/" + name + "_body.obj", obj);
+        writeFileAtomic(d + "/" + name + ".json",
+                        "{\"components\": {\"body\": {\"filename\": \"" + name + "_body.obj\", \"component_local\": {\"origin\": [0,0,0]}},"
+                        "\"openxr_grip\": {\"component_local\": {\"origin\": [0.5, 0, 0], \"rotate_xyz\": [0, 0, 90]}}}}");
+        unsigned char px[2 * 2 * 3];
+        std::memset(px, 200, sizeof px);
+        stbi_write_png((d + "/" + name + "_color.png").c_str(), 2, 2, 3, px, 6);
+    }
+    std::string out = g_tmp + "/fm-out";
+    Run r = runTool("", "frame-models '" + out + "' '" + root + "'");
+    CHECK(r.code == 0 && r.out == "left: 4 triangles of 4, 12 vertices, 1 components, textures 2x2\nright: 4 triangles of 4, 12 vertices, 1 components, textures 2x2\n", "frame-models summary lines");
+    std::string m;
+    readFile(out + "/frame_controller_left.model", m);
+    CHECK(m.size() == 32 + 208 + 12 * 48 + 12 * 4 + 2 * 2 * 2 * 4 && m.compare(0, 4, "MXFM") == 0 && m[4] == 2, "MXFM size and header");
+    // optional textures are flat stand-ins: AO 255, normal (128, 127 after the green flip, 255), roughness 128
+    size_t tex = m.size() - 2 * 16;
+    CHECK((unsigned char)m[tex + 3] == 255 && (unsigned char)m[tex + 16] == 128 && (unsigned char)m[tex + 17] == 127 && (unsigned char)m[tex + 18] == 255 && (unsigned char)m[tex + 19] == 128,
+          "flat AO, normal and roughness stand-ins");
+    std::string again = g_tmp + "/fm-out2", m2;
+    runTool("", "frame-models '" + again + "' '" + root + "'");
+    readFile(again + "/frame_controller_left.model", m2);
+    CHECK(m == m2, "the output is deterministic");
+    // both hands or neither
+    unlink((root + "/frame_controller_right/frame_controller_right_color.png").c_str());
+    std::string none = g_tmp + "/fm-none";
+    Run bad = runTool("", "frame-models '" + none + "' '" + root + "'");
+    CHECK(bad.code == 1 && !pathExists(none) && bad.out.find("could not convert the Steam Frame controller models") != std::string::npos, "a bad hand writes nothing");
+    Run nosrc = runTool("", "frame-models '" + none + "' '" + g_tmp + "/nosuch'");
+    CHECK(nosrc.code == 1 && nosrc.out.find("no Steam Frame controller models here (is SteamVR installed?)") != std::string::npos, "no SteamVR");
+}
+
+int main(int argc, char** argv) {
+    if (argc < 4) {
+        std::fprintf(stderr, "usage: %s MLXR_FRAME_TOOLS FAKE_OPENVR_LIB BRANDING_DIR\n", argv[0]);
+        return 2;
+    }
+    g_tool = argv[1];
+    g_fakeOpenvr = argv[2];
+    g_branding = argv[3];
+    g_tmp = makeTempDir();
+    testJson();
+    testUtil();
+    testWebsocket();
+    testJs();
+    testVdfAndConf();
+    testCefClient();
+    testDockIcon();
+    testSeed();
+    testVrtiming();
+    testFrameModelsSmoke();
+    std::printf("%d checks, %d failed\n", g_checks, g_fail);
+    std::string rm = "rm -rf '" + g_tmp + "'";
+    if (system(rm.c_str()) != 0) {}
+    return g_fail ? 1 : 0;
+}

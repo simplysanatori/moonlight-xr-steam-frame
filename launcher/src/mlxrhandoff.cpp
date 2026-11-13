@@ -710,13 +710,13 @@ static QString lastErrorLine(const QByteArray& tail)
 // In the headset (Game Mode under SteamVR), SteamVR shows this window as the game's flat screen
 // in its dashboard, and closes the dashboard when the VR client's session starts; nothing opens
 // it again when the client exits, so the headset would show nothing. Ask Steam to put the flat
-// screen back up (Steam's own call, through its local debugging port, steam_cef.py).
+// screen back up (Steam's own call, through its local debugging port, mlxr-frame-tools cef).
 static bool inGameMode()
 {
     return qEnvironmentVariable("XDG_CURRENT_DESKTOP") == "gamescope";
 }
 
-// The helper (packaging/steam_cef.py, next to this binary), or empty when Steam cannot be asked:
+// The helper (mlxr-frame-tools, next to this binary; its cef mode), or empty when Steam cannot be asked:
 // not Game Mode, not started from the Steam shortcut, no helper. MLXR_STEAM_CEF: another one (tests).
 static QString steamCefHelper()
 {
@@ -724,7 +724,7 @@ static QString steamCefHelper()
     const qulonglong id = qEnvironmentVariable("SteamAppId").trimmed().toULongLong(&idOk);
     QString cef = qEnvironmentVariable("MLXR_STEAM_CEF");
     if (cef.isEmpty()) {
-        cef = QCoreApplication::applicationDirPath() + "/steam_cef.py";
+        cef = QCoreApplication::applicationDirPath() + "/mlxr-frame-tools";
     }
     return inGameMode() && idOk && id != 0 && QFileInfo::exists(cef) ? cef : QString();
 }
@@ -810,7 +810,7 @@ static void runSteamCef(const QString& cef, const QStringList& args, const std::
         }
     });
     s_flatHelpers.append(QPointer<QProcess>(p));
-    p->start("python3", QStringList { "-I", cef } + args);
+    p->start(cef, QStringList { "cef" } + args);
 }
 
 // Moonlight XR Native (lane launcher-return): one request, logged with `when`; also used by the
@@ -993,7 +993,7 @@ private:
     // ---- Is it really shown in the headset? What Qt knows (visible, exposed, drawn) ends at gamescope, and Steam
     // answers ShowDashboard whether or not there was a window to show: on 2026-11-18 all of that was fine and the
     // dashboard had an empty frame, with nothing in the log to say why. So SteamVR is asked what it has of the window
-    // (steam_cef.py --show, which also asks Steam for it and docks its frame again when the dashboard is open without
+    // (mlxr-frame-tools cef --show, which also asks Steam for it and docks its frame again when the dashboard is open without
     // it). SteamVR puts the dashboard up itself 10 s after a stream's app has gone ("ShowDashboard on app exit" in its
     // log), so what it has before that is only written down (--look); the check is at 12 s, and once more 4 s after the
     // first when that did not find the window. Nothing runs on after them.

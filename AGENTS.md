@@ -3,6 +3,7 @@
 This file holds the technical detail moved out of the README, for coding agents and developers.
 
 - Building: [docs/BUILDING.md](docs/BUILDING.md). The build runs on the Frame itself.
+- Helpers: nothing that ships is Python. The Steam shortcut and art, the dock icon, the Moonlight Qt import, the SteamVR frame timing log and the Frame controller models are modes of the native `mlxr-frame-tools` (`tools/native`, C++17, no Qt), tested by `native_tools_unit`.
 - Developer notes (plans, status, headset test scripts, area reports): [docs/dev/README.md](docs/dev/README.md).
 - What users see, every setting and control: [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 - Version history: [docs/CHANGELOG.md](docs/CHANGELOG.md); the [1.0.0 release notes](docs/RELEASE_NOTES_v1.0.0.md) describe the first release.

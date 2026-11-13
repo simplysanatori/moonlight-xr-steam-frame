@@ -37,9 +37,9 @@ BIN=./moonlight-xr-launcher
 # dropped or reprojected), a line a second into vrtiming.log, the last run's
 # kept as .1: read-only, MLXR_VRTIMING=0 turns it off
 PROBE_PID=
-if [ "${MLXR_VRTIMING:-1}" != 0 ] && [ -f "$HERE/vrtiming.py" ] && command -v python3 >/dev/null; then
+if [ "${MLXR_VRTIMING:-1}" != 0 ] && [ -x "$HERE/mlxr-frame-tools" ]; then
     [ -f "$LOGDIR/vrtiming.log" ] && mv -f "$LOGDIR/vrtiming.log" "$LOGDIR/vrtiming.log.1"
-    python3 -I "$HERE/vrtiming.py" 86400 "$LOGDIR/vrtiming.log" >/dev/null 2>&1 &
+    "$HERE/mlxr-frame-tools" vrtiming 86400 "$LOGDIR/vrtiming.log" >/dev/null 2>&1 &
     PROBE_PID=$!
 fi
 {

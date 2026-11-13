@@ -9,8 +9,8 @@ t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
 fail() { echo "FAIL: $*"; exit 1; }
 
 TRUE=/usr/bin/true; [ -x "$TRUE" ] || TRUE=/bin/true
-mkdir -p "$t/build/backend" "$t/build/input" "$t/out" "$t/home"
-for f in moonlight-xr backend/mlxr-cli input/mlxr-gamepad-probe; do cp "$TRUE" "$t/build/$f"; done
+mkdir -p "$t/build/backend" "$t/build/input" "$t/build/tools/native" "$t/out" "$t/home"
+for f in moonlight-xr backend/mlxr-cli input/mlxr-gamepad-probe tools/native/mlxr-frame-tools; do cp "$TRUE" "$t/build/$f"; done
 # the bundled libraries (as tools/build-bundled-libs.sh leaves them, a soname symlink to the real file; copies of
 # the C library stand in): release.sh must ship each as app/lib/<soname>, a regular file. It insists on the
 # FFmpeg and SDL2_ttf sonames being among them.

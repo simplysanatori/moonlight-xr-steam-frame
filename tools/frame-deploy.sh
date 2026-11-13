@@ -35,7 +35,7 @@
 #   launch    refuse if the VR client or launcher already runs, find the shortcut for DEST in
 #             shortcuts.vdf, gameid = (appid << 32) | 0x02000000, then
 #             `steam steam://rungameid/<gameid>` (--cef: SteamClient.Apps.RunGame through
-#             packaging/steam_cef.py instead). --app NAME is appended to the URL as launch
+#             mlxr-frame-tools cef instead). --app NAME is appended to the URL as launch
 #             arguments (`//--app NAME`); that is for a shortcut whose target is moonlight-xr.sh
 #             (VR_ONLY=1) and is not verified. The headset must be worn for a session to run.
 #   logs      into <outdir>: moonlight.log, moonlight-console.log, moonlight-launcher.log and
@@ -294,22 +294,14 @@ fi
 if [ -x "$DEST/moonlight-xr-launcher" ] && [ -f "$DEST/moonlight-xr-launcher.sh" ]; then EXE="$DEST/moonlight-xr-launcher.sh"
 elif [ -f "$DEST/moonlight-xr.sh" ]; then EXE="$DEST/moonlight-xr.sh"
 else die "nothing installed in $DEST: run install first"; fi
-CEFPY="$DEST/steam_cef.py"; [ -f "$CEFPY" ] || CEFPY="$SRC/packaging/steam_cef.py"
-[ -f "$CEFPY" ] || die "no steam_cef.py"
+CEFTOOL="$DEST/mlxr-frame-tools"; [ -x "$CEFTOOL" ] || CEFTOOL="$SRC/build/tools/native/mlxr-frame-tools"
+[ -x "$CEFTOOL" ] || die "no mlxr-frame-tools (install first, or build)"
 pgrep -x steam >/dev/null || die "Steam is not running"
-JS=$(python3 -I -c '"'"'
-import json, sys
-name, exe, d = sys.argv[1:4]
-print("(async()=>{const name=%s, exe=%s, dir=%s; const id=await SteamClient.Apps.AddShortcut(name, exe, dir, \"\");"
-      "SteamClient.Apps.SetShortcutName(id, name); SteamClient.Apps.SetShortcutExe(id, exe);"
-      "SteamClient.Apps.SetShortcutStartDir(id, dir); SteamClient.Apps.SetShortcutLaunchOptions(id, \"\"); return id;})()"
-      % (json.dumps(name), json.dumps("\"" + exe + "\""), json.dumps("\"" + d + "\"")))
-'"'"' "$NAME" "$EXE" "$DEST")
-if [ "$DRY" = 1 ]; then echo "[dry-run] python3 -I $CEFPY <<< $JS"; echo "[dry-run] then SetAppResolutionOverride(appid,1920x1080) and the main app SteamVR per-app block copied with vrcmd:"; sync_vr_settings "<new appid>"; exit 0; fi
-APPID=$(python3 -I "$CEFPY" "$JS") || die "Steam did not add the shortcut (CEF port?)"
+if [ "$DRY" = 1 ]; then echo "[dry-run] $CEFTOOL steam-shortcut named \"$NAME\" \"\\\"$EXE\\\"\" \"\\\"$DEST\\\"\" \"\""; echo "[dry-run] then SetAppResolutionOverride(appid,1920x1080) and the main app SteamVR per-app block copied with vrcmd:"; sync_vr_settings "<new appid>"; exit 0; fi
+APPID=$("$CEFTOOL" steam-shortcut named "$NAME" "\"$EXE\"" "\"$DEST\"" "") || die "Steam did not add the shortcut (CEF port?)"
 APPID=$(printf "%s" "$APPID" | tr -d "\"[:space:]")
 echo "shortcut \"$NAME\": appid $APPID ($EXE)"
-python3 -I "$CEFPY" "SteamClient.Apps.SetAppResolutionOverride($APPID,\"1920x1080\")" >/dev/null 2>&1 && echo "game resolution: 1920x1080" || echo "game resolution: not set"
+"$CEFTOOL" cef "SteamClient.Apps.SetAppResolutionOverride($APPID,\"1920x1080\")" >/dev/null 2>&1 && echo "game resolution: 1920x1080" || echo "game resolution: not set"
 sync_vr_settings "$APPID"
 '
 
@@ -327,8 +319,8 @@ pgrep -x steam >/dev/null || die "Steam is not running"
 url="steam://rungameid/$gameid"
 [ -z "$APPARG" ] || url="$url//$(python3 -I -c '"'"'import sys,urllib.parse; print(urllib.parse.quote("--app " + sys.argv[1], safe=""))'"'"' "$APPARG")"
 if [ "$METHOD" = cef ]; then
-    CEFPY="$DEST/steam_cef.py"; [ -f "$CEFPY" ] || CEFPY="$SRC/packaging/steam_cef.py"
-    run python3 -I "$CEFPY" "SteamClient.Apps.RunGame(\"$gameid\",\"\",-1,100)" || die "RunGame failed"
+    CEFTOOL="$DEST/mlxr-frame-tools"; [ -x "$CEFTOOL" ] || CEFTOOL="$SRC/build/tools/native/mlxr-frame-tools"
+    run "$CEFTOOL" cef "SteamClient.Apps.RunGame(\"$gameid\",\"\",-1,100)" || die "RunGame failed"
 else
     if [ "$DRY" = 1 ]; then echo "[dry-run] steam $url"
     else setsid -f timeout 30 env -u LD_LIBRARY_PATH steam "$url" >/dev/null 2>&1 || die "steam $url failed to start"; fi

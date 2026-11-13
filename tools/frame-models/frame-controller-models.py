@@ -6,7 +6,7 @@ controller; on the Frame this reads the real controllers' models that SteamVR's 
 driver keeps on every Frame and writes them as textured `.model` files (MXFM, below), which the
 client draws for Show controllers Frame (without them it draws none). Valve's models are only read from your own SteamVR
 install on this machine, never redistributed: nothing this writes belongs in git or in a release
-(packaging/install.sh runs it at install time).
+(packaging/install.sh runs it at install time through the native port of this script, `mlxr-frame-tools frame-models`, tools/native/framemodels.cpp, which writes the same bytes; this Python file is no longer shipped and stays as the vertex builder tools/xr/make_model.py imports and as the reference the native tests compare against).
 
 What is converted, per hand, at full fidelity (as SteamVR draws them):
   - every visible component mesh (body, sticks, buttons, trigger, grips, bumper), every triangle,

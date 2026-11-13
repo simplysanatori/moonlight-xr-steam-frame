@@ -22,7 +22,7 @@ env -u LD_LIBRARY_PATH ./build.sh
 1. Checks the host tools and updates the submodules.
 2. Builds LiteRT, the depth model runtime, the first time. This takes about 12 minutes and downloads TensorFlow and its dependencies from GitHub. The result goes to `~/Games/MoonlightXRNative/third-party-build/litert`, outside the repository. `NO_DEPTH=1` skips it; the app then has no 3D.
 3. Builds FFmpeg 7.0.2 and libxml2 2.13.9 the first time (`tools/build-bundled-libs.sh`, a few minutes). It downloads the release tarballs from ffmpeg.org and gnome.org and checks their SHA-256. The result goes to `~/Games/MoonlightXRNative/third-party-build/bundled`. The binaries find these through `$ORIGIN/lib`, so they never use the system's FFmpeg or libxml2. `NO_BUNDLE=1` skips this and links the system's copies (not for releases).
-4. Configures and builds the VR client (`build/moonlight-xr`), the command line tool (`build/backend/mlxr-cli`) and the tests with CMake and Ninja.
+4. Configures and builds the VR client (`build/moonlight-xr`), the command line tool (`build/backend/mlxr-cli`), the native helpers (`build/tools/native/mlxr-frame-tools`) and the tests with CMake and Ninja.
 5. Builds the flat window (`build-launcher/moonlight-xr-launcher`): it copies moonlight-qt, applies `launcher/patches/*.patch` and builds it with qmake. `NO_LAUNCHER=1` skips it.
 6. Runs `tools/ldd-audit.sh` on the binaries. It fails if a binary needs a library that is neither a SteamOS package nor in `lib/`.
 
@@ -46,6 +46,14 @@ env -u LD_LIBRARY_PATH ctest --test-dir build -E audio_pulse
 ```
 
 Leave out `audio_pulse`: it loads a PulseAudio null sink on the running system. The video and shader tests need the Frame's decoder and GPU. The launcher tests skip themselves until `build.sh` has built the flat window. `launcher_vs_stock` also needs `tests/launcher/build-stock.sh`. The `rooms_*`, `m5_world_*` and `m6_*` tests skip themselves (exit code 77) when there is no Vulkan device.
+
+`mlxr-frame-tools` (`tools/native`, plain C++17 on libc, no Qt and no Python) does what the Python scripts of older releases did: the Steam shortcut and its art through Steam's debugging port (`cef`, `steam-shortcut`, `steam-art`), the SteamVR dock icon (`dock-icon`), the Moonlight Qt import (`seed-moonlight-qt`), SteamVR's frame timing log (`vrtiming`) and the Steam Frame controller models (`frame-models`). It builds with the rest and by itself on any host, where its tests run too (`native_tools_unit`, which fakes Steam's debugging port and `libopenvr_api.so`):
+
+```sh
+cmake -S tools/native -B /tmp/mlxr-native && cmake --build /tmp/mlxr-native && ctest --test-dir /tmp/mlxr-native --output-on-failure
+```
+
+No Python file ships in a release, and `install.sh` needs none. Python is left only in build-time tools (`tools/xr`, `tools/branding`, `tools/ui`, `tools/release.sh`'s zip step), `tools/vrshot.py`, `tools/probe/doctor.py` and the tests.
 
 `tools/privacy-check.sh` looks for personal data in the tracked files. It runs as the `tools_privacy_check` test.
 

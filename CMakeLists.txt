@@ -106,6 +106,10 @@ foreach(lane backend video audio ui input rooms depth shaders xr stream app)
   endif()
 endforeach()
 
+# The native helpers (Steam shortcut and art, dock icon, Moonlight Qt import, frame timing, Frame controller
+# models) that replaced the shipped Python scripts; tests/ below need its target
+add_subdirectory(tools/native)
+
 # The Steam Frame controller model converter's tests
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/frame-models/CMakeLists.txt)
   add_subdirectory(tests/frame-models)

@@ -16,10 +16,11 @@ refute() { case "$2" in *"$3"*) fail "$1: did not want [$3] in [$2]";; *) ok "$1
 # an unpacked release, as install.sh finds it
 TRUE=/usr/bin/true; [ -x "$TRUE" ] || TRUE=/bin/true
 R="$t/rel"; mkdir -p "$R/app/assets/branding"
-cp "$ROOT/packaging/install.sh" "$ROOT/packaging/steam_cef.py" "$R/"
+cp "$ROOT/packaging/install.sh" "$R/"
 for f in moonlight-xr mlxr-cli moonlight-xr-launcher; do cp "$TRUE" "$R/app/$f"; done
 cp "$ROOT/packaging/moonlight-xr.sh" "$ROOT/launcher/moonlight-xr-launcher.sh" "$ROOT/tools/bug-report.sh" "$R/app/"
-cp "$ROOT/backend/seed-from-moonlight-qt.sh" "$ROOT/backend/seed_moonlight_qt.py" "$R/app/"
+cp "$ROOT/backend/seed-from-moonlight-qt.sh" "$R/app/"
+cp "${MLXR_FRAME_TOOLS:?set by CTest}" "$R/app/mlxr-frame-tools"
 echo "1.0.0" > "$R/app/VERSION"
 
 # the flat launcher's config: two PCs, the last stream went to gaming-pc

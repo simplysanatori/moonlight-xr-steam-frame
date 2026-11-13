@@ -30,14 +30,9 @@ if(Python3_FOUND)
   set_tests_properties(tools_make_gun PROPERTIES TIMEOUT 120)
 endif()
 
-# packaging/steam_cef.py (the Steam CEF driver and its preflight, --probe) against a fake CEF endpoint
-# (tests/tools/fake_cef.py, a small HTTP + websocket stub).
-if(Python3_FOUND)
-  add_test(NAME tools_steam_cef
-    COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/test_steam_cef.py
-            ${PROJECT_SOURCE_DIR}/packaging/steam_cef.py)
-  set_tests_properties(tools_steam_cef PROPERTIES TIMEOUT 120)
-endif()
+# The Steam CEF driver and its preflight (mlxr-frame-tools cef) are tested in tools/native (native_tools_unit),
+# against an in-process fake CEF endpoint. tests/tools/fake_cef.py is the same kind of stub for the
+# Python-driven tests below (the doctor and the installer).
 
 # tools/probe/doctor.py (the update doctor: the mlxr-hello --probe diff against a baseline, and the
 # Steam debugging port line).
@@ -45,7 +40,7 @@ if(Python3_FOUND)
   add_test(NAME tools_doctor
     COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/test_doctor.py
             ${PROJECT_SOURCE_DIR}/tools/probe/doctor.py ${PROJECT_SOURCE_DIR}/docs/probe/openxr-probe.txt
-            ${PROJECT_SOURCE_DIR}/packaging/steam_cef.py)
+            $<TARGET_FILE:mlxr-frame-tools>)
   set_tests_properties(tools_doctor PROPERTIES TIMEOUT 120)
 endif()
 
@@ -53,5 +48,5 @@ endif()
 # endpoint; binaries are copies of /bin/true.
 if(Python3_FOUND)
   add_test(NAME tools_install_desktop_shortcut COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/test_install_desktop_shortcut.sh)
-  set_tests_properties(tools_install_desktop_shortcut PROPERTIES TIMEOUT 300)
+  set_tests_properties(tools_install_desktop_shortcut PROPERTIES TIMEOUT 300 ENVIRONMENT "MLXR_FRAME_TOOLS=$<TARGET_FILE:mlxr-frame-tools>")
 endif()

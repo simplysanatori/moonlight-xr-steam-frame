@@ -10,7 +10,7 @@
   The display refresh rates are left out: SteamVR changes them from run to run.
 * --save writes the current probe as the baseline (do this after you have looked at a difference and
   accepted it, or on a known good install).
-* Also runs `steam_cef.py --probe` (the Steam debugging port the flat screen's return after a stream
+* Also runs `mlxr-frame-tools cef --probe` (the Steam debugging port the flat screen's return after a stream
   and the installer use) and prints its hint. --no-cef leaves that out.
 
 Quit the Moonlight XR client first: the probe opens its own OpenXR session. Run it on the Frame.
@@ -102,10 +102,10 @@ def baseline_path(explicit):
 
 
 def cef_check(script):
-    """steam_cef.py --probe's JSON as a dict, or {"hint": why not}."""
+    """`mlxr-frame-tools cef --probe`'s JSON as a dict, or {"hint": why not}. `script` is the mlxr-frame-tools program."""
     if not script or not os.path.isfile(script):
-        return {"ok": None, "hint": "steam_cef.py not found: pass --cef-script"}
-    p = subprocess.run([sys.executable, "-I", script, "--probe"], capture_output=True, text=True, timeout=60)
+        return {"ok": None, "hint": "mlxr-frame-tools not found: pass --cef-script PATH (the installed app/mlxr-frame-tools, or build/tools/native/)"}
+    p = subprocess.run([script, "cef", "--probe"], capture_output=True, text=True, timeout=60)
     try:
         return json.loads(p.stdout)
     except ValueError:
@@ -165,7 +165,7 @@ def main(argv):
         print(f"no baseline at {base_file}: run with --save to keep this probe as one")
 
     if not no_cef:
-        cef = cef_check(args["--cef-script"] or os.path.join(ROOT, "packaging", "steam_cef.py"))
+        cef = cef_check(args["--cef-script"] or os.path.join(ROOT, "build", "tools", "native", "mlxr-frame-tools"))
         print("Steam CEF port: " + str(cef.get("hint", "")))
         if cef.get("ok") is False:
             changed = True

@@ -27,9 +27,13 @@
 # default /opt/steamvr/drivers/frame_controller/resources/rendermodels).
 #
 # The Steam Frame's own controller models are made here from the local SteamVR
-# install (frame-controller-models.py into DEST/assets/models) and are never
-# part of a release or of git; without SteamVR or GdkPixbuf the client draws no
-# Frame controller and the install carries on.
+# install (mlxr-frame-tools frame-models into DEST/assets/models) and are never
+# part of a release or of git; without SteamVR the client draws no Frame controller
+# and the install carries on.
+#
+# No Python is needed: the Steam shortcut and its art, the dock icon, the Moonlight Qt import, the
+# frame timing log and the controller models are all modes of the native mlxr-frame-tools
+# (tools/native). Files older releases shipped for them are removed.
 #
 # It never asks a question and never reads the terminal, so another program (the community installers
 # Frametanium and FrameDrop) can run it with no terminal and without Steam running. Everything it prints is
@@ -86,21 +90,21 @@ done
 if [ -x "$HERE/app/moonlight-xr" ]; then          # unpacked release
     MODE=release
     PAY="$HERE/app"; ASSETS="$PAY/assets"; WRAPPER="$PAY/moonlight-xr.sh"
-    FRAMEMODELS="$HERE/frame-controller-models.py"
+    TOOLS="$PAY/mlxr-frame-tools"
     CLI="$PAY/mlxr-cli"; MAIN="$PAY/moonlight-xr"; HELLO=""; PADPROBE="$PAY/mlxr-gamepad-probe"
-    SEEDDIR="$PAY"; CEFPY="$HERE/steam_cef.py"; DOCS="$HERE"
-    BUGREPORT="$PAY/bug-report.sh"; PROBE="$PAY/docs/probe/SUMMARY.md"; VRTIMING="$PAY/vrtiming.py"
+    SEEDDIR="$PAY"; DOCS="$HERE"
+    BUGREPORT="$PAY/bug-report.sh"; PROBE="$PAY/docs/probe/SUMMARY.md"
     LAUNCHER_BIN="$PAY/moonlight-xr-launcher"; LAUNCHER_SH="$PAY/moonlight-xr-launcher.sh"
     LIBSRC="$PAY/lib"; QTSRC="$PAY"
     [ -z "$ART" ] && [ -d "$HERE/art" ] && ART="$HERE/art"
 else                                              # source checkout
     MODE=source
     SRC="$(cd "$HERE/.." && pwd)"; BUILD="${BUILD:-$SRC/build}"
-    FRAMEMODELS="$SRC/tools/frame-models/frame-controller-models.py"
+    TOOLS="$BUILD/tools/native/mlxr-frame-tools"
     ASSETS="$SRC/assets"; WRAPPER="$HERE/moonlight-xr.sh"
     CLI="$BUILD/backend/mlxr-cli"; MAIN="$BUILD/moonlight-xr"; HELLO="$BUILD/hello/mlxr-hello"; PADPROBE="$BUILD/input/mlxr-gamepad-probe"
-    SEEDDIR="$SRC/backend"; CEFPY="$HERE/steam_cef.py"; DOCS="$SRC"
-    BUGREPORT="$SRC/tools/bug-report.sh"; PROBE="$SRC/docs/probe/SUMMARY.md"; VRTIMING="$SRC/tools/vrtiming.py"
+    SEEDDIR="$SRC/backend"; DOCS="$SRC"
+    BUGREPORT="$SRC/tools/bug-report.sh"; PROBE="$SRC/docs/probe/SUMMARY.md"
     LAUNCHER_BIN="$SRC/build-launcher/moonlight-xr-launcher"; LAUNCHER_SH="$SRC/launcher/moonlight-xr-launcher.sh"
     LIBSRC="$BUILD/lib"   # CMake links it to the bundled libraries (tools/build-bundled-libs.sh)
     # the launcher with its own Qt, when staged after its last build (tools/stage-launcher.sh)
@@ -113,6 +117,7 @@ fi
 [ -z "$ART" ] && [ -d "$ASSETS/branding" ] && ART="$ASSETS/branding"
 [ -x "$MAIN" ] || { echo "no moonlight-xr binary at $MAIN (run ./build.sh first)"; exit 1; }
 [ -x "$CLI" ] || { echo "no mlxr-cli binary at $CLI (run ./build.sh first)"; exit 1; }
+[ -x "$TOOLS" ] || { echo "no mlxr-frame-tools binary at $TOOLS (run ./build.sh first)"; exit 1; }
 [ -d "$ASSETS" ] || { echo "no assets directory at $ASSETS"; exit 1; }
 echo "installing ($MODE) to $DEST"
 # The last two lines of every successful run: what was installed and what happened to the Steam shortcut.
@@ -138,14 +143,13 @@ else
     if [ -x "$LAUNCHER_BIN" ] && [ -f "$LAUNCHER_SH" ]; then
         install -m755 "$LAUNCHER_BIN" "$DEST/moonlight-xr-launcher"
         install -m755 "$LAUNCHER_SH" "$DEST/moonlight-xr-launcher.sh"; echo "  moonlight-xr-launcher (flat Moonlight UI)"
-        # It asks Steam to put its flat screen back up in the headset after a stream
-        [ -f "$CEFPY" ] && install -m644 "$CEFPY" "$DEST/steam_cef.py"
     fi
+    # The native helpers: the Steam shortcut and art, the flat screen's return after a stream, the dock icon,
+    # the Moonlight Qt import, SteamVR's frame timing log (run by the launcher) and the Frame controller models
+    install -m755 "$TOOLS" "$DEST/mlxr-frame-tools";               echo "  mlxr-frame-tools (Steam shortcut, dock icon, Moonlight Qt import, frame timing, controller models)"
     install -m755 "$SEEDDIR/seed-from-moonlight-qt.sh" "$DEST/seed-from-moonlight-qt.sh"
-    install -m644 "$SEEDDIR/seed_moonlight_qt.py" "$DEST/seed_moonlight_qt.py"
     echo "  seed-from-moonlight-qt.sh"
     install -m755 "$BUGREPORT" "$DEST/bug-report.sh"
-    [ -f "$VRTIMING" ] && install -m755 "$VRTIMING" "$DEST/vrtiming.py" && echo "  vrtiming.py (SteamVR frame timing, logged by the launcher)"
     if [ -f "$PROBE" ]; then mkdir -p "$DEST/docs/probe"; install -m644 "$PROBE" "$DEST/docs/probe/SUMMARY.md"; fi
     echo "  bug-report.sh"
     if [ "$MODE" = release ]; then [ -f "$PAY/VERSION" ] && install -m644 "$PAY/VERSION" "$DEST/VERSION"
@@ -204,20 +208,26 @@ else
     echo "  LICENSE.txt, CREDITS.md"
 fi
 
+# Files older releases shipped for what mlxr-frame-tools does now (Python helpers), in DEST
+for f in steam_cef.py dock_icon.py seed_moonlight_qt.py vrtiming.py frame-controller-models.py; do
+    [ -e "$DEST/$f" ] && [ "$DEST/$f" != "$HERE/$f" ] && { rm -f "$DEST/$f"; echo "  removed $f (older releases shipped it; mlxr-frame-tools does this now)"; }
+done
+TOOL="$DEST/mlxr-frame-tools"
+
 # The Steam Frame's own controller models, converted from the SteamVR on this
 # machine (Valve's files are read here and never redistributed). Optional: any
 # failure leaves no Frame model (the client draws none) and the install going.
 FM_SRC="${MLXR_FRAME_RENDERMODELS:-/opt/steamvr/drivers/frame_controller/resources/rendermodels}"
 rm -f "$DEST"/assets/models/frame_controller_* # remade each install, so a SteamVR that went away leaves none
-if [ ! -f "$FRAMEMODELS" ]; then
-    echo "Frame controller models: converter missing ($FRAMEMODELS), skipped (Show controllers Frame draws no model)"
+if [ ! -x "$TOOL" ]; then
+    echo "Frame controller models: $TOOL missing, skipped (Show controllers Frame draws no model)"
 elif [ ! -d "$FM_SRC" ]; then
     echo "Frame controller models: no SteamVR controller models at $FM_SRC, skipped (Show controllers Frame draws no model)"
-elif python3 -I "$FRAMEMODELS" "$DEST/assets/models" "$FM_SRC"; then
+elif "$TOOL" frame-models "$DEST/assets/models" "$FM_SRC"; then
     echo "  Frame controller models (made from the local SteamVR; the Settings switch for controller models draws them)"
 else
     rm -f "$DEST"/assets/models/frame_controller_*
-    echo "Frame controller models: conversion failed (see above; GdkPixbuf for Python is needed), skipped (Show controllers Frame draws no model)"
+    echo "Frame controller models: conversion failed (see above), skipped (Show controllers Frame draws no model)"
 fi
 
 # Pairing: only when asked, and never over an existing identity.
@@ -235,17 +245,15 @@ elif [ ! -f "$CFG/client.pem" ]; then
 fi
 
 if [ "$NOSC" = 1 ]; then echo "Steam shortcut: skipped (NO_SHORTCUT)"; finish "Steam shortcut skipped (asked for)."; fi
-if [ ! -f "$CEFPY" ]; then echo "Steam shortcut: $CEFPY missing"; exit 1; fi
+if [ ! -x "$TOOL" ]; then echo "Steam shortcut: $TOOL missing"; exit 1; fi
 
-cef() { python3 -I "$CEFPY" "$@"; } # Native: a function, so a DEST or source path with a space still works
+cef() { "$TOOL" cef "$@"; } # a function, so a DEST path with a space still works
 # The icon in SteamVR's dock is Steam's own icon for the shortcut (the icon field in shortcuts.vdf, which
 # Steam turns into icon data when it starts; the dock asks Steam for it by appid). What this adds for the dock
 # (the VR client's SteamVR app manifest, the launcher window's icon-theme PNGs and
-# .desktop file); see dock_icon.py. Needs the shortcut's appid, which it finds in shortcuts.vdf by itself.
+# .desktop file); see tools/native/dockicon.cpp. Needs the shortcut's appid, which it finds in shortcuts.vdf by itself.
 dock_icon() {
-    local py="$HERE/dock_icon.py"
-    [ -f "$py" ] || { echo "dock icon: $py missing, skipped"; return 0; }
-    python3 -I "$py" install "$DEST" "$@" || echo "dock icon: not set up yet (see above); the rest of the install is done"
+    "$TOOL" dock-icon install "$DEST" "$@" || echo "dock icon: not set up yet (see above); the rest of the install is done"
 }
 # The shortcut opens the flat Moonlight UI when it is installed (VR_ONLY=1:
 # straight into the VR client's own PC and app lists instead)
@@ -254,39 +262,11 @@ if [ "${VR_ONLY:-0}" != 1 ] && [ -x "$DEST/moonlight-xr-launcher" ] && [ -f "$DE
 else
     EXE="\"$DEST/moonlight-xr.sh\""
 fi
-JS_NAME=$(printf '%s' "$NAME" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')
-JS_OLDNAME=$(printf '%s' "$OLDNAME" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')
-JS_EXE=$(printf '%s' "$EXE" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')
-JS_DIR=$(printf '%s' "\"$DEST\"" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')
 # The shortcut is found by what it runs (the launcher or VR wrapper in DEST), not by its name, so
 # renaming it never makes a second one, and its appid (which SteamVR's per-app settings, the game
 # resolution and the art are keyed by) stays. Then by the new or the old name.
-HAVE_ID=""
-for v in "$HOME"/.local/share/Steam/userdata/*/config/shortcuts.vdf; do
-    [ -f "$v" ] || continue
-    HAVE_ID=$(python3 -I -c '
-import re, struct, sys
-d = open(sys.argv[1], "rb").read()
-dest = sys.argv[2]
-for m in re.finditer(rb"\x02appid\x00(....)\x01AppName\x00([^\x00]*)\x00\x01Exe\x00([^\x00]*)\x00", d, re.S):
-    exe = m.group(3).decode(errors="replace").strip(chr(34))
-    if m.group(2).decode(errors="replace") == sys.argv[3]:
-        continue   # the "Desktop in VR" shortcut runs the same launcher
-    if exe in (dest + "/moonlight-xr-launcher.sh", dest + "/moonlight-xr.sh"):
-        print(struct.unpack("<I", m.group(1))[0]); break
-' "$v" "$DEST" "$DESKNAME") && [ -n "$HAVE_ID" ] && break
-done
-if ! APPID=$(cef "(async()=>{
-  const name=$JS_NAME, oldname=$JS_OLDNAME, exe=$JS_EXE, dir=$JS_DIR, known='$HAVE_ID';
-  const shortcuts=[...appStore.allApps].filter(a=>a.app_type===1073741824);
-  const have=(known && shortcuts.find(a=>String(a.appid)===known)) || shortcuts.find(a=>a.display_name===name) || shortcuts.find(a=>a.display_name===oldname);
-  let id = have ? have.appid : await SteamClient.Apps.AddShortcut(name, exe, dir, '');
-  SteamClient.Apps.SetShortcutName(id, name);
-  SteamClient.Apps.SetShortcutExe(id, exe);
-  SteamClient.Apps.SetShortcutStartDir(id, dir);
-  SteamClient.Apps.SetShortcutLaunchOptions(id, '');
-  return id;
-})()"); then
+HAVE_ID=$("$TOOL" steam-shortcut find-id "$DEST" "$DESKNAME" 2>/dev/null || true)
+if ! APPID=$("$TOOL" steam-shortcut main "$NAME" "$OLDNAME" "$EXE" "\"$DEST\"" "$HAVE_ID"); then
     echo "Steam shortcut: SKIPPED, Steam could not be reached (is Steam running?). The files are installed."
     dock_icon
     finish "Steam shortcut skipped (Steam not reachable): start Steam, then run $(tilde "$SELF") again."
@@ -350,19 +330,13 @@ shortcut_art() {   # shortcut_art <appid>
         done
         echo "Steam art: $n file(s) updated in the grid folder"
         if [ -n "$ICON" ]; then
-            JS_ICON=$(printf '%s' "$ICON" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')
-            cef "(()=>{SteamClient.Apps.SetShortcutIcon($APPID,$JS_ICON); return 1})()" >/dev/null 2>&1 \
+            "$TOOL" steam-art icon "$APPID" "$ICON" >/dev/null 2>&1 \
                 && echo "Steam shortcut icon: $ICON (Steam loads a shortcut's icon data only at start: SteamVR's dock shows it after the next Steam restart)" || echo "Steam shortcut icon: not set"
         fi
         for spec in "portrait poster:0" "hero:1" "logo:2" "wide:3"; do
             src=$(pick ${spec%%:*})
             [ -n "$src" ] || continue
-            case "${src##*.}" in png) mime=png ;; *) mime=jpeg ;; esac
-            python3 -I -c '
-import base64, sys
-b = base64.b64encode(open(sys.argv[1], "rb").read()).decode()
-print("(async()=>{ await SteamClient.Apps.SetCustomArtworkForApp(%s, %r, %r, %s); return 1 })()" % (sys.argv[2], b, sys.argv[3], sys.argv[4]))
-' "$src" "$APPID" "$mime" "${spec##*:}" | cef - >/dev/null 2>&1 || echo "Steam art: Steam did not take ${src##*/} (it is in the grid folder; it shows after a Steam restart)"
+            "$TOOL" steam-art custom "$APPID" "$src" "${spec##*:}" >/dev/null 2>&1 || echo "Steam art: Steam did not take ${src##*/} (it is in the grid folder; it shows after a Steam restart)"
         done
     fi
 }
@@ -383,40 +357,14 @@ desktop_shortcut() {
     fi
     local conf="${XDG_CONFIG_HOME:-$HOME/.config}/Moonlight XR Native/Moonlight XR Native.conf" pc="$DESKPC" id
     if [ -z "$pc" ] && [ -f "$conf" ]; then
-        pc=$(python3 -I -c '
-import re, sys
-sec = None; last = ""; names = []
-for line in open(sys.argv[1], encoding="utf-8", errors="replace").read().splitlines():
-    m = re.match(r"^\[(.*)\]$", line)
-    if m:
-        sec = m.group(1); continue
-    if sec == "mlxr" and line.startswith("last_pc="):
-        last = line[8:].strip()
-    m = re.match(r"^\d+\\hostname=(.*)$", line)
-    if sec == "hosts" and m:
-        names.append(m.group(1).strip())
-print(last or (names[0] if len(names) == 1 else ""))
-' "$conf" 2>/dev/null || true)
+        pc=$("$TOOL" last-pc "$conf" 2>/dev/null || true)
     fi
     if [ -z "$pc" ]; then
         echo "Steam shortcut \"$DESKNAME\": skipped, no PC yet (stream once from the flat launcher, or give --desktop-pc NAME)"
         return 0
     fi
     case "$pc" in *\"*|*\\*) echo "Steam shortcut \"$DESKNAME\": skipped, the PC name $pc has a quote or backslash"; return 0 ;; esac
-    local js_name js_exe js_opts
-    js_name=$(printf '%s' "$DESKNAME" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')
-    js_exe=$(printf '%s' "\"$DEST/moonlight-xr-launcher.sh\"" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')
-    js_opts=$(printf 'stream "%s" "Desktop"' "$pc" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')
-    if ! id=$(cef "(async()=>{
-  const name=$js_name, exe=$js_exe, dir=$JS_DIR, opts=$js_opts;
-  const have=[...appStore.allApps].filter(a=>a.app_type===1073741824).find(a=>a.display_name===name);
-  let id = have ? have.appid : await SteamClient.Apps.AddShortcut(name, exe, dir, opts);
-  SteamClient.Apps.SetShortcutName(id, name);
-  SteamClient.Apps.SetShortcutExe(id, exe);
-  SteamClient.Apps.SetShortcutStartDir(id, dir);
-  SteamClient.Apps.SetShortcutLaunchOptions(id, opts);
-  return id;
-})()"); then
+    if ! id=$("$TOOL" steam-shortcut named "$DESKNAME" "\"$DEST/moonlight-xr-launcher.sh\"" "\"$DEST\"" "stream \"$pc\" \"Desktop\""); then
         echo "Steam shortcut \"$DESKNAME\": Steam did not add it (see above)"
         return 0
     fi

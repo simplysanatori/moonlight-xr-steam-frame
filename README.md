@@ -99,7 +99,7 @@ Unpack the new release and run its installer:
 2. Remove the dock entry, from the unpacked release:
 
    ```sh
-   python3 MoonlightXRNative/dock_icon.py remove ~/Games/MoonlightXRNative/app
+   MoonlightXRNative/app/mlxr-frame-tools dock-icon remove ~/Games/MoonlightXRNative/app
    ```
 
 3. Delete the files, then unpair the Frame on the Sunshine or Apollo web page.

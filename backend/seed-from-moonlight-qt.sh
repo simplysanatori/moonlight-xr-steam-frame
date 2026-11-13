@@ -7,4 +7,8 @@
 # (the host pins the client certificate), so no new PIN is needed. GPLv3.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-exec python3 -I "$here/seed_moonlight_qt.py" "$@"
+# mlxr-frame-tools (tools/native) does the import: beside this script when installed, else the build tree
+tool="$here/mlxr-frame-tools"
+[ -x "$tool" ] || tool="${MLXR_FRAME_TOOLS:-$here/../build/tools/native/mlxr-frame-tools}"
+[ -x "$tool" ] || { echo "no mlxr-frame-tools next to this script (run ./build.sh first)" >&2; exit 1; }
+exec "$tool" seed-moonlight-qt "$@"

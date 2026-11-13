@@ -5,7 +5,7 @@
 # moonlight-xr-steam-frame-<version>-linux-arm64.zip (same files, same modes; for the community
 # installers Frametanium and FrameDrop, see docs/dev/reports/packaging.md) and SHA256SUMS into
 # $OUT (default ~/Games/MoonlightXRNative/releases). Both archives unpack to
-# MoonlightXRNative/ holding install.sh, steam_cef.py, dock_icon.py, README.md, docs/ (user guide,
+# MoonlightXRNative/ holding install.sh, README.md, docs/ (user guide,
 # changelog, building, privacy audit), the licence files and
 # app/ (binaries incl. mlxr-gamepad-probe, the flat launcher with its own Qt in lib/, plugins/, qml/ and
 # qt.conf, assets, the Moonlight Qt import script, and lib/ with the bundled FFmpeg, libxml2 and
@@ -40,7 +40,7 @@ cd "$(dirname "$0")/.."
 BUILD="${BUILD:-build}"
 LAUNCHER_STAGE="${LAUNCHER_STAGE:-build-launcher/stage}"
 OUT="${OUT:-$HOME/Games/MoonlightXRNative/releases}"
-for b in "$BUILD/moonlight-xr" "$BUILD/backend/mlxr-cli" "$BUILD/input/mlxr-gamepad-probe"; do
+for b in "$BUILD/moonlight-xr" "$BUILD/backend/mlxr-cli" "$BUILD/input/mlxr-gamepad-probe" "$BUILD/tools/native/mlxr-frame-tools"; do
     [ -x "$b" ] || { echo "missing $b: run ./build.sh first"; exit 1; }
 done
 VER="$(head -n 1 VERSION)"
@@ -62,6 +62,8 @@ strip_to() {   # copy a binary without debug info when a strip tool exists
 strip_to "$BUILD/moonlight-xr" "$ROOT/app/moonlight-xr"
 strip_to "$BUILD/backend/mlxr-cli" "$ROOT/app/mlxr-cli"
 strip_to "$BUILD/input/mlxr-gamepad-probe" "$ROOT/app/mlxr-gamepad-probe"
+# the native helpers (Steam shortcut and art, dock icon, Moonlight Qt import, frame timing, Frame controller models): no Python ships
+strip_to "$BUILD/tools/native/mlxr-frame-tools" "$ROOT/app/mlxr-frame-tools"
 install -m755 packaging/moonlight-xr.sh "$ROOT/app/moonlight-xr.sh"
 # The flat Moonlight UI (patched moonlight-qt) with its own Qt (tools/stage-launcher.sh); a release has it
 for f in moonlight-xr-launcher qt.conf lib plugins qml; do
@@ -91,19 +93,14 @@ echo "app/lib: $(ls "$ROOT/app/lib" | wc -l) libraries ($(du -sh "$ROOT/app/lib"
 # (NO_BUNDLE_CHECK=1 skips it: only tests/tools/test_release_archives.sh sets it, with stand-in libraries)
 [ "${NO_BUNDLE_CHECK:-0}" = 1 ] || ./tools/check-bundle.sh "$ROOT/app" || { echo "the app needs libraries it does not carry, or a newer glibc: not a release"; exit 1; }
 install -m755 backend/seed-from-moonlight-qt.sh "$ROOT/app/seed-from-moonlight-qt.sh"
-install -m644 backend/seed_moonlight_qt.py "$ROOT/app/seed_moonlight_qt.py"
 install -m755 tools/bug-report.sh "$ROOT/app/bug-report.sh"
-install -m755 tools/vrtiming.py "$ROOT/app/vrtiming.py"
 mkdir -p "$ROOT/app/docs/probe" && install -m644 docs/probe/SUMMARY.md "$ROOT/app/docs/probe/SUMMARY.md"
 # tracked files only: nothing generated or dropped into assets/ locally gets in
 git ls-files -z assets | while IFS= read -r -d '' f; do install -D -m644 "$f" "$ROOT/app/$f"; done
 # Valve's models, converted: made by install.sh on the user's machine, never shipped
 rm -f "$ROOT"/app/assets/models/frame_controller_*
-# the converter itself is ours; install.sh runs it against the SteamVR on the target
-install -m755 tools/frame-models/frame-controller-models.py "$ROOT/frame-controller-models.py"
+# the converter itself is ours (mlxr-frame-tools frame-models); install.sh runs it against the SteamVR on the target
 install -m755 packaging/install.sh "$ROOT/install.sh"
-install -m644 packaging/steam_cef.py "$ROOT/steam_cef.py"
-install -m644 packaging/dock_icon.py "$ROOT/dock_icon.py"
 [ -d packaging/art ] && cp -a packaging/art "$ROOT/art"
 for f in README.md LICENSE.txt CREDITS.md; do install -m644 "$f" "$ROOT/$f"; done
 mkdir -p "$ROOT/docs"
@@ -194,16 +191,16 @@ done
 tail -n 4 "$TMP/install.2.log"
 # (install.sh makes the Frame controller models from the local SteamVR, so the install may have them and the tarball never does)
 [ -z "$(find "$U" -name 'frame_controller_*' -print -quit)" ] || { echo "the tarball holds a Steam Frame controller model"; exit 1; }
-diff -r "$U/app" "$TMP/inst/app" -x LICENSE.txt -x CREDITS.md -x steam_cef.py -x 'frame_controller_*' >/dev/null || { echo "installed tree differs from the tarball"; diff -rq "$U/app" "$TMP/inst/app" -x 'frame_controller_*' | head; exit 1; }
+diff -r "$U/app" "$TMP/inst/app" -x LICENSE.txt -x CREDITS.md -x 'frame_controller_*' >/dev/null || { echo "installed tree differs from the tarball"; diff -rq "$U/app" "$TMP/inst/app" -x 'frame_controller_*' | head; exit 1; }
 for f in LICENSE.txt CREDITS.md; do cmp "$U/$f" "$TMP/inst/app/$f"; done
-# install.sh puts steam_cef.py (top level in the tarball) beside the flat launcher
-[ ! -x "$U/app/moonlight-xr-launcher" ] || cmp "$U/steam_cef.py" "$TMP/inst/app/steam_cef.py"
+# no Python helper ships any more
+[ -z "$(find "$U" -name '*.py' -print -quit)" ] || { echo "a Python file got into the release: $(find "$U" -name '*.py' | head -n 3)"; exit 1; }
 MLXR_CONFIG_DIR="$TMP/cfg" "$TMP/inst/app/mlxr-cli" 2>&1 | head -n 3 || true
 "$TMP/inst/app/mlxr-gamepad-probe" --help >/dev/null
 # the installed binaries take every bundled library from their own lib/, never from the system
 if [ -d "$TMP/inst/app/lib" ]; then
     L="$(readlink -f "$TMP/inst/app/lib")"
-    for b in moonlight-xr mlxr-cli mlxr-gamepad-probe moonlight-xr-launcher; do
+    for b in moonlight-xr mlxr-cli mlxr-gamepad-probe mlxr-frame-tools moonlight-xr-launcher; do
         [ -x "$TMP/inst/app/$b" ] || continue
         env -u LD_LIBRARY_PATH ldd "$TMP/inst/app/$b" > "$TMP/ldd.txt" 2>&1 || { cat "$TMP/ldd.txt"; echo "ldd $b failed"; exit 1; }
         ! grep -q 'not found' "$TMP/ldd.txt" || { grep 'not found' "$TMP/ldd.txt"; echo "$b: unresolved libraries"; exit 1; }

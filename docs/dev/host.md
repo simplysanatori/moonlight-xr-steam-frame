@@ -79,7 +79,7 @@ The bar button, the press branch and `app:host` are in. What was asked for, as b
 ## PC VR: not offered
 
 Version 1.1.0 took PC VR out: the VR tile before a PC's apps (flat launcher and headset list), the Host
-sheet's PC VR button, the Settings page's PC VR rows, the client's exit code 12 and `steam_cef.py`'s
+sheet's PC VR button, the Settings page's PC VR rows, the client's exit code 12 and `mlxr-frame-tools cef`'s
 `--pcvr`, `--devices` and `--apps`. The hand-off itself worked (Steam's `Apps.StreamGame(250820, client, 0)`
 did start SteamVR from the PC), but the owner's test in the headset on 2026-10-30 found two things that
 make it unusable here:
@@ -90,6 +90,6 @@ make it unusable here:
 
 Do not add it back without a way around both. PC VR games are played with Valve's Steam Link on its own,
 outside this app. Old launcher configs with `mlxr/pcvr_*` keys load and the keys are dropped
-(`MlxrPrefs::load` and `save`); `steam_cef.py --probe` stays for the flat window's return after a stream
+(`MlxrPrefs::load` and `save`); `mlxr-frame-tools cef --probe` stays for the flat window's return after a stream
 (`ShowDashboard`) and `tools/probe/doctor.py`.
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Tests tools/frame-models/frame-controller-models.py: on a made-up pair of SteamVR render models
 (a sphere body, a trigger and a marker, a flat colour texture) and, when this machine has SteamVR,
-on the real Frame controller models. usage: test_converter.py CONVERTER
+on the real Frame controller models. usage: test_converter.py MLXR_FRAME_TOOLS [PYTHON_CONVERTER]
+(tools/native's `frame-models` mode; with the old Python converter given and GdkPixbuf present, the two must write the same bytes)
 
 What is checked: both hands written as textured models (MXFM) that parse as the client reads them
 (rooms/room_gpu.c mlxr_model_file_parse and its range checks), every triangle kept (and the debugging
@@ -18,6 +19,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 
 CONVERTER = sys.argv[1]
 failed = 0
@@ -107,11 +109,14 @@ def sphere_obj(center, radius, rings, segs):
 
 
 def make_png(path, rgb):
-    import gi
-    gi.require_version('GdkPixbuf', '2.0')
-    from gi.repository import GdkPixbuf, GLib
-    pixels = GLib.Bytes.new(bytes(rgb) * (64 * 64))
-    GdkPixbuf.Pixbuf.new_from_bytes(pixels, GdkPixbuf.Colorspace.RGB, False, 8, 64, 64, 64 * 3).savev(path, 'png', [], [])
+    raw = b''.join(b'\0' + bytes(rgb) * 64 for _ in range(64))   # filter 0 per row
+
+    def chunk(kind, data):
+        c = kind + data
+        return struct.pack('>I', len(data)) + c + struct.pack('>I', zlib.crc32(c))
+    with open(path, 'wb') as f:
+        f.write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 64, 64, 8, 2, 0, 0, 0))
+                + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
 
 
 GRIP_ORIGIN = (0.01, -0.02, 0.10)
@@ -150,17 +155,10 @@ def make_rendermodels(root, ao_level, optional=True):
 def run(args, **env):
     e = dict(os.environ)
     e.update({k: str(v) for k, v in env.items()})
-    return subprocess.run([sys.executable, '-I', CONVERTER] + args, capture_output=True, text=True, env=e)
+    return subprocess.run([CONVERTER, 'frame-models'] + args, capture_output=True, text=True, env=e)
 
 
 def main():
-    try:
-        import gi
-        gi.require_version('GdkPixbuf', '2.0')
-        from gi.repository import GdkPixbuf  # noqa: F401
-    except (ImportError, ValueError):
-        print('no python GdkPixbuf: skipped')
-        return 77
     with tempfile.TemporaryDirectory() as tmp:
         src, out = os.path.join(tmp, 'rendermodels'), os.path.join(tmp, 'out')
         make_rendermodels(src, 128)
@@ -171,6 +169,20 @@ def main():
             open(os.path.join(out, f'frame_controller_{hand}.room'), 'w').write('old')
         r = run([out, src])
         check(r.returncode == 0, f'converter failed: {r.stdout}{r.stderr}')
+        if len(sys.argv) > 2:  # the old Python converter, when this machine has GdkPixbuf: byte for byte the same
+            try:
+                import gi
+                gi.require_version('GdkPixbuf', '2.0')
+                from gi.repository import GdkPixbuf  # noqa: F401
+                ref = os.path.join(tmp, 'ref')
+                rr = subprocess.run([sys.executable, '-I', sys.argv[2], ref, src], capture_output=True, text=True)
+                check(rr.returncode == 0, f'python converter failed: {rr.stderr}')
+                for hand in ('left', 'right'):
+                    a_ = open(os.path.join(out, f'frame_controller_{hand}.model'), 'rb').read()
+                    b_ = open(os.path.join(ref, f'frame_controller_{hand}.model'), 'rb').read()
+                    check(a_ == b_, f'{hand}: the native converter writes the same bytes as the Python one')
+            except (ImportError, ValueError):
+                print('no python GdkPixbuf: parity with the Python converter not checked')
         check(not [f for f in os.listdir(out) if f.endswith('.room')], 'the painted pair is removed')
         full = 2 * 30 * 40 + 2 * 8 * 10  # the visible triangles in the source
         rot = rotation(GRIP_ROT)
