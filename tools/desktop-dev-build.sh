@@ -9,6 +9,7 @@
 # The source is the checkout or worktree this script is in.
 # Desktop side: ~/frame-build/mlxr/{sysroot,src,build,ccache}; takes ~/frame-build/build.lock.
 # The Qt launcher is not rebuilt: app-dev keeps the released launcher. GPLv3.
+# Source is synced with --checksum and without mtimes: Frame/desktop clock skew must not make ninja skip edits.
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 ROOT_DIR="$(dirname "$SRC")"
@@ -37,7 +38,7 @@ fi
 
 echo "== syncing source (HEAD $(git -C "$SRC" rev-parse --short HEAD), $(git -C "$SRC" status --porcelain -uno | wc -l) dirty paths)"
 ssh $D "mkdir -p $B/src $B/out"
-nice rsync -a --delete -e ssh --exclude=/.git --exclude='/build*' --exclude=/third_party/moonlight-qt \
+nice rsync -a --checksum --no-times --delete -e ssh --exclude=/.git --exclude='/build*' --exclude=/third_party/moonlight-qt \
     --exclude='/assets/models/frame_controller_*' "$SRC/" $D:"frame-build/$DEV_DIR/src/"
 
 echo "== building on the desktop"
