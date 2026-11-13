@@ -2,7 +2,7 @@
 # tools/release.sh writes the .tar.gz and the .zip from one staged tree: both hold the same entries with the
 # same modes and contents, both pass tools/privacy-check.sh, and the unpacked zip installs with no terminal and
 # no Steam (the way Frametanium runs install.sh): exit 0, the files in place, the skipped shortcut said so in the
-# output and in the log. The binaries are copies of /bin/true, so this needs no build and no Frame. GPLv3.
+# output and in the log. The binaries are copies of /bin/true (mlxr-frame-tools is the built one), no Frame. GPLv3.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
@@ -10,7 +10,10 @@ fail() { echo "FAIL: $*"; exit 1; }
 
 TRUE=/usr/bin/true; [ -x "$TRUE" ] || TRUE=/bin/true
 mkdir -p "$t/build/backend" "$t/build/input" "$t/build/tools/native" "$t/out" "$t/home"
-for f in moonlight-xr backend/mlxr-cli input/mlxr-gamepad-probe tools/native/mlxr-frame-tools; do cp "$TRUE" "$t/build/$f"; done
+for f in moonlight-xr backend/mlxr-cli input/mlxr-gamepad-probe; do cp "$TRUE" "$t/build/$f"; done
+# the helper binary is the real mlxr-frame-tools (MLXR_FRAME_TOOLS, set by ctest): install.sh asks it whether
+# Steam is reachable, and a stand-in that always succeeds would claim it is
+cp "${MLXR_FRAME_TOOLS:-$TRUE}" "$t/build/tools/native/mlxr-frame-tools"
 # the bundled libraries (as tools/build-bundled-libs.sh leaves them, a soname symlink to the real file; copies of
 # the C library stand in): release.sh must ship each as app/lib/<soname>, a regular file. It insists on the
 # FFmpeg and SDL2_ttf sonames being among them.
