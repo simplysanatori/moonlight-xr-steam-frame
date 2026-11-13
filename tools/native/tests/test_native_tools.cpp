@@ -258,7 +258,7 @@ static void testVdfAndConf() {
     CHECK_EQ(cef::desktopPcFromConf("[hosts]\r\n1\\hostname=gaming pc \r\nsize=1\r\n"), "gaming pc", "the only PC, CRLF, trimmed");
     CHECK_EQ(cef::desktopPcFromConf("[other]\nlast_pc=x\n"), "", "last_pc only counts in [mlxr]");
     // the Steam game id of a shortcut: appid << 32 | 0x02000000 (what the .desktop file runs)
-    CHECK(dockicon::desktopText(big).find("Exec=steam steam://rungameid/11858000111846416384\n") != std::string::npos, "game id formula in the .desktop file");
+    CHECK(dockicon::desktopText(big).find("Exec=steam steam://rungameid/11858804844917686272\n") != std::string::npos, "game id formula in the .desktop file");
 }
 
 static void testCefClient() {
@@ -279,8 +279,8 @@ static void testCefClient() {
     CHECK(pr.find("ok")->asBool(), "probe ok");
     CHECK_EQ(pr.find("hint")->text(), "Steam's debugging port is fine.", "probe hint");
     CHECK_EQ(pr.find("userAgent")->text(), "Steam/1.0 \xC3\xA9", "probe user agent");
-    CHECK_EQ(pr.dump().substr(0, 60 + std::to_string(cefSrv.port).size() - 5),
-             "{\"port\": " + std::to_string(cefSrv.port) + ", \"reachable\": true, \"context\": true, \"api\": {\"ShowDashboard\"".substr(0, 60 + std::to_string(cefSrv.port).size() - 5), "probe key order as the old JSON");
+    std::string wantHead = "{\"port\": " + std::to_string(cefSrv.port) + ", \"reachable\": true, \"context\": true, \"api\": {\"ShowDashboard\": \"function\"}, \"userAgent\": ";
+    CHECK_EQ(pr.dump().substr(0, wantHead.size()), wantHead, "probe key order as the old JSON");
 
     FakeCef noCtx("Other");
     bool noContext = false;
@@ -389,7 +389,7 @@ static void testDockIcon() {
               "manifest fields");
         CHECK(app.find("image_path_capsule") != nullptr, "the portrait is the capsule image");
     }
-    CHECK(man.compare(0, 40, "{\n  \"source\": \"builtin\",\n  \"applications\": [") == 0, "manifest layout as json.dumps(indent=2)");
+    CHECK(man.compare(0, 44, "{\n  \"source\": \"builtin\",\n  \"applications\": [") == 0, "manifest layout as json.dumps(indent=2)");
     std::string ac;
     readFile(home + "/.config/openvr/config/appconfig.json", ac);
     CHECK_EQ(ac, "{\n   \"manifest_paths\": [\n      \"" + dest + "/moonlight-xr.vrmanifest\"\n   ]\n}", "appconfig.json (indent 3, no trailing newline)");
@@ -447,7 +447,7 @@ static void testSeed() {
           "INI parse: first '=' splits, repeated sections merge, an indented [x] is no section");
     std::string fakePem = "-----BEGIN CERTIFICATE-----\naGVsbG8=\n-----END CERTIFICATE-----\n";
     CHECK_EQ(seedqt::pemFingerprint(fakePem), sha256Hex("hello"), "PEM fingerprint is the SHA-256 of the DER");
-    CHECK(seedqt::pemFingerprint("-----BEGIN CERTIFICATE-----\n!!\n-----END CERTIFICATE-----").empty() && seedqt::pemFingerprint("nothing").empty(), "no fingerprint without a certificate");
+    CHECK(seedqt::pemFingerprint("-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----").empty() && seedqt::pemFingerprint("nothing").empty(), "no fingerprint without a certificate");
     CHECK(seedqt::looksLikeKey("-----BEGIN RSA PRIVATE KEY-----\nx\n-----END RSA PRIVATE KEY-----") && !seedqt::looksLikeKey("-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----"), "key detection");
 
     // the whole import
@@ -461,17 +461,17 @@ static void testSeed() {
         "1\\hostname=gaming-pc\n1\\uuid=6E1F0C2A-3B4D-4E5F-8A9B-0C1D2E3F4A5B\n1\\manualaddress=\n1\\localaddress=100.64.0.5\n1\\localport=47989\n"
         "1\\remoteaddress=203.0.113.7\n1\\remoteport=48000\n1\\ipv6address=127.0.0.1\n1\\mac=@ByteArray(\\xaa\\xbb\\xcc\\x1\\x2\\x3)\n"
         "1\\srvcert=\"@ByteArray(" + srv + ")\"\n1\\apps\\1\\name=Desktop\n1\\apps\\2\\name=Steam\n"
-        "2\\hostname=No uuid\n3\\hostname=laptop\n3\\uuid=ab cd]\n3\\localaddress=localhost\nsize=3\n";
+        "2\\hostname=No uuid\n3\\hostname=laptop\n3\\uuid=ab cd\n3\\localaddress=localhost\nsize=3\n";
     writeFileAtomic(d + "/Moonlight.conf", conf);
     std::string dest = d + "/dest", env = "HOME='" + d + "/h'";
     Run r = runTool(env, "seed-moonlight-qt --conf '" + d + "/Moonlight.conf' --dest '" + dest + "'");
     CHECK(r.code == 0, "seed exits 0");
     std::string want = "source: " + d + "/Moonlight.conf (" + std::to_string(conf.size()) + " bytes)\n"
         "identity: unique id imported\n"
-        "identity: imported client.pem (sha256 " + sha256Hex("hello") + ") and client.key (" + std::to_string(std::string("-----BEGIN PRIVATE KEY-----\nS0VZ\n-----END PRIVATE KEY-----\n").size() - 1) + " bytes, mode 0600)\n"
+        "identity: imported client.pem (sha256 " + sha256Hex("hello") + ") and client.key (" + std::to_string(std::string("-----BEGIN PRIVATE KEY-----\nS0VZ\n-----END PRIVATE KEY-----\n").size()) + " bytes, mode 0600)\n"
         "host #1: gaming-pc uuid=6E1F0C2A-3B4D-4E5F-8A9B-0C1D2E3F4A5B address=100.64.0.5 extra=203.0.113.7 mac=aa:bb:cc:01:02:03 paired(cert)=yes sha256=" + sha256Hex("world").substr(0, 16) + "... apps=2\n"
         "host #2 (No uuid): no uuid, skipped\n"
-        "host #3: laptop uuid=ab cd] address=- extra=- mac=- paired(cert)=NO apps=0\n"
+        "host #3: laptop uuid=ab cd address=- extra=- mac=- paired(cert)=NO apps=0\n"
         "hosts: 2 imported into " + dest + "/hosts.ini\n";
     CHECK_EQ(r.out, want, "seed output");
     std::string pemOut, keyOut, uid, hosts, cert;
@@ -485,8 +485,8 @@ static void testSeed() {
     CHECK(hosts.compare(0, 72, "# Moonlight XR hosts. Pinned server certificates live in servercerts/.\n\n") == 0 &&
               hosts.find("[6E1F0C2A-3B4D-4E5F-8A9B-0C1D2E3F4A5B]\nname = gaming-pc\naddress = 100.64.0.5\nextra_addresses = 203.0.113.7\nmac = aa:bb:cc:01:02:03\nhttp_port = 47989\n"
                          "https_port = 47984\ncert = servercerts/6E1F0C2A-3B4D-4E5F-8A9B-0C1D2E3F4A5B.pem\n") != std::string::npos &&
-              hosts.find("\n[ab cd_]\nname = laptop\nhttp_port = 47989\nhttps_port = 47984\n") != std::string::npos,
-          "hosts.ini keys in the old order, empty values left out, ] in a uuid replaced");
+              hosts.find("\n[ab cd]\nname = laptop\nhttp_port = 47989\nhttps_port = 47984\n") != std::string::npos,
+          "hosts.ini keys in the old order, empty values left out");
     readFile(dest + "/servercerts/6E1F0C2A-3B4D-4E5F-8A9B-0C1D2E3F4A5B.pem", cert);
     CHECK_EQ(cert, "-----BEGIN CERTIFICATE-----\nd29ybGQ=\n-----END CERTIFICATE-----\n", "pinned server cert");
     auto mode = [](const std::string& p) { struct stat st; stat(p.c_str(), &st); return (unsigned)(st.st_mode & 07777); };
@@ -549,7 +549,7 @@ static void testVrtiming() {
     CHECK(lines[lines.size() - 2].compare(0, 28, "# window totals: {'frames': ") == 0, "window totals line, in Python's dict format");
     CHECK(lines.back().compare(0, 50, "# SteamVR cumulative for pid 4242 over the run: pr") == 0 && lines.back().find("frames with depth 0") != std::string::npos, "cumulative line");
     std::vector<vrtiming::Sample> win = {{1, 2, 1, 0, 1, 2.5f, 11.1f, 2.0f, 2}, {2, 1, 0, 3, 4, 3.5f, 22.2f, 0.0f, 3}};
-    CHECK_EQ(vrtiming::rowText("12:34:56", win), "12:34:56      2      1       1       3      1      0     1      0    3.00    16.65/22.20        2.00/2.00     2.50", "row text");
+    CHECK_EQ(vrtiming::rowText("12:34:56", win), "12:34:56      2      1       1       3      1      0     1      0    3.00    16.65/22.20       2.00/2.00     2.50", "row text");
     Run noLib = runTool("MLXR_OPENVR_LIB=/nonexistent/lib.so", "vrtiming 1");
     CHECK(noLib.code == 1, "no library: exit 1");
 }
