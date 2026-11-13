@@ -860,7 +860,7 @@ static void tab_about(Dc* dc) {
 
     about_button(dc, COG_KOFI_L, COG_KOFI_T, COG_KOFI_R, COG_KOFI_B, ui_str(UIS_KOFI_TITLE), UI_BTN_KOFI);
     about_button(dc, COG_REPORT_L, COG_REPORT_T, COG_REPORT_R, COG_REPORT_B, ui_str(UIS_REPORT_TITLE), UI_BTN_REPORT);
-    line_fit_center(dc, 17.0f, mid, (COG_REPORT_B + 0.05f) * dc->nh, room, 0x80FFFFFFu, ui_str(UIS_REPORT_SENDS), UI_ELLIPSIZE_END);
+    line_fit_center(dc, 17.0f, mid, (COG_REPORT_B + 0.05f) * dc->nh, room, 0x80FFFFFFu, ui_str(v->report_can_send ? UIS_REPORT_SENDS_SEND : UIS_REPORT_SENDS), UI_ELLIPSIZE_END);
     line_fit_center(dc, 17.0f, mid, 0.915f * dc->nh, room, 0x90FFFFFFu, ui_str(UIS_ABOUT_BUILT_BY), UI_ELLIPSIZE_END);
     line_fit_center(dc, 15.0f, mid, 0.96f * dc->nh, room, 0x70FFFFFFu, ui_str(UIS_ABOUT_BASED_ON), UI_ELLIPSIZE_END);
 }

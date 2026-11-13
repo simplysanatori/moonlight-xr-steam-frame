@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "panels_int.h"
+#include "xr_layout.h"
 
 // ---- helpers -------------------------------------------------------------------------------
 
@@ -48,6 +49,29 @@ static void report_button(Dc* dc, float l, float r, const char* text, int live, 
                        live ? 0xFFFFFFFFu : 0x50FFFFFFu, text);
 }
 
+// Native (lane sentry-reports): a pill on the sheet (the tabs, See What's Sent), lit when chosen
+static void report_pill(Dc* dc, float l, float t, float r, float b, const char* text, int chosen, int hot, float size) {
+    float x0 = l * dc->nw, x1 = r * dc->nw, y0 = t * dc->nh, y1 = b * dc->nh;
+    if (chosen || hot) dc_fill_rrect(dc, x0, y0, x1, y1, (y1 - y0) * 0.5f, chosen ? 0x30FFFFFFu : 0x1CFFFFFFu);
+    dc_stroke_rrect(dc, x0, y0, x1, y1, (y1 - y0) * 0.5f, hot ? 4.0f : 2.0f, chosen || hot ? 0xEEFFFFFFu : 0x60FFFFFFu);
+    dc_text_fit_center(dc, UI_WEIGHT_REGULAR, size, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f, (x1 - x0) - 28.0f,
+                       chosen || hot ? 0xFFFFFFFFu : 0xB0FFFFFFu, text);
+}
+
+static const char* report_button_text(const UiReport* r, int zone) {
+    switch (zone) {
+    case REPORT_ZONE_CANCEL:
+        if (r->kind == REPORT_KIND_CRASH) return ui_str(r->remote ? UIS_REPORT_DONT_SEND : UIS_REPORT_CLOSE);
+        return ui_str(UIS_CANCEL);
+    case REPORT_ZONE_SEND: return ui_str(UIS_REPORT_SEND);
+    case REPORT_ZONE_ZIP: return ui_str(r->kind == REPORT_KIND_CRASH ? UIS_REPORT_SAVE_CRASH : UIS_NATIVE_REPORT_ZIP);
+    case REPORT_ZONE_UPLOAD: return ui_str(UIS_REPORT_UPLOAD);
+    default: return "";
+    }
+}
+
+#define PREVIEW_LINES 10
+
 void ui_draw_report(UiCanvas* cv, const UiReport* r, UiHits* hits) {
     UiView view;
     memset(&view, 0, sizeof view);
@@ -56,59 +80,119 @@ void ui_draw_report(UiCanvas* cv, const UiReport* r, UiHits* hits) {
     if (!dc.font) return;
     const char* note = r->note ? r->note : "";
     const float left = REPORT_FIELD_L * dc.nw, right = REPORT_FIELD_R * dc.nw;
+    const int crash = r->kind == REPORT_KIND_CRASH, feature = r->kind == REPORT_KIND_FEATURE;
+    const int preview = r->face == REPORT_FACE_PREVIEW && r->preview, busy = r->face == REPORT_FACE_BUSY;
 
     dc_sheet(&dc, 32.0f, 0xF0141416u);
-    {
+    if (crash) {
+        // what happened, where the tabs are for the others
         char cut[200];
-        ui_text_ellipsize(dc.font, UI_WEIGHT_REGULAR, 32.0f * dc.k, ui_str(UIS_REPORT_TITLE), (right - left) * dc.k,
-                          UI_ELLIPSIZE_END, cut, sizeof cut, NULL);
+        const char* head = r->headline && *r->headline ? r->headline : ui_str(UIS_REPORT_CRASH_UNEXPECTED);
+        ui_text_ellipsize(dc.font, UI_WEIGHT_REGULAR, 32.0f * dc.k, head, (right - left) * dc.k, UI_ELLIPSIZE_END, cut, sizeof cut, NULL);
         dc_text(&dc, UI_WEIGHT_REGULAR, 32.0f, dc.nw * 0.5f, 0.085f * dc.nh, UI_ALIGN_CENTER, 0xFFFFFFFFu, cut);
+    } else {
+        // Report a Problem and Suggest a Feature: the note stays when the tab changes
+        const float gap = 0.01f;
+        report_pill(&dc, REPORT_FIELD_L, REPORT_TAB_T, REPORT_TAB_MID - gap, REPORT_TAB_B, ui_str(UIS_REPORT_TAB_PROBLEM), !feature,
+                    !busy && r->hover == REPORT_ZONE_TAB_PROBLEM, 26.0f);
+        report_pill(&dc, REPORT_TAB_MID + gap, REPORT_TAB_T, REPORT_FIELD_R, REPORT_TAB_B, ui_str(UIS_REPORT_TAB_FEATURE), feature,
+                    !busy && r->hover == REPORT_ZONE_TAB_FEATURE, 26.0f);
+        if (!busy) {
+            dc_hit_uv(&dc, UI_HIT_FIELD, REPORT_ZONE_TAB_PROBLEM, 0, REPORT_FIELD_L, REPORT_TAB_T, REPORT_TAB_MID - gap, REPORT_TAB_B, 1);
+            dc_hit_uv(&dc, UI_HIT_FIELD, REPORT_ZONE_TAB_FEATURE, 0, REPORT_TAB_MID + gap, REPORT_TAB_T, REPORT_FIELD_R, REPORT_TAB_B, 1);
+        }
     }
 
-    // the note: its label, the box, and its last lines
+    // the field: the note, or what is sent, or a word while the report is made or sent
     float nt = REPORT_NOTE_T * dc.nh, nb = REPORT_NOTE_B * dc.nh;
-    dc_text_fit_left(&dc, UI_WEIGHT_REGULAR, 21.0f, left, nt - 12.0f, right - left, 0xB0FFFFFFu, ui_str(UIS_REPORT_NOTE_LABEL));
-    field_box(&dc, left, nt, right, nb, r->focus == REPORT_ZONE_NOTE, r->hover == REPORT_ZONE_NOTE);
     float line_h = ((nb - nt) - 2.0f * REPORT_PAD) / NOTE_LINES;
     float text_w = (right - left) - 2.0f * REPORT_PAD;
     const float hint_in = 8.0f;
-    if (!note[0]) {
-        dc_text_fit_left(&dc, UI_WEIGHT_REGULAR, 25.0f, left + REPORT_PAD + hint_in, nt + REPORT_PAD + line_h * 0.78f,
-                         text_w - hint_in, 0x60FFFFFFu, ui_str(UIS_REPORT_NOTE_HINT));
-        if (r->focus == REPORT_ZONE_NOTE) caret(&dc, left + REPORT_PAD, nt + REPORT_PAD, line_h);
-    } else {
-        UiTextLine lines[64];
-        int n = ui_text_wrap(dc.font, UI_WEIGHT_REGULAR, 25.0f * dc.k, note, text_w * dc.k, lines, 64);
-        int have = n > 64 ? 64 : n;
-        if (n > 64) {
-            // the tail of a very long note: show the last lines of what we have wrapped, in order
-        }
-        int first = have > NOTE_LINES ? have - NOTE_LINES : 0;
-        for (int i = first; i < have; i++) {
+    if (busy) {
+        field_box(&dc, left, nt, right, nb, 0, 0);
+        dc_text_fit_center(&dc, UI_WEIGHT_REGULAR, 28.0f, dc.nw * 0.5f, (nt + nb) * 0.5f, text_w, 0xC0FFFFFFu,
+                           r->preview ? r->preview : ui_str(UIS_REPORT_PREPARING));
+    } else if (preview) {
+        UiTextLine lines[256];
+        int n = ui_text_wrap(dc.font, UI_WEIGHT_REGULAR, 20.0f * dc.k, r->preview, text_w * dc.k, lines, 256);
+        if (n > 256) n = 256;
+        int pages = n > 0 ? (n + PREVIEW_LINES - 1) / PREVIEW_LINES : 1;
+        int page = r->page < 0 ? 0 : r->page % pages;
+        char label[160];
+        snprintf(label, sizeof label, ui_str(UIS_REPORT_PREVIEW_LABEL), page + 1, pages);
+        dc_text_fit_left(&dc, UI_WEIGHT_REGULAR, 21.0f, left, nt - 12.0f, right - left, 0xB0FFFFFFu, label);
+        field_box(&dc, left, nt, right, nb, 0, r->hover == REPORT_ZONE_NOTE);
+        float step = ((nb - nt) - 2.0f * REPORT_PAD) / PREVIEW_LINES;
+        for (int i = page * PREVIEW_LINES; i < n && i < (page + 1) * PREVIEW_LINES; i++) {
             char buf[512];
             int len = lines[i].len < 511 ? lines[i].len : 511;
-            memcpy(buf, note + lines[i].start, (size_t)len);
+            memcpy(buf, r->preview + lines[i].start, (size_t)len);
             buf[len] = 0;
-            dc_text(&dc, UI_WEIGHT_REGULAR, 25.0f, left + REPORT_PAD, nt + REPORT_PAD + (float)(i - first) * line_h + line_h * 0.78f,
-                    UI_ALIGN_LEFT, 0xFFFFFFFFu, buf);
+            dc_text(&dc, UI_WEIGHT_REGULAR, 20.0f, left + REPORT_PAD, nt + REPORT_PAD + (float)(i - page * PREVIEW_LINES) * step + step * 0.8f,
+                    UI_ALIGN_LEFT, 0xE0FFFFFFu, buf);
         }
-        if (r->focus == REPORT_ZONE_NOTE && have > 0) {
-            float w = lines[have - 1].width / dc.k;
-            caret(&dc, left + REPORT_PAD + w + 2.0f, nt + REPORT_PAD + (float)(have - 1 - first) * line_h, line_h);
+        dc_hit_uv(&dc, UI_HIT_FIELD, REPORT_ZONE_NOTE, 0, REPORT_FIELD_L, REPORT_NOTE_T, REPORT_FIELD_R, REPORT_NOTE_B, 1);
+    } else {
+        UiStr label = crash ? UIS_REPORT_CRASH_LABEL : feature ? UIS_REPORT_FEATURE_LABEL : UIS_REPORT_NOTE_LABEL;
+        dc_text_fit_left(&dc, UI_WEIGHT_REGULAR, 21.0f, left, nt - 12.0f, right - left, 0xB0FFFFFFu, ui_str(label));
+        field_box(&dc, left, nt, right, nb, r->focus == REPORT_ZONE_NOTE, r->hover == REPORT_ZONE_NOTE);
+        if (!note[0]) {
+            dc_text_fit_left(&dc, UI_WEIGHT_REGULAR, 25.0f, left + REPORT_PAD + hint_in, nt + REPORT_PAD + line_h * 0.78f,
+                             text_w - hint_in, 0x60FFFFFFu, ui_str(feature ? UIS_REPORT_FEATURE_HINT : UIS_REPORT_NOTE_HINT));
+            if (r->focus == REPORT_ZONE_NOTE) caret(&dc, left + REPORT_PAD, nt + REPORT_PAD, line_h);
+        } else {
+            UiTextLine lines[64];
+            int n = ui_text_wrap(dc.font, UI_WEIGHT_REGULAR, 25.0f * dc.k, note, text_w * dc.k, lines, 64);
+            int have = n > 64 ? 64 : n;
+            int first = have > NOTE_LINES ? have - NOTE_LINES : 0;
+            for (int i = first; i < have; i++) {
+                char buf[512];
+                int len = lines[i].len < 511 ? lines[i].len : 511;
+                memcpy(buf, note + lines[i].start, (size_t)len);
+                buf[len] = 0;
+                dc_text(&dc, UI_WEIGHT_REGULAR, 25.0f, left + REPORT_PAD, nt + REPORT_PAD + (float)(i - first) * line_h + line_h * 0.78f,
+                        UI_ALIGN_LEFT, 0xFFFFFFFFu, buf);
+            }
+            if (r->focus == REPORT_ZONE_NOTE && have > 0) {
+                float w = lines[have - 1].width / dc.k;
+                caret(&dc, left + REPORT_PAD + w + 2.0f, nt + REPORT_PAD + (float)(have - 1 - first) * line_h, line_h);
+            }
         }
+        dc_hit_uv(&dc, UI_HIT_FIELD, REPORT_ZONE_NOTE, 0, REPORT_FIELD_L, REPORT_NOTE_T, REPORT_FIELD_R, REPORT_NOTE_B, 1);
     }
-    dc_hit_uv(&dc, UI_HIT_FIELD, REPORT_ZONE_NOTE, 0, REPORT_FIELD_L, REPORT_NOTE_T, REPORT_FIELD_R, REPORT_NOTE_B, 1);
 
-    // what goes, and where
-    draw_wrapped(&dc, 18.0f, left, 0.69f * dc.nh, 23.0f, right - left, 0x99FFFFFFu, ui_str(UIS_REPORT_GOES), 3);
+    // what goes, and where; See What's Sent (and Back from it) beside it when the build can send
+    const int see = r->remote && !busy;
+    const float words_r = see ? REPORT_SEE_L * dc.nw - 16.0f : right;
+    char goes[400];
+    if (preview) {
+        if (r->log_lines > 0 && r->log_name)
+            snprintf(goes, sizeof goes, ui_str(UIS_REPORT_PREVIEW_LOGS), r->log_lines, r->log_name, r->vrtiming_lines);
+        else snprintf(goes, sizeof goes, "%s", ui_str(UIS_REPORT_PREVIEW_NOTHING));
+    } else {
+        UiStr w = crash ? (r->remote ? UIS_REPORT_GOES_CRASH_SEND : UIS_REPORT_GOES_CRASH)
+                : feature ? (r->remote ? UIS_REPORT_GOES_FEATURE_SEND : UIS_REPORT_GOES_FEATURE)
+                : (r->remote ? UIS_REPORT_GOES_SEND : UIS_REPORT_GOES);
+        snprintf(goes, sizeof goes, "%s", ui_str(w));
+    }
+    draw_wrapped(&dc, 18.0f, left, 0.665f * dc.nh, 23.0f, words_r - left, 0x99FFFFFFu, goes, see ? 4 : 3);
+    if (see) {
+        report_pill(&dc, REPORT_SEE_L, REPORT_SEE_T, REPORT_SEE_R, REPORT_SEE_B, ui_str(preview ? UIS_REPORT_BACK : UIS_REPORT_SEE), 0,
+                    r->hover == REPORT_ZONE_SEE, 24.0f);
+        dc_hit_uv(&dc, UI_HIT_FIELD, REPORT_ZONE_SEE, 0, REPORT_SEE_L, REPORT_SEE_T, REPORT_SEE_R, REPORT_SEE_B, 1);
+    }
 
-    report_button(&dc, REPORT_CANCEL_L, REPORT_CANCEL_R, ui_str(UIS_CANCEL), 1, 0, r->hover == REPORT_ZONE_CANCEL);
-    dc_hit_uv(&dc, UI_HIT_FIELD, REPORT_ZONE_CANCEL, 0, REPORT_CANCEL_L, REPORT_BTN_T, REPORT_CANCEL_R, REPORT_BTN_B, 1);
-    report_button(&dc, REPORT_SEND_L, REPORT_SEND_R, ui_str(UIS_REPORT_SEND), r->can_send, 1, r->hover == REPORT_ZONE_SEND);
-    dc_hit_uv(&dc, UI_HIT_FIELD, REPORT_ZONE_SEND, 0, REPORT_SEND_L, REPORT_BTN_T, REPORT_SEND_R, REPORT_BTN_B, r->can_send);
-    // native: Save and zip, which needs no note: it saves the note if there is one and makes the masked zip
-    report_button(&dc, REPORT_ZIP_L, REPORT_ZIP_R, ui_str(UIS_NATIVE_REPORT_ZIP), 1, 0, r->hover == REPORT_ZONE_ZIP);
-    dc_hit_uv(&dc, UI_HIT_FIELD, REPORT_ZONE_ZIP, 0, REPORT_ZIP_L, REPORT_BTN_T, REPORT_ZIP_R, REPORT_BTN_B, 1);
+    int zones[REPORT_BUTTONS_MAX];
+    int nbtn = reportButtons(r->kind, r->face, r->remote, zones);
+    for (int i = 0; i < nbtn; i++) {
+        float l, rr;
+        reportButtonSpan(nbtn, i, &l, &rr);
+        int live = 1, primary = 0;
+        if (zones[i] == REPORT_ZONE_SEND) { live = r->can_send; primary = !r->remote; }
+        if (zones[i] == REPORT_ZONE_UPLOAD) { live = r->can_upload; primary = 1; }
+        report_button(&dc, l, rr, report_button_text(r, zones[i]), live, primary, r->hover == zones[i]);
+        dc_hit_uv(&dc, UI_HIT_FIELD, zones[i], 0, l, REPORT_BTN_T, rr, REPORT_BTN_B, live);
+    }
 }
 
 // ---- toast and clock -----------------------------------------------------------------------------

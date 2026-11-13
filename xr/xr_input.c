@@ -3390,6 +3390,7 @@ static void updatePicker(XrCtx* ctx, InputFrame* f) {
 static void openReport(XrCtx* ctx, InputFrame* f) {
     ctx->cogOpen = 0;
     ctx->reportOpen = 1;
+    ctx->reportFace = REPORT_FACE_COMPOSE;   // native (lane sentry-reports): the kind is the opener's
     ctx->reportReady = 0;
     ctx->reportSendReady = 0;
     ctx->reportHoverZone = REPORT_ZONE_NONE;
@@ -3441,14 +3442,30 @@ static void pressKey(XrCtx* ctx, InputFrame* f, int key, int intoReport) {
 // the keyboard back if it was hidden. Send goes only once Java has said the
 // note will do, and closes the sheet along with Cancel.
 static void pressReport(XrCtx* ctx, InputFrame* f, int zone) {
-    if (zone == REPORT_ZONE_NONE || (zone == REPORT_ZONE_SEND && !ctx->reportSendReady)) {
-        if (zone == REPORT_ZONE_SEND) {
-            LOGI("report send pressed before the note will do");
+    if (zone == REPORT_ZONE_NONE || (zone == REPORT_ZONE_SEND && !ctx->reportSendReady)
+            || (zone == REPORT_ZONE_UPLOAD && !ctx->reportUploadReady) || ctx->reportFace == REPORT_FACE_BUSY) {
+        if (zone == REPORT_ZONE_SEND || zone == REPORT_ZONE_UPLOAD) {
+            LOGI("report %s pressed before the note will do", zone == REPORT_ZONE_SEND ? "save" : "send");
         }
         return;
     }
     ctx->clickPending = 1;
     f->out[IN_REPORT] = (float)zone;
+    if (zone == REPORT_ZONE_NOTE && ctx->reportFace == REPORT_FACE_PREVIEW) {
+        LOGI("report preview: the next page");
+        return;
+    }
+    // Native (lane sentry-reports): the tabs, See What's Sent and Send keep the sheet up; the panels put it
+    // away once Send went
+    if (zone == REPORT_ZONE_TAB_PROBLEM || zone == REPORT_ZONE_TAB_FEATURE || zone == REPORT_ZONE_SEE
+            || zone == REPORT_ZONE_UPLOAD) {
+        if (zone == REPORT_ZONE_TAB_PROBLEM || zone == REPORT_ZONE_TAB_FEATURE) {
+            ctx->reportKind = zone == REPORT_ZONE_TAB_PROBLEM ? REPORT_KIND_PROBLEM : REPORT_KIND_FEATURE;
+        }
+        LOGEV("report sheet: %s", zone == REPORT_ZONE_UPLOAD ? "send" : zone == REPORT_ZONE_SEE ? "see what's sent"
+                                  : zone == REPORT_ZONE_TAB_PROBLEM ? "Report a Problem" : "Suggest a Feature");
+        return;
+    }
     if (zone == REPORT_ZONE_NOTE) {
         if (!ctx->kbOpen) {
             ctx->kbOpen = 1;
@@ -3658,6 +3675,7 @@ static void updateCogPanel(XrCtx* ctx, InputFrame* f) {
             ctx->cogKofiHot = cogKofiButtonAt(pu, pv);
             if (ctx->cogReportHot && ctx->triggerEdge[h]) {
                 ctx->clickPending = 1;
+                ctx->reportKind = REPORT_KIND_PROBLEM;
                 openReport(ctx, f);
                 swallowTrigger(ctx, h);
             }
@@ -3815,7 +3833,7 @@ static void updateReport(XrCtx* ctx, InputFrame* f) {
             f->hand = h;
             f->hitU[h] = pu;
             f->hitV[h] = pv;
-            ctx->reportHoverZone = reportZone(pu, pv);
+            ctx->reportHoverZone = reportZoneFor(pu, pv, ctx->reportKind, ctx->reportFace, ctx->reportCanSend);
             if (ctx->triggerEdge[h]) {
                 pressReport(ctx, f, ctx->reportHoverZone);
                 swallowTrigger(ctx, h);
@@ -6439,6 +6457,15 @@ void xrUpdateInput(XrCtx* ctx, float distance, float quadWidth, float curvature,
     // Native (lane eye-calibration): a run lasts while the cog's panel it took the place of is open
     if (xrEyeCalUp(ctx) && !ctx->cogOpen) {
         xrEyeCalCancel(ctx, "the panel closed");
+    }
+    // Native (lane sentry-reports): a crash report from the last run, offered on the sheet once nothing else
+    // is up; the keyboard stays down, since the note is optional for it
+    if (ctx->reportOffer && !ctx->pickerOpen && !ctx->cogOpen && !ctx->exitConfirmOpen && !ctx->reportOpen
+            && !ctx->hintOpen && !ctx->kofiOpen && !ctx->hostOpen) {
+        ctx->reportOffer = 0;
+        ctx->reportKind = REPORT_KIND_CRASH;
+        openReport(ctx, &f);
+        ctx->kbOpen = 0;
     }
     if (ctx->pickerOpen) {
         updatePicker(ctx, &f);

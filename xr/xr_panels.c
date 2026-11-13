@@ -35,6 +35,7 @@
 #define _GNU_SOURCE // pthread_setname_np
 #include "xr_native.h"
 #include "xr_bugzip.h"
+#include "xr_report.h"
 #include "xr_keyboard.h"
 
 #include "text.h"
@@ -67,6 +68,11 @@ typedef struct {
     char more[256];   // the toast's quieter line
     char note[512];   // report form
     int focus, hover, canSend;
+    // native (lane sentry-reports): the sheet's kind and face, Send, and what is sent (owned by the job)
+    int reportKind, reportFace, remote, canUpload, previewPage, logLines, vrLines;
+    char logName[48];
+    char headline[128];
+    char* body;
     int toastKind, toastArg;
     unsigned splashKey;   // native (lane wave6-splash): names the words drawn
     int splashStep, splashAlpha;
@@ -104,6 +110,13 @@ typedef struct XrPanels {
     // the keys
     char reportNote[512];
     int reportFocus;
+    // Native (lane sentry-reports): what See What's Sent shows (its page; a new one bumps the count), the
+    // crash offer's headline, and the word while a report is made or sent
+    char* reportPreview;
+    int reportPage, reportPreviewSeq, reportLogLines, reportVrLines;
+    char reportLogName[48];
+    UiStr reportHeadline;
+    UiStr reportBusy;
     // Native: the worker. lock guards slots[], busy, quit and the stats.
     pthread_mutex_t lock;
     pthread_cond_t wake;   // a job is waiting, or quit
@@ -125,6 +138,9 @@ int xrPanelsCreate(XrCtx* ctx) {
     }
     p->launcherSlot = -1;
     p->reportFocus = REPORT_ZONE_NOTE;
+    p->reportHeadline = UIS_REPORT_CRASH_UNEXPECTED;
+    p->reportBusy = UIS_REPORT_PREPARING;
+    ctx->reportCanSend = xrReportCanSend();
     pthread_mutex_init(&p->lock, NULL);
     pthread_cond_init(&p->wake, NULL);
     pthread_cond_init(&p->idle, NULL);
@@ -161,8 +177,10 @@ int xrPanelsCreate(XrCtx* ctx) {
 static void jobFree(PanelJob* j) {
     free(j->pcs);
     free(j->apps);
+    free(j->body);
     j->pcs = NULL;
     j->apps = NULL;
+    j->body = NULL;
 }
 
 void xrPanelsDestroy(XrCtx* ctx) {
@@ -187,6 +205,7 @@ void xrPanelsDestroy(XrCtx* ctx) {
     pthread_cond_destroy(&p->idle);
     pthread_cond_destroy(&p->wake);
     pthread_mutex_destroy(&p->lock);
+    free(p->reportPreview);
     free(p);
     ctx->panels = NULL;
 }
@@ -394,6 +413,16 @@ static int jobDraw(XrPanels* p, PanelJob* j, UiCanvas* cv, UiHits* hits) {
         r.focus = j->focus;
         r.hover = j->hover;
         r.can_send = j->canSend;
+        r.kind = j->reportKind;
+        r.face = j->reportFace;
+        r.remote = j->remote;
+        r.can_upload = j->canUpload;
+        r.headline = j->headline;
+        r.preview = j->body;
+        r.page = j->previewPage;
+        r.log_lines = j->logLines;
+        r.vrtiming_lines = j->vrLines;
+        r.log_name = j->logName;
         ui_draw_report(cv, &r, NULL);
         break;
     }
@@ -705,6 +734,7 @@ static void buildView(XrCtx* ctx, const Settings* live, UiView* v) {
     v->kb_caps = ctx->kbFull.caps;
     v->kb_chip = !ctx->reportOpen && !ctx->hostCompose.active;   // a text field of ours stays Compact
     v->version = MLXR_VERSION;   // the top-level VERSION file, through CMake
+    v->report_can_send = ctx->reportCanSend;   // native (lane sentry-reports)
     v->commit = NULL;
     v->log_path = "~/Games/MoonlightXRNative/moonlight.log";
     // M6: why the 3D is off (off in settings, no model, the model failed)
@@ -998,13 +1028,27 @@ static void updateReport(XrCtx* ctx, XrPanels* p) {
     struct {
         char note[512];
         int focus, hover, canSend;
+        int kind, face, remote, canUpload, page, seq, headline, busy;
     } k;
     memset(&k, 0, sizeof(k));
     snprintf(k.note, sizeof(k.note), "%s", p->reportNote);
     k.focus = p->reportFocus;
     k.hover = ctx->reportHoverZone;
-    k.canSend = p->reportNote[0] != '\0';
+    k.canSend = 0;
+    for (const char* c = p->reportNote; *c && !k.canSend; c++) {
+        k.canSend = *c != ' ' && *c != '\n' && *c != '\t';   // native (lane sentry-reports): spaces are no note
+    }
     ctx->reportSendReady = k.canSend;
+    // native (lane sentry-reports)
+    k.kind = ctx->reportKind;
+    k.face = ctx->reportFace;
+    k.remote = ctx->reportCanSend;
+    k.canUpload = ctx->reportCanSend && (k.canSend || ctx->reportKind == REPORT_KIND_CRASH);
+    ctx->reportUploadReady = k.canUpload;
+    k.page = p->reportPage;
+    k.seq = p->reportPreviewSeq;
+    k.headline = (int)p->reportHeadline;
+    k.busy = (int)p->reportBusy;
     if (!keyChanged(p, UI_PANEL_REPORT, &k, sizeof(k))) {
         return;
     }
@@ -1016,6 +1060,21 @@ static void updateReport(XrCtx* ctx, XrPanels* p) {
     j.focus = k.focus;
     j.hover = k.hover;
     j.canSend = k.canSend;
+    j.reportKind = k.kind;
+    j.reportFace = k.face;
+    j.remote = k.remote;
+    j.canUpload = k.canUpload;
+    j.previewPage = k.page;
+    j.logLines = p->reportLogLines;
+    j.vrLines = p->reportVrLines;
+    snprintf(j.logName, sizeof(j.logName), "%s", p->reportLogName);
+    snprintf(j.headline, sizeof(j.headline), "%s", ui_str(p->reportHeadline));
+    if (k.face == REPORT_FACE_PREVIEW && p->reportPreview != NULL) {
+        j.body = strdup(p->reportPreview);
+    }
+    else if (k.face == REPORT_FACE_BUSY) {
+        j.body = strdup(ui_str(p->reportBusy));
+    }
     submit(ctx, p, &j);
 }
 
@@ -1029,6 +1088,12 @@ void xrPanelsReportKey(XrCtx* ctx, int code) {
     char* field = p->reportNote;
     size_t cap = sizeof(p->reportNote);
     size_t len = strlen(field);
+    if (ctx->reportFace == REPORT_FACE_BUSY) {
+        return;   // native (lane sentry-reports): the note being sent does not change under it
+    }
+    if (ctx->reportFace == REPORT_FACE_PREVIEW) {
+        ctx->reportFace = REPORT_FACE_COMPOSE;   // what was shown is not what would go any more
+    }
     if (code == 8) {
         // Back over one whole UTF-8 character
         while (len > 0) {
@@ -1065,11 +1130,56 @@ void xrPanelsReportEvent(XrCtx* ctx, int event, const char* reportDir) {
         p->reportNote[0] = '\0';
         p->reportFocus = REPORT_ZONE_NOTE;
         ctx->reportReady = 0;
+        ctx->reportFace = REPORT_FACE_COMPOSE;
         p->drawn[UI_PANEL_REPORT] = 0; // drawn afresh for this opening
         dropSlot(p, UI_PANEL_REPORT);  // Native: nor a drawing of the last one landing
     }
+    else if (event == REPORT_ZONE_NOTE && ctx->reportFace == REPORT_FACE_PREVIEW) {
+        p->reportPage++;   // native (lane sentry-reports): the field turns the page of what is sent
+    }
     else if (event == REPORT_ZONE_NOTE) {
         p->reportFocus = event;
+    }
+    else if (event == REPORT_ZONE_TAB_PROBLEM || event == REPORT_ZONE_TAB_FEATURE) {
+        ctx->reportFace = REPORT_FACE_COMPOSE;
+    }
+    else if (event == REPORT_ZONE_SEE && ctx->reportFace == REPORT_FACE_PREVIEW) {
+        ctx->reportFace = REPORT_FACE_COMPOSE;   // Back
+    }
+    else if (event == REPORT_ZONE_SEE || event == REPORT_ZONE_UPLOAD) {
+        // native (lane sentry-reports): the report is made (masked) off the frame loop, then shown or sent
+        int job = event == REPORT_ZONE_SEE ? XR_REPORT_PREVIEW : XR_REPORT_SEND;
+        if (xrReportStart(job, ctx->reportKind, p->reportNote, reportDir)) {
+            ctx->reportFace = REPORT_FACE_BUSY;
+            p->reportBusy = job == XR_REPORT_SEND ? UIS_REPORT_SENDING : UIS_REPORT_PREPARING;
+            LOGEV("report (%s): %s", ctx->reportKind == REPORT_KIND_CRASH ? "crash" : ctx->reportKind == REPORT_KIND_FEATURE ? "feature" : "problem",
+                  job == XR_REPORT_SEND ? "sending" : "making the preview");
+        }
+        else {
+            xrPanelsNotice(ctx, ui_str(UIS_NATIVE_REPORT_ZIP_BUSY));
+        }
+    }
+    else if (ctx->reportKind == REPORT_KIND_CRASH && (event == REPORT_ZONE_ZIP || event == REPORT_ZONE_CANCEL)) {
+        // native (lane sentry-reports): the crash offer's Save (a masked zip of what Send would send) and
+        // Don't Send; either way it is not offered again
+        if (event == REPORT_ZONE_CANCEL) {
+            xrReportDismissCrash();
+            LOGEV("crash report: not sent");
+        }
+        else if (xrReportStart(XR_REPORT_SAVE, REPORT_KIND_CRASH, p->reportNote, reportDir)) {
+            LOGEV("crash report: saving");
+        }
+        else {
+            xrPanelsNotice(ctx, ui_str(UIS_NATIVE_REPORT_ZIP_BUSY));
+        }
+    }
+    else if (ctx->reportKind == REPORT_KIND_FEATURE && event == REPORT_ZONE_SEND) {
+        // native (lane sentry-reports): Suggest a Feature's Save keeps the words, with the app and SteamOS versions,
+        // in reports/feature-<date>.txt (masked, as Send would send them); a toast says where
+        LOGEV("feature suggestion from the headset: \"%s\"", p->reportNote);
+        if (!xrReportStart(XR_REPORT_SAVE, REPORT_KIND_FEATURE, p->reportNote, reportDir)) {
+            xrPanelsNotice(ctx, ui_str(UIS_NATIVE_REPORT_ZIP_BUSY));
+        }
     }
     else if (event == REPORT_ZONE_SEND || event == REPORT_ZONE_ZIP) {
         // Native: there is no report server here; the note goes in the log and
@@ -1108,9 +1218,89 @@ void xrPanelsReportEvent(XrCtx* ctx, int event, const char* reportDir) {
 }
 
 // The zip run that ended since the last frame, on the toast (with the path on its second line) and in the log
+// Native (lane sentry-reports): "~/..." for a path in the home folder
+static void homeShort(const char* path, char* out, size_t cap) {
+    const char* home = getenv("HOME");
+    size_t hl = home != NULL ? strlen(home) : 0;
+    if (hl > 1 && strncmp(path, home, hl) == 0 && path[hl] == '/') {
+        snprintf(out, cap, "~%s", path + hl);
+    }
+    else {
+        snprintf(out, cap, "%s", path);
+    }
+}
+
+static UiStr crashHeadline(const char* key) {
+    if (strcmp(key, "crashed") == 0) return UIS_REPORT_CRASH_CRASHED;
+    if (strcmp(key, "out-of-memory") == 0) return UIS_REPORT_CRASH_OOM;
+    if (strcmp(key, "killed") == 0) return UIS_REPORT_CRASH_STOPPED;
+    if (strcmp(key, "device-lost") == 0) return UIS_REPORT_CRASH_GPU;
+    return UIS_REPORT_CRASH_UNEXPECTED;
+}
+
+// Native (lane sentry-reports): a report job that ended, and a crash from the last run to offer
+static void reportJobPoll(XrCtx* ctx) {
+    XrPanels* p = ctx->panels;
+    XrReportResult r;
+    if (p != NULL && xrReportPoll(&r)) {
+        int open = ctx->reportOpen && ctx->reportFace == REPORT_FACE_BUSY;
+        if (r.job == XR_REPORT_PREVIEW) {
+            if (r.ok) {
+                free(p->reportPreview);
+                p->reportPreview = r.preview;
+                r.preview = NULL;
+                p->reportPage = 0;
+                p->reportPreviewSeq++;
+                p->reportLogLines = r.logLines;
+                p->reportVrLines = r.vrtimingLines;
+                snprintf(p->reportLogName, sizeof(p->reportLogName), "%s", r.logName);
+                if (open) ctx->reportFace = REPORT_FACE_PREVIEW;
+            }
+            else {
+                LOGW("report preview failed: %s", r.message);
+                if (open) ctx->reportFace = REPORT_FACE_COMPOSE;
+                xrPanelsNoticeMore(ctx, ui_str(UIS_REPORT_NOT_SENT), r.message);
+            }
+        }
+        else if (r.job == XR_REPORT_SEND) {
+            if (r.ok) {
+                LOGEV("report sent");
+                if (open) {
+                    ctx->reportOpen = 0;
+                    ctx->kbOpen = 0;
+                }
+                xrPanelsNotice(ctx, ui_str(r.kind == REPORT_KIND_FEATURE ? UIS_REPORT_FEATURE_SENT : UIS_REPORT_SENT));
+            }
+            else {
+                LOGW("report not sent: %s", r.message);
+                if (open) ctx->reportFace = REPORT_FACE_COMPOSE;
+                xrPanelsNoticeMore(ctx, ui_str(UIS_REPORT_NOT_SENT), r.message);
+            }
+        }
+        else if (r.ok) {
+            char shown[512];
+            homeShort(r.message, shown, sizeof(shown));
+            LOGEV("%s saved: %s", r.kind == REPORT_KIND_FEATURE ? "feature suggestion" : "crash report", r.message);
+            xrPanelsNoticeMore(ctx, ui_str(r.kind == REPORT_KIND_FEATURE ? UIS_REPORT_FEATURE_SAVED : UIS_REPORT_SAVED), shown);
+        }
+        else {
+            LOGW("%s not saved: %s", r.kind == REPORT_KIND_FEATURE ? "feature suggestion" : "crash report", r.message);
+            xrPanelsNoticeMore(ctx, ui_str(UIS_REPORT_NOT_SAVED), r.message);
+        }
+        free(r.preview);
+    }
+    char key[32];
+    if (p != NULL && xrReportTakeOffer(key, sizeof(key))) {
+        p->reportHeadline = crashHeadline(key);
+        ctx->reportOffer = 1;
+        LOGEV("crash report from the last run (%s): offered on the report sheet", key);
+    }
+}
+
 void xrPanelsReportPoll(XrCtx* ctx) {
     int ok = 0;
     char result[512];
+    reportJobPoll(ctx);
     if (!xrBugzipPoll(&ok, result, sizeof(result))) {
         return;
     }

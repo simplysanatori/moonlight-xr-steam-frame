@@ -312,6 +312,15 @@ int cogKofiButtonAt(float pu, float pv);
 // Which part of the report sheet a point on it is over, one of the
 // REPORT_ZONE_ values, u and v across the sheet from its top left
 int reportZone(float u, float v);
+// Native (lane sentry-reports): the sheet's buttons for a kind (REPORT_KIND_), a face (REPORT_FACE_) and
+// whether the build can send, left to right as REPORT_ZONE_ values; the count (0 while busy). Four take
+// the narrow slots, fewer the three wide ones (Cancel, Save, Save and zip of old).
+int reportButtons(int kind, int face, int canSend, int zones[REPORT_BUTTONS_MAX]);
+// The i-th of n buttons' left and right edges
+void reportButtonSpan(int n, int i, float* l, float* r);
+// reportZone for that sheet: the tabs (not for a Crash), See What's Sent (when it can send), the field
+// and the buttons
+int reportZoneFor(float u, float v, int kind, int face, int canSend);
 
 // Which of the hand lock hint's two buttons a point on it is over, one of the
 // HINT_ZONE_ values, u and v across the sheet from its top left

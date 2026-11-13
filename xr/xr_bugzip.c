@@ -2,6 +2,8 @@
 #define _GNU_SOURCE
 #include "xr_bugzip.h"
 
+#include "collect.h"
+
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -259,7 +261,24 @@ static void* worker(void* arg) {
     (void)arg;
     char script[512], result[512];
     int rc;
-    if (!xrBugzipFindScript(script, sizeof(script))) {
+    const char* named = getenv("MLXR_BUG_REPORT_SCRIPT");
+    if (named == NULL || named[0] == '\0') {
+        // Native (lane sentry-reports): the zip is made here (report/collect.c, the same files masked the
+        // same way as tools/bug-report.sh); MLXR_BUG_REPORT_SCRIPT still runs a script instead
+        MlxrReportDirs d;
+        mlxr_report_dirs_from_env(&d);
+        pthread_mutex_lock(&g_lock);
+        if (g_dir[0] != '\0') {
+            snprintf(d.out_dir, sizeof(d.out_dir), "%s", g_dir);
+        }
+        pthread_mutex_unlock(&g_lock);
+        char err[300];
+        rc = mlxr_bugzip_make(&d, result, sizeof(result), err, sizeof(err));
+        if (rc != 0) {
+            snprintf(result, sizeof(result), "%s", err);
+        }
+    }
+    else if (!xrBugzipFindScript(script, sizeof(script))) {
         snprintf(result, sizeof(result), "bug-report.sh was not found beside the program");
         rc = -1;
     }

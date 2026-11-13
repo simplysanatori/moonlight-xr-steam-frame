@@ -210,6 +210,8 @@ typedef struct {
     // the run (1 to EYECAL_DOTS), 0 for the tabs
     int access_cal;
     int eyecal_step;
+    // Native (lane sentry-reports): the build can send reports (the About tab says so under its button)
+    int report_can_send;
 } UiView;
 
 // Fills the view's defaults from settings (session toggles included)
@@ -225,6 +227,17 @@ typedef struct {
     int focus;                   // REPORT_ZONE_NOTE / 0
     int hover;                   // REPORT_ZONE_*
     int can_send;
+    // Native (lane sentry-reports). Zero for all of them is the sheet as it was: Report a Problem with
+    // Cancel, Save and Save and zip (and the two tabs over it).
+    int kind;                    // REPORT_KIND_*
+    int face;                    // REPORT_FACE_*
+    int remote;                  // the build can send: Send and See What's Sent
+    int can_upload;              // Send takes a press (a note, or a Crash)
+    const char* headline;        // a Crash: what happened ("Moonlight XR Crashed")
+    const char* preview;         // REPORT_FACE_PREVIEW: what is sent, wrapped and shown a page at a time
+    int page;                    // which page (wraps)
+    int log_lines, vrtiming_lines;   // the preview's line saying what else goes (0, 0: nothing)
+    const char* log_name;
 } UiReport;
 void ui_draw_report(UiCanvas* cv, const UiReport* r, UiHits* hits);
 

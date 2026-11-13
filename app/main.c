@@ -88,6 +88,9 @@
 #include "../xr/xr_session.h"
 #include "../xr/xr_stream_prefs.h"
 #include "launcher.h"
+#include "../xr/xr_report.h"
+#include "collect.h"
+#include "crash.h"
 #include "panels.h"
 #include "settings.h"
 
@@ -386,6 +389,16 @@ static void scrollHook(void* user, int amount) {
 static void focusHook(void* user, int focused) {
     (void)user;
     g_focused = focused;
+    // Native (lane sentry-reports): VR is up; a crash from now on is offered in the headset, and one from
+    // the last run may be offered now
+    if (focused) {
+        mlxr_crash_note_vr(1);
+        xrReportFocused();
+#ifdef MLXR_REPORT_TEST_HOOKS
+        const char* tc = getenv("MLXR_TEST_CRASH");
+        if (tc && !strcmp(tc, "vr")) mlxr_crash_test_crash();
+#endif
+    }
     updateKeyboard();
     // Headset off, or the dashboard or a system menu up over the app: the session
     // is no longer focused, and the stream's sound stays quiet until it is again
@@ -780,6 +793,7 @@ static void hostLinkSet(Net* n, int pc) {
     g_hostLinkSrv = copy;
     g_hostLinkComp = n->comp[pc];
     pthread_mutex_unlock(&g_hostLinkLock);
+    xrReportSetPcName(n->comp[pc].name);   // native (lane sentry-reports): masked in every report
     XrHostInfo info;
     hostInfoFrom(&n->comp[pc], &info);
     xr_app_set_host_info(&info);
@@ -2061,6 +2075,30 @@ static void freshProcess(int argc, char** argv) {
     xrLogFlush();
 }
 
+// Native (lane sentry-reports): the main settings a report holds ("Label: value" lines), from the frame loop
+static int g_reportHz;
+static void reportSettings(char* buf, size_t cap) {
+    static const char* const CODEC[] = { "Automatic", "AV1", "HEVC", "H.264" };
+    static const char* const ENV[] = { "Automatic", "Passthrough", "Void", "Home Theater", "Grand Cinema", "Synthwave" };
+    static const char* const SRC[] = { "2D to 3D", "Side by side", "Top-bottom" };
+    int w = 0, h = 0, fps = settings_fps_value(&g_settings);
+    settings_resolution(&g_settings, &w, &h);
+    int mw = 0, mh = 0, mfps = 0;
+    if (g_args.mode && mlxr_parse_mode(g_args.mode, &mw, &mh, &mfps) == MLXR_OK) { w = mw; h = mh; fps = mfps; }
+    int codec = g_settings.codec >= 0 && g_settings.codec < 4 ? g_settings.codec : 0;
+    int env = g_settings.environment >= 0 && g_settings.environment < 6 ? g_settings.environment : 0;
+    int src = g_settings.stereo_source >= 0 && g_settings.stereo_source < STEREO_SOURCE_COUNT ? g_settings.stereo_source : 0;
+    char hz[32];
+    if (g_args.fpsMatch || g_reportHz <= 0) snprintf(hz, sizeof(hz), "Match headset");
+    else snprintf(hz, sizeof(hz), "%d Hz", g_reportHz);
+    snprintf(buf, cap,
+             "Resolution: %dx%d\nFrame rate: %d fps\nRefresh rate: %s\nBitrate: %d kbps\nCodec: %s%s\nGlow: %s\n"
+             "Environment: %s\nPassthrough: %s\n3D: %s%s%s\n",
+             w, h, fps, hz, g_args.bitrate > 0 ? g_args.bitrate : g_settings.bitrate_kbps, CODEC[codec], g_args.h264Only ? " (H.264 asked)" : "",
+             g_settings.glow ? "On" : "Off", ENV[env], g_settings.passthrough ? "On" : "Off", g_settings.stereo ? "On" : "Off",
+             g_settings.stereo ? ", " : "", g_settings.stereo ? SRC[src] : "");
+}
+
 static void openLog(void) {
     const char* dir = getenv("MLXR_LOG_DIR");
     char path[512];
@@ -2176,6 +2214,23 @@ int main(int argc, char** argv) {
     SettingsLoadInfo info;
     int lr = settings_load(&g_settings, NULL, &info);
     xrStreamPrefsSetRfiIdrMs(g_settings.rfi_idr_ms); // Native (lane wave1-burst): the stream session reads it at its start
+    // Native (lane sentry-reports): a run that did not end cleanly becomes a crash report (offered in the headset
+    // once VR is up, or by the flat launcher when that run never reached VR), then this run's marker and the
+    // fatal-signal handler (report/crash.h). Nothing is sent without a press.
+    {
+        const char* ld = getenv("MLXR_LOG_DIR");
+        char logp[512], ver[64];
+        if (ld && *ld) snprintf(logp, sizeof(logp), "%s/moonlight.log", ld);
+        else snprintf(logp, sizeof(logp), "%s/Games/MoonlightXRNative/moonlight.log", getenv("HOME") ? getenv("HOME") : ".");
+        mlxr_crash_take(NULL, "vr", logp);
+        mlxr_report_version(ver, sizeof(ver));
+        mlxr_crash_start(NULL, "vr", ver);
+        xrReportConfigure(g_args.exitToCaller, reportSettings);
+#ifdef MLXR_REPORT_TEST_HOOKS
+        const char* tc = getenv("MLXR_TEST_CRASH");
+        if (tc && !strcmp(tc, "start")) mlxr_crash_test_crash();
+#endif
+    }
     openLog();
     char cfgPath[512];
     settings_default_path(cfgPath, sizeof(cfgPath));
@@ -2238,6 +2293,12 @@ int main(int argc, char** argv) {
         MLOG_I("config: screen %d cm wide at %dx%d, Size %d cm%s", was, pw, ph, g_settings.screen_width_cm,
                derived ? " (from the width: no size_cm that agrees with it)" : "");
     }
+    g_reportHz = cfg.fps;   // native (lane sentry-reports)
+    {
+        char summary[1024];
+        reportSettings(summary, sizeof(summary));
+        mlxr_crash_note_settings(summary);
+    }
     char reportDir[512];
     snprintf(reportDir, sizeof(reportDir), "%s/Games/MoonlightXRNative/reports", getenv("HOME") ? getenv("HOME") : ".");
     mkdir(reportDir, 0755);
@@ -2256,7 +2317,10 @@ int main(int argc, char** argv) {
     if (g_args.file) {
         launcher_init_file(&g_launch);
         src = file_source_start(g_args.file, &g_slot, !g_args.swDecode);
-        if (!src) return 1;
+        if (!src) {
+            mlxr_crash_clean_exit();   // a file that did not open is not a crash
+            return 1;
+        }
         g_fileHw = !g_args.swDecode;
         atomic_store(&g_streaming, 1);
         cfg.startStreaming = 1;
@@ -2335,9 +2399,11 @@ int main(int argc, char** argv) {
         if (rc != 0 && g_exitMsg[0]) fprintf(stderr, "MLXR_ERROR: %s\n", g_exitMsg);
         if (atomic_load(&g_doffed)) fprintf(stderr, "MLXR_HEADSET_OFF\n"); // the launcher doesn't judge its window by it
         fflush(stderr);
+        mlxr_crash_clean_exit();   // native (lane sentry-reports)
         return rc;
     }
     MLOG_I("== moonlight-xr exits (%d)", rc);
     xrLogFlush();
+    mlxr_crash_clean_exit();   // native (lane sentry-reports)
     return rc;
 }

@@ -1063,6 +1063,48 @@ static void test_report_toast_lists(void) {
     ui_draw_report(&cv, &rn, NULL);
     CHECK(guard_ok(&g));
     free(big);
+
+    // The kinds (lane sentry-reports): a build without a DSN has no Send and no See What's Sent; with
+    // one, both; a Crash has no tabs; every button is where the press goes (reportZoneFor)
+    for (int remote = 0; remote <= 1; remote++)
+        for (int kind = REPORT_KIND_PROBLEM; kind <= REPORT_KIND_CRASH; kind++) {
+            UiReport rk = { kind == REPORT_KIND_CRASH ? "" : "a few words", REPORT_ZONE_NOTE, REPORT_ZONE_NONE, 1 };
+            rk.kind = kind;
+            rk.remote = remote;
+            rk.can_upload = 1;
+            rk.headline = kind == REPORT_KIND_CRASH ? "Moonlight XR Crashed" : NULL;
+            ui_cv_clear(&cv);
+            ui_draw_report(&cv, &rk, &hits);
+            CHECK(guard_ok(&g));
+            check_hits_inside("report kind");
+            CHECK((ui_hits_find(&hits, UI_HIT_FIELD, REPORT_ZONE_UPLOAD, -1) >= 0) == remote);
+            CHECK((ui_hits_find(&hits, UI_HIT_FIELD, REPORT_ZONE_SEE, -1) >= 0) == remote);
+            CHECK((ui_hits_find(&hits, UI_HIT_FIELD, REPORT_ZONE_TAB_FEATURE, -1) >= 0) == (kind != REPORT_KIND_CRASH));
+            int zones[REPORT_BUTTONS_MAX];
+            int n = reportButtons(kind, REPORT_FACE_COMPOSE, remote, zones);
+            CHECK(n >= 2 && n <= REPORT_BUTTONS_MAX);
+            for (int i = 0; i < n; i++) {
+                int k = ui_hits_find(&hits, UI_HIT_FIELD, zones[i], -1);
+                CHECK(k >= 0);
+                if (k >= 0)
+                    CHECK(reportZoneFor((hits.hit[k].u0 + hits.hit[k].u1) / 2, (hits.hit[k].v0 + hits.hit[k].v1) / 2, kind,
+                                        REPORT_FACE_COMPOSE, remote) == zones[i]);
+            }
+            // what is sent, a page at a time; busy: no buttons
+            rk.face = REPORT_FACE_PREVIEW;
+            rk.preview = "Moonlight XR 1.3.1\nReport: Report a Problem\nSettings\n  Resolution: 2560x1440\n";
+            rk.log_lines = 2000;
+            rk.vrtiming_lines = 600;
+            rk.log_name = "moonlight.log";
+            for (rk.page = 0; rk.page < 3; rk.page++) {
+                ui_cv_clear(&cv);
+                ui_draw_report(&cv, &rk, &hits);
+            }
+            rk.face = REPORT_FACE_BUSY;
+            ui_cv_clear(&cv);
+            ui_draw_report(&cv, &rk, &hits);
+            CHECK(ui_hits_find(&hits, UI_HIT_FIELD, REPORT_ZONE_UPLOAD, -1) < 0 && guard_ok(&g));
+        }
     free(g.base);
 
     ui_panel_native_size(UI_PANEL_TOAST, &w, &h);

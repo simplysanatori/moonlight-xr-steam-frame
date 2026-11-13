@@ -160,6 +160,40 @@
     X(NATIVE_REPORT_ZIP_DONE, "native_report_zip_done", "Report zip saved") \
     X(NATIVE_REPORT_ZIP_FAIL, "native_report_zip_fail", "Report zip failed") \
     X(NATIVE_REPORT_ZIP_BUSY, "native_report_zip_busy", "Report zip in progress") \
+    /* native (lane sentry-reports): the sheet's tabs, the crash offer, Send and See What's Sent */ \
+    X(REPORT_TAB_PROBLEM, "native_report_tab_problem", "Report a Problem") \
+    X(REPORT_TAB_FEATURE, "native_report_tab_feature", "Suggest a Feature") \
+    X(REPORT_FEATURE_LABEL, "native_report_feature_label", "What would you like?") \
+    X(REPORT_FEATURE_HINT, "native_report_feature_hint", "A feature or a change, in a few words") \
+    X(REPORT_CRASH_LABEL, "native_report_crash_label", "What were you doing? (optional)") \
+    X(REPORT_CRASH_CRASHED, "native_report_crash_crashed", "Moonlight XR Crashed") \
+    X(REPORT_CRASH_OOM, "native_report_crash_oom", "Moonlight XR Ran Out of Memory") \
+    X(REPORT_CRASH_STOPPED, "native_report_crash_stopped", "Moonlight XR Was Stopped") \
+    X(REPORT_CRASH_UNEXPECTED, "native_report_crash_unexpected", "Moonlight XR Closed Unexpectedly") \
+    X(REPORT_CRASH_GPU, "native_report_crash_gpu", "Graphics Driver Stopped Responding") \
+    X(REPORT_DONT_SEND, "native_report_dont_send", "Don't Send") \
+    X(REPORT_CLOSE, "native_report_close", "Close") \
+    X(REPORT_SAVE_CRASH, "native_report_save_crash", "Save") \
+    X(REPORT_UPLOAD, "native_report_upload", "Send") \
+    X(REPORT_SEE, "native_report_see", "See What's Sent") \
+    X(REPORT_BACK, "native_report_back", "Back") \
+    X(REPORT_GOES_SEND, "native_report_goes_send", "Send shares your note, the main settings and the last lines of the logs with the developer, masked. Save keeps your note on the headset; Save and zip also makes a masked zip.") \
+    X(REPORT_GOES_FEATURE, "native_report_goes_feature", "Save keeps your words in ~/Games/MoonlightXRNative/reports. Nothing is sent from the headset.") \
+    X(REPORT_GOES_FEATURE_SEND, "native_report_goes_feature_send", "Send shares your words, the app version and the SteamOS and SteamVR versions with the developer, nothing else. Save keeps them on the headset.") \
+    X(REPORT_GOES_CRASH, "native_report_goes_crash", "Save keeps a masked zip of the crash in ~/Games/MoonlightXRNative/reports to attach to a GitHub issue.") \
+    X(REPORT_GOES_CRASH_SEND, "native_report_goes_crash_send", "Send shares the crash, the main settings and the last lines of the logs with the developer, masked. Save keeps a masked zip on the headset.") \
+    X(REPORT_PREVIEW_LABEL, "native_report_preview_label", "What's Sent: page %d of %d (select it for the next)") \
+    X(REPORT_PREVIEW_LOGS, "native_report_preview_logs", "Also sent, masked: the last %d lines of %s and %d of vrtiming.log. A copy is in ~/Games/MoonlightXRNative/reports/outgoing.") \
+    X(REPORT_PREVIEW_NOTHING, "native_report_preview_nothing", "Nothing else is sent. A copy is in ~/Games/MoonlightXRNative/reports/outgoing.") \
+    X(REPORT_PREPARING, "native_report_preparing", "Masking the report…") \
+    X(REPORT_SENDING, "native_report_sending", "Sending…") \
+    X(REPORT_SENT, "native_report_sent", "Report sent") \
+    X(REPORT_NOT_SENT, "native_report_not_sent", "Report not sent") \
+    X(REPORT_SAVED, "native_report_saved", "Report saved") \
+    X(REPORT_NOT_SAVED, "native_report_not_saved", "Report not saved") \
+    X(REPORT_FEATURE_SENT, "native_report_feature_sent", "Suggestion sent") \
+    X(REPORT_FEATURE_SAVED, "native_report_feature_saved", "Suggestion saved") \
+    X(REPORT_SENDS_SEND, "native_report_sends_send", "Send a problem or a feature idea to the developer") \
     X(NATIVE_SLOW_CONN, "native_slow_conn", "Slow connection") \
     /* toasts */ \
     X(TOAST_RATE, "vr_toast_rate", "Display %d Hz") \

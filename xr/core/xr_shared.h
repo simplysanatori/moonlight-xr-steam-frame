@@ -916,6 +916,28 @@
 #define REPORT_ZONE_SEND 3
 #define REPORT_OPENED 4
 #define REPORT_ZONE_ZIP 5
+// Native (lane sentry-reports): Report a Problem and Suggest a Feature as two tabs over the sheet, a
+// Crash offered on the next start in their place, "See What's Sent" beside the line saying what goes,
+// and Send (to the developer) as a fourth button when the build can send (report/report.h). The
+// buttons' order and labels follow the kind and the face (reportButtons in xr_layout.h).
+#define REPORT_KIND_PROBLEM 0
+#define REPORT_KIND_FEATURE 1
+#define REPORT_KIND_CRASH 2
+#define REPORT_FACE_COMPOSE 0   // the note
+#define REPORT_FACE_PREVIEW 1   // what is sent, a page at a time (the field turns the page)
+#define REPORT_FACE_BUSY 2      // masking or sending: no buttons
+#define REPORT_ZONE_TAB_PROBLEM 6
+#define REPORT_ZONE_TAB_FEATURE 7
+#define REPORT_ZONE_SEE 8       // See What's Sent, and Back from it
+#define REPORT_ZONE_UPLOAD 9    // Send
+#define REPORT_TAB_T 0.035f
+#define REPORT_TAB_B 0.125f
+#define REPORT_TAB_MID 0.50f
+#define REPORT_SEE_L 0.64f
+#define REPORT_SEE_R 0.95f
+#define REPORT_SEE_T 0.645f
+#define REPORT_SEE_B 0.755f
+#define REPORT_BUTTONS_MAX 4
 
 // The button that ends the stream and the prompt it opens. The sheet is drawn
 // in Java like the other panels, one per lit button, so hovering one is

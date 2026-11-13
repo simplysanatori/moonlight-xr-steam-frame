@@ -1492,6 +1492,15 @@ typedef struct XrCtx {
     int reportOpen;
     int reportHoverZone;
     int reportSendReady;
+    // Native (lane sentry-reports): which report the sheet makes (REPORT_KIND_*), what it shows
+    // (REPORT_FACE_*), whether this build can send (report/report.h), whether Send takes a press now,
+    // and a crash report from the last run waiting to be offered (xr_report.c sets it; the input opens
+    // the sheet for it once nothing else is up)
+    int reportKind;
+    int reportFace;
+    int reportCanSend;
+    int reportUploadReady;
+    int reportOffer;
     int cogReportHot;
     XrPosef reportPose;
     float reportW, reportH;

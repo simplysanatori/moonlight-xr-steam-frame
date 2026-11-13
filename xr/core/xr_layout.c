@@ -866,6 +866,69 @@ int reportZone(float u, float v) {
     return REPORT_ZONE_NONE;
 }
 
+int reportButtons(int kind, int face, int canSend, int zones[REPORT_BUTTONS_MAX]) {
+    int n = 0;
+    if (face == REPORT_FACE_BUSY) {
+        return 0;
+    }
+    zones[n++] = REPORT_ZONE_CANCEL;   // Cancel, or Don't Send
+    if (kind == REPORT_KIND_CRASH) {
+        zones[n++] = REPORT_ZONE_ZIP;   // Save: the masked crash report's zip
+    }
+    else {
+        zones[n++] = REPORT_ZONE_SEND;  // Save: the note
+        if (kind == REPORT_KIND_PROBLEM) {
+            zones[n++] = REPORT_ZONE_ZIP;   // Save and zip
+        }
+    }
+    if (canSend) {
+        zones[n++] = REPORT_ZONE_UPLOAD;
+    }
+    return n;
+}
+
+void reportButtonSpan(int n, int i, float* l, float* r) {
+    if (n >= 4) {
+        const float w = (REPORT_FIELD_R - REPORT_FIELD_L - 3 * 0.02f) / 4.0f;
+        *l = REPORT_FIELD_L + (float)i * (w + 0.02f);
+        *r = *l + w;
+        return;
+    }
+    static const float L[3] = { REPORT_CANCEL_L, REPORT_SEND_L, REPORT_ZIP_L };
+    static const float R[3] = { REPORT_CANCEL_R, REPORT_SEND_R, REPORT_ZIP_R };
+    int k = i < 0 ? 0 : i > 2 ? 2 : i;
+    *l = L[k];
+    *r = R[k];
+}
+
+int reportZoneFor(float u, float v, int kind, int face, int canSend) {
+    if (face == REPORT_FACE_BUSY) {
+        return REPORT_ZONE_NONE;
+    }
+    if (kind != REPORT_KIND_CRASH && v >= REPORT_TAB_T && v <= REPORT_TAB_B && u >= REPORT_FIELD_L && u <= REPORT_FIELD_R) {
+        return u < REPORT_TAB_MID ? REPORT_ZONE_TAB_PROBLEM : REPORT_ZONE_TAB_FEATURE;
+    }
+    if (canSend && v >= REPORT_SEE_T && v <= REPORT_SEE_B && u >= REPORT_SEE_L && u <= REPORT_SEE_R) {
+        return REPORT_ZONE_SEE;
+    }
+    if (v >= REPORT_BTN_T && v <= REPORT_BTN_B) {
+        int zones[REPORT_BUTTONS_MAX];
+        int n = reportButtons(kind, face, canSend, zones);
+        for (int i = 0; i < n; i++) {
+            float l, r;
+            reportButtonSpan(n, i, &l, &r);
+            if (u >= l && u <= r) {
+                return zones[i];
+            }
+        }
+        return REPORT_ZONE_NONE;
+    }
+    if (u >= REPORT_FIELD_L && u <= REPORT_FIELD_R && v >= REPORT_NOTE_T && v <= REPORT_NOTE_B) {
+        return REPORT_ZONE_NOTE;
+    }
+    return REPORT_ZONE_NONE;
+}
+
 // The two buttons along the bottom. The code and the words are nothing.
 int kofiSheetZone(float u, float v) {
     if (v < KOFI_BTN_T || v > KOFI_BTN_B) {
