@@ -1,0 +1,123 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Moonlight XR Native <noreply@example.invalid>
+Date: Fri, 13 Nov 2026 08:57:59 +0000
+Subject: [PATCH] Crash reports in the flat launcher (hand-off mode)
+
+Moonlight XR Native (lane sentry-reports). app.pro builds mlxrreport.cpp and the VR client's crash watch (report/crash.c, report/elfid.c, copied in by launcher/build.sh), main.cpp registers the MlxrReport singleton, takes the last launcher run's record and watches this run until app.exec() returns, and main.qml shows XrReportDialog when a crash report waits: the launcher's own, or the VR client's when it ended before reaching the headset. Nothing is sent without a press; Don't Send is the default.
+---
+ app/app.pro      |  6 ++++++
+ app/gui/main.qml |  9 +++++++++
+ app/main.cpp     | 12 ++++++++++++
+ app/qml.qrc      |  1 +
+ 4 files changed, 28 insertions(+)
+
+diff --git a/app/app.pro b/app/app.pro
+index 1f8fc6c..b651d3f 100644
+--- a/app/app.pro
++++ b/app/app.pro
+@@ -201,6 +201,9 @@ SOURCES += \
+     streaming/mlxrpreflight.cpp \
+     streaming/mlxrbindings.cpp \
+     streaming/mlxrupdate.cpp \
++    streaming/mlxrreport.cpp \
++    streaming/crash.c \
++    streaming/elfid.c \
+     streaming/mlxronstart.cpp \
+     streaming/mlxrstick.cpp \
+     streaming/xr_bind.c \
+@@ -246,6 +249,9 @@ HEADERS += \
+     streaming/mlxrpreflight.h \
+     streaming/mlxrbindings.h \
+     streaming/mlxrupdate.h \
++    streaming/mlxrreport.h \
++    streaming/crash.h \
++    streaming/elfid.h \
+     streaming/mlxronstart.h \
+     streaming/mlxrstick.h \
+     streaming/xr_bind.h \
+diff --git a/app/gui/main.qml b/app/gui/main.qml
+index 93843b5..3455798 100644
+--- a/app/gui/main.qml
++++ b/app/gui/main.qml
+@@ -10,6 +10,7 @@ import StreamingPreferences 1.0
+ import SystemProperties 1.0
+ import SdlGamepadKeyNavigation 1.0
+ import MlxrUpdate 1.0
++import MlxrReport 1.0
+ import MlxrOnStart 1.0
+ 
+ ApplicationWindow {
+@@ -389,6 +390,9 @@ ApplicationWindow {
+                     if (SystemProperties.nativeVrHandoff) {
+                         MlxrUpdate.onUpdateAvailable.connect(xrUpdateAvailable)
+                         MlxrUpdate.start()
++                        // Moonlight XR Native (lane sentry-reports): a crash report waiting from the last run
++                        MlxrReport.onOffer.connect(xrReportDialog.offer)
++                        MlxrReport.checkPending()
+                     }
+                 }
+ 
+@@ -505,6 +509,11 @@ ApplicationWindow {
+         helpUrl: "https://github.com/moonlight-stream/moonlight-docs/wiki/Gamepad-Mapping"
+     }
+ 
++    // Moonlight XR Native (lane sentry-reports): the crash report offer (XrReportDialog.qml)
++    XrReportDialog {
++        id: xrReportDialog
++    }
++
+     // This dialog appears when quitting via keyboard or gamepad button
+     NavigableMessageDialog {
+         id: quitConfirmationDialog
+diff --git a/app/main.cpp b/app/main.cpp
+index 08cfead..284eba6 100644
+--- a/app/main.cpp
++++ b/app/main.cpp
+@@ -52,6 +52,7 @@
+ #include "streaming/mlxrbindings.h"
+ #include "streaming/mlxrprofiles.h"
+ #include "streaming/mlxrupdate.h"
++#include "streaming/mlxrreport.h"
+ #include "streaming/mlxronstart.h"
+ 
+ #if defined(Q_OS_WIN32)
+@@ -757,6 +758,13 @@ int main(int argc, char *argv[])
+                                               QQmlEngine::setObjectOwnership(MlxrOnStart::get(), QQmlEngine::CppOwnership);
+                                               return MlxrOnStart::get();
+                                           });
++    // Moonlight XR Native (lane sentry-reports): crash reports offered in the flat window
++    // (launcher/src/mlxrreport.h); main.qml shows XrReportDialog in hand-off mode
++    qmlRegisterSingletonType<MlxrReport>("MlxrReport", 1, 0, "MlxrReport",
++                                         [](QQmlEngine*, QJSEngine*) -> QObject* {
++                                             QQmlEngine::setObjectOwnership(MlxrReport::get(), QQmlEngine::CppOwnership);
++                                             return MlxrReport::get();
++                                         });
+     qmlRegisterSingletonType<StreamingPreferences>("StreamingPreferences", 1, 0,
+                                                    "StreamingPreferences",
+                                                    [](QQmlEngine* qmlEngine, QJSEngine*) -> QObject* {
+@@ -844,9 +852,13 @@ int main(int argc, char *argv[])
+ 
+         // tests/launcher: screenshots and a segue demo from the environment (no-ops otherwise)
+         MlxrHandoff::installTestHooks(engine);
++
++        // Moonlight XR Native (lane sentry-reports): the last run's crash, if any, then this run is watched
++        MlxrReport::startOfRun();
+     }
+ 
+     int err = app.exec();
++    MlxrReport::endOfRun();
+ 
+     // Give worker tasks time to properly exit. Fixes PendingQuitTask
+     // sometimes freezing and blocking process exit.
+diff --git a/app/qml.qrc b/app/qml.qrc
+index d6cfcf7..7f89ed2 100644
+--- a/app/qml.qrc
++++ b/app/qml.qrc
+@@ -6,6 +6,7 @@
+         <file>gui/SettingsView.qml</file>
+         <file>gui/XrSettingsView.qml</file>
+         <file>gui/XrBindingsView.qml</file>
++        <file>gui/XrReportDialog.qml</file>
+         <file>gui/XrProfilesView.qml</file>
+         <file>gui/XrIcon.qml</file>
+         <file>gui/StreamSegue.qml</file>

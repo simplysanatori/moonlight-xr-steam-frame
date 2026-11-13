@@ -12,6 +12,7 @@
 #include "streaming/mlxrpreflight.h"
 #include "streaming/mlxronstart.h"
 #include "streaming/mlxrupdate.h"
+#include "streaming/mlxrreport.h"   // lane sentry-reports
 #include "streaming/clipseal.h"   // lane clipseal: copied from backend/ by launcher/build.sh
 #include "backend/computermanager.h"
 #include "backend/nvhttp.h"
@@ -1433,6 +1434,7 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
     QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, &loop, &QEventLoop::quit);
 
     qInfo().noquote() << "Starting the VR client:" << cmd;
+    const long oomBefore = MlxrReport::oomKills();   // lane sentry-reports: was it the out-of-memory killer?
     proc.start();
     if (!proc.waitForStarted(10000)) {
         r.startFailed = true;
@@ -1465,7 +1467,9 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
         }
     }
     tail += proc.readAll();
+    int crashSignal = 0;
     if (proc.exitStatus() == QProcess::CrashExit) {
+        crashSignal = proc.exitCode();   // Qt gives the signal that ended it
         r.crashed = true;
         r.exitCode = -1;
         r.message = QObject::tr("The VR client crashed. See %1").arg(consoleLogPath());
@@ -1495,6 +1499,8 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
     log.write(QString("\n== VR client exited: code %1%2\n").arg(r.exitCode).arg(r.crashed ? " (crashed)" : "").toUtf8());
     reopenFlatScreen();
     qInfo().noquote() << "The VR client exited with" << r.exitCode << r.message;
+    // lane sentry-reports: a run that did not end cleanly is offered as a crash report (mlxrreport.h)
+    MlxrReport::vrClientEnded(r.crashed, crashSignal, oomBefore);
     return r;
 }
 
