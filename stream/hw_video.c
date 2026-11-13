@@ -108,10 +108,21 @@ static void popOldest(HwVideo* v, mlxr_vframe* out, uint64_t nowNs) {
     }
 }
 
+// Native (lane sentry-reports, 1.4.0): report/crash.h, weak so the stream library stays free of the report one
+// (the apps link it; the tests may not)
+extern void mlxr_crash_thread_start(void) __attribute__((weak));
+extern void mlxr_crash_note_cause(const char* key, const char* detail) __attribute__((weak));
+extern void mlxr_crash_clear_cause(const char* key) __attribute__((weak));
+// AUs in the decoder and nothing out of it for this long: the decoder stopped (a note for a report only)
+#define HW_NO_OUTPUT_NS 5000000000ull
+
 static void* decodeThread(void* arg) {
     HwVideo* v = arg;
     int prioDone = 0;
     int ioErrors = 0; // Native (lane decoder-recovery): E_IO in a row
+    int gotFrame = 0, stallNoted = 0;
+    uint64_t lastOutNs = monoNs();
+    if (mlxr_crash_thread_start) mlxr_crash_thread_start();   // a stack overflow here still writes a record
     while (!atomic_load(&v->stop)) {
         // Native (lane perf): once, above the frame loop's helpers and the
         // depth engine (MLXR_VIDEO_PRIORITY, see session.c)
@@ -123,7 +134,14 @@ static void* decodeThread(void* arg) {
         }
         mlxr_vframe f;
         int r = mlxr_vdec_receive(v->dec, &f, 50);
-        if (r == MLXR_VDEC_AGAIN) continue;
+        if (r == MLXR_VDEC_AGAIN) {
+            if (!stallNoted && atomic_load(&v->submittedOk) > atomic_load(&v->decodedOut)
+                    && monoNs() - lastOutNs > HW_NO_OUTPUT_NS && monoNs() - atomic_load(&v->lastSubmitNs) < HW_NO_OUTPUT_NS) {
+                stallNoted = 1;
+                if (mlxr_crash_note_cause) mlxr_crash_note_cause("decoder", "no picture out of the decoder for 5 s");
+            }
+            continue;
+        }
         if (r == MLXR_VDEC_E_IO) {
             // Native (lane decoder-recovery): the decoder logged the ioctl; wait before asking again
             if (++ioErrors >= HW_IO_ERRORS_FATAL) {
@@ -165,11 +183,19 @@ static void* decodeThread(void* arg) {
                 // Native (lane decoder-recovery): was a frozen picture for the rest of the stream; the session now
                 // retries the stream (a fresh decoder) through the reconnect path
                 MLOG_E("video: decoder fatal error; stopping hardware decode and asking for a reconnect");
+                if (mlxr_crash_note_cause) mlxr_crash_note_cause("decoder", "decoder dequeue failed");
                 atomic_store(&v->failed, 1);
                 if (v->onFatal) v->onFatal();
                 break;
             }
             continue;
+        }
+        lastOutNs = monoNs();
+        if (!gotFrame || stallNoted) {
+            // pictures again (a fresh decoder after a reconnect, or a stall that passed): an earlier note goes
+            gotFrame = 1;
+            stallNoted = 0;
+            if (mlxr_crash_clear_cause) mlxr_crash_clear_cause("decoder");
         }
         if (f.corrupt) {
             v->st.corrupt++;

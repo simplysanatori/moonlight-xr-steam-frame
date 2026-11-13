@@ -36,6 +36,8 @@
 #include "xr_battery.h"
 #include "xr_perflog.h"
 #include "xr_heat.h"
+#include "xr_report.h"
+#include "crash.h"
 #include <dirent.h>
 
 // Native: the GPU time each Vulkan device in this process used since the last
@@ -1309,12 +1311,22 @@ typedef struct Frame {
     uint64_t fenced;            // native (lane fif-sync): the timeline value of the submission the fence covers
 } Frame;
 
+// Native (lane sentry-reports, 1.4.0): a lost device is noted for the crash report (report/crash.h), so a run
+// that ends badly after it says "Graphics Driver Stopped Responding"
+static VkResult vkLostCheck(VkResult r, const char* what) {
+    if (r == VK_ERROR_DEVICE_LOST) {
+        LOGE("%s: VK_ERROR_DEVICE_LOST", what);
+        mlxr_crash_note_cause("device-lost", what);
+    }
+    return r;
+}
+
 static VkCommandBuffer frameBegin(XrCtx* ctx, Frame* fr) {
     if (fr->recording) {
         return fr->cmd;
     }
     // The buffer may still be on the GPU from the frame's earlier submission
-    vkWaitForFences(ctx->vk->device, 1, &fr->fence, VK_TRUE, UINT64_MAX);
+    vkLostCheck(vkWaitForFences(ctx->vk->device, 1, &fr->fence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
     vkResetCommandBuffer(fr->cmd, 0);
     VkCommandBufferBeginInfo cbi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
     cbi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -1337,7 +1349,7 @@ static uint64_t* g_timelineValue;                 // the frame timeline's last v
 // video resources go, which a frame still in flight may read)
 static void framesWaitAll(const XrVk* vk, Frame* frames, int count) {
     for (int i = 0; i < count; i++) {
-        if (frames[i].fence) vkWaitForFences(vk->device, 1, &frames[i].fence, VK_TRUE, UINT64_MAX);
+        if (frames[i].fence) vkLostCheck(vkWaitForFences(vk->device, 1, &frames[i].fence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
     }
 }
 
@@ -1399,7 +1411,7 @@ static int backdropClear(XrCtx* ctx, XrSwapchain sc, uint32_t idx, VkImage image
             si.pCommandBuffers = cmd;
             si.signalSemaphoreCount = 1;
             si.pSignalSemaphores = &ctx->gpuTimeline;
-            if (vkQueueSubmit(ctx->vk->queue, 1, &si, VK_NULL_HANDLE) == VK_SUCCESS) {
+            if (vkLostCheck(vkQueueSubmit(ctx->vk->queue, 1, &si, VK_NULL_HANDLE), "vkQueueSubmit") == VK_SUCCESS) {
                 *g_timelineValue = signal;
                 ctx->gpuSubmitted = signal;
                 g_backdropSerial[idx] = signal;
@@ -1495,6 +1507,9 @@ static int ensurePassthroughSwapchain(XrCtx* ctx, int size) {
 
 static void runtimeEnded(XrCtx* ctx, const char* what) {
     ctx->exitRequested = 1;
+    if (strstr(what, "loss pending") != NULL) {
+        mlxr_crash_note_cause("xr-lost", what);   // native (lane sentry-reports, 1.4.0): SteamVR went
+    }
     if (ctx->exitReason[0] == '\0') {
         snprintf(ctx->exitReason, sizeof(ctx->exitReason), "%s", what);
         LOGEV("frame loop ending: %s", ctx->exitReason);
@@ -2291,6 +2306,11 @@ static void updateTexts(Host* h, int64_t now, uint64_t frames, uint64_t videoFra
         if (have) {
             mlxr_hud_window(&h->hudPrev, &cum, netSecs, (double)(videoFrames - h->hudVideo) / netSecs, &h->fig);
             h->hudPrev = cum;
+            // Native (lane sentry-reports, 1.4.0): the last minute of these, for Report a Problem's summary
+            static const char* const CODEC[] = { "Automatic", "AV1", "HEVC", "H.264" };
+            int c = h->cfg->settings->codec;
+            xrReportPerfWindow(h->fig.fps, xrGetDisplayRate(ctx), h->fig.lossPct, h->fig.decodeMs, h->fig.latencyMs, h->fig.mbps,
+                               CODEC[c >= 0 && c < 4 ? c : 0]);
         }
         else {
             memset(&h->fig, 0, sizeof(h->fig));
@@ -2603,7 +2623,7 @@ int xr_app_run(const XrAppConfig* cfg) {
         si.commandBufferCount = 1;
         si.pCommandBuffers = &cmd;
         vkResetFences(vk.device, 1, &fr->fence);
-        vkQueueSubmit(vk.queue, 1, &si, fr->fence);
+        vkLostCheck(vkQueueSubmit(vk.queue, 1, &si, fr->fence), "vkQueueSubmit");
     }
 
     // The UI: one atlas swapchain and the panels drawn into it
@@ -2659,6 +2679,7 @@ int xr_app_run(const XrAppConfig* cfg) {
     uint64_t counterFailed = 0; // native (lane fif-sync): frame timeline reads failed in a row
     int decodeToJudge = 0;      // native (lane fif-sync): a new decoder whose first window is not judged yet
     while (!ctx->exitRequested) {
+        mlxr_crash_heartbeat();   // native (lane sentry-reports, 1.4.0): a loop that stops here is a freeze
         if ((atomic_load(&g_quit) || (cfg->seconds > 0 && nowNs() / 1e9 - start > cfg->seconds)) && !exitAsked) {
             exitAsked = 1;
             if (ctx->sessionRunning) {
@@ -2729,7 +2750,7 @@ int xr_app_run(const XrAppConfig* cfg) {
         // Native (lane frames-in-flight): this slot's last frame, which with two in flight is the
         // one before the last; the last may still be running (gpuDone says how far the GPU is)
         int64_t fenceAt = nowNs();
-        vkWaitForFences(vk.device, 1, &fr->fence, VK_TRUE, UINT64_MAX);
+        vkLostCheck(vkWaitForFences(vk.device, 1, &fr->fence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
         {
             int64_t took = nowNs() - fenceAt;
             g_gpu144.fenceNsSum += took;
@@ -3067,7 +3088,7 @@ int xr_app_run(const XrAppConfig* cfg) {
             si.signalSemaphoreCount = 1;
             si.pSignalSemaphores = &vd.timeline;
             vkResetFences(vk.device, 1, &fr->fence);
-            if (vkQueueSubmit(vk.queue, 1, &si, fr->fence) != VK_SUCCESS) {
+            if (vkLostCheck(vkQueueSubmit(vk.queue, 1, &si, fr->fence), "vkQueueSubmit") != VK_SUCCESS) {
                 LOGE("vkQueueSubmit failed");
                 break;
             }

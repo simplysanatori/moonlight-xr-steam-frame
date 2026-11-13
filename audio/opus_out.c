@@ -316,7 +316,11 @@ static double nowUs(void) {
     return (double) ts.tv_sec * 1e6 + (double) ts.tv_nsec / 1e3;
 }
 
+// Native (lane sentry-reports, 1.4.0): report/crash.h, weak so this library does not need the report one
+extern void mlxr_crash_thread_start(void) __attribute__((weak));
+
 static void rendererDecode(char* data, int length) {
+    if (mlxr_crash_thread_start) mlxr_crash_thread_start();   // moonlight-common-c's audio thread
     if (!atomic_load(&O.running) || O.dec == NULL) {
         return;
     }

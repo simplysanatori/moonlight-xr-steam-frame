@@ -91,6 +91,7 @@
 #include "../xr/xr_report.h"
 #include "collect.h"
 #include "crash.h"
+#include "sentry.h"
 #include "panels.h"
 #include "settings.h"
 
@@ -167,6 +168,10 @@ static char g_exitMsg[256];
 static atomic_int g_exitSet;
 static pthread_mutex_t g_exitLock = PTHREAD_MUTEX_INITIALIZER;
 static char g_lastError[256]; // the worker's latest launch failure, for the message
+// Native (lane sentry-reports, 1.4.0): the headset slept during the stream that ended (the launcher's notice
+// says so: a line "MLXR_SLEPT: ..." on stderr), from report/crash.h's suspend count
+static atomic_long g_sleptAtLaunch;
+static atomic_int g_streamSlept;
 
 // The launcher and the worker's wake-up, under one lock
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -1309,6 +1314,7 @@ static void hostAppLookAt(Net* n, int pc, int appId, int currentGame) {
 // reconnect: the same app again after a drop (stream/reconnect.h): the host's running session is resumed
 // and never launched anew, the net toast stays quiet, and a refusal sets g_rcFatal
 static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect) {
+    atomic_store(&g_sleptAtLaunch, mlxr_crash_slept_seconds());
     mlxr_error err = { 0 };
     // The network path is chosen when the stream starts (and held for the stream); a choice made a
     // moment ago, by --host's connect, stands
@@ -1719,6 +1725,10 @@ static int rateRematch(void) {
 // The stream ended by itself (the host closed it, or the network dropped and the retries are over, or
 // were never going to help): the way out it always had
 static void streamEnded(Net* n) {
+    if (mlxr_crash_slept_seconds() > atomic_load(&g_sleptAtLaunch)) {
+        atomic_store(&g_streamSlept, 1);
+        MLOG_I("the stream ended after the headset slept");
+    }
     stopStream(n, 0);
     pthread_mutex_lock(&g_lock);
     launcher_stream_ended(&g_launch, 1);
@@ -1838,6 +1848,7 @@ static void autostart(Net* n) {
 
 static void* worker(void* arg) {
     (void)arg;
+    mlxr_crash_thread_start();   // native (lane sentry-reports, 1.4.0): its own stack for the crash handler
     Net* n = &g_net;
     n->streamPc = -1;
     if (!g_args.file) {
@@ -2225,6 +2236,7 @@ int main(int argc, char** argv) {
         mlxr_crash_take(NULL, "vr", logp);
         mlxr_report_version(ver, sizeof(ver));
         mlxr_crash_start(NULL, "vr", ver);
+        mlxr_report_global_init();   // 1.4.0: curl's global setup once, before any thread could send
         xrReportConfigure(g_args.exitToCaller, reportSettings);
 #ifdef MLXR_REPORT_TEST_HOOKS
         const char* tc = getenv("MLXR_TEST_CRASH");
@@ -2398,6 +2410,7 @@ int main(int argc, char** argv) {
         xrLogFlush();
         if (rc != 0 && g_exitMsg[0]) fprintf(stderr, "MLXR_ERROR: %s\n", g_exitMsg);
         if (atomic_load(&g_doffed)) fprintf(stderr, "MLXR_HEADSET_OFF\n"); // the launcher doesn't judge its window by it
+        if (rc == EXIT_STREAM_ENDED && atomic_load(&g_streamSlept)) fprintf(stderr, "MLXR_SLEPT: the headset slept during the stream\n");
         fflush(stderr);
         mlxr_crash_clean_exit();   // native (lane sentry-reports)
         return rc;

@@ -247,7 +247,11 @@ static void pump(MlxrPulseOut* po) {
     sampleLatency(po);
 }
 
+// Native (lane sentry-reports, 1.4.0): report/crash.h, weak so this library does not need the report one
+extern void mlxr_crash_thread_start(void) __attribute__((weak));
+
 static void writeCallback(pa_stream* s, size_t nbytes, void* userdata) {
+    if (mlxr_crash_thread_start) mlxr_crash_thread_start();   // PulseAudio's mainloop thread
     pump((MlxrPulseOut*) userdata);
 }
 
