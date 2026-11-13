@@ -47,9 +47,39 @@ typedef struct {
 // header + event + attachments, as Sentry's envelope format has them. A new string.
 char* mlxr_envelope_build(const char* event_id, const char* event_json, const MlxrAttachment* att, int natt, size_t* len);
 
+// How a send ended. The UI says one of these in its own words; the curl text only goes to the log.
+typedef enum {
+    MLXR_SEND_OK = 0,
+    MLXR_SEND_OFFLINE,        // no network, no name lookup, no connection, no certificate store
+    MLXR_SEND_TIMEOUT,        // Sentry did not answer in time, or answered 5xx
+    MLXR_SEND_RATE_LIMITED,   // HTTP 429 (Retry-After kept), or our own limits
+    MLXR_SEND_REJECTED,       // any other HTTP answer (400, 401, 403, 413...)
+    MLXR_SEND_ALREADY,        // this report was sent before (report.h)
+    MLXR_SEND_NO_DSN,         // this build cannot send
+} MlxrSendResult;
+typedef struct {
+    long http;                // the HTTP status (0 for none)
+    long retry_after;         // seconds to wait (RATE_LIMITED)
+    char why[200];            // for the log
+} MlxrSendInfo;
+// The result for a curl code (0 for CURLE_OK) and an HTTP status
+MlxrSendResult mlxr_send_result(int curl_code, long http);
+// Seconds left of a rate limit Sentry asked for (Retry-After), 0 for none. Kept in the state dir
+// (crash.h's), so the VR client, mlxr-cli and the flat launcher all keep to it.
+long mlxr_send_wait_seconds(void);
+void mlxr_send_set_wait(long seconds);
+
+// curl_global_init, once (call at start; the senders call it too)
+void mlxr_report_global_init(void);
+
 // POSTs the envelope: https only, no redirects, 10 s to connect and 20 s in all, the system's
-// certificate store (none found: nothing is sent). 0, or -1 and a reason.
-int mlxr_envelope_send(const char* dsn, const char* version, const char* body, size_t len, char* err, size_t ecap);
+// certificate store (none found: nothing is sent). Waits out a Retry-After without asking.
+#ifdef MLXR_REPORT_TEST_HOOKS
+// Tests only: answers in place of the network (a curl code; the HTTP status and Retry-After seconds), and the
+// build then counts as one that can send
+extern int (*mlxr_send_test_answer)(const char* body, size_t len, long* http, long* retry);
+#endif
+MlxrSendResult mlxr_envelope_send(const char* dsn, const char* version, const char* body, size_t len, MlxrSendInfo* info);
 
 // 32 random hex digits
 void mlxr_event_id(char out[33]);

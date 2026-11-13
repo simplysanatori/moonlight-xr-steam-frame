@@ -8,13 +8,18 @@
 #include <execinfo.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/prctl.h>
+#include <dirent.h>
+#include <sys/random.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include <ucontext.h>
 #include <unistd.h>
@@ -38,9 +43,30 @@ static int g_in_vr;
 static char g_settings[2048];
 static char g_cause[32];
 static char g_detail[256];
+static char g_boot_id[48];
 static struct sigaction g_old[NSIGS];
-static volatile sig_atomic_t g_handling;
+static atomic_long g_handling_tid;   // the thread writing the record, 0 for none
 static char g_altstack[64 * 1024];
+static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;   // the marker's fields and its file
+static atomic_llong g_heartbeat, g_alive;
+static long long g_mono0, g_boot0;   // the clocks at the start: their gap grows by the time suspended
+static atomic_long g_slept;
+static atomic_int g_thermal_max;     // millidegrees, the hottest zone seen
+void (*mlxr_crash_test_in_handler)(int sig);
+
+static long long clock_s(clockid_t c) {
+    struct timespec ts;
+    clock_gettime(c, &ts);
+    return (long long)ts.tv_sec;
+}
+
+void mlxr_crash_boot_id(char* out, size_t cap) {
+    out[0] = 0;
+    FILE* f = fopen("/proc/sys/kernel/random/boot_id", "r");
+    if (!f) return;
+    if (fgets(out, (int)cap, f)) out[strcspn(out, "\r\n")] = 0;
+    fclose(f);
+}
 
 void mlxr_crash_default_dir(char* out, size_t cap) {
     const char* e = getenv("MLXR_CRASH_DIR");
@@ -61,14 +87,17 @@ static void mkdirs(const char* path) {
 
 // ---- the marker (normal context) ---------------------------------------------------------------------
 
-static void write_marker(void) {
+// The caller holds g_lock
+static void write_marker_locked(void) {
     if (!g_started) return;
     char tmp[620];
     snprintf(tmp, sizeof tmp, "%s.tmp", g_marker);
     FILE* f = fopen(tmp, "w");
     if (!f) return;
-    fprintf(f, "part=%s\npid=%d\nstarted=%lld\nversion=%s\nexe=%s\nbuild_id=%s\nin_vr=%d\ncause=%s\ndetail=%s\n", g_part,
-            (int)getpid(), g_started_at, g_version, g_exe, g_build_id, g_in_vr, g_cause, g_detail);
+    fprintf(f, "part=%s\npid=%d\nstarted=%lld\nversion=%s\nexe=%s\nbuild_id=%s\nboot_id=%s\nin_vr=%d\ncause=%s\ndetail=%s\n",
+            g_part, (int)getpid(), g_started_at, g_version, g_exe, g_build_id, g_boot_id, g_in_vr, g_cause, g_detail);
+    fprintf(f, "alive=%lld\nheartbeat=%lld\nslept=%ld\nthermal_max=%d\n", (long long)atomic_load(&g_alive),
+            (long long)atomic_load(&g_heartbeat), (long)atomic_load(&g_slept), atomic_load(&g_thermal_max));
     const char* s = g_settings;
     while (*s) {
         const char* e = strchr(s, '\n');
@@ -80,32 +109,118 @@ static void write_marker(void) {
     rename(tmp, g_marker);
 }
 
+static void write_marker(void) {
+    pthread_mutex_lock(&g_lock);
+    write_marker_locked();
+    pthread_mutex_unlock(&g_lock);
+}
+
 void mlxr_crash_note_vr(int in_vr) {
-    if (g_in_vr == (in_vr != 0)) return;
-    g_in_vr = in_vr != 0;
-    write_marker();
+    pthread_mutex_lock(&g_lock);
+    if (g_in_vr != (in_vr != 0)) {
+        g_in_vr = in_vr != 0;
+        write_marker_locked();
+    }
+    pthread_mutex_unlock(&g_lock);
 }
 
 void mlxr_crash_note_settings(const char* lines) {
     char clean[sizeof g_settings];
     snprintf(clean, sizeof clean, "%s", lines ? lines : "");
     for (char* c = clean; *c; c++) if (*c == '\r' || *c == '=') *c = *c == '=' ? ':' : ' ';
-    if (strcmp(clean, g_settings) == 0) return;
-    snprintf(g_settings, sizeof g_settings, "%s", clean);
-    write_marker();
+    pthread_mutex_lock(&g_lock);
+    if (strcmp(clean, g_settings) != 0) {
+        snprintf(g_settings, sizeof g_settings, "%s", clean);
+        write_marker_locked();
+    }
+    pthread_mutex_unlock(&g_lock);
 }
 
 void mlxr_crash_note_cause(const char* key, const char* detail) {
-    snprintf(g_cause, sizeof g_cause, "%s", key ? key : "");
-    snprintf(g_detail, sizeof g_detail, "%s", detail ? detail : "");
-    for (char* c = g_detail; *c; c++) if (*c == '\n' || *c == '\r') *c = ' ';
-    write_marker();
+    pthread_mutex_lock(&g_lock);
+    if (!g_cause[0] && key && *key) {   // the first cause is the one that led to the rest
+        snprintf(g_cause, sizeof g_cause, "%s", key);
+        snprintf(g_detail, sizeof g_detail, "%s", detail ? detail : "");
+        for (char* c = g_detail; *c; c++) if (*c == '\n' || *c == '\r') *c = ' ';
+        write_marker_locked();
+    }
+    pthread_mutex_unlock(&g_lock);
+}
+
+void mlxr_crash_clear_cause(const char* key) {
+    pthread_mutex_lock(&g_lock);
+    if (g_cause[0] && key && !strcmp(g_cause, key)) {
+        g_cause[0] = 0;
+        g_detail[0] = 0;
+        write_marker_locked();
+    }
+    pthread_mutex_unlock(&g_lock);
+}
+
+void mlxr_crash_heartbeat(void) {
+    atomic_store(&g_heartbeat, (long long)time(NULL));
+}
+
+long mlxr_crash_slept_seconds(void) {
+    return atomic_load(&g_slept);
+}
+
+// The hottest thermal zone now, millidegrees (0 when none can be read)
+static int thermal_now(void) {
+    DIR* d = opendir("/sys/class/thermal");
+    if (!d) return 0;
+    int best = 0;
+    struct dirent* e;
+    while ((e = readdir(d)) != NULL) {
+        if (strncmp(e->d_name, "thermal_zone", 12) != 0) continue;
+        char p[300];
+        snprintf(p, sizeof p, "/sys/class/thermal/%s/temp", e->d_name);
+        FILE* f = fopen(p, "r");
+        if (!f) continue;
+        int t = 0;
+        if (fscanf(f, "%d", &t) == 1 && t > best && t < 200000) best = t;
+        fclose(f);
+    }
+    closedir(d);
+    return best;
+}
+
+static int alive_period_ms(void) {
+    const char* e = getenv("MLXR_CRASH_ALIVE_MS");   // tests
+    int ms = e && *e ? atoi(e) : 5000;
+    return ms < 50 ? 50 : ms;
+}
+
+// Every few seconds: the process still runs (alive=), what the main loop said last (heartbeat=),
+// time asleep and heat, into the marker
+static void* watchdog(void* arg) {
+    (void)arg;
+    pthread_setname_np(pthread_self(), "mlxr-crashwatch");
+    const int ms = alive_period_ms();
+    int round = 0;
+    for (;;) {
+        struct timespec ts = { ms / 1000, (long)(ms % 1000) * 1000000L };
+        while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {}
+        if (!g_started) break;
+        long long gap = (clock_s(CLOCK_BOOTTIME) - g_boot0) - (clock_s(CLOCK_MONOTONIC) - g_mono0);
+        atomic_store(&g_slept, (long)(gap > 0 ? gap : 0));
+        if (round++ % 6 == 0) {
+            int t = thermal_now();
+            if (t > atomic_load(&g_thermal_max)) atomic_store(&g_thermal_max, t);
+        }
+        atomic_store(&g_alive, (long long)time(NULL));
+        write_marker();
+    }
+    return NULL;
 }
 
 void mlxr_crash_clean_exit(void) {
     if (!g_started) return;
+    pthread_mutex_lock(&g_lock);
+    g_started = 0;   // the watchdog writes no marker after this
     unlink(g_crash);
     unlink(g_marker);
+    pthread_mutex_unlock(&g_lock);
 }
 
 // ---- the handler (async-signal-safe only) ----------------------------------------------------------
@@ -139,12 +254,31 @@ static void put_dec(int fd, long v) {
     put(fd, b + i);
 }
 
+// The signal ends the process as it would have without us
+static void die_with(int sig) {
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = SIG_DFL;
+    sigemptyset(&sa.sa_mask);
+    sigaction(sig, &sa, NULL);
+    sigset_t un;
+    sigemptyset(&un);
+    sigaddset(&un, sig);
+    sigprocmask(SIG_UNBLOCK, &un, NULL);
+    raise(sig);
+    _exit(128 + sig);
+}
+
 static void handler(int sig, siginfo_t* si, void* uc) {
-    if (g_handling) {
-        // another thread is writing the record: wait for it to end the process
+    long tid = (long)syscall(SYS_gettid);
+    long none = 0;
+    if (!atomic_compare_exchange_strong(&g_handling_tid, &none, tid)) {
+        // the same thread again (a fault inside backtrace while handling SIGABRT): no second record
+        if (none == tid) die_with(sig);
+        // another thread is writing the record: wait for it to end the process (alarm is the backstop)
         for (;;) pause();
     }
-    g_handling = 1;
+    alarm(5);   // a record that cannot be finished must not leave the process hanging
     int fd = open(g_crash, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
     if (fd >= 0) {
         uintptr_t pc = 0;
@@ -158,6 +292,7 @@ static void handler(int sig, siginfo_t* si, void* uc) {
         name[16] = 0;
         put(fd, "signal=");
         put_dec(fd, sig);
+        if (mlxr_crash_test_in_handler) mlxr_crash_test_in_handler(sig);
         put(fd, "\ncode=");
         put_dec(fd, si ? si->si_code : 0);
         put(fd, "\naddr=");
@@ -196,10 +331,45 @@ static void handler(int sig, siginfo_t* si, void* uc) {
         }
         close(fd);
     }
-    // the signal takes the process as it would have
+    // the signal takes the process as it would have (the handler before ours, if there was one)
     for (int i = 0; i < NSIGS; i++)
-        if (SIGNALS[i] == sig) sigaction(sig, &g_old[i], NULL);
+        if (SIGNALS[i] == sig) {
+            if (g_old[i].sa_handler == SIG_IGN || g_old[i].sa_handler == SIG_DFL || (g_old[i].sa_flags & SA_SIGINFO)) die_with(sig);
+            sigaction(sig, &g_old[i], NULL);
+        }
     raise(sig);
+}
+
+static pthread_key_t g_stack_key;
+static pthread_once_t g_stack_once = PTHREAD_ONCE_INIT;
+static void stack_free(void* p) {
+    stack_t off;
+    memset(&off, 0, sizeof off);
+    off.ss_flags = SS_DISABLE;
+    sigaltstack(&off, NULL);
+    free(p);
+}
+static void stack_key(void) { pthread_key_create(&g_stack_key, stack_free); }
+
+void mlxr_crash_thread_start(void) {
+    static _Thread_local int done;   // cheap enough for a callback that runs every few milliseconds
+    if (done) return;
+    done = 1;
+    stack_t cur;
+    if (sigaltstack(NULL, &cur) == 0 && !(cur.ss_flags & SS_DISABLE)) return;   // it has one
+    pthread_once(&g_stack_once, stack_key);
+    size_t n = 64 * 1024;
+    void* mem = malloc(n);
+    if (!mem) return;
+    stack_t ss;
+    memset(&ss, 0, sizeof ss);
+    ss.ss_sp = mem;
+    ss.ss_size = n;
+    if (sigaltstack(&ss, NULL) != 0) {
+        free(mem);
+        return;
+    }
+    pthread_setspecific(g_stack_key, mem);
 }
 
 void mlxr_crash_start(const char* dir, const char* part, const char* version) {
@@ -217,9 +387,16 @@ void mlxr_crash_start(const char* dir, const char* part, const char* version) {
     g_exe[n > 0 ? n : 0] = 0;
     if (mlxr_elf_build_id(g_exe[0] ? g_exe : "/proc/self/exe", g_build_id, sizeof g_build_id) != 0) g_build_id[0] = 0;
     g_started_at = (long long)time(NULL);
+    mlxr_crash_boot_id(g_boot_id, sizeof g_boot_id);
+    g_mono0 = clock_s(CLOCK_MONOTONIC);
+    g_boot0 = clock_s(CLOCK_BOOTTIME);
+    atomic_store(&g_alive, g_started_at);
+    atomic_store(&g_heartbeat, 0);   // none until the main loop runs: a slow start is no freeze
     g_started = 1;
     unlink(g_crash);
     write_marker();
+    pthread_t wt;
+    if (pthread_create(&wt, NULL, watchdog, NULL) == 0) pthread_detach(wt);
     // backtrace loads the unwinder on its first call: do that here, not in the handler
     void* warm[2];
     backtrace(warm, 2);
@@ -339,6 +516,48 @@ static int still_runs(const char* marker) {
     return strlen(b1) == (size_t)(e + el - b2) && strncmp(b1, b2, (size_t)(e + el - b2)) == 0;
 }
 
+// A line's value ("" when absent)
+static void field(const char* text, const char* key, char* out, size_t cap) {
+    out[0] = 0;
+    if (!text) return;
+    size_t kl = strlen(key);
+    for (const char* p = text; p && *p;) {
+        if (strncmp(p, "maps:\n", 6) == 0) break;
+        if (strncmp(p, key, kl) == 0 && p[kl] == '=') {
+            const char* v = p + kl + 1;
+            size_t n = strcspn(v, "\n");
+            snprintf(out, cap, "%.*s", (int)(n < cap - 1 ? n : cap - 1), v);
+            return;
+        }
+        p = strchr(p, '\n');
+        if (p) p++;
+    }
+}
+
+// What kind of end this was, roughly, so crashes of one kind fold into one offer
+static void fold_key(const char* marker, const char* record, char* out, size_t cap) {
+    char v[64];
+    field(marker, "cause", v, sizeof v);
+    if (v[0]) { snprintf(out, cap, "cause:%s", v); return; }
+    field(record, "signal", v, sizeof v);
+    if (v[0]) { snprintf(out, cap, "signal:%s", v); return; }
+    field(marker, "ended_signal", v, sizeof v);
+    snprintf(out, cap, "end:%s", v);
+}
+
+static void new_event_id(char out[33]) {
+    unsigned char b[16];
+    if (getrandom(b, sizeof b, 0) != (ssize_t)sizeof b) {
+        struct timespec ts;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        unsigned long long x = (unsigned long long)ts.tv_nsec ^ ((unsigned long long)getpid() << 32) ^ (unsigned long long)ts.tv_sec;
+        for (int i = 0; i < 16; i++) { x = x * 6364136223846793005ULL + 1442695040888963407ULL; b[i] = (unsigned char)(x >> 56); }
+    }
+    b[6] = (unsigned char)((b[6] & 0x0f) | 0x40);
+    b[8] = (unsigned char)((b[8] & 0x3f) | 0x80);
+    for (int i = 0; i < 16; i++) snprintf(out + 2 * i, 3, "%02x", b[i]);
+}
+
 int mlxr_crash_take(const char* dir, const char* part, const char* log_path) {
     char d[512], marker[600], crash[600], pending[600];
     if (dir && *dir) snprintf(d, sizeof d, "%s", dir);
@@ -354,6 +573,38 @@ int mlxr_crash_take(const char* dir, const char* part, const char* log_path) {
         }
         size_t cn = 0;
         char* c = slurp(crash, &cn);
+        char was_boot[64], now_boot[64];
+        field(m, "boot_id", was_boot, sizeof was_boot);
+        mlxr_crash_boot_id(now_boot, sizeof now_boot);
+        if (was_boot[0] && now_boot[0] && strcmp(was_boot, now_boot) != 0 && !c) {
+            // the headset powered off (or rebooted) under it: not a crash, no offer
+            free(m);
+            unlink(marker);
+            return access(pending, F_OK) == 0;
+        }
+        // the same kind as the report still waiting: one offer, counted
+        char* old = slurp(pending, NULL);
+        char key[96], old_key[96], v[64];
+        fold_key(m, c, key, sizeof key);
+        field(old, "fold_key", old_key, sizeof old_key);
+        int count = 1, offered = 0;
+        long long first = 0;
+        char event_id[40] = "";
+        if (old && !strcmp(key, old_key)) {
+            field(old, "count", v, sizeof v);
+            count = atoi(v) + 1;
+            field(old, "offered", v, sizeof v);
+            offered = atoi(v);
+            field(old, "first", v, sizeof v);
+            first = atoll(v);
+            field(old, "event_id", event_id, sizeof event_id);
+        }
+        free(old);
+        if (strlen(event_id) != 32) new_event_id(event_id);
+        if (first <= 0) {
+            field(m, "started", v, sizeof v);
+            first = atoll(v);
+        }
         char tmp[620];
         snprintf(tmp, sizeof tmp, "%s.tmp", pending);
         FILE* f = fopen(tmp, "w");
@@ -363,7 +614,8 @@ int mlxr_crash_take(const char* dir, const char* part, const char* log_path) {
             if (log_path && stat(log_path, &st) == 0) end = (long long)st.st_size;
             fputs(m, f);
             if (m[0] && m[strlen(m) - 1] != '\n') fputc('\n', f);
-            fprintf(f, "taken=%lld\nlog_path=%s\nlog_end=%lld\n", (long long)time(NULL), log_path ? log_path : "", end);
+            fprintf(f, "taken=%lld\nlog_path=%s\nlog_end=%lld\nevent_id=%s\nfold_key=%s\ncount=%d\nfirst=%lld\noffered=%d\n",
+                    (long long)time(NULL), log_path ? log_path : "", end, event_id, key, count, first, offered);
             if (c) fwrite(c, 1, cn, f);
             fclose(f);
             rename(tmp, pending);
@@ -373,7 +625,7 @@ int mlxr_crash_take(const char* dir, const char* part, const char* log_path) {
         unlink(crash);
         unlink(marker);
     }
-    // a pending report older than a week is not offered any more
+    // a pending report older than a week is not offered any more (its time is the newest crash's)
     struct stat ps;
     if (stat(pending, &ps) != 0) return 0;
     if (time(NULL) - ps.st_mtime > 7 * 24 * 3600) {
@@ -381,4 +633,84 @@ int mlxr_crash_take(const char* dir, const char* part, const char* log_path) {
         return 0;
     }
     return 1;
+}
+
+int mlxr_crash_offer(const char* dir, const char* part) {
+    char p[600];
+    mlxr_crash_pending_path(dir, part, p, sizeof p);
+    size_t n = 0;
+    char* t = slurp(p, &n);
+    if (!t) return 0;
+    char v[32];
+    field(t, "offered", v, sizeof v);
+    int offered = atoi(v);
+    if (offered >= 2) {
+        free(t);
+        unlink(p);
+        return 0;
+    }
+    // rewrite offered= (the line is in the head, before maps:)
+    char tmp[620];
+    snprintf(tmp, sizeof tmp, "%s.tmp", p);
+    FILE* f = fopen(tmp, "w");
+    if (f) {
+        int done = 0, in_maps = 0;
+        for (const char* l = t; l && *l;) {
+            const char* e = strchr(l, '\n');
+            size_t ln = e ? (size_t)(e - l + 1) : strlen(l);
+            if (!in_maps && strncmp(l, "maps:\n", 6) == 0) {
+                if (!done) fprintf(f, "offered=%d\n", offered + 1);
+                done = in_maps = 1;
+            }
+            if (!in_maps && !done && strncmp(l, "offered=", 8) == 0) {
+                fprintf(f, "offered=%d\n", offered + 1);
+                done = 1;
+            }
+            else fwrite(l, 1, ln, f);
+            l = e ? e + 1 : NULL;
+        }
+        if (!done) fprintf(f, "offered=%d\n", offered + 1);
+        fclose(f);
+        rename(tmp, p);
+    }
+    free(t);
+    return 1;
+}
+
+static void state_path(const char* dir, const char* name, char* out, size_t cap) {
+    char d[512];
+    if (dir && *dir) snprintf(d, sizeof d, "%s", dir);
+    else mlxr_crash_default_dir(d, sizeof d);
+    snprintf(out, cap, "%s/%s", d, name);
+}
+
+int mlxr_state_get(const char* dir, const char* name) {
+    char p[600];
+    state_path(dir, name, p, sizeof p);
+    FILE* f = fopen(p, "r");
+    if (!f) return 0;
+    int v = 0;
+    if (fscanf(f, "%d", &v) != 1) v = 0;
+    fclose(f);
+    return v;
+}
+
+void mlxr_state_set(const char* dir, const char* name, int value) {
+    char p[600], d[512];
+    if (dir && *dir) snprintf(d, sizeof d, "%s", dir);
+    else mlxr_crash_default_dir(d, sizeof d);
+    mkdirs(d);
+    state_path(dir, name, p, sizeof p);
+    if (value == 0) {
+        unlink(p);
+        return;
+    }
+    FILE* f = fopen(p, "w");
+    if (!f) return;
+    fprintf(f, "%d\n", value);
+    fclose(f);
+}
+
+int mlxr_crash_offers_muted(const char* dir) {
+    return mlxr_state_get(dir, "dont-ask") != 0 || mlxr_state_get(dir, "dont-send") >= 2;
 }

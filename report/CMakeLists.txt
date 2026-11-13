@@ -34,7 +34,7 @@ endif()
 # the release version beside the build's binaries, as app/VERSION is beside the installed ones
 configure_file(${PROJECT_SOURCE_DIR}/VERSION ${PROJECT_BINARY_DIR}/VERSION COPYONLY)
 
-add_library(mlxr_report STATIC mask.c collect.c crash.c elfid.c sentry.c report.c report_cli.c)
+add_library(mlxr_report STATIC mask.c collect.c crash.c elfid.c sentry.c report.c outbox.c report_cli.c)
 target_include_directories(mlxr_report PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
                                        PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(mlxr_report PUBLIC PkgConfig::MLXR_REPORT_CURL Threads::Threads)

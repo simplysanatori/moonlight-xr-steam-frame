@@ -1,17 +1,25 @@
 // mlxr-cli report ...: the flat launcher's way to the reports (it runs these and shows what they print),
 // the native bug report zip, and the tests' way in. GPLv3.
-//   report status                      can_send=0|1
-//   report pending vr|launcher         exit 0 and key=value lines when a crash report waits, else 1
+//   report status                      can_send=0|1, queued=N, muted=0|1, consent=0|1, dont_ask=0|1
+//   report pending vr|launcher [--offer]
+//                                      exit 0 and key=value lines when a crash report waits, else 1;
+//                                      --offer: it is about to be shown (counted; muted offers say muted=1)
+//   report dont-send vr|launcher       Don't Send: the waiting crash report goes, and it is counted
+//   report dont-ask on|off             the Don't Ask Again setting
+//   report consent                     the first Send's screen was shown
+//   report queue-send                  Send Saved Reports
 //   report preview KIND [options]      what would be sent (also written to <reports>/outgoing)
 //   report send KIND [options]         builds it and sends it; with --previewed, sends what preview wrote
-//                                      (what the user saw); prints "sent <id>"
+//                                      (what the user saw); prints result= and the rest (below)
 //   report save KIND [options]         prints "wrote <path>"
 //   report discard vr|launcher         Don't Send: the waiting crash report goes
 //   report envelope KIND [options]     the envelope Send would POST, on stdout; nothing is sent
 //   report zip                         the masked bug report zip (tools/bug-report.sh's, natively)
 //   report mask RAWDIR OUTDIR          masks every file of RAWDIR into OUTDIR, as the zip does (tests)
 // KIND: problem, feature or crash. Options: --part vr|launcher, --note-file FILE (/dev/stdin works),
-// --names a:b, --settings-file FILE, --previewed (send only).
+// --names a:b, --settings-file FILE, --previewed (send only), --event-id ID, --area AREA, --during WHEN,
+// --perf-file FILE. Send prints result=ok|offline|timeout|rate-limited|rejected|already|no-dsn, ref=,
+// wait_minutes= and saved=, and exits 0, 3, 4, 5, 6, 7 or 8 for them.
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <errno.h>
@@ -60,6 +68,10 @@ typedef struct {
     char* settings;
     const char* names;
     int previewed;
+    const char* event_id;
+    const char* area;
+    const char* during;
+    char* perf;
 } Opts;
 
 static int parse_opts(int argc, char** argv, Opts* o) {
@@ -72,6 +84,10 @@ static int parse_opts(int argc, char** argv, Opts* o) {
         else if (!strcmp(argv[i], "--settings-file") && i + 1 < argc) o->settings = read_all(argv[++i]);
         else if (!strcmp(argv[i], "--names") && i + 1 < argc) o->names = argv[++i];
         else if (!strcmp(argv[i], "--previewed")) o->previewed = 1;
+        else if (!strcmp(argv[i], "--event-id") && i + 1 < argc) o->event_id = argv[++i];
+        else if (!strcmp(argv[i], "--area") && i + 1 < argc) o->area = argv[++i];
+        else if (!strcmp(argv[i], "--during") && i + 1 < argc) o->during = argv[++i];
+        else if (!strcmp(argv[i], "--perf-file") && i + 1 < argc) o->perf = read_all(argv[++i]);
         else return -1;
     }
     if (o->note) {   // the dialog's text ends with what the user typed: no trailing new lines
@@ -82,7 +98,7 @@ static int parse_opts(int argc, char** argv, Opts* o) {
 }
 
 static int build(const Opts* o, const MlxrReportDirs* d, MlxrReport* r) {
-    MlxrReportRequest rq = { o->kind, o->note, o->part, o->settings, o->names, NULL };
+    MlxrReportRequest rq = { o->kind, o->note, o->part, o->settings, o->names, NULL, o->event_id, o->perf, o->area, o->during };
     char err[256];
     if (mlxr_report_build(&rq, d, r, err, sizeof err) != 0) {
         fprintf(stderr, "report: %s\n", err);
@@ -102,6 +118,14 @@ static int load_outgoing(const Opts* o, const MlxrReportDirs* d, MlxrReport* r) 
     if (!id || strlen(id) < 12 + 32) { mlxr_report_free(r); return -1; }
     memcpy(r->event_id, id + 12, 32);
     r->event_id[32] = 0;
+    char hp[900];
+    snprintf(hp, sizeof hp, "%s/outgoing/hash", d->out_dir);
+    char* h = read_all(hp);
+    if (h) {
+        snprintf(r->note_hash, sizeof r->note_hash, "%.16s", h);
+        free(h);
+    }
+    else snprintf(r->note_hash, sizeof r->note_hash, "%.16s", r->event_id);
     const char* kind = strstr(r->event_json, "\"report\":\"");
     const char* want = o->kind == MLXR_REPORT_CRASH ? "crash" : o->kind == MLXR_REPORT_FEATURE ? "feature" : "problem";
     if (!kind || strncmp(kind + 10, want, strlen(want)) != 0) { mlxr_report_free(r); return -1; }
@@ -159,26 +183,76 @@ static int cmd_mask(const char* rawdir, const char* outdir, const MlxrReportDirs
     return rc;
 }
 
+static const char* result_word(MlxrSendResult r) {
+    switch (r) {
+    case MLXR_SEND_OK: return "ok";
+    case MLXR_SEND_OFFLINE: return "offline";
+    case MLXR_SEND_TIMEOUT: return "timeout";
+    case MLXR_SEND_RATE_LIMITED: return "rate-limited";
+    case MLXR_SEND_REJECTED: return "rejected";
+    case MLXR_SEND_ALREADY: return "already";
+    default: return "no-dsn";
+    }
+}
+static int result_exit(MlxrSendResult r) {
+    static const int CODES[] = { 0, 3, 4, 5, 6, 7, 8 };
+    return (int)r >= 0 && (int)r <= 6 ? CODES[r] : 1;
+}
+static void print_outcome(const MlxrSendOutcome* o) {
+    printf("result=%s\nref=%s\nevent_id=%s\nwait_minutes=%d\nsaved=%s\n", result_word(o->result), o->ref, o->event_id,
+           o->wait_minutes, o->saved);
+    if (o->log[0]) fprintf(stderr, "%s\n", o->log);
+}
+
 int mlxr_report_cli(int argc, char** argv) {
     MlxrReportDirs d;
     mlxr_report_dirs_from_env(&d);
+    mlxr_report_global_init();
     if (argc < 1) goto usage;
     const char* sub = argv[0];
     if (!strcmp(sub, "status")) {
-        printf("can_send=%d\n", mlxr_report_can_send());
+        printf("can_send=%d\nqueued=%d\nmuted=%d\nconsent=%d\ndont_ask=%d\n", mlxr_report_can_send(), mlxr_report_queue_count(&d),
+               mlxr_crash_offers_muted(NULL), mlxr_state_get(NULL, "consent"), mlxr_state_get(NULL, "dont-ask"));
         return 0;
     }
     if (!strcmp(sub, "pending") && argc >= 2) {
-        int in_vr = 0;
+        int in_vr = 0, count = 1;
+        long long first = 0;
         char key[32], reason[160];
         if (!mlxr_report_pending(NULL, argv[1], &in_vr, key, sizeof key, reason, sizeof reason)) return 1;
-        printf("part=%s\nin_vr=%d\nreason_key=%s\nreason=%s\ncan_send=%d\n", argv[1], in_vr, key, reason, mlxr_report_can_send());
+        int muted = mlxr_crash_offers_muted(NULL);
+        if (argc >= 3 && !strcmp(argv[2], "--offer") && !muted && !mlxr_crash_offer(NULL, argv[1])) return 1;
+        mlxr_report_pending_count(NULL, argv[1], &count, &first);
+        printf("part=%s\nin_vr=%d\nreason_key=%s\nreason=%s\ncan_send=%d\ncount=%d\nfirst=%lld\nmuted=%d\n", argv[1], in_vr, key,
+               reason, mlxr_report_can_send(), count, first, muted);
         return 0;
     }
     if (!strcmp(sub, "discard") && argc >= 2) {
         mlxr_crash_pending_done(NULL, argv[1]);
         mlxr_report_clear_outgoing(&d);
         return 0;
+    }
+    if (!strcmp(sub, "dont-send") && argc >= 2) {
+        mlxr_crash_pending_done(NULL, argv[1]);
+        mlxr_report_clear_outgoing(&d);
+        mlxr_state_set(NULL, "dont-send", mlxr_state_get(NULL, "dont-send") + 1);
+        return 0;
+    }
+    if (!strcmp(sub, "dont-ask") && argc >= 2) {
+        mlxr_state_set(NULL, "dont-ask", !strcmp(argv[1], "on"));
+        return 0;
+    }
+    if (!strcmp(sub, "consent")) {
+        mlxr_state_set(NULL, "consent", 1);
+        return 0;
+    }
+    if (!strcmp(sub, "queue-send")) {
+        MlxrSendOutcome o;
+        int sent = 0;
+        MlxrSendResult r = mlxr_report_queue_send(&d, &o, &sent);
+        print_outcome(&o);
+        printf("sent=%d\nqueued=%d\n", sent, mlxr_report_queue_count(&d));
+        return result_exit(r);
     }
     if (!strcmp(sub, "zip")) {
         char path[900], err[300];
@@ -202,12 +276,20 @@ int mlxr_report_cli(int argc, char** argv) {
         else if (build(&o, &d, &r) != 0) {
             free(o.note);
             free(o.settings);
+            free(o.perf);
             return 1;
         }
         char err[300], path[900];
         if (!strcmp(sub, "preview")) {
             char* pv = mlxr_report_preview(&r);
             mlxr_report_write_outgoing(&r, &d, path, sizeof path);
+            char hp[1000];
+            snprintf(hp, sizeof hp, "%s/hash", path);
+            FILE* hf = fopen(hp, "w");
+            if (hf) {
+                fputs(r.note_hash, hf);
+                fclose(hf);
+            }
             fputs(pv, stdout);
             free(pv);
             rc = 0;
@@ -233,27 +315,32 @@ int mlxr_report_cli(int argc, char** argv) {
                 printf("wrote %s\n", path);
                 rc = 0;
                 if (o.kind == MLXR_REPORT_CRASH) mlxr_crash_pending_done(NULL, o.part);
+                mlxr_state_set(NULL, "dont-send", 0);
             }
             else fprintf(stderr, "%s\n", err);
         }
         else {
-            if (mlxr_report_send(&r, err, sizeof err) == 0) {
-                printf("sent %s\n", r.event_id);
-                rc = 0;
+            MlxrSendOutcome so;
+            MlxrSendResult res = mlxr_report_send(&r, &d, &so);
+            print_outcome(&so);
+            rc = result_exit(res);
+            if (res != MLXR_SEND_NO_DSN) {   // sent, queued or saved: the crash offer is answered
                 if (o.kind == MLXR_REPORT_CRASH) mlxr_crash_pending_done(NULL, o.part);
-                mlxr_report_clear_outgoing(&d);
+                mlxr_state_set(NULL, "dont-send", 0);
+                if (res == MLXR_SEND_OK || res == MLXR_SEND_ALREADY) mlxr_report_clear_outgoing(&d);
             }
-            else fprintf(stderr, "%s\n", err);
         }
         mlxr_report_free(&r);
         free(o.note);
         free(o.settings);
+        free(o.perf);
         return rc;
     }
 usage:
     fprintf(stderr,
-            "usage: mlxr-cli report status | pending vr|launcher | discard vr|launcher | zip | mask RAWDIR OUTDIR\n"
+            "usage: mlxr-cli report status | pending vr|launcher [--offer] | discard|dont-send vr|launcher | dont-ask on|off\n"
+            "       mlxr-cli report consent | queue-send | zip | mask RAWDIR OUTDIR\n"
             "       mlxr-cli report preview|send|save|envelope problem|feature|crash [--part vr|launcher] [--note-file F]\n"
-            "                 [--settings-file F] [--names a:b] [--previewed]\n");
+            "                 [--settings-file F] [--names a:b] [--previewed] [--event-id ID] [--area A] [--during W] [--perf-file F]\n");
     return 2;
 }

@@ -3,7 +3,9 @@
 #include "sentry.h"
 
 #include <curl/curl.h>
+#include <ctype.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,6 +14,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "crash.h"
 #include "mlxr_sentry_dsn.h"
 
 const char* mlxr_sentry_dsn(void) { return MLXR_SENTRY_DSN; }
@@ -214,24 +217,107 @@ static size_t sink(char* p, size_t s, size_t n, void* u) {
     return s * n;
 }
 
-int mlxr_envelope_send(const char* dsn, const char* version, const char* body, size_t len, char* err, size_t ecap) {
-    MlxrDsn d;
-    if (mlxr_dsn_parse(dsn, &d) != 0) {
-        snprintf(err, ecap, "no usable DSN in this build");
-        return -1;
+// Retry-After: <seconds> (an HTTP date is taken as a minute)
+static size_t header_line(char* p, size_t s, size_t n, void* u) {
+    size_t len = s * n;
+    long* retry = u;
+    if (len > 12 && strncasecmp(p, "Retry-After:", 12) == 0) {
+        const char* v = p + 12;
+        while (*v == ' ' || *v == '\t') v++;
+        *retry = isdigit((unsigned char)*v) ? strtol(v, NULL, 10) : 60;
     }
+    return len;
+}
+
+static pthread_once_t g_curl_once = PTHREAD_ONCE_INIT;
+static void curl_init_once(void) { curl_global_init(CURL_GLOBAL_DEFAULT); }
+void mlxr_report_global_init(void) { pthread_once(&g_curl_once, curl_init_once); }
+
+MlxrSendResult mlxr_send_result(int curl_code, long http) {
+    switch (curl_code) {
+    case CURLE_OK: break;
+    case CURLE_OPERATION_TIMEDOUT: return MLXR_SEND_TIMEOUT;
+    default: return MLXR_SEND_OFFLINE;   // name lookup, connection, TLS, a dropped line
+    }
+    if (http >= 200 && http < 300) return MLXR_SEND_OK;
+    if (http == 429) return MLXR_SEND_RATE_LIMITED;
+    if (http >= 500 && http < 600) return MLXR_SEND_TIMEOUT;
+    return MLXR_SEND_REJECTED;
+}
+
+long mlxr_send_wait_seconds(void) {
+    long until = (long)mlxr_state_get(NULL, "sentry-retry-until");
+    long now = (long)time(NULL);
+    if (until <= now) return 0;
+    if (until - now > 24 * 3600) return 24 * 3600;
+    return until - now;
+}
+
+void mlxr_send_set_wait(long seconds) {
+    if (seconds <= 0) {
+        mlxr_state_set(NULL, "sentry-retry-until", 0);
+        return;
+    }
+    if (seconds > 24 * 3600) seconds = 24 * 3600;
+    mlxr_state_set(NULL, "sentry-retry-until", (int)(time(NULL) + seconds));
+}
+
+#ifdef MLXR_REPORT_TEST_HOOKS
+int (*mlxr_send_test_answer)(const char* body, size_t len, long* http, long* retry);
+#endif
+
+// How an answer (or none) goes: the result, why (for the log only) and Sentry's wait
+static MlxrSendResult finish(int rc, long code, long retry, const char* curl_words, MlxrSendInfo* info) {
+    info->http = code;
+    MlxrSendResult r = mlxr_send_result(rc, code);
+    if (rc != CURLE_OK) snprintf(info->why, sizeof info->why, "not sent: %s", curl_words);
+    else if (r != MLXR_SEND_OK) snprintf(info->why, sizeof info->why, "not accepted (HTTP %ld)", code);
+    if (r == MLXR_SEND_RATE_LIMITED) {
+        info->retry_after = retry > 0 ? retry : 60;
+        mlxr_send_set_wait(info->retry_after);
+    }
+    return r;
+}
+
+MlxrSendResult mlxr_envelope_send(const char* dsn, const char* version, const char* body, size_t len, MlxrSendInfo* info) {
+    MlxrSendInfo dummy;
+    if (!info) info = &dummy;
+    memset(info, 0, sizeof *info);
+    MlxrDsn d;
+    int test = 0;
+#ifdef MLXR_REPORT_TEST_HOOKS
+    test = mlxr_send_test_answer != NULL;
+#endif
+    if (!test && mlxr_dsn_parse(dsn, &d) != 0) {
+        snprintf(info->why, sizeof info->why, "no usable DSN in this build");
+        return MLXR_SEND_NO_DSN;
+    }
+    long wait = mlxr_send_wait_seconds();
+    if (wait > 0) {
+        info->retry_after = wait;
+        snprintf(info->why, sizeof info->why, "Sentry asked to wait %ld s more", wait);
+        return MLXR_SEND_RATE_LIMITED;
+    }
+#ifdef MLXR_REPORT_TEST_HOOKS
+    if (test) {
+        long code = 0, retry = 0;
+        int rc = mlxr_send_test_answer(body, len, &code, &retry);
+        return finish(rc, code, retry, rc != 0 ? "the test's network is down" : "", info);
+    }
+#endif
     const char* ca = ca_store();
     if (!ca) {
-        snprintf(err, ecap, "no certificate store on this system; nothing sent");
-        return -1;
+        snprintf(info->why, sizeof info->why, "no certificate store on this system; nothing sent");
+        return MLXR_SEND_OFFLINE;
     }
+    mlxr_report_global_init();
     char url[600], auth[300];
     mlxr_dsn_envelope_url(&d, url, sizeof url);
     mlxr_dsn_auth_header(&d, version, auth, sizeof auth);
     CURL* c = curl_easy_init();
     if (!c) {
-        snprintf(err, ecap, "curl did not start");
-        return -1;
+        snprintf(info->why, sizeof info->why, "curl did not start");
+        return MLXR_SEND_OFFLINE;
     }
     struct curl_slist* h = NULL;
     h = curl_slist_append(h, "Content-Type: application/x-sentry-envelope");
@@ -239,6 +325,7 @@ int mlxr_envelope_send(const char* dsn, const char* version, const char* body, s
     h = curl_slist_append(h, "Expect:");
     char ua[96];
     snprintf(ua, sizeof ua, "moonlight-xr-report/%s", version ? version : "0");
+    long retry = 0;
     curl_easy_setopt(c, CURLOPT_URL, url);
     curl_easy_setopt(c, CURLOPT_HTTPHEADER, h);
     curl_easy_setopt(c, CURLOPT_USERAGENT, ua);
@@ -258,18 +345,12 @@ int mlxr_envelope_send(const char* dsn, const char* version, const char* body, s
     curl_easy_setopt(c, CURLOPT_TIMEOUT, 20L);
     curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, sink);
+    curl_easy_setopt(c, CURLOPT_HEADERFUNCTION, header_line);
+    curl_easy_setopt(c, CURLOPT_HEADERDATA, &retry);
     CURLcode rc = curl_easy_perform(c);
     long code = 0;
     curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
     curl_slist_free_all(h);
     curl_easy_cleanup(c);
-    if (rc != CURLE_OK) {
-        snprintf(err, ecap, "not sent: %s", curl_easy_strerror(rc));
-        return -1;
-    }
-    if (code != 200) {
-        snprintf(err, ecap, "not accepted (HTTP %ld)", code);
-        return -1;
-    }
-    return 0;
+    return finish((int)rc, code, retry, rc != CURLE_OK ? curl_easy_strerror(rc) : "", info);
 }

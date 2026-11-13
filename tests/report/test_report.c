@@ -2,7 +2,9 @@
 // folder, MACs, the user), the envelope as Send would POST it (built here, nothing sent), a crash record
 // round trip through a real fatal signal, the DSN reading, and the build without a DSN. GPLv3.
 #define _GNU_SOURCE
+#include <pthread.h>
 #include <signal.h>
+#include <time.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -173,13 +175,39 @@ static void test_reports(void) {
     CHECK(env && envelope_ok(env, len, &items) && items == 1);
     free(env);
     // no DSN in this build: Send says so and sends nothing
-    if (!mlxr_report_can_send()) CHECK(mlxr_report_send(&r, err, sizeof err) != 0 && HAS(err, "no DSN"));
+    MlxrSendOutcome so;
+    if (!mlxr_report_can_send()) CHECK(mlxr_report_send(&r, &d, &so) == MLXR_SEND_NO_DSN);
     char path[900];
-    CHECK(mlxr_report_save(&r, &d, path, sizeof path, err, sizeof err) == 0 && HAS(path, "/feature-"));
-    FILE* sf = fopen(path, "r");
-    char saved[2048] = "";
-    if (sf) { saved[fread(saved, 1, sizeof saved - 1, sf)] = 0; fclose(sf); }
-    CHECK(HAS(saved, "Please add a curved 32:9 mode") && HAS(saved, "Report: Suggest a Feature") && !HAS(saved, "Resolution"));
+    // Save: a zip for a GitHub issue (stored, so its words can be found in it)
+    CHECK(mlxr_report_save(&r, &d, path, sizeof path, err, sizeof err) == 0 && HAS(path, "/mlxr-feature-") && HAS(path, ".zip"));
+    FILE* sf = fopen(path, "rb");
+    char saved[4096];
+    size_t got = 0;
+    if (sf) { got = fread(saved, 1, sizeof saved, sf); fclose(sf); }
+    CHECK(memmem(saved, got, "Please add a curved 32:9 mode", 29) && memmem(saved, got, "Report: Suggest a Feature", 25) &&
+          !memmem(saved, got, "Resolution", 10));
+    mlxr_report_free(&r);
+
+    // 500 characters at most; an Area and a Happened During go as tags
+    char longer[1200];
+    for (int i = 0; i < 501; i++) longer[i] = 'a';
+    longer[501] = 0;
+    MlxrReportRequest lq = { MLXR_REPORT_FEATURE, longer, "vr", NULL, NULL, NULL, NULL, NULL, "display", NULL };
+    CHECK(mlxr_report_build(&lq, &d, &r, err, sizeof err) != 0);
+    longer[500] = 0;
+    CHECK(mlxr_report_build(&lq, &d, &r, err, sizeof err) == 0 && HAS(r.event_json, "\"area\":\"display\""));
+    mlxr_report_free(&r);
+    MlxrReportRequest dq = { MLXR_REPORT_PROBLEM, "stutter", "vr", NULL, NULL, NULL, NULL,
+                             "Frame rate: 89.9 fps of 90 Hz\nLatency: decode 4.1 ms, total 21.0 ms\nBitrate: 80.0 Mbps\nCodec: HEVC\n",
+                             NULL, "stream" };
+    CHECK(mlxr_report_build(&dq, &d, &r, err, sizeof err) == 0 && HAS(r.event_json, "\"during\":\"stream\"") &&
+          HAS(r.report_txt, "Performance (last minute):") && HAS(r.report_txt, "Codec: HEVC") && HAS(r.report_txt, "Happened During: Stream"));
+    // one report keeps its event ID: built again for a retry, it is the same event
+    char first_id[33];
+    snprintf(first_id, sizeof first_id, "%s", r.event_id);
+    mlxr_report_free(&r);
+    dq.event_id = first_id;
+    CHECK(mlxr_report_build(&dq, &d, &r, err, sizeof err) == 0 && !strcmp(r.event_id, first_id));
     mlxr_report_free(&r);
 }
 
@@ -262,6 +290,372 @@ static void test_crash_round_trip(void) {
     unsetenv("MLXR_CRASH_DIR");
 }
 
+// ---- the review's fixes: re-entry, the alarm, per-thread stacks, ended signals, freezes, boot IDs ------
+
+// Runs fn in a child; its wait status and how long it took (ms). A child still up after 15 s is killed.
+static int run_child(void (*fn)(void), long* ms) {
+    struct timespec a, b;
+    clock_gettime(CLOCK_MONOTONIC, &a);
+    pid_t pid = fork();
+    if (pid == 0) {
+        fn();
+        _exit(0);
+    }
+    int st = 0;
+    for (int i = 0; i < 1500; i++) {
+        if (waitpid(pid, &st, WNOHANG) == pid) break;
+        if (i == 1499) {
+            kill(pid, SIGKILL);
+            waitpid(pid, &st, 0);
+        }
+        usleep(10000);
+    }
+    clock_gettime(CLOCK_MONOTONIC, &b);
+    if (ms) *ms = (b.tv_sec - a.tv_sec) * 1000 + (b.tv_nsec - a.tv_nsec) / 1000000;
+    return st;
+}
+
+static char g_cdir[800];
+
+// A line of a state file, key=value, set to a new value
+static void set_line(const char* path, const char* key, const char* value) {
+    FILE* f = fopen(path, "r");
+    if (!f) return;
+    char buf[65536];
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    char out[66000];
+    size_t o = 0, kl = strlen(key);
+    for (char* l = buf; *l;) {
+        char* e = strchr(l, '\n');
+        size_t len = e ? (size_t)(e - l) : strlen(l);
+        if (len > kl && !strncmp(l, key, kl) && l[kl] == '=') o += (size_t)snprintf(out + o, sizeof out - o, "%s=%s\n", key, value);
+        else o += (size_t)snprintf(out + o, sizeof out - o, "%.*s\n", (int)len, l);
+        l += len + (e ? 1 : 0);
+    }
+    f = fopen(path, "w");
+    if (f) { fwrite(out, 1, o, f); fclose(f); }
+}
+
+static void fault_again(int sig) {
+    (void)sig;
+    volatile int* bad = (volatile int*)(uintptr_t)16;
+    *bad = 2;   // a crash inside the crash handler, on the same thread
+}
+static void hang_in_handler(int sig) {
+    (void)sig;
+    for (;;) pause();   // the handler stuck: alarm(5) ends it
+}
+static void child_reentry(void) {
+    mlxr_crash_start(g_cdir, "vr", "9.9.9");
+    mlxr_crash_test_in_handler = fault_again;
+    raise(SIGSEGV);
+}
+static void child_hang(void) {
+    mlxr_crash_start(g_cdir, "vr", "9.9.9");
+    mlxr_crash_test_in_handler = hang_in_handler;
+    raise(SIGSEGV);
+}
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winfinite-recursion"
+static int deep(int n) {
+    volatile char pad[512];
+    pad[0] = (char)n;
+    return deep(n + 1) + pad[0];
+}
+#pragma GCC diagnostic pop
+static void* overflow_thread(void* arg) {
+    (void)arg;
+    pthread_setname_np(pthread_self(), "saved-pc-name");   // a thread's name goes through the masker
+    mlxr_crash_thread_start();
+    return (void*)(intptr_t)deep(0);
+}
+static void child_thread_overflow(void) {
+    mlxr_crash_start(g_cdir, "vr", "9.9.9");
+    mlxr_crash_note_cause("decoder", "dequeue failed on 10.0.0.9");   // so does the cause's detail
+    pthread_attr_t at;
+    pthread_attr_init(&at);
+    pthread_attr_setstacksize(&at, 256 * 1024);
+    pthread_t t;
+    pthread_create(&t, &at, overflow_thread, NULL);
+    pthread_join(t, NULL);
+}
+static void child_killed(void) {
+    mlxr_crash_start(g_cdir, "vr", "9.9.9");
+    raise(SIGKILL);
+}
+static void child_watched(void) {
+    setenv("MLXR_CRASH_ALIVE_MS", "50", 1);
+    mlxr_crash_start(g_cdir, "vr", "9.9.9");
+    mlxr_crash_heartbeat();
+    usleep(1300 * 1000);   // the watchdog rewrites the marker meanwhile
+    raise(SIGKILL);
+}
+
+static void take_key(const char* logp, char* key, size_t cap) {
+    key[0] = 0;
+    int in_vr = 0;
+    char reason[160];
+    if (mlxr_crash_take(g_cdir, "vr", logp) == 1) mlxr_report_pending(g_cdir, "vr", &in_vr, key, cap, reason, sizeof reason);
+}
+
+static void test_crash_review(void) {
+    char base[700], logp[900], marker[900], key[32];
+    snprintf(base, sizeof base, "%s/review", g_tmp);
+    MlxrReportDirs d;
+    dirs_for(&d, base);
+    snprintf(g_cdir, sizeof g_cdir, "%s/state", base);
+    snprintf(logp, sizeof logp, "%s/moonlight.log", d.log_dir);
+    snprintf(marker, sizeof marker, "%s/vr-running", g_cdir);
+    write_file(d.log_dir, "moonlight.log", "12:00:00.000 I a line\n");
+    write_file(d.cfg_dir, "hosts.ini", "[ABC]\nname = saved-pc-name\naddress = 10.0.0.9\n");
+    setenv("MLXR_CRASH_DIR", g_cdir, 1);
+    long ms = 0;
+
+    // 2: a crash inside the handler on the same thread ends the run at once, with the same signal
+    int st = run_child(child_reentry, &ms);
+    CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGSEGV && ms < 4000);
+    take_key(logp, key, sizeof key);
+    CHECK(!strcmp(key, "crashed"));
+    mlxr_crash_pending_done(g_cdir, "vr");
+    // and a handler that hangs is ended by its alarm
+    st = run_child(child_hang, &ms);
+    CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGALRM && ms >= 4000 && ms < 12000);
+    take_key(logp, key, sizeof key);
+    CHECK(!strcmp(key, "crashed"));
+    mlxr_crash_pending_done(g_cdir, "vr");
+
+    // 3: a stack overflow on a thread of its own still writes the record (its own alternate stack)
+    st = run_child(child_thread_overflow, &ms);
+    CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGSEGV);
+    CHECK(mlxr_crash_take(g_cdir, "vr", logp) == 1);
+    MlxrReport r;
+    char err[300];
+    MlxrReportRequest rq = { MLXR_REPORT_CRASH, "", "vr", NULL, NULL, g_cdir };
+    CHECK(mlxr_report_build(&rq, &d, &r, err, sizeof err) == 0);
+    CHECK(HAS(r.report_txt, "SIGSEGV") && HAS(r.report_txt, "thread ") && !HAS(r.report_txt, "saved-pc-name") &&
+          !HAS(r.report_txt, "10.0.0.9") && HAS(r.report_txt, "Detail: "));
+    if (r.report_txt && HAS(r.report_txt, "saved-pc-name")) fprintf(stderr, "---- report.txt\n%s\n", r.report_txt);
+    // the crash itself is the reason (the cause noted before it says what it was doing)
+    CHECK(!strcmp(r.reason_key, "crashed") || !strcmp(r.reason_key, "decoder"));
+    mlxr_report_free(&r);
+    mlxr_crash_pending_done(g_cdir, "vr");
+    //    a fatal signal with no record (the flat window saw it) is a crash, not Was Stopped
+    run_child(child_killed, NULL);
+    mlxr_crash_note_child_end(g_cdir, "vr", SIGBUS, 0);
+    take_key(logp, key, sizeof key);
+    CHECK(!strcmp(key, "crashed"));
+    mlxr_crash_pending_done(g_cdir, "vr");
+    run_child(child_killed, NULL);
+    mlxr_crash_note_child_end(g_cdir, "vr", SIGABRT, 0);
+    take_key(logp, key, sizeof key);
+    CHECK(!strcmp(key, "abort"));
+    mlxr_crash_pending_done(g_cdir, "vr");
+
+    // 7: the watchdog writes alive= while the main loop's heartbeat stands; a stale one is a freeze
+    run_child(child_watched, NULL);
+    FILE* f = fopen(marker, "r");
+    char mt[8192] = "";
+    if (f) { mt[fread(mt, 1, sizeof mt - 1, f)] = 0; fclose(f); }
+    CHECK(HAS(mt, "alive=") && HAS(mt, "heartbeat=") && HAS(mt, "boot_id="));
+    long long alive = 0, beat = 0;
+    const char* pa = strstr(mt, "\nalive=");
+    const char* pb = strstr(mt, "\nheartbeat=");
+    if (pa) alive = atoll(pa + 7);
+    if (pb) beat = atoll(pb + 11);
+    CHECK(alive >= beat && beat > 0);
+    char v[32];
+    snprintf(v, sizeof v, "%lld", alive - 30);
+    set_line(marker, "heartbeat", v);
+    mlxr_crash_note_child_end(g_cdir, "vr", SIGKILL, 0);
+    take_key(logp, key, sizeof key);
+    CHECK(!strcmp(key, "froze"));
+    mlxr_crash_pending_done(g_cdir, "vr");
+    run_child(child_watched, NULL);   // the same run with a fresh heartbeat: Was Stopped
+    mlxr_crash_note_child_end(g_cdir, "vr", SIGKILL, 0);
+    take_key(logp, key, sizeof key);
+    CHECK(!strcmp(key, "killed"));
+    mlxr_crash_pending_done(g_cdir, "vr");
+
+    // 8: a marker from another boot (the headset powered off) is no crash and offers nothing
+    run_child(child_killed, NULL);
+    set_line(marker, "boot_id", "00000000-0000-4000-8000-000000000000");
+    CHECK(mlxr_crash_take(g_cdir, "vr", logp) == 0);
+    CHECK(access(marker, F_OK) != 0);
+
+    // 4 and folding: two kills of the same kind are one report with one event ID, offered twice at most
+    run_child(child_killed, NULL);
+    mlxr_crash_take(g_cdir, "vr", logp);
+    MlxrReportRequest cq = { MLXR_REPORT_CRASH, "", "vr", NULL, NULL, g_cdir };
+    CHECK(mlxr_report_build(&cq, &d, &r, err, sizeof err) == 0);
+    char id1[33];
+    snprintf(id1, sizeof id1, "%s", r.event_id);
+    mlxr_report_free(&r);
+    CHECK(mlxr_report_build(&cq, &d, &r, err, sizeof err) == 0 && !strcmp(r.event_id, id1));   // built again: the same
+    mlxr_report_free(&r);
+    run_child(child_killed, NULL);
+    mlxr_crash_take(g_cdir, "vr", logp);
+    int count = 0;
+    long long first = 0;
+    CHECK(mlxr_report_pending_count(g_cdir, "vr", &count, &first) == 1 && count == 2 && first > 0);
+    CHECK(mlxr_report_build(&cq, &d, &r, err, sizeof err) == 0 && !strcmp(r.event_id, id1) && r.count == 2);
+    mlxr_report_free(&r);
+    CHECK(mlxr_crash_offer(g_cdir, "vr") == 1);
+    CHECK(mlxr_crash_offer(g_cdir, "vr") == 1);
+    CHECK(mlxr_crash_offer(g_cdir, "vr") == 0);
+    char pending[900];
+    mlxr_crash_pending_path(g_cdir, "vr", pending, sizeof pending);
+    CHECK(access(pending, F_OK) != 0);
+
+    // muted offers: two Don't Send answers, or Don't Ask Again
+    mlxr_state_set(g_cdir, "dont-send", 0);
+    mlxr_state_set(g_cdir, "dont-ask", 0);
+    CHECK(!mlxr_crash_offers_muted(g_cdir));
+    mlxr_state_set(g_cdir, "dont-send", 2);
+    CHECK(mlxr_crash_offers_muted(g_cdir));
+    mlxr_state_set(g_cdir, "dont-send", 0);
+    mlxr_state_set(g_cdir, "dont-ask", 1);
+    CHECK(mlxr_crash_offers_muted(g_cdir));
+    mlxr_state_set(g_cdir, "dont-ask", 0);
+
+    // the classifier on its own: a stale heartbeat, a fatal ended signal, a kill
+    MlxrLastRun lr;
+    memset(&lr, 0, sizeof lr);
+    char words[160];
+    lr.ended_signal = SIGKILL;
+    lr.alive = 1000;
+    lr.heartbeat = 975;
+    mlxr_report_classify(&lr, key, sizeof key, words, sizeof words);
+    CHECK(!strcmp(key, "froze"));
+    lr.heartbeat = 995;
+    mlxr_report_classify(&lr, key, sizeof key, words, sizeof words);
+    CHECK(!strcmp(key, "killed"));
+    lr.ended_signal = SIGSEGV;
+    mlxr_report_classify(&lr, key, sizeof key, words, sizeof words);
+    CHECK(!strcmp(key, "crashed"));
+    lr.ended_signal = 0;
+    snprintf(lr.cause, sizeof lr.cause, "xr-lost");
+    mlxr_report_classify(&lr, key, sizeof key, words, sizeof words);
+    CHECK(!strcmp(key, "xr-lost") && !strcmp(mlxr_report_title(key), "SteamVR Stopped or Restarted"));
+    snprintf(lr.cause, sizeof lr.cause, "device-lost");
+    mlxr_report_classify(&lr, key, sizeof key, words, sizeof words);
+    CHECK(!strcmp(key, "device-lost") && !strcmp(mlxr_report_title(key), "Graphics Driver Stopped Responding"));
+    unsetenv("MLXR_CRASH_DIR");
+}
+
+// ---- 5: how a send went, and the outbox (no network: the test answers in its place) -------------------
+
+#ifdef MLXR_REPORT_TEST_HOOKS
+static int g_answer_rc;
+static long g_answer_http, g_answer_retry;
+static int g_answers;
+static int answer(const char* body, size_t len, long* http, long* retry) {
+    (void)body;
+    (void)len;
+    g_answers++;
+    *http = g_answer_http;
+    *retry = g_answer_retry;
+    return g_answer_rc;
+}
+static void answer_with(int rc, long http, long retry) {
+    g_answer_rc = rc;
+    g_answer_http = http;
+    g_answer_retry = retry;
+}
+#endif
+
+static void test_send(void) {
+    // the four ways a send fails, from curl's code and the HTTP status
+    CHECK(mlxr_send_result(0, 200) == MLXR_SEND_OK);
+    CHECK(mlxr_send_result(6, 0) == MLXR_SEND_OFFLINE);    // could not resolve
+    CHECK(mlxr_send_result(7, 0) == MLXR_SEND_OFFLINE);    // could not connect
+    CHECK(mlxr_send_result(35, 0) == MLXR_SEND_OFFLINE);   // TLS
+    CHECK(mlxr_send_result(28, 0) == MLXR_SEND_TIMEOUT);
+    CHECK(mlxr_send_result(0, 503) == MLXR_SEND_TIMEOUT);
+    CHECK(mlxr_send_result(0, 429) == MLXR_SEND_RATE_LIMITED);
+    CHECK(mlxr_send_result(0, 400) == MLXR_SEND_REJECTED);
+    CHECK(mlxr_send_result(0, 413) == MLXR_SEND_REJECTED);
+#ifdef MLXR_REPORT_TEST_HOOKS
+    char base[700], cdir[800];
+    snprintf(base, sizeof base, "%s/send", g_tmp);
+    MlxrReportDirs d;
+    dirs_for(&d, base);
+    snprintf(cdir, sizeof cdir, "%s/state", base);
+    mkdirp(cdir);
+    setenv("MLXR_CRASH_DIR", cdir, 1);
+    mlxr_send_test_answer = answer;
+    MlxrReport r;
+    MlxrSendOutcome o;
+    char err[300];
+    MlxrReportRequest rq = { MLXR_REPORT_FEATURE, "idea one", "vr", NULL, NULL, NULL };
+
+    answer_with(7, 0, 0);   // offline: kept in the queue
+    CHECK(mlxr_report_build(&rq, &d, &r, err, sizeof err) == 0);
+    CHECK(mlxr_report_send(&r, &d, &o) == MLXR_SEND_OFFLINE && o.saved[0] && mlxr_report_queue_count(&d) == 1);
+    mlxr_report_free(&r);
+    answer_with(28, 0, 0);  // timeout: kept too
+    rq.note = "idea two";
+    CHECK(mlxr_report_build(&rq, &d, &r, err, sizeof err) == 0);
+    CHECK(mlxr_report_send(&r, &d, &o) == MLXR_SEND_TIMEOUT && mlxr_report_queue_count(&d) == 2);
+    mlxr_report_free(&r);
+    answer_with(0, 400, 0); // rejected: a zip for a GitHub issue, not queued
+    rq.note = "idea three";
+    CHECK(mlxr_report_build(&rq, &d, &r, err, sizeof err) == 0);
+    CHECK(mlxr_report_send(&r, &d, &o) == MLXR_SEND_REJECTED && HAS(o.saved, ".zip") && mlxr_report_queue_count(&d) == 2);
+    mlxr_report_free(&r);
+    // 429 with Retry-After: honoured, and the next send waits without asking the network
+    answer_with(0, 429, 120);
+    rq.note = "idea four";
+    CHECK(mlxr_report_build(&rq, &d, &r, err, sizeof err) == 0);
+    CHECK(mlxr_report_send(&r, &d, &o) == MLXR_SEND_RATE_LIMITED && o.wait_minutes == 2);
+    int asked = g_answers;
+    CHECK(mlxr_report_send(&r, &d, &o) == MLXR_SEND_RATE_LIMITED && g_answers == asked && o.wait_minutes >= 1);
+    CHECK(mlxr_send_wait_seconds() > 60);
+    mlxr_send_set_wait(0);
+    // sent: the reference is the event ID's start, the full ID in sent.log
+    answer_with(0, 200, 0);
+    CHECK(mlxr_report_send(&r, &d, &o) == MLXR_SEND_OK && strlen(o.ref) == 8 && !strncmp(o.ref, r.event_id, 8));
+    char p[900];
+    snprintf(p, sizeof p, "%s/sent.log", d.out_dir);
+    FILE* f = fopen(p, "r");
+    char log[4096] = "";
+    if (f) { log[fread(log, 1, sizeof log - 1, f)] = 0; fclose(f); }
+    CHECK(HAS(log, r.event_id));
+    // the same report again (a double press): Already sent, nothing asked
+    asked = g_answers;
+    CHECK(mlxr_report_send(&r, &d, &o) == MLXR_SEND_ALREADY && !strncmp(o.ref, r.event_id, 8) && g_answers == asked);
+    mlxr_report_free(&r);
+    // another within 30 s: our own limit, kept for later
+    rq.note = "idea five";
+    CHECK(mlxr_report_build(&rq, &d, &r, err, sizeof err) == 0);
+    CHECK(mlxr_report_send(&r, &d, &o) == MLXR_SEND_RATE_LIMITED && o.wait_minutes == 1 && g_answers == asked);
+    mlxr_report_free(&r);
+    // five kept at most
+    for (int i = 0; i < 4; i++) {
+        char note[32];
+        snprintf(note, sizeof note, "more %d", i);
+        rq.note = note;
+        CHECK(mlxr_report_build(&rq, &d, &r, err, sizeof err) == 0);
+        mlxr_report_send(&r, &d, &o);
+        mlxr_report_free(&r);
+    }
+    CHECK(mlxr_report_queue_count(&d) == 5);
+    // Send Saved Reports: the last send a minute ago, so one goes, then the 30 s gap stops the rest
+    char back[4096];
+    long long when = (long long)time(NULL) - 60;
+    char* sp = strchr(log, ' ');
+    snprintf(back, sizeof back, "%lld%s", when, sp ? sp : "\n");
+    f = fopen(p, "w");
+    if (f) { fputs(back, f); fclose(f); }
+    int sent = 0;
+    CHECK(mlxr_report_queue_send(&d, &o, &sent) == MLXR_SEND_RATE_LIMITED && sent == 1 && mlxr_report_queue_count(&d) == 4);
+    mlxr_send_test_answer = NULL;
+    unsetenv("MLXR_CRASH_DIR");
+#endif
+}
+
 // ---- DSN, debug id, and the build without a DSN ------------------------------------------------------
 
 static void test_dsn(void) {
@@ -296,9 +690,11 @@ int main(void) {
     test_scrubber();
     test_reports();
     test_crash_round_trip();
+    test_crash_review();
+    test_send();
     test_dsn();
     char cmd[700];
-    snprintf(cmd, sizeof cmd, "rm -rf '%s'", g_tmp);
+    snprintf(cmd, sizeof cmd, "/bin/rm -rf '%s'", g_tmp);
     if (system(cmd) != 0) fprintf(stderr, "could not remove %s\n", g_tmp);
     if (g_fail) {
         fprintf(stderr, "%d check(s) failed\n", g_fail);

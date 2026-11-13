@@ -53,6 +53,9 @@ static void sfmt(Str* s, const char* fmt, ...) {
 static char* sdone(Str* s) { return s->p ? s->p : strdup(""); }
 
 int mlxr_report_can_send(void) {
+#ifdef MLXR_REPORT_TEST_HOOKS
+    if (mlxr_send_test_answer) return 1;
+#endif
     MlxrDsn d;
     return mlxr_dsn_parse(mlxr_sentry_dsn(), &d) == 0;
 }
@@ -116,6 +119,16 @@ int mlxr_report_parse_pending(const char* text, MlxrLastRun* r) {
             else if (!strcmp(key, "cause")) snprintf(r->cause, sizeof r->cause, "%s", val);
             else if (!strcmp(key, "detail")) snprintf(r->detail, sizeof r->detail, "%s", val);
             else if (!strcmp(key, "log_path")) snprintf(r->log_path, sizeof r->log_path, "%s", val);
+            else if (!strcmp(key, "part")) snprintf(r->part, sizeof r->part, "%s", val);
+            else if (!strcmp(key, "boot_id")) snprintf(r->boot_id, sizeof r->boot_id, "%s", val);
+            else if (!strcmp(key, "event_id") && strlen(val) == 32) snprintf(r->event_id, sizeof r->event_id, "%s", val);
+            else if (!strcmp(key, "alive")) r->alive = atoll(val);
+            else if (!strcmp(key, "heartbeat")) r->heartbeat = atoll(val);
+            else if (!strcmp(key, "first")) r->first = atoll(val);
+            else if (!strcmp(key, "slept")) r->slept = atol(val);
+            else if (!strcmp(key, "thermal_max")) r->thermal_max = atoi(val);
+            else if (!strcmp(key, "count")) r->count = atoi(val);
+            else if (!strcmp(key, "offered")) r->offered = atoi(val);
             else if (!strcmp(key, "setting") && sl + strlen(val) + 2 < sizeof r->settings) {
                 sl += (size_t)snprintf(r->settings + sl, sizeof r->settings - sl, "%s\n", val);
             }
@@ -136,30 +149,62 @@ int mlxr_report_parse_pending(const char* text, MlxrLastRun* r) {
     return 0;
 }
 
+// A freeze: the watchdog kept writing while the main loop's heartbeat stood still
+#define MLXR_FROZE_SECONDS 20
+
+static int fatal_signal(int sig) {
+    return sig == SIGSEGV || sig == SIGBUS || sig == SIGILL || sig == SIGFPE || sig == SIGABRT;
+}
+
 void mlxr_report_classify(const MlxrLastRun* r, char* key, size_t kcap, char* words, size_t wcap) {
     char sig[32];
-    if (!strcmp(r->cause, "device-lost")) {
-        snprintf(key, kcap, "device-lost");
-        snprintf(words, wcap, "The Graphics Driver Stopped Responding");
+    int sigrec = r->signal > 0 ? r->signal : fatal_signal(r->ended_signal) ? r->ended_signal : 0;
+    const char* k;
+    if (!strcmp(r->part, "launcher") && sigrec) k = "launcher";
+    else if (!strcmp(r->cause, "device-lost")) k = "device-lost";
+    else if (!strcmp(r->cause, "xr-lost")) k = "xr-lost";
+    else if (!strcmp(r->cause, "decoder")) k = "decoder";
+    else if (sigrec == SIGABRT) k = "abort";
+    else if (sigrec) k = "crashed";
+    else if (r->oom_killed) k = "out-of-memory";
+    else if (r->heartbeat > 0 && r->alive - r->heartbeat >= MLXR_FROZE_SECONDS) k = "froze";
+    else if (r->ended_signal > 0) k = "killed";
+    else k = "unexpected";
+    snprintf(key, kcap, "%s", k);
+    if (sigrec && (!strcmp(k, "crashed") || !strcmp(k, "abort") || !strcmp(k, "launcher"))) {
+        signal_text(sigrec, sig, sizeof sig);
+        snprintf(words, wcap, "%s (%s)", mlxr_report_title(k), sig);
     }
-    else if (r->signal > 0) {
-        signal_text(r->signal, sig, sizeof sig);
-        snprintf(key, kcap, "crashed");
-        snprintf(words, wcap, "Moonlight XR Crashed (%s)", sig);
-    }
-    else if (r->oom_killed) {
-        snprintf(key, kcap, "out-of-memory");
-        snprintf(words, wcap, "Moonlight XR Ran Out of Memory");
-    }
-    else if (r->ended_signal > 0) {
+    else if (!strcmp(k, "killed")) {
         signal_text(r->ended_signal, sig, sizeof sig);
-        snprintf(key, kcap, "killed");
-        snprintf(words, wcap, "Moonlight XR Was Stopped (%s)", sig);
+        snprintf(words, wcap, "%s (%s)", mlxr_report_title(k), sig);
     }
-    else {
-        snprintf(key, kcap, "unexpected");
-        snprintf(words, wcap, "Moonlight XR Closed Unexpectedly");
-    }
+    else snprintf(words, wcap, "%s", mlxr_report_title(k));
+}
+
+static const struct { const char* key; const char* title; const char* hint; } KINDS[] = {
+    { "crashed", "Moonlight XR Crashed", "Something went wrong in Moonlight XR." },
+    { "abort", "Moonlight XR Crashed", "Something went wrong in Moonlight XR." },
+    { "out-of-memory", "Moonlight XR Ran Out of Memory", "The headset ran low on memory. Close other apps and try again." },
+    { "device-lost", "Graphics Driver Stopped Responding", "Start the stream again. If it repeats, lower the resolution." },
+    { "xr-lost", "SteamVR Stopped or Restarted", "Moonlight XR closed with it. Start the stream again." },
+    { "decoder", "Video Decoder Stopped", "Start the stream again. If it repeats, try another video codec." },
+    { "froze", "Moonlight XR Stopped Responding", "It was closed after it froze." },
+    { "killed", "Moonlight XR Was Stopped", "SteamOS or Steam closed it." },
+    { "launcher", "Moonlight Crashed", "The flat window closed. Your PCs and settings are kept." },
+    { "unexpected", "Moonlight XR Closed Unexpectedly", "No cause was recorded." },
+};
+
+const char* mlxr_report_title(const char* key) {
+    for (size_t i = 0; i < sizeof KINDS / sizeof KINDS[0]; i++)
+        if (key && !strcmp(key, KINDS[i].key)) return KINDS[i].title;
+    return KINDS[sizeof KINDS / sizeof KINDS[0] - 1].title;
+}
+
+const char* mlxr_report_hint(const char* key) {
+    for (size_t i = 0; i < sizeof KINDS / sizeof KINDS[0]; i++)
+        if (key && !strcmp(key, KINDS[i].key)) return KINDS[i].hint;
+    return KINDS[sizeof KINDS / sizeof KINDS[0] - 1].hint;
 }
 
 static char* slurp(const char* path) {
@@ -185,6 +230,19 @@ int mlxr_report_pending(const char* crash_dir, const char* part, int* in_vr, cha
     mlxr_report_classify(&r, k, sizeof k, w, sizeof w);
     if (key) snprintf(key, kcap, "%s", k);
     if (reason) snprintf(reason, rcap, "%s", w);
+    free(t);
+    return 1;
+}
+
+int mlxr_report_pending_count(const char* crash_dir, const char* part, int* count, long long* first) {
+    char p[600];
+    mlxr_crash_pending_path(crash_dir, part, p, sizeof p);
+    char* t = slurp(p);
+    if (!t) return 0;
+    MlxrLastRun r;
+    mlxr_report_parse_pending(t, &r);
+    if (count) *count = r.count > 0 ? r.count : 1;
+    if (first) *first = r.first;
     free(t);
     return 1;
 }
@@ -303,6 +361,54 @@ static void mask_one(MlxrMasker* m, char** t) {
     *t = x;
 }
 
+static void hash_hex(const char* a, const char* b, char out[17]) {
+    unsigned long long h = 1469598103934665603ULL;
+    for (const char* s = a; s && *s; s++) { h ^= (unsigned char)*s; h *= 1099511628211ULL; }
+    h ^= 0xff;
+    h *= 1099511628211ULL;
+    for (const char* s = b; s && *s; s++) { h ^= (unsigned char)*s; h *= 1099511628211ULL; }
+    snprintf(out, 17, "%016llx", h);
+}
+
+static size_t utf8_chars(const char* s) {
+    size_t n = 0;
+    for (; *s; s++) if (((unsigned char)*s & 0xC0) != 0x80) n++;
+    return n;
+}
+
+static int allowed(const char* v, const char* const* list) {
+    for (int i = 0; list[i]; i++) if (!strcmp(v, list[i])) return 1;
+    return 0;
+}
+static const char* const AREAS[] = { "streaming", "display", "controls", "audio", "launcher", "other", NULL };
+static const char* const DURING[] = { "stream", "menu", "start", NULL };
+
+// The SteamVR compositor's last minute from vrtiming.log: frames, and how many were reused, dropped or
+// reprojected. 0 when it has no data lines.
+static int vrtiming_minute(const char* text, long* frames, long* missed) {
+    *frames = *missed = 0;
+    if (!text) return 0;
+    const char* lines[60];
+    int n = 0;
+    for (const char* p = text; p && *p;) {
+        const char* e = strchr(p, '\n');
+        if (p[0] >= '0' && p[0] <= '9' && p[2] == ':') {
+            if (n == 60) { memmove(lines, lines + 1, sizeof lines[0] * 59); n = 59; }
+            lines[n++] = p;
+        }
+        p = e ? e + 1 : NULL;
+    }
+    for (int i = 0; i < n; i++) {
+        char t[16];
+        long fr = 0, reused = 0, mis = 0, dropped = 0, rpc = 0, rpg = 0;
+        if (sscanf(lines[i], "%15s %ld %ld %ld %ld %ld %ld", t, &fr, &reused, &mis, &dropped, &rpc, &rpg) == 7) {
+            *frames += fr;
+            *missed += reused + dropped + rpc + rpg;
+        }
+    }
+    return n;
+}
+
 int mlxr_report_build(const MlxrReportRequest* rq, const MlxrReportDirs* d, MlxrReport* out, char* err, size_t ecap) {
     memset(out, 0, sizeof *out);
     out->kind = rq->kind;
@@ -314,6 +420,14 @@ int mlxr_report_build(const MlxrReportRequest* rq, const MlxrReportDirs* d, Mlxr
         snprintf(err, ecap, rq->kind == MLXR_REPORT_FEATURE ? "a suggestion needs a few words" : "a report needs a note");
         return -1;
     }
+    if (rq->kind == MLXR_REPORT_FEATURE && utf8_chars(note) > MLXR_REPORT_FEATURE_MAX) {
+        snprintf(err, ecap, "a suggestion is %d characters at most", MLXR_REPORT_FEATURE_MAX);
+        return -1;
+    }
+    if (rq->event_id && strlen(rq->event_id) == 32) snprintf(out->event_id, sizeof out->event_id, "%s", rq->event_id);
+    const char* area = rq->kind == MLXR_REPORT_FEATURE && rq->area && allowed(rq->area, AREAS) ? rq->area : NULL;
+    const char* during = rq->kind == MLXR_REPORT_PROBLEM && rq->during && allowed(rq->during, DURING) ? rq->during : NULL;
+    out->count = 1;
     MlxrSysInfo si;
     mlxr_sysinfo(&si, d, 0);
 
@@ -329,8 +443,14 @@ int mlxr_report_build(const MlxrReportRequest* rq, const MlxrReportDirs* d, Mlxr
             return -1;
         }
         mlxr_report_parse_pending(pending, &run);
+        if (!run.part[0]) snprintf(run.part, sizeof run.part, "%s", out->part);
         mlxr_report_classify(&run, out->reason_key, sizeof out->reason_key, out->reason, sizeof out->reason);
+        if (run.event_id[0]) snprintf(out->event_id, sizeof out->event_id, "%s", run.event_id);   // one per crash
+        out->count = run.count > 0 ? run.count : 1;
+        out->first = run.first;
     }
+    if (rq->kind == MLXR_REPORT_CRASH) hash_hex("crash", out->event_id, out->note_hash);
+    else hash_hex(rq->kind == MLXR_REPORT_FEATURE ? "feature" : "problem", note + strspn(note, " \t\r\n"), out->note_hash);
 
     // the logs
     char* log = NULL;
@@ -357,7 +477,19 @@ int mlxr_report_build(const MlxrReportRequest* rq, const MlxrReportDirs* d, Mlxr
     if (rq->kind == MLXR_REPORT_CRASH) {
         sfmt(&t, "Reason: %s\n", out->reason);
         if (run.detail[0]) sfmt(&t, "Detail: %s\n", run.detail);
+        if (out->count > 1 && out->first > 0) {
+            char when[32];
+            time_t ft = (time_t)out->first;
+            struct tm tm;
+            localtime_r(&ft, &tm);
+            strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm);
+            sfmt(&t, "Count: %d since %s\n", out->count, when);
+        }
+        if (run.slept > 0) sfmt(&t, "Suspended: %ld s during the run\n", run.slept);
+        if (run.thermal_max > 0) sfmt(&t, "Hottest zone: %d C\n", run.thermal_max / 1000);
     }
+    if (area) sfmt(&t, "Area: %c%s\n", area[0] - 32, area + 1);
+    if (during) sfmt(&t, "Happened During: %c%s\n", during[0] - 32, during + 1);
     if (rq->kind != MLXR_REPORT_FEATURE) sfmt(&t, "Part: %s\n", part_words(out->part));
     sfmt(&t, "SteamOS: %s, build %s\n", si.steamos_version, si.steamos_build);
     sfmt(&t, "SteamVR: %s\n", si.steamvr);
@@ -371,6 +503,32 @@ int mlxr_report_build(const MlxrReportRequest* rq, const MlxrReportDirs* d, Mlxr
             sputs(&t, "\nSettings:\n");
             indent(&t, settings);
         }
+    }
+    if (rq->kind == MLXR_REPORT_PROBLEM) {
+        // the stream's last minute in five lines: frame rate, missed frames, latency, bitrate, codec
+        long frames = 0, missed = 0;
+        int secs = vrtiming_minute(vrt, &frames, &missed);
+        const char* perf = rq->perf ? rq->perf : "";
+        char fps[96] = "", lost[64] = "", lat[128] = "", rate[64] = "", codec[64] = "";
+        for (const char* p = perf; *p;) {
+            const char* e = strchr(p, '\n');
+            size_t n = e ? (size_t)(e - p) : strlen(p);
+            char line[200];
+            snprintf(line, sizeof line, "%.*s", (int)(n < 199 ? n : 199), p);
+            if (!strncmp(line, "Frame rate: ", 12)) snprintf(fps, sizeof fps, "%s", line + 12);
+            else if (!strncmp(line, "Network loss: ", 14)) snprintf(lost, sizeof lost, "%s", line + 14);
+            else if (!strncmp(line, "Latency: ", 9)) snprintf(lat, sizeof lat, "%s", line + 9);
+            else if (!strncmp(line, "Bitrate: ", 9)) snprintf(rate, sizeof rate, "%s", line + 9);
+            else if (!strncmp(line, "Codec: ", 7)) snprintf(codec, sizeof codec, "%s", line + 7);
+            p = e ? e + 1 : p + n;
+        }
+        sputs(&t, "\nPerformance (last minute):\n");
+        sfmt(&t, "  Frame rate: %s\n", fps[0] ? fps : "no stream");
+        if (secs > 0) sfmt(&t, "  Missed frames: %ld of %ld in SteamVR%s%s\n", missed, frames, lost[0] ? ", lost on the network " : "", lost);
+        else sfmt(&t, "  Missed frames: %s\n", lost[0] ? lost : "not timed");
+        sfmt(&t, "  Latency: %s\n", lat[0] ? lat : "not timed");
+        sfmt(&t, "  Bitrate: %s\n", rate[0] ? rate : "not timed");
+        sfmt(&t, "  Codec: %s\n", codec[0] ? codec : "unknown");
     }
     if (note[0]) {
         sputs(&t, rq->kind == MLXR_REPORT_FEATURE ? "\nSuggestion:\n" : "\nNote:\n");
@@ -504,8 +662,34 @@ int mlxr_report_build(const MlxrReportRequest* rq, const MlxrReportDirs* d, Mlxr
     mlxr_json_open(&j, '{');
     mlxr_json_kv(&j, "report", kind_key(rq->kind));
     if (rq->kind != MLXR_REPORT_FEATURE) mlxr_json_kv(&j, "part", out->part);
-    if (rq->kind == MLXR_REPORT_CRASH) mlxr_json_kv(&j, "reason", out->reason_key);
+    if (rq->kind == MLXR_REPORT_CRASH) {
+        mlxr_json_kv(&j, "reason", out->reason_key);
+        if (run.slept > 0) mlxr_json_kv(&j, "suspend", "yes");
+        if (run.thermal_max >= 85000) mlxr_json_kv(&j, "thermal", "hot");
+        if (out->count > 1) {
+            snprintf(num, sizeof num, "%d", out->count);
+            mlxr_json_kv(&j, "count", num);
+        }
+    }
+    if (area) mlxr_json_kv(&j, "area", area);
+    if (during) mlxr_json_kv(&j, "during", during);
     mlxr_json_close(&j, '}');
+    if (rq->kind == MLXR_REPORT_CRASH) {
+        // one issue per reason and top frame
+        mlxr_json_key(&j, "fingerprint");
+        mlxr_json_open(&j, '[');
+        mlxr_json_item(&j);
+        mlxr_json_str(&j, out->reason_key);
+        for (int i = 0; i < nf; i++) {
+            if (frames[i].module < 0 || !modname[frames[i].module]) continue;
+            char top[300];
+            snprintf(top, sizeof top, "%s+0x%llx", modname[frames[i].module], frames[i].addr - mods[frames[i].module].base);
+            mlxr_json_item(&j);
+            mlxr_json_str(&j, top);
+            break;
+        }
+        mlxr_json_close(&j, ']');
+    }
     mlxr_json_key(&j, "contexts");
     mlxr_json_open(&j, '{');
     mlxr_json_key(&j, "os");
@@ -643,11 +827,16 @@ void mlxr_report_free(MlxrReport* r) {
 
 char* mlxr_report_preview(const MlxrReport* r) {
     Str s = {0};
+    // three lines first: what goes, how much of the logs, where to
+    if (r->kind == MLXR_REPORT_FEATURE) sputs(&s, "Sent: your words, the app version and the SteamOS and SteamVR versions\n");
+    else if (r->kind == MLXR_REPORT_CRASH) sputs(&s, "Sent: the crash, the main settings and the versions, masked\n");
+    else sputs(&s, "Sent: your note, the main settings, a performance summary and the versions, masked\n");
+    if (r->log_txt || r->vrtiming_txt)
+        sfmt(&s, "Logs: the last %zu lines of %s and %zu of vrtiming.log, masked\n", r->log_txt ? r->log_lines : 0,
+             r->log_txt ? r->log_name : "moonlight.log", r->vrtiming_txt ? r->vrtiming_lines : 0);
+    else sputs(&s, "Logs: none\n");
+    sputs(&s, "To: the developer's Sentry, over HTTPS\n\n");
     sputs(&s, r->report_txt ? r->report_txt : "");
-    sputs(&s, "\n");
-    if (r->log_txt) sfmt(&s, "Also sent: %s, its last %zu lines, masked\n", r->log_name, r->log_lines);
-    if (r->vrtiming_txt) sfmt(&s, "Also sent: vrtiming.log, its last %zu lines, masked\n", r->vrtiming_lines);
-    if (!r->log_txt && !r->vrtiming_txt) sputs(&s, "Nothing else is sent.\n");
     return sdone(&s);
 }
 
@@ -706,15 +895,8 @@ int mlxr_report_save(const MlxrReport* r, const MlxrReportDirs* d, char* path, s
     localtime_r(&t, &tm);
     char stamp[32];
     strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &tm);
-    if (r->kind == MLXR_REPORT_FEATURE) {
-        snprintf(path, cap, "%s/feature-%s.txt", d->out_dir, stamp);
-        if (write_text(path, r->report_txt) != 0) {
-            snprintf(err, ecap, "could not write %s: %s", path, strerror(errno));
-            return -1;
-        }
-        return 0;
-    }
-    const char* what = r->kind == MLXR_REPORT_CRASH ? "crash" : "problem";
+    // every kind is a zip, for a GitHub issue (a suggestion holds its report.txt only)
+    const char* what = r->kind == MLXR_REPORT_CRASH ? "crash" : r->kind == MLXR_REPORT_FEATURE ? "feature" : "problem";
     snprintf(path, cap, "%s/mlxr-%s-%s.zip", d->out_dir, what, stamp);
     char n[3][128];
     const char* names[3];
@@ -745,25 +927,4 @@ int mlxr_report_save(const MlxrReport* r, const MlxrReportDirs* d, char* path, s
     return 0;
 }
 
-int mlxr_report_send(const MlxrReport* r, char* err, size_t ecap) {
-    if (!mlxr_report_can_send()) {
-        snprintf(err, ecap, "this build has no DSN: Save only");
-        return -1;
-    }
-    MlxrAttachment a[3];
-    int n = 0;
-    if (r->kind != MLXR_REPORT_FEATURE) {
-        a[n++] = (MlxrAttachment){ "report.txt", "text/plain", r->report_txt, strlen(r->report_txt) };
-        if (r->log_txt) a[n++] = (MlxrAttachment){ r->log_name, "text/plain", r->log_txt, strlen(r->log_txt) };
-        if (r->vrtiming_txt) a[n++] = (MlxrAttachment){ "vrtiming.log", "text/plain", r->vrtiming_txt, strlen(r->vrtiming_txt) };
-    }
-    size_t len = 0;
-    char* env = mlxr_envelope_build(r->event_id, r->event_json, a, n, &len);
-    if (!env) {
-        snprintf(err, ecap, "out of memory");
-        return -1;
-    }
-    int rc = mlxr_envelope_send(mlxr_sentry_dsn(), r->version, env, len, err, ecap);
-    free(env);
-    return rc;
-}
+int mlxr_report_write_text(const char* path, const char* text) { return write_text(path, text); }
