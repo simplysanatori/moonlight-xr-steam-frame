@@ -78,9 +78,22 @@ Timestamps, timings, counters, rates, codec lines and version numbers stay. It n
 
 The in-headset "Report a Problem" sheet said it would send the note and the log. It never sent anything. It now says that it saves the note on the Frame, and its button reads **Save**. `bug-report.sh` includes the newest notes, masked.
 
+## Reports sent from the app
+
+Since the reports lane (after 1.3.1), a release build can send three kinds of report to the project's Sentry: Report a Problem, Suggest a Feature and Crash (see the user guide's [Reports](USER_GUIDE.md#reports)). The rules:
+
+- Nothing is sent without a press on **Send**, and nothing in the background. There is no setting that sends by itself. A crash is only offered at the next start; **Don't Send** is the default and deletes it.
+- **See What's Sent** shows the exact text, and `~/Games/MoonlightXRNative/reports/outgoing` holds a copy of every file. Send sends those bytes.
+- Everything is masked by the same rules as `bug-report.sh`, now in C (`report/mask.c`): the masked zip from the headset and the script's zip are the same file for file (`tests/report/test_mask_parity.sh`). The streaming PC's name and address are added to the names to mask, so neither ever leaves the headset unmasked.
+- Report a Problem and Crash send the note, the main settings, the app, SteamOS, SteamVR and driver versions, the GPU name, the kernel release and the display rate, the last 2000 lines of the log and 600 of `vrtiming.log`. A crash adds the signal and the stack as addresses with module names and build IDs. Suggest a Feature sends the words, the app version and the SteamOS and SteamVR versions, and no logs or settings.
+- The request is built by hand (`report/sentry.c`), not by a Sentry SDK, so nothing is added: no user, no host name (`server_name`), no module list, no breadcrumbs, no sessions, and `infer_ip` is `never`. It goes over HTTPS only, with no redirects, checked against the system's certificate store. With no store, nothing is sent.
+- The DSN is given at build time (`tools/sentry-dsn.sh`: the CI secret `MLXR_SENTRY_DSN`, or a mode-600 file outside the repository on a developer's machine) and is never in the repository. `tools/privacy-check.sh` fails on a DSN in any text file. A build without one has **Save** only.
+
+Files the reports write: `~/.local/state/moonlight-xr` (a run marker while the app runs, a crash record after a fatal signal, a waiting report until it is answered, 7 days at most) and `~/Games/MoonlightXRNative/reports` (saved notes, zips and `outgoing/`).
+
 ## Verification
 
-`tools/privacy-check.sh` checks for tokens, keys, certificates, e-mail addresses, MAC addresses, IPv4 addresses outside the placeholder ranges, Steam user ids and home directories. The owner's own values are not written anywhere in the repository, not even as search patterns. They are in a local list outside it (`~/.config/moonlight-xr-privacy-patterns.txt`, one regular expression per line), which the script also reads.
+`tools/privacy-check.sh` checks for tokens, keys, certificates, e-mail addresses, MAC addresses, IPv4 addresses outside the placeholder ranges, Steam user ids, home directories and Sentry DSNs. The owner's own values are not written anywhere in the repository, not even as search patterns. They are in a local list outside it (`~/.config/moonlight-xr-privacy-patterns.txt`, one regular expression per line), which the script also reads.
 
 ```sh
 tools/privacy-check.sh

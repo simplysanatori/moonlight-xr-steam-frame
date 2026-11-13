@@ -26,6 +26,7 @@ This guide covers version 1.2.0. For install, update and uninstall, see the [REA
 - [Recommended PC settings](#recommended-pc-settings)
 - [Troubleshooting](#troubleshooting)
 - [Reporting a problem](#reporting-a-problem)
+- [Reports](#reports)
 - [Advanced: config.ini](#advanced-configini)
 - [Advanced: environment variables](#advanced-environment-variables)
 
@@ -484,7 +485,7 @@ The tab is greyed when 3D cannot run. It shows why: 3D is off in settings, the d
 
 ### About
 
-The version, the log file, **Support simplysanatori on Ko-fi**, and **Report a Problem**. The Ko-fi button opens a small sheet with two buttons. **Open page** shows this port's Ko-fi page in Steam's browser in the dashboard (the Frame runs `steam steam://openurl/https://ko-fi.com/sana748653`, or `xdg-open` when `steam` is not found). **Not now**, or a press anywhere off the buttons, closes the sheet and opens nothing. Upstream Moonlight XR's own Ko-fi is linked from the [README](../README.md#support). The report sheet has three buttons. **Save** keeps your note on the Frame in `~/Games/MoonlightXRNative/reports`. **Save and zip** does that and also runs `bug-report.sh` in the background, so the masked zip is made without leaving the headset. A notice shows where the zip is (`~/Games/MoonlightXRNative/reports/mlxr-report-<date>.zip`) and the log says so too. A note is not needed for the zip. Nothing leaves the headset: copy the zip off the Frame and open an issue on GitHub with it. [Reporting a problem](#reporting-a-problem) lists what the zip holds and what is left out.
+The version, the log file, **Support simplysanatori on Ko-fi**, and **Report a Problem**. The Ko-fi button opens a small sheet with two buttons. **Open page** shows this port's Ko-fi page in Steam's browser in the dashboard (the Frame runs `steam steam://openurl/https://ko-fi.com/sana748653`, or `xdg-open` when `steam` is not found). **Not now**, or a press anywhere off the buttons, closes the sheet and opens nothing. Upstream Moonlight XR's own Ko-fi is linked from the [README](../README.md#support). The report sheet has two tabs, **Report a Problem** and **Suggest a Feature** (see [Reports](#reports)). **Save** keeps your note on the Frame in `~/Games/MoonlightXRNative/reports`. **Save and zip** does that and also makes the masked zip in the background (the same zip as `bug-report.sh`), so it is made without leaving the headset. A notice shows where the zip is (`~/Games/MoonlightXRNative/reports/mlxr-report-<date>.zip`) and the log says so too. A note is not needed for the zip. Save and Save and zip send nothing: copy the zip off the Frame and open an issue on GitHub with it. Release builds also have **Send**. [Reporting a problem](#reporting-a-problem) lists what the zip holds and what is left out.
 
 ### Stats styles, battery and the slow connection badge
 
@@ -1074,7 +1075,19 @@ Left out completely: `hosts.ini`, pairing keys and certificates, the flat window
 
 Have a look inside before you share it. Then attach the zip to an [issue](https://github.com/simplysanatori/moonlight-xr-steam-frame/issues). Say what you did, what you expected and what happened.
 
-You can also write a note in the headset (cog, About, Report a Problem). **Save** keeps it on the Frame, and the next `bug-report.sh` run includes it. **Save and zip** runs `bug-report.sh` for you and shows where the zip is. Nothing is sent from the headset. See [About](#about).
+You can also write a note in the headset (cog, About, Report a Problem). **Save** keeps it on the Frame, and the next `bug-report.sh` run includes it. **Save and zip** makes the same zip for you and shows where it is. Neither sends anything. See [About](#about), and [Reports](#reports) for **Send**.
+
+## Reports
+
+Release builds can send three kinds of report to the developer. Nothing is sent without a press, and nothing is sent in the background.
+
+- **Report a Problem** (cog, About, Report a Problem). A note is needed. **Send** shares your note, the main settings (resolution, frame rate, refresh rate, bitrate, codec, glow, environment, passthrough and 3D), the app, SteamOS, SteamVR and graphics driver versions, the last 2000 lines of `moonlight.log` and the last 600 of `vrtiming.log`.
+- **Suggest a Feature** (the second tab of the same sheet). A few words are needed. **Send** shares only your words, the app version and the SteamOS and SteamVR versions. No logs and no settings. **Save** keeps your words in `~/Games/MoonlightXRNative/reports`.
+- **Crash**. When Moonlight XR closed badly last time (a crash, the out-of-memory killer, the graphics driver stopping), the next start offers a report. A crash in VR is offered in the headset. A crash of the flat window, or of the VR client before it reached the headset, is offered in the flat window. It holds what Report a Problem holds, plus the signal and the stack as addresses, with each module's name and build ID. **Don't Send** is the default and drops it. **Save** keeps a masked zip.
+
+**See What's Sent** shows the exact text before you send it, and a copy is in `~/Games/MoonlightXRNative/reports/outgoing`. Everything is masked the way the bug report zip is (see [Reporting a problem](#reporting-a-problem)). Your PC's name and address, your user name, your home folder, MAC addresses and Wi-Fi names never leave the headset. Reports go to the project's Sentry over HTTPS, checked against the system's certificates. There is no user id and no session tracking, and Sentry is told not to keep your IP address. A build you make yourself has **Save** only, unless you give it a Sentry DSN (see [the developer note](dev/reports/sentry-reports.md)).
+
+A crash waits in `~/.local/state/moonlight-xr` until you answer the offer, for 7 days at most.
 
 ## Advanced: config.ini
 

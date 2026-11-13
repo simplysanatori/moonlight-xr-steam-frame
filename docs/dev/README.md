@@ -56,6 +56,7 @@ What the developer asked the owner to check in the headset after a session.
 | [reports/rooms.md](reports/rooms.md) | `rooms/`: room and model loading |
 | [reports/launcher.md](reports/launcher.md) | `launcher/`: the patched moonlight-qt and every difference from stock |
 | [reports/packaging.md](reports/packaging.md) | `packaging/`: installer, release, bug report |
+| [reports/sentry-reports.md](reports/sentry-reports.md) | `report/`: crash reports, Report a Problem and Suggest a Feature through Sentry; the DSN, symbols, the masking in C |
 | [reports/frame-models.md](reports/frame-models.md) | The Steam Frame controller model converter |
 | [reports/au-scatter.md](reports/au-scatter.md) | The black picture of 2026-10-11: the decoder was given too few parts of each frame |
 | [reports/adapter-detect.md](reports/adapter-detect.md) | Detecting whether a Steam Frame Wireless Adapter is present |
