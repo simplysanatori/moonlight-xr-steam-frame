@@ -13,6 +13,7 @@
 #include "backend.h"
 #include "netpath.h"
 #include "clipseal.h"
+#include "report_cli.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -568,6 +569,7 @@ int main(int argc, char **argv)
                 "       mlxr-cli probe-paths [<host>] [--addr a,b] [--network auto|home|adapter|usb]\n"
                 "       mlxr-cli adapter [<interface>]   (is the Steam Frame Wireless Adapter there? read-only)\n"
                 "       mlxr-cli clipseal seal|open to-host|from-host <file>   (key line first on stdin)\n"
+                "       mlxr-cli report ...   (crash reports, Report a Problem, Suggest a Feature, the bug report zip)\n"
                 "config dir: $MLXR_CONFIG_DIR or ~/.config/moonlight-xr\n");
         return 1;
     }
@@ -584,6 +586,7 @@ int main(int argc, char **argv)
     if (!strcmp(cmd, "adapter")) return cmd_adapter(argc, argv);
     if (!strcmp(cmd, "clipboard")) return cmd_clipboard(argc, argv);
     if (!strcmp(cmd, "clipseal")) return cmd_clipseal(argc, argv);
+    if (!strcmp(cmd, "report")) return mlxr_report_cli(argc, argv);   // report/report_cli.c
     fprintf(stderr, "unknown command: %s\n", cmd);
     return 1;
 }

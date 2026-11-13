@@ -25,7 +25,7 @@ if(TARGET moonlight-common-c)
 endif()
 
 add_executable(mlxr-cli cli.c)
-target_link_libraries(mlxr-cli PRIVATE mlxr_backend)
+target_link_libraries(mlxr-cli PRIVATE mlxr_backend mlxr_report)
 if(MLXR_BACKEND_HAVE_LL)
   target_link_libraries(mlxr-cli PRIVATE mlxr_backend_ll)
   target_compile_definitions(mlxr-cli PRIVATE MLXR_HAVE_LIMELIGHT)

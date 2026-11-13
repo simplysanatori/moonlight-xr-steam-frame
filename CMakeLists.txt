@@ -55,6 +55,8 @@ pkg_check_modules(AV REQUIRED IMPORTED_TARGET libavcodec libavformat libavutil l
 function(mlxr_shipped_binary target)
   set_target_properties(${target} PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN/lib")
   target_link_options(${target} PRIVATE "LINKER:--enable-new-dtags")
+  # a GNU build id, kept by strip --strip-unneeded: a crash report names the build by it (report/)
+  target_link_options(${target} PRIVATE "LINKER:--build-id=sha1")
   get_target_property(dir ${target} RUNTIME_OUTPUT_DIRECTORY)
   if(NOT dir)
     set(dir ${CMAKE_CURRENT_BINARY_DIR})
@@ -100,7 +102,7 @@ add_subdirectory(third_party/moonlight-common-c EXCLUDE_FROM_ALL)
 enable_testing()
 
 # Lanes are added here by the orchestrator when their milestone starts.
-foreach(lane backend video audio ui input rooms depth shaders xr stream app)
+foreach(lane report backend video audio ui input rooms depth shaders xr stream app)
   if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/${lane}/CMakeLists.txt)
     add_subdirectory(${lane})
   endif()
