@@ -3,7 +3,7 @@ add_library(mlxr_launcher STATIC launcher.c)
 target_include_directories(mlxr_launcher PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mlxr_launcher PUBLIC mlxr_ui)
 
-add_executable(moonlight-xr main.c)
+add_executable(moonlight-xr main.c flat_spike.c)
 target_link_libraries(moonlight-xr PRIVATE mlxr_launcher mlxr_stream mlxr_xr mlxr_backend mlxr_backend_ll mlxr_audio mlxr_input_sdl)
 target_compile_definitions(moonlight-xr PRIVATE MLXR_SOURCE_ASSETS="${PROJECT_SOURCE_DIR}/assets")
 mlxr_link_openxr(moonlight-xr)

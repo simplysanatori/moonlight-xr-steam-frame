@@ -87,6 +87,7 @@
 #include "../xr/xr_native.h"
 #include "../xr/xr_session.h"
 #include "../xr/xr_stream_prefs.h"
+#include "flat_spike.h"
 #include "launcher.h"
 #include "../xr/xr_report.h"
 #include "collect.h"
@@ -192,6 +193,9 @@ static struct {
     // Native (lane artemis-settings): the flat launcher's Artemis-style settings
     int virtualDisplay, scaleFactor, refreshX1000, noSops, localAudio, fullRange, clipboardSync, fpsMatch;
     int clipboardKeyStdin; // native (lane clipseal)
+    // Native (lane flat-vr): the dev-only window check (app/flat_spike.c), kept out of the usage text
+    int flatSpike, spikeResize;
+    double spikeVr;
 } g_args;
 
 // Native (lane artemis-settings): headset display rate cap for Artemis's custom refresh rate.
@@ -2147,6 +2151,9 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--wake")) g_args.wake = 1;
         else if (!strcmp(argv[i], "--sw-decode")) g_args.swDecode = 1;
         else if (!strcmp(argv[i], "--exit-to-caller")) g_args.exitToCaller = 1;
+        else if (!strcmp(argv[i], "--flat-spike")) g_args.flatSpike = 1;
+        else if (!strcmp(argv[i], "--spike-vr") && i + 1 < argc) g_args.spikeVr = atof(argv[++i]);
+        else if (!strcmp(argv[i], "--spike-resize")) g_args.spikeResize = 1;
         else if (!strcmp(argv[i], "--packet-size") && i + 1 < argc) g_args.packetSize = atoi(argv[++i]);
         // Native (lane artemis-settings): the flat launcher's Artemis-style settings
         else if (!strcmp(argv[i], "--virtual-display")) g_args.virtualDisplay = 1;
@@ -2271,6 +2278,11 @@ int main(int argc, char** argv) {
             strncat(args, argv[i], sizeof(args) - strlen(args) - 1);
         }
         MLOG_I("args:%s (SteamAppId %s)", args[0] ? args : " none", getenv("SteamAppId") ? getenv("SteamAppId") : "none");
+    }
+    if (g_args.flatSpike) {
+        int spikeRc = flat_spike_run(g_args.seconds, g_args.spikeVr, g_args.spikeResize);
+        xrLogFlush();
+        return spikeRc;
     }
     clipboardReadKey(); // native (lane clipseal)
     // The panels' pictures (room thumbnails, the Ko-fi code, the gear) from the
