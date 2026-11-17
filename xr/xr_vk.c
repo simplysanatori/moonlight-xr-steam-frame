@@ -2,26 +2,79 @@
 #include "xr_vk.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "mlxr_log.h"
 
 #define XRF(name) PFN_##name name = NULL; xrGetInstanceProcAddr(instance, #name, (PFN_xrVoidFunction*)&name)
 
-int xr_vk_create(XrInstance instance, XrSystemId system, const char* const* extraDeviceExts, uint32_t nExtra,
-                 XrVk* vk) {
-    memset(vk, 0, sizeof(*vk));
-    XRF(xrGetVulkanGraphicsRequirements2KHR);
-    XRF(xrCreateVulkanInstanceKHR);
-    XRF(xrGetVulkanGraphicsDevice2KHR);
-    XRF(xrCreateVulkanDeviceKHR);
-    if (!xrGetVulkanGraphicsRequirements2KHR || !xrCreateVulkanInstanceKHR || !xrGetVulkanGraphicsDevice2KHR ||
-        !xrCreateVulkanDeviceKHR) {
-        MLOG_E("XR_KHR_vulkan_enable2 entry points missing");
-        return -1;
+// Native (lane flat-vr): the window extensions, added when the driver lists them, so the one device of
+// the run can also present to an SDL window (X11: SDL picks xcb when libX11-xcb is there, else xlib).
+// Only with MLXR_VK_WINDOW_EXTS=1 (--flat-spike sets it): a VR run asks SteamVR for the same
+// extensions as before until the headset has shown it takes them.
+static const char* const kWindowInstanceExts[] = { "VK_KHR_surface", "VK_KHR_xlib_surface", "VK_KHR_xcb_surface" };
+
+static int windowExtsWanted(void) {
+    const char* v = getenv("MLXR_VK_WINDOW_EXTS");
+    return v != NULL && v[0] == '1';
+}
+
+static int listed(const VkExtensionProperties* props, uint32_t n, const char* name) {
+    for (uint32_t i = 0; i < n; i++)
+        if (!strcmp(props[i].extensionName, name)) return 1;
+    return 0;
+}
+
+// The window extensions the loader lists, added to vk->instanceExts
+static void addWindowInstanceExts(XrVk* vk) {
+    uint32_t n = 0;
+    if (vkEnumerateInstanceExtensionProperties(NULL, &n, NULL) != VK_SUCCESS || n == 0) return;
+    VkExtensionProperties* props = calloc(n, sizeof(*props));
+    if (props == NULL) return;
+    if (vkEnumerateInstanceExtensionProperties(NULL, &n, props) == VK_SUCCESS) {
+        for (size_t i = 0; i < sizeof(kWindowInstanceExts) / sizeof(kWindowInstanceExts[0]); i++) {
+            if (listed(props, n, kWindowInstanceExts[i]) && vk->instanceExtCount < XR_VK_EXTS_MAX)
+                vk->instanceExts[vk->instanceExtCount++] = kWindowInstanceExts[i];
+        }
     }
+    free(props);
+    // No surface without VK_KHR_surface: the platform ones alone are no use
+    if (vk->instanceExtCount > 0 && strcmp(vk->instanceExts[0], "VK_KHR_surface") != 0) vk->instanceExtCount = 0;
+}
+
+int xr_vk_has_instance_ext(const XrVk* vk, const char* name) {
+    for (uint32_t i = 0; i < vk->instanceExtCount; i++)
+        if (!strcmp(vk->instanceExts[i], name)) return 1;
+    return 0;
+}
+
+// The instance, the physical device and the device: through the runtime (instance not NULL) or made
+// by the app (desktop tests, no runtime)
+static int create(XrInstance instance, XrSystemId system, const char* const* extraDeviceExts, uint32_t nExtra,
+                  XrVk* vk) {
+    memset(vk, 0, sizeof(*vk));
+    PFN_xrGetVulkanGraphicsRequirements2KHR xrGetVulkanGraphicsRequirements2KHR = NULL;
+    PFN_xrCreateVulkanInstanceKHR xrCreateVulkanInstanceKHR = NULL;
+    PFN_xrGetVulkanGraphicsDevice2KHR xrGetVulkanGraphicsDevice2KHR = NULL;
+    PFN_xrCreateVulkanDeviceKHR xrCreateVulkanDeviceKHR = NULL;
     XrGraphicsRequirementsVulkan2KHR req = {XR_TYPE_GRAPHICS_REQUIREMENTS_VULKAN2_KHR};
-    if (XR_FAILED(xrGetVulkanGraphicsRequirements2KHR(instance, system, &req))) return -1;
+    if (instance != XR_NULL_HANDLE) {
+        xrGetInstanceProcAddr(instance, "xrGetVulkanGraphicsRequirements2KHR",
+                              (PFN_xrVoidFunction*)&xrGetVulkanGraphicsRequirements2KHR);
+        xrGetInstanceProcAddr(instance, "xrCreateVulkanInstanceKHR", (PFN_xrVoidFunction*)&xrCreateVulkanInstanceKHR);
+        xrGetInstanceProcAddr(instance, "xrGetVulkanGraphicsDevice2KHR",
+                              (PFN_xrVoidFunction*)&xrGetVulkanGraphicsDevice2KHR);
+        xrGetInstanceProcAddr(instance, "xrCreateVulkanDeviceKHR", (PFN_xrVoidFunction*)&xrCreateVulkanDeviceKHR);
+        if (!xrGetVulkanGraphicsRequirements2KHR || !xrCreateVulkanInstanceKHR || !xrGetVulkanGraphicsDevice2KHR ||
+            !xrCreateVulkanDeviceKHR) {
+            MLOG_E("XR_KHR_vulkan_enable2 entry points missing");
+            return -1;
+        }
+        if (XR_FAILED(xrGetVulkanGraphicsRequirements2KHR(instance, system, &req))) return -1;
+    }
+    int window = windowExtsWanted();
+    if (window) addWindowInstanceExts(vk);
 
     VkApplicationInfo app = {VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.pApplicationName = "Moonlight XR for Frame";
@@ -30,19 +83,35 @@ int xr_vk_create(XrInstance instance, XrSystemId system, const char* const* extr
     app.apiVersion = VK_API_VERSION_1_2;
     VkInstanceCreateInfo ici = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     ici.pApplicationInfo = &app;
-    XrVulkanInstanceCreateInfoKHR xci = {XR_TYPE_VULKAN_INSTANCE_CREATE_INFO_KHR};
-    xci.systemId = system;
-    xci.pfnGetInstanceProcAddr = vkGetInstanceProcAddr;
-    xci.vulkanCreateInfo = &ici;
+    ici.enabledExtensionCount = vk->instanceExtCount;
+    ici.ppEnabledExtensionNames = vk->instanceExtCount ? vk->instanceExts : NULL;
     VkResult vr = VK_SUCCESS;
-    if (XR_FAILED(xrCreateVulkanInstanceKHR(instance, &xci, &vk->instance, &vr)) || vr != VK_SUCCESS) {
-        MLOG_E("xrCreateVulkanInstanceKHR failed (vk %d)", vr);
-        return -1;
+    if (instance != XR_NULL_HANDLE) {
+        XrVulkanInstanceCreateInfoKHR xci = {XR_TYPE_VULKAN_INSTANCE_CREATE_INFO_KHR};
+        xci.systemId = system;
+        xci.pfnGetInstanceProcAddr = vkGetInstanceProcAddr;
+        xci.vulkanCreateInfo = &ici;
+        if (XR_FAILED(xrCreateVulkanInstanceKHR(instance, &xci, &vk->instance, &vr)) || vr != VK_SUCCESS) {
+            MLOG_E("xrCreateVulkanInstanceKHR failed (vk %d)", vr);
+            return -1;
+        }
+        XrVulkanGraphicsDeviceGetInfoKHR gi = {XR_TYPE_VULKAN_GRAPHICS_DEVICE_GET_INFO_KHR};
+        gi.systemId = system;
+        gi.vulkanInstance = vk->instance;
+        if (XR_FAILED(xrGetVulkanGraphicsDevice2KHR(instance, &gi, &vk->phys))) return -1;
     }
-    XrVulkanGraphicsDeviceGetInfoKHR gi = {XR_TYPE_VULKAN_GRAPHICS_DEVICE_GET_INFO_KHR};
-    gi.systemId = system;
-    gi.vulkanInstance = vk->instance;
-    if (XR_FAILED(xrGetVulkanGraphicsDevice2KHR(instance, &gi, &vk->phys))) return -1;
+    else {
+        if ((vr = vkCreateInstance(&ici, NULL, &vk->instance)) != VK_SUCCESS) {
+            MLOG_E("vkCreateInstance failed (vk %d)", vr);
+            return -1;
+        }
+        uint32_t np = 1;
+        vr = vkEnumeratePhysicalDevices(vk->instance, &np, &vk->phys);
+        if ((vr != VK_SUCCESS && vr != VK_INCOMPLETE) || np == 0 || !vk->phys) {
+            MLOG_E("no Vulkan physical device");
+            return -1;
+        }
+    }
     VkPhysicalDeviceProperties props;
     vkGetPhysicalDeviceProperties(vk->phys, &props);
     vkGetPhysicalDeviceMemoryProperties(vk->phys, &vk->mem);
@@ -65,6 +134,18 @@ int xr_vk_create(XrInstance instance, XrSystemId system, const char* const* extr
     exts[n++] = VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME;
     exts[n++] = VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME; // mlxr_passes binds textures as push descriptors
     for (uint32_t i = 0; i < nExtra && n < 32; i++) exts[n++] = extraDeviceExts[i];
+    // Native (lane flat-vr): the window's swapchain, with the surface extensions only
+    if (window && vk->instanceExtCount > 0 && n < 32) {
+        uint32_t nd = 0;
+        vkEnumerateDeviceExtensionProperties(vk->phys, NULL, &nd, NULL);
+        VkExtensionProperties* dp = nd ? calloc(nd, sizeof(*dp)) : NULL;
+        if (dp && vkEnumerateDeviceExtensionProperties(vk->phys, NULL, &nd, dp) == VK_SUCCESS
+            && listed(dp, nd, VK_KHR_SWAPCHAIN_EXTENSION_NAME)) {
+            exts[n++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+            vk->deviceSwapchain = 1;
+        }
+        free(dp);
+    }
     float prio = 1.0f;
     VkDeviceQueueCreateInfo qci = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
     qci.queueFamilyIndex = vk->queueFamily;
@@ -89,22 +170,82 @@ int xr_vk_create(XrInstance instance, XrSystemId system, const char* const* extr
     dci.pQueueCreateInfos = &qci;
     dci.enabledExtensionCount = n;
     dci.ppEnabledExtensionNames = exts;
-    XrVulkanDeviceCreateInfoKHR xdci = {XR_TYPE_VULKAN_DEVICE_CREATE_INFO_KHR};
-    xdci.systemId = system;
-    xdci.pfnGetInstanceProcAddr = vkGetInstanceProcAddr;
-    xdci.vulkanPhysicalDevice = vk->phys;
-    xdci.vulkanCreateInfo = &dci;
-    if (XR_FAILED(xrCreateVulkanDeviceKHR(instance, &xdci, &vk->device, &vr)) || vr != VK_SUCCESS) {
-        MLOG_E("xrCreateVulkanDeviceKHR failed (vk %d)", vr);
+    if (instance != XR_NULL_HANDLE) {
+        XrVulkanDeviceCreateInfoKHR xdci = {XR_TYPE_VULKAN_DEVICE_CREATE_INFO_KHR};
+        xdci.systemId = system;
+        xdci.pfnGetInstanceProcAddr = vkGetInstanceProcAddr;
+        xdci.vulkanPhysicalDevice = vk->phys;
+        xdci.vulkanCreateInfo = &dci;
+        if (XR_FAILED(xrCreateVulkanDeviceKHR(instance, &xdci, &vk->device, &vr)) || vr != VK_SUCCESS) {
+            MLOG_E("xrCreateVulkanDeviceKHR failed (vk %d)", vr);
+            return -1;
+        }
+    }
+    else if ((vr = vkCreateDevice(vk->phys, &dci, NULL, &vk->device)) != VK_SUCCESS) {
+        MLOG_E("vkCreateDevice failed (vk %d)", vr);
         return -1;
     }
     vkGetDeviceQueue(vk->device, vk->queueFamily, 0, &vk->queue);
     vk->cmdBeginRendering = (PFN_vkCmdBeginRenderingKHR)vkGetDeviceProcAddr(vk->device, "vkCmdBeginRenderingKHR");
     vk->cmdEndRendering = (PFN_vkCmdEndRenderingKHR)vkGetDeviceProcAddr(vk->device, "vkCmdEndRenderingKHR");
-    MLOG_I("vulkan: %s, device api %u.%u, runtime accepts %u.%u..%u.%u, %u extra device extensions",
-           props.deviceName, VK_API_VERSION_MAJOR(props.apiVersion), VK_API_VERSION_MINOR(props.apiVersion),
+    if (instance != XR_NULL_HANDLE) {
+        MLOG_I("vulkan: %s, device api %u.%u, runtime accepts %u.%u..%u.%u, %u extra device extensions",
+               props.deviceName, VK_API_VERSION_MAJOR(props.apiVersion), VK_API_VERSION_MINOR(props.apiVersion),
+               XR_VERSION_MAJOR(req.minApiVersionSupported), XR_VERSION_MINOR(req.minApiVersionSupported),
+               XR_VERSION_MAJOR(req.maxApiVersionSupported), XR_VERSION_MINOR(req.maxApiVersionSupported), nExtra);
+    }
+    else {
+        MLOG_I("vulkan: %s, device api %u.%u, made by the app (no runtime), %u extra device extensions",
+               props.deviceName, VK_API_VERSION_MAJOR(props.apiVersion), VK_API_VERSION_MINOR(props.apiVersion), nExtra);
+    }
+    char names[160] = "";
+    for (uint32_t i = 0; i < vk->instanceExtCount; i++) {
+        strncat(names, i ? " " : "", sizeof(names) - strlen(names) - 1);
+        strncat(names, vk->instanceExts[i], sizeof(names) - strlen(names) - 1);
+    }
+    if (window) {
+        MLOG_I("vulkan: window extensions (MLXR_VK_WINDOW_EXTS=1): instance %s, device %s",
+               names[0] ? names : "none listed", vk->deviceSwapchain ? VK_KHR_SWAPCHAIN_EXTENSION_NAME : "no swapchain");
+    }
+    return 0;
+}
+
+int xr_vk_create(XrInstance instance, XrSystemId system, const char* const* extraDeviceExts, uint32_t nExtra,
+                 XrVk* vk) {
+    if (instance == XR_NULL_HANDLE) return -1;
+    return create(instance, system, extraDeviceExts, nExtra, vk);
+}
+
+int xr_vk_create_local(const char* const* extraDeviceExts, uint32_t nExtra, XrVk* vk) {
+    return create(XR_NULL_HANDLE, 0, extraDeviceExts, nExtra, vk);
+}
+
+int xr_vk_attach(XrInstance instance, XrSystemId system, const XrVk* vk) {
+    XRF(xrGetVulkanGraphicsRequirements2KHR);
+    XRF(xrGetVulkanGraphicsDevice2KHR);
+    if (!xrGetVulkanGraphicsRequirements2KHR || !xrGetVulkanGraphicsDevice2KHR) {
+        MLOG_E("XR_KHR_vulkan_enable2 entry points missing");
+        return -1;
+    }
+    // Before a session, once on each instance (XR_KHR_vulkan_enable2)
+    XrGraphicsRequirementsVulkan2KHR req = {XR_TYPE_GRAPHICS_REQUIREMENTS_VULKAN2_KHR};
+    if (XR_FAILED(xrGetVulkanGraphicsRequirements2KHR(instance, system, &req))) {
+        MLOG_E("vulkan: the new XR instance gave no graphics requirements");
+        return -1;
+    }
+    XrVulkanGraphicsDeviceGetInfoKHR gi = {XR_TYPE_VULKAN_GRAPHICS_DEVICE_GET_INFO_KHR};
+    gi.systemId = system;
+    gi.vulkanInstance = vk->instance;
+    VkPhysicalDevice wanted = VK_NULL_HANDLE;
+    XrResult r = xrGetVulkanGraphicsDevice2KHR(instance, &gi, &wanted);
+    if (XR_FAILED(r) || wanted != vk->phys) {
+        MLOG_E("vulkan: the new XR instance wants %s; the device of the run cannot be used",
+               XR_FAILED(r) ? "no GPU (xrGetVulkanGraphicsDevice2KHR failed)" : "another GPU");
+        return -1;
+    }
+    MLOG_I("vulkan: the device of the run taken by a new XR instance (same GPU, runtime accepts %u.%u..%u.%u)",
            XR_VERSION_MAJOR(req.minApiVersionSupported), XR_VERSION_MINOR(req.minApiVersionSupported),
-           XR_VERSION_MAJOR(req.maxApiVersionSupported), XR_VERSION_MINOR(req.maxApiVersionSupported), nExtra);
+           XR_VERSION_MAJOR(req.maxApiVersionSupported), XR_VERSION_MINOR(req.maxApiVersionSupported));
     return 0;
 }
 
