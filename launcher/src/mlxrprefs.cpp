@@ -54,6 +54,7 @@ const VrKey kVrKeys[] = {
     { "vr.pad_gyro_ratchet", 'e', 0, 0, 1, "always|stick_touch" },
     { "vr.click_sound", 'b', 1, 0, 1, nullptr },
     { "vr.click_steadiness", 'e', 1, 0, 2, "off|normal|steady" },
+    { "vr.mouse_switching", 'b', 1, 0, 1, nullptr },
     { "vr.lightgun_reload", 'b', 0, 0, 1, nullptr },
     { "vr.lightgun_recoil", 'b', 1, 0, 1, nullptr },
     { "vr.gaze", 'b', 0, 0, 1, nullptr },

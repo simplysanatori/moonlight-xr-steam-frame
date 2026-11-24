@@ -1987,6 +1987,13 @@ Flickable {
             onClicked: MlxrPrefs.mouseMode = MlxrPrefs.mouseMode === "relative" ? "absolute" : "relative"
         }
 
+        // Native (lane laser-mouse): the headset's Mouse switching row, Controls tab (PROPOSED text)
+        VrSwitch {
+            key: "vr.mouse_switching"
+            title: qsTr("Mouse switching")
+            summary: qsTr("Hold a mouse's middle button for 3 seconds in the headset to switch it between the PC and a free pointer that also works on the headset's panels. Off, the mouse is always the PC's and the middle button is an ordinary click.")
+        }
+
         // The cog's Ray row: Off, Dot (the dot where the ray lands) or Ray (the ray and the dot)
         PrefRow {
             id: rayRow
