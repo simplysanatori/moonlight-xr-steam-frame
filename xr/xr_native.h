@@ -484,8 +484,8 @@ void xrPointerStep(XrCtx* ctx, int64_t now, int headLocked);
 // Native (lane a11y-tab), for the tests: the same, then the settings panel's part when it is open
 // (hover, presses, a dwell's click on it), with what the frame hands back in out
 void xrPointerPanelStep(XrCtx* ctx, int64_t now, int headLocked, float* out);
-// Native (lane laser-mouse), for the tests: the same, with the furniture where no panel is up, the grab
-// and the point to the PC after it, as xrUpdateInput has them
+// Native (lane laser-mouse), for the tests: the whole pointer frame as xrUpdateInput has it once the
+// controllers are read (the panels, the bindings, the grab, the point, the buttons and the beam)
 void xrPointerFrameStep(XrCtx* ctx, int64_t now, int headLocked, float* out);
 // Native (lane wave2-lightgun-gyro): for the tests, the buttons part of a pointer frame: the host
 // buttons the controllers ask for (VR_BUTTON_ bits, as the bindings leave them), what the ray is over

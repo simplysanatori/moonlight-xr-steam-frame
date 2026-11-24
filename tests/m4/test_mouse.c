@@ -357,6 +357,114 @@ static void panel(Scene* s) {
     c->mouseSwitch = 1;
 }
 
+static Vec3 onPanel(XrPosef pose, float w, float h, float u, float v) {
+    Vec3 local = { (u - 0.5f) * w, (0.5f - v) * h, 0.0f };
+    Vec3 off = quatRotate(pose.orientation, local);
+    return (Vec3){ pose.position.x + off.x, pose.position.y + off.y, pose.position.z + off.z };
+}
+
+// The keyboard's keys type with it (nothing of it a click on the PC), a press on empty space puts the
+// keyboard away, and the bar's buttons press
+static void keyboardAndBar(Scene* s) {
+    XrCtx* c = s->ctx;
+    setUp(s);
+    toFree(c);
+    c->kbOpen = 1;
+    c->kbMoved = 0;
+    kbPlace(c);
+    int keyAt = -1;
+    for (int i = 0; i < c->kbKeyCount && keyAt < 0; i++) {
+        int code = c->kbCodes[c->kbState][i];
+        keyAt = code >= 'a' && code <= 'z' ? i : -1;
+    }
+    CHECK(keyAt >= 0);
+    const float* r = &c->kbKeyRects[keyAt * 4];
+    aim(c, onPanel(c->kbPose, c->kbW, c->kbH, (r[0] + r[2]) * 0.5f, (r[1] + r[3]) * 0.5f));
+    CHECK(c->hoverKind == HOVER_KBPANEL && c->kbHoverKey == keyAt);
+    key(c, BTN_LEFT, 1);
+    CHECK((int)g_out[IN_KEY] == c->kbCodes[c->kbState][keyAt] && c->kbKeyDown);
+    key(c, BTN_LEFT, 0);
+    CHECK(!c->kbKeyDown && pcEvents == 0);
+    Vec3 away = { 4.0f, 1.5f, -2.5f };
+    aim(c, away);
+    key(c, BTN_LEFT, 1);
+    key(c, BTN_LEFT, 0);
+    CHECK(!c->kbOpen && pcEvents == 0);
+    // along the bar's line to the cog's button
+    int found = 0;
+    for (int i = 0; i < 60 && !found; i++) {
+        Vec3 at = { 0.03f * i, -(0.675f + BAR_DROP_FRAC * 2.4f), -2.5f };
+        aim(c, at);
+        found = c->hoverKind == HOVER_COGBUTTON;
+    }
+    CHECK(found && c->cogButtonHot && !c->cogOpen);
+    key(c, BTN_LEFT, 1);
+    CHECK(c->cogOpen && pcEvents == 0);
+    key(c, BTN_LEFT, 0);
+    c->cogOpen = 0;
+}
+
+// Pointer sleep as it ships, with a controller put down (and with none at all): the mouse never sleeps,
+// and the first press on anything counts
+static void asleep(Scene* s) {
+    for (int there = 0; there < 2; there++) {
+        XrCtx* c = s->ctx;
+        setUp(s);
+        c->pointerSleepOn = 1;
+        g_hand.there = there;
+        c->profileKind[1] = there ? PROFILE_CONTROLLER : PROFILE_NONE;
+        frames(c, (int)(POINTER_SLEEP_SEC * 1e9f / FRAME_NS) + 100);
+        CHECK(!c->pointerAwake);
+        toFree(c);
+        Vec3 at = { 0.6f, 0.3375f, -2.5f };
+        aim(c, at);
+        int away = 0;
+        for (int i = 0; i < 300; i++) {
+            put(EV_REL, REL_X, i & 1 ? 1 : -1);
+            syn();
+            frames(c, 1);
+            away += !c->mouse.points || !c->pointerAwake || c->hoverKind != HOVER_SCREEN || !c->beamVisible;
+        }
+        CHECK(away == 0);
+        frames(c, (int)(POINTER_SLEEP_SEC * 1e9f / FRAME_NS) + 100);   // and lying still itself
+        CHECK(c->mouse.points && c->hoverKind == HOVER_SCREEN);
+        key(c, BTN_LEFT, 1);
+        CHECK(pcDown == 1u << BUTTON_LEFT);
+        key(c, BTN_LEFT, 0);
+        c->cogOpen = 1;
+        c->cogTab = COG_TAB_CONTROLS;
+        c->cogPose = cogPanelPose(c, &c->cogW, &c->cogH);
+        aim(c, cell(c, COG_TAB_CONTROLS, COG_CONTROLS_ROW_CLICK_SOUND, 2, 0));
+        frames(c, 300);
+        g_lastSetting = -1;
+        key(c, BTN_LEFT, 1);
+        CHECK(g_lastSetting == SETTING_CLICK_SOUND);
+        key(c, BTN_LEFT, 0);
+        c->cogOpen = 0;
+        c->pointerSleepOn = 0;
+        evmouse_pin();
+        frames(c, 3);
+    }
+}
+
+// The dot alone: on the picture as Ray's setting has it, off the picture always, and never a beam
+static void dot(Scene* s) {
+    XrCtx* c = s->ctx;
+    setUp(s);
+    toFree(c);
+    Vec3 away = { 2.2f, 1.0f, -2.5f };
+    for (int on = 0; on < 2; on++) {
+        c->dotOn = on;
+        c->raySetting = on;
+        for (int off = 0; off < 2; off++) {
+            Vec3 pic = { 0.3f, 0.2f, -2.5f };
+            aim(c, off ? away : pic);
+            CHECK(shows(s, xrAtlasRect(ATLAS_DOT)) == (on || off));
+            CHECK(c->beamStart.x == c->beamEnd.x && c->beamStart.y == c->beamEnd.y && c->beamStart.z == c->beamEnd.z);
+        }
+    }
+}
+
 static void grab(Scene* s) {
     XrCtx* c = s->ctx;
     setUp(s);
@@ -481,6 +589,9 @@ int main(void) {
     ringAndSwitch(s);
     picture(s);
     panel(s);
+    keyboardAndBar(s);
+    asleep(s);
+    dot(s);
     grab(s);
     lastUsed(s);
     letGo(s);

@@ -3164,7 +3164,7 @@ static void pickPointingSource(XrCtx* ctx, InputFrame* f) {
     }
     if (ctx->mouse.points) {
         // Native (lane laser-mouse): the free mouse is the source, on something or not; the pick is
-        // left as it was for when it rests
+        // left as it was for when it rests. (A gamepad in use rests the controllers alone.)
         ctx->pointerAwake = 1;
         f->hand = SRC_MOUSE;
         f->hover = f->hovers[SRC_MOUSE];
@@ -5168,6 +5168,9 @@ static void mouseSource(XrCtx* ctx, InputFrame* f) {
         f->hovers[SRC_GAZE] = HOVER_NONE;
         ctx->triggerDown[SRC_GAZE] = 0;
         ctx->triggerEdge[SRC_GAZE] = 0;
+        // Pointer sleep is for a controller lying still: the mouse in use holds it off
+        ctx->pointerAwake = 1;
+        ctx->stillFor = 0.0f;
         hoverSource(ctx, f, SRC_MOUSE);
         float* u = &f->hitU[SRC_MOUSE];
         float* v = &f->hitV[SRC_MOUSE];
@@ -6509,44 +6512,6 @@ void xrPointerPanelStep(XrCtx* ctx, int64_t now, int headLocked, float* out) {
     ctx->hoverKind = f.hover;
 }
 
-// Native (lane laser-mouse), for the tests: see xr_native.h
-void xrPointerFrameStep(XrCtx* ctx, int64_t now, int headLocked, float* out) {
-    memset(out, 0, sizeof(float) * IN_SLOTS);
-    out[IN_SETTING] = -1.0f;
-    out[IN_KEY] = -1.0f;
-    InputFrame f;
-    beginPointerFrame(ctx, &f, out, headLocked, now);
-    pointerPass(ctx, &f);
-    clearHotState(ctx);
-    if (ctx->cogOpen) {
-        updateCogPanel(ctx, &f);
-    }
-    else {
-        updateFurniture(ctx, &f);
-    }
-    int offPicture = f.hand >= 0 && (f.hitU[f.hand] < 0.0f || f.hitU[f.hand] > 1.0f
-                                     || f.hitV[f.hand] < 0.0f || f.hitV[f.hand] > 1.0f);
-    XrVector2f sticks[HAND_COUNT] = { { 0.0f, 0.0f } };
-    applyGrab(ctx, f.aimPoses, f.aimValid, f.grab, f.hand, f.hover, ctx->hoverCorner,
-              offPicture, f.height, f.curved, sticks);
-    f.screenPose = ctx->screenPose;
-    f.height = ctx->screenWidth * (float)ctx->videoHeight / (float)ctx->videoWidth;
-    f.bar = barFrame(ctx);
-    ctx->hoverKind = f.hover;
-    ctx->beamVisible = 0;
-    ctx->beamFree = 0;
-    if (ctx->grabMode != GRAB_NONE) {
-        beamToHandle(ctx, &f);
-    }
-    else {
-        if (f.hand >= 0 && f.hover != HOVER_NONE && f.hover != HOVER_SCREEN && f.headValid) {
-            beamToFurniture(ctx, &f);
-        }
-        sendPointer(ctx, &f, f.hover == HOVER_SCREEN || f.hover == HOVER_CORNER);
-    }
-    headBeamDotOnly(ctx, &f);
-}
-
 // Native (lane wave2-lightgun-gyro), for the tests: see xr_native.h
 int xrButtonsFrame(XrCtx* ctx, int wanted, int hover, int hit) {
     float out[IN_SLOTS];
@@ -6574,6 +6539,8 @@ static void grabSticks(XrCtx* ctx, const InputFrame* f, XrVector2f* sticks) {
         sticks[h] = padHand(ctx, h) ? seenStick(ctx, h) : f->stick[h];
     }
 }
+
+static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out);
 
 void xrUpdateInput(XrCtx* ctx, float distance, float quadWidth, float curvature, int headLocked,
                    int pointerEnabled, int gazeEnabled, int pointerSleep, float* out) {
@@ -6678,8 +6645,23 @@ void xrUpdateInput(XrCtx* ctx, float distance, float quadWidth, float curvature,
     ctx->togglePrev = toggle;
     out[IN_POINTER] = ctx->pointerOn ? 1.0f : 0.0f;
 
+    pointerFrame(ctx, headLocked, nowNs(), out);
+}
+
+// Native (lane laser-mouse), for the tests: see xr_native.h
+void xrPointerFrameStep(XrCtx* ctx, int64_t now, int headLocked, float* out) {
+    memset(out, 0, sizeof(float) * IN_SLOTS);
+    out[IN_PICKER_PICK] = -1.0f;
+    out[IN_SETTING] = -1.0f;
+    out[IN_KEY] = -1.0f;
+    out[IN_REPORT] = -1.0f;
+    pointerFrame(ctx, headLocked, now, out);
+}
+
+// The pointer's frame, the controllers read: xrUpdateInput's, and the tests' (xrPointerFrameStep)
+static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
     InputFrame f;
-    beginPointerFrame(ctx, &f, out, headLocked, nowNs());
+    beginPointerFrame(ctx, &f, out, headLocked, now);
     pointerPass(ctx, &f);
     ctx->statsOver = f.hand >= 0 && f.hand < SRC_COUNT && f.onStats[f.hand];
     clearHotState(ctx);
