@@ -9,6 +9,9 @@
 // Also here: the filter that keeps the controller ray's absolute pointer from
 // fighting a mouse that was just used (evmouse_abs_filter).
 //
+// Native (lane laser-mouse): pinned and free pointer modes, switched by holding the middle button
+// (mouse_switch.h); free mode's side of it is in mouse_free.h.
+//
 // The core knows nothing of moonlight-common-c's sends: the sink is hooks, so a test
 // feeds events through pipes with a recording sink and a fake grab.
 #ifndef MLXR_EVMOUSE_H
@@ -18,16 +21,23 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "mouse_free.h"
+
 typedef struct {
     void (*move)(int dx, int dy, void* user);         // relative motion, host pixels
     void (*button)(int button, int down, void* user); // BUTTON_LEFT/MIDDLE/RIGHT/X1/X2 (Limelight.h)
     void (*scroll)(int amount, void* user);           // 120 per notch, up positive
     void (*hscroll)(int amount, void* user);          // 120 per notch, right positive
+    // Native (lane laser-mouse): may be NULL. The mouse was used in free mode (what it does is then the
+    // frame loop's to send); the mode switched to free (1) or pinned (0) by the hold.
+    void (*used)(void* user);
+    void (*mode)(int freeMode, void* user);
 } EvMouseSink;
 
 typedef struct {
     int (*grab)(int fd, int on); // NULL: EVIOCGRAB; returns 0 on success
     int scan;                    // look for mice in /dev/input (hotplug every 2 s)
+    int64_t (*now)(void);        // NULL: evmouse_now_ns (the mode switch's clock)
 } EvMouseCfg;
 
 typedef void (*EvMouseLog)(char level, const char* line);
@@ -38,7 +48,7 @@ void evmouse_set_nav_buttons(int on);
 // Without a thread (tests drive evmouse_step); evmouse_start is init plus the thread
 void evmouse_init(const EvMouseSink* sink, void* user, const EvMouseCfg* cfg);
 int evmouse_start(const EvMouseSink* sink, void* user);
-// Forward (and grab) only while active; going inactive releases held buttons
+// Forward (and grab) only while active; going inactive releases held buttons at once, from this call
 void evmouse_set_active(int active);
 void evmouse_stop(void);
 

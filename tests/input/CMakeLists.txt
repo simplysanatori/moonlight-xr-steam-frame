@@ -1,5 +1,5 @@
 # Tests for the input lane (ctest names input_*), built with -Werror.
-set(INPUT_TESTS pad_out rumble gamepads evmouse padprobe auxbutton)
+set(INPUT_TESTS pad_out rumble gamepads evmouse mouse_free mouse_ray padprobe auxbutton)
 foreach(t ${INPUT_TESTS})
   add_executable(test_input_${t} test_${t}.c)
   target_link_libraries(test_input_${t} PRIVATE mlxr_input_core m)
@@ -7,6 +7,8 @@ foreach(t ${INPUT_TESTS})
   target_compile_options(test_input_${t} PRIVATE -Werror)
   add_test(NAME input_${t} COMMAND test_input_${t})
 endforeach()
+
+target_link_libraries(test_input_mouse_ray PRIVATE mlxr_mouse_ray)
 
 # The rumble threading test again under ThreadSanitizer, where the compiler has it
 include(CheckCSourceCompiles)
