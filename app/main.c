@@ -506,6 +506,15 @@ static void emMove(int dx, int dy, void* u) { (void)u; presenceNoteActivity(); s
 static void emButton(int b, int down, void* u) { (void)u; presenceNoteActivity(); stream_button(b, down); }
 static void emScroll(int a, void* u) { (void)u; presenceNoteActivity(); stream_scroll(a); }
 static void emHScroll(int a, void* u) { (void)u; presenceNoteActivity(); stream_hscroll(a); }
+// Native (lane laser-mouse): free pointer mode. The notice rides the toast path, so the Notices setting
+// decides whether it is said.
+static void emUsed(void* u) { (void)u; presenceNoteActivity(); }
+static void emMode(int freeMode, void* u) {
+    (void)u;
+    presenceNoteActivity();
+    xr_app_notice(freeMode ? "Mouse: Free pointer. Hold middle click to pin it"
+                           : "Mouse: Pinned to the PC. Hold middle click to free it");
+}
 
 // The evdev keyboard (a real keyboard in the room)
 static void sendKey(short vk, int down, char modifiers, void* user) {
@@ -1533,6 +1542,7 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
         setLastError("The stream could not connect (check the host's firewall and ports)");
         return -1;
     }
+    if (!reconnect) evmouse_pin(); // native (lane laser-mouse): a stream starts with the mouse pinned
     atomic_store(&g_streaming, 1);
     xr_app_set_streaming(1);
     g_streamFps = lp.fps; // Native (lane rate-match)
@@ -2351,7 +2361,7 @@ int main(int argc, char** argv) {
         evkbd_start(sendKey, NULL);
         evmouse_set_log(mouseLog);
         {
-            static const EvMouseSink ms = {emMove, emButton, emScroll, emHScroll};
+            static const EvMouseSink ms = {emMove, emButton, emScroll, emHScroll, emUsed, emMode};
             evmouse_start(&ms, NULL);
         }
         // Native: physical gamepads (SDL2), Start+Select+L1+R1 leaves the stream like gamepad mode's chord

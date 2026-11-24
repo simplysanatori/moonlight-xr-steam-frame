@@ -1216,6 +1216,33 @@ static void addKeyRing(XrCtx* ctx, const FrameView* view, FrameLayers* layers) {
     }
 }
 
+// Native (lane laser-mouse): the hold that switches the mouse to its free pointer, while there is no dot
+// of the mouse's to have it: the dwell's circle on the picture where the head looks, which is where the
+// dot comes up. In after the beam and the dot, so it moves neither's place in the list.
+static void addMouseRing(XrCtx* ctx, const FrameView* view, FrameLayers* layers) {
+    UiRectPx r = xrDwellRingRect(xrMouseRingFrame(ctx));
+    XrDwellArt art;
+    if (r.w <= 0 || ctx->mouse.points || !ctx->outlineReady || (xrDwellMenuArt(ctx, &art) && art.mark.w > 0)) {
+        return;
+    }
+    Vec3 at = { ctx->mouse.ringAt.x, ctx->mouse.ringAt.y, ctx->mouse.ringAt.z };
+    Vec3 head = { ctx->headPos.x, ctx->headPos.y, ctx->headPos.z };
+    Vec3 toHead = vecSub(head, at);
+    float away = sqrtf(vecDot(toHead, toHead));
+    if (away < 0.05f) {
+        return;
+    }
+    Vec3 z = vecNorm(toHead);
+    Vec3 worldUp = { 0.0f, 1.0f, 0.0f };
+    Vec3 x = vecNorm(vecCross(worldUp, z));
+    Vec3 y = vecCross(z, x);
+    XrPosef pose = { quatFromBasis(x, y, z), { at.x + z.x * 0.012f, at.y + z.y * 0.012f, at.z + z.z * 0.012f } };
+    float side = pointerDotSize(away) * RADIAL_ART_SIDE;
+    quadLayerRect(&layers->dwellMark, NULL, XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
+                  xrAtlasSwapchain(ctx), r.x, r.y, r.w, r.h, view->space, pose, side, side);
+    pushLayer(ctx, layers, &layers->dwellMark);
+}
+
 // The laser and the cursor at the end of it
 static void addPointerLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layers) {
     int beamShown = rayDrawn(ctx->raySetting, ctx->rayFlipped, panelUp(ctx));
@@ -1326,7 +1353,7 @@ static void addPointerLayers(XrCtx* ctx, const FrameView* view, FrameLayers* lay
         // Ray row says. Native (lane radial-dwell): as a circle in the dot's colour that sweeps round
         // and closes in on the dot (xr_dwellmenu.c), the dot drawn into each of its pictures
         if (!ctx->beamFree && !(clip & (BEAM_CLIP_END | BEAM_CLIP_GONE))
-                && (ctx->dotOn || panelUp(ctx) || ctx->launcher != LAUNCHER_NONE
+                && (ctx->dotOn || panelUp(ctx) || ctx->launcher != LAUNCHER_NONE || ctx->mouse.dotOut
                     || (dwellArt && art.dot.w > 0))) {
             Vec3 toHead2 = vecSub(head, end);
             float away = sqrtf(vecDot(toHead2, toHead2));
@@ -1354,6 +1381,7 @@ static void addPointerLayers(XrCtx* ctx, const FrameView* view, FrameLayers* lay
             pushLayer(ctx, layers, &layers->dot);
         }
     }
+    addMouseRing(ctx, view, layers);
 }
 
 // Native (lane beam-order): the layers that come and go with the hover alone, and the controller models,

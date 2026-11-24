@@ -56,6 +56,8 @@
     X(ROW_NOTICES, "vr_panel_notices", "Notices") \
     /* native (1.3.4): the Picture tab's Foveated rendering row (approved text) */ \
     X(ROW_FOVEATED, "native_row_foveated", "Foveated rendering") \
+    /* native (lane laser-mouse): the Controls tab's Mouse switching row (PROPOSED text) */ \
+    X(ROW_MOUSE_SWITCH, "native_row_mouse_switch", "Mouse switching") \
     X(ROW_CLICK_STEADY, "vr_panel_click_steadiness", "Click steadiness") \
     X(ROW_MOUSE_MODE, "native_mouse_mode", "Mouse mode") \
     X(MOUSE_ABSOLUTE, "native_mouse_absolute", "Absolute") \

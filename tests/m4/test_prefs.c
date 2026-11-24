@@ -722,6 +722,39 @@ static void foveatedRow(void) {
     scene_free(sc);
 }
 
+// Native (lane laser-mouse): the Controls tab's Mouse switching row (Off, On): applied, stored and read back
+static void mouseSwitchRow(void) {
+    Scene* sc = scene_new();
+    XrCtx* c = sc->ctx;
+    Settings s;
+    settings_defaults(&s);
+    xrApplySettings(c, &s);
+    int tab = -1, row = -1;
+    CHECK(cogOptionRow(COG_OPTION_MOUSE_SWITCH, &tab, &row) && tab == COG_TAB_CONTROLS
+          && row == COG_CONTROLS_ROW_MOUSE_SWITCH);
+    CHECK(cogOptionCells(COG_OPTION_MOUSE_SWITCH) == 2);
+    CHECK(c->mouseSwitch == 1 && cogOptionValue(c, COG_OPTION_MOUSE_SWITCH, 0) == 1);
+    float out[IN_SLOTS];
+    for (int cell = 0; cell < 2; cell++) {
+        memset(out, 0, sizeof(out));
+        out[IN_SETTING] = -1;
+        scene_press_option(c, COG_OPTION_MOUSE_SWITCH, cell, out);
+        CHECK((int)out[IN_SETTING] == SETTING_MOUSE_SWITCH && (int)out[IN_SETTING_VALUE] == cell);
+        CHECK(xrStoreSetting(c, &s, (int)out[IN_SETTING], (int)out[IN_SETTING_VALUE]) == 1);
+        CHECK(s.mouse_switching == cell && c->mouseSwitch == cell);
+        CHECK(cogOptionValue(c, COG_OPTION_MOUSE_SWITCH, 0) == cell);
+        CHECK(settings_option_cell(&s, &(SessionToggles){ 0 }, COG_OPTION_MOUSE_SWITCH) == cell);
+        Settings back;
+        settings_defaults(&back);
+        xrSettingsFromCtx(c, &back);
+        CHECK(back.mouse_switching == cell);
+        c->mouseSwitch = !cell;
+        xrApplySettings(c, &back);
+        CHECK(c->mouseSwitch == cell);
+    }
+    scene_free(sc);
+}
+
 // The Picture tab's Notices row (All / Important / Off): applied to the
 // board, stored, round-tripped, and what it silences (the Hz toast, #42)
 static void noticesRow(void) {
@@ -1180,6 +1213,7 @@ int main(void) {
     foveatedRow();
     passthroughSheets();
     clickSteadyRow();
+    mouseSwitchRow();
     controllerModelRow();
     cogTabKept();
     restingBeam();

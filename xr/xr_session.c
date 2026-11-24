@@ -1961,6 +1961,7 @@ static void dispatchInput(Host* h, XrUiEvents* ev) {
         }
     }
     h->heldButtons = buttons;
+    xrMouseFlush(ctx); // Native (lane laser-mouse): the free pointer's buttons, after its position
     // Native (lane wave2-bind-wire): the wheel comes in 120ths of a notch
     int wheel = (int)in[IN_SCROLL];
     if (wheel != 0 && streaming && hk->scroll) {

@@ -588,7 +588,7 @@ static void testThePresetAccent(void) {
 // bands apart and every cell drawn inside its own band, clear of the reset
 // button where there is one and with a gap between neighbouring thumbs
 static void testTheRowsFit(void) {
-    static const int COUNTS[COG_TAB_COUNT] = { 10, 7, 9, 11, 11, 5, 0 };
+    static const int COUNTS[COG_TAB_COUNT] = { 10, 7, 9, 11, 12, 5, 0 };
     static const int RESET[COG_TAB_COUNT] = { 1, 1, 1, 1, 0, 0, 0 };
     for (int tab = 0; tab < COG_TAB_COUNT; tab++) {
         CHECK(cogTabRowCount(tab) == COUNTS[tab]);
@@ -629,7 +629,8 @@ static void testTheRowsFit(void) {
         { COG_TAB_CONTROLS, 4, COG_OPTION_POINTER_SLEEP, 2 },
         { COG_TAB_CONTROLS, 5, COG_OPTION_CLICK_STEADY, 3 },
         { COG_TAB_CONTROLS, 6, COG_OPTION_CLICK_SOUND, 2 },
-        { COG_TAB_CONTROLS, 8, COG_OPTION_HEAD_AIM, 2 },
+        { COG_TAB_CONTROLS, 8, COG_OPTION_MOUSE_SWITCH, 2 },
+        { COG_TAB_CONTROLS, 9, COG_OPTION_HEAD_AIM, 2 },
     };
     int seen[COG_OPTION_COUNT] = { 0 };
     for (size_t i = 0; i < sizeof OPTIONS / sizeof OPTIONS[0]; i++) {
@@ -664,7 +665,8 @@ static void testTheRowsFit(void) {
     CHECK(PICTURE_VALUES == 4 && COG_PICTURE_ROW_SHARPEN == PICTURE_VALUES);
     CHECK(COG_ROW3D_SWITCH == 0 && COG_ROW3D_SOURCE == 1 && COG_ROW3D_MODEL == 2 && COG_ROW3D_PRESET == 3
           && COG_ROW3D_SEPARATION == 4 && COG_ROW3D_CONVERGENCE == 5 && COG_ROW3D_EDGE == 6 && COG_ROW3D_BALANCE == 10);
-    CHECK(COG_CONTROLS_ROW_SCROLL == 7 && COG_CONTROLS_ROW_AIM_SENSITIVITY == 9 && COG_CONTROLS_ROW_AIM_DEADZONE == 10);
+    CHECK(COG_CONTROLS_ROW_SCROLL == 7 && COG_CONTROLS_ROW_MOUSE_SWITCH == 8 && COG_CONTROLS_ROW_HEAD_AIM == 9
+          && COG_CONTROLS_ROW_AIM_SENSITIVITY == 10 && COG_CONTROLS_ROW_AIM_DEADZONE == 11);
     // The tab bar's slots run left to right with nothing between them
     for (int t = 0; t < COG_TAB_COUNT; t++) {
         CHECK(cogTabRight(t) - cogTabLeft(t) > 0.07f);
@@ -682,7 +684,7 @@ static void testWhichRowsAreLive(void) {
         CHECK(cogResetLive(&s, tab) == cogTabHasReset(tab));
         for (int row = 0; row < cogTabRowCount(tab); row++) {
             int why = tab == COG_TAB_ROOM && row >= 4 ? COG_DEAD_ONLY_IN_ROOM
-                    : tab == COG_TAB_CONTROLS && row >= 8 ? COG_DEAD_HEAD_LOCK : COG_LIVE;
+                    : tab == COG_TAB_CONTROLS && row >= 9 ? COG_DEAD_HEAD_LOCK : COG_LIVE;
             CHECK(cogRowWhy(&s, tab, row) == why);
         }
         CHECK(cogRowWhy(&s, tab, cogTabRowCount(tab)) == COG_DEAD_NO_ROW && cogRowWhy(&s, tab, -1) == COG_DEAD_NO_ROW);
@@ -713,7 +715,7 @@ static void testWhichRowsAreLive(void) {
         for (int row = 0; row < COG_ROOM_ROW_COUNT; row++) {
             CHECK(cogRowWhy(&s, COG_TAB_ROOM, row) == COG_LIVE);
         }
-        for (int row = 8; row < COG_CONTROLS_ROW_COUNT; row++) {
+        for (int row = 9; row < COG_CONTROLS_ROW_COUNT; row++) {
             CHECK(cogRowWhy(&s, COG_TAB_CONTROLS, row) == COG_DEAD_NOT_IN_ROOM);
         }
         CHECK(cogResetLive(&s, COG_TAB_SCREEN) == resizable);

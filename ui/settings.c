@@ -219,6 +219,7 @@ static const SettingDesc TABLE[] = {
     DS("vr", "assist_click_path", assist_click_path, "", "native: kept for a future version (an OpenXR button that clicks for the head and eye pointer, as \"<interaction profile> <input path>\"); the client does not act on it in 1.1.0"),
     // Native (lane headinput-finish, PLAN 4b.10)
     DE("vr", "mouse_mode", mouse_mode, MOUSE_MODE_NAMES, MOUSE_MODE_ABSOLUTE, "native: how the pointer moves the PC's mouse: absolute (the cursor goes where the ray lands, Moonlight's remote desktop mouse) or relative (the ray's movement goes as mouse motion, for games that capture the mouse)"),
+    DB("vr", "mouse_switching", mouse_switching, 1, "native: Controls tab Mouse switching: holding a physical mouse's middle button for 3 seconds switches it between the PC and the free pointer, which reaches the headset's panels; off, the mouse is always the PC's"),
     DB("vr", "back_as_guide", back_as_guide, 0, "native: in gamepad mode the Frame controllers' Back (View) button is the Guide (Xbox) button; with Start held it stays Back, so the Start and Back chords work as ever"),
     DI("vr", "opentrack_port", opentrack_port, OPENTRACK_PORT_MIN, OPENTRACK_PORT_MAX, OPENTRACK_PORT_DEFAULT, "native: opentrack's UDP port, the one its UDP over network input listens on (4242 is its default)"),
     DI("vr", "scroll_speed", scroll_speed, SCROLL_SPEED_MIN, SCROLL_SPEED_MAX, SCROLL_SPEED_DEFAULT, "native: how fast a thumbstick scrolls, percent (100 is 7.5 notches a second at full tilt); the wheel is smooth, and the stick's sideways tilt scrolls sideways"),
@@ -1422,6 +1423,7 @@ int settings_option_cell(const Settings* s, const SessionToggles* t, int option)
     case COG_OPTION_NOTICES: return clamp_int(s->notices, 0, 2);
     case COG_OPTION_CLICK_STEADY: return clamp_int(s->click_steadiness, 0, 2);
     case COG_OPTION_FOVEATED: return settings_foveated_on(s);   // native (1.3.4): auto shows Off
+    case COG_OPTION_MOUSE_SWITCH: return s->mouse_switching != 0;   // native (lane laser-mouse): Off, On
     default: return -1;
     }
 }

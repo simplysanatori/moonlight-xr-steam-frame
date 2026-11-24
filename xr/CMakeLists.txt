@@ -17,6 +17,8 @@ target_sources(mlxr_xrui PRIVATE xr_dwellmenu.c)   # native (lane radial-dwell)
 # Native (lane sentry-reports): the report sheet's Crash, Report a Problem and Suggest a Feature (report/)
 target_sources(mlxr_xrui PRIVATE xr_report.c)
 target_link_libraries(mlxr_xrui PUBLIC mlxr_report)
+target_sources(mlxr_xrui PRIVATE xr_mouse.c)   # native (lane laser-mouse)
+target_link_libraries(mlxr_xrui PUBLIC mlxr_mouse_ray)
 # M6: xr_depth.c reads depth/depth_engine.h's types only; the engine itself
 # comes in through mlxr_xrdepth below
 target_include_directories(mlxr_xrui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/depth)

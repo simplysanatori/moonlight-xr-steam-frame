@@ -155,6 +155,7 @@ void xrCtxDefaults(XrCtx* ctx, int videoWidth, int videoHeight, int fps) {
     ctx->headLookPxDeg = HEAD_AIM_SENSITIVITY_DEFAULT;
     ctx->opentrackPort = OPENTRACK_PORT_DEFAULT;
     ctx->dwellFraction = -1.0f;
+    ctx->mouse.ring = -1.0f;   // native (lane laser-mouse)
     ctx->gazeValid = -1;
     ctx->gazeSupportFlag = -1;
     ctx->assistDotSize = ACCESS_DOT_DEFAULT;   // native (lane a11y-2)
@@ -375,6 +376,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     xrSetGamepad(ctx, s->gamepad_toggle, padDeadzonePercentFromLauncher(gamepadsGetDeadzone()));
     xrSetPadGrip(ctx, s->pad_grip);
     xrSetClickSteadiness(ctx, s->click_steadiness);
+    ctx->mouseSwitch = s->mouse_switching;   // native (lane laser-mouse): from the next frame
     // Native (lane wave2-lightgun-gyro): the lightgun pointer policy, and the gamepad's gyro
     xrSetLightgun(ctx, s->lightgun, s->lightgun_reload, s->lightgun_recoil);
     xrSetPadGyro(ctx, s->pad_gyro, s->pad_gyro_ratchet);
@@ -475,6 +477,7 @@ void xrSettingsFromCtx(XrCtx* ctx, Settings* s) {
     s->click_sound = ctx->clickSoundOn;
     s->notices = ctx->notices.level;
     s->click_steadiness = ctx->clickSteady;
+    s->mouse_switching = ctx->mouseSwitch;
     s->scroll_speed = ctx->scrollSpeed;
     s->mouse_mode = ctx->mouseMode;
     s->cog_tab = cogTabToFile(ctx->cogTab);
@@ -571,6 +574,7 @@ int xrStoreSetting(XrCtx* ctx, Settings* s, int setting, int value) {
     case SETTING_COG_TAB: s->cog_tab = cogTabToFile(value); break;
     case SETTING_MOUSE_MODE: s->mouse_mode = value; break;
     case SETTING_SCROLL_SPEED: s->scroll_speed = value; break;
+    case SETTING_MOUSE_SWITCH: s->mouse_switching = value != 0; break;   // native (lane laser-mouse)
     case SETTING_CONTROLLER_MODEL:
         s->controller_model = value > CONTROLLER_MODEL_OFF && value < CONTROLLER_MODEL_COUNT ? value : CONTROLLER_MODEL_OFF;
         break;

@@ -136,6 +136,7 @@ typedef struct Settings {
     int assist_headset_button;   // native (lane a11y-2): the headset's side button clicks (evdev, grabbed)
     char assist_click_path[UI_STR_MAX];   // native (lane a11y-2): "<profile> <path>" of an OpenXR button that clicks, "" off
     int mouse_mode;        // native: PLAN 4b.10, MOUSE_MODE_ABSOLUTE, RELATIVE (the ray's point, or its movement)
+    int mouse_switching;   // native: a middle click held switches a physical mouse between the PC and the free pointer
     int back_as_guide;     // native: PLAN 4b.10, gamepad mode's Back (View) button is Guide
     int scroll_speed;      // native: the thumbstick's wheel, percent of 7.5 notches a second (SCROLL_SPEED_MIN..MAX)
     int gaze;

@@ -238,6 +238,7 @@ static const struct {
     [COG_OPTION_NOTICES] = { UIS_ROW_NOTICES, OPT_NOTICES },
     [COG_OPTION_FOVEATED] = { UIS_ROW_FOVEATED, OPT_OFF_ON },
     [COG_OPTION_MOUSE_MODE] = { UIS_ROW_MOUSE_MODE, OPT_MOUSE_MODE },
+    [COG_OPTION_MOUSE_SWITCH] = { UIS_ROW_MOUSE_SWITCH, OPT_OFF_ON },   // native (lane laser-mouse)
 };
 
 static const char* row_name(int tab, int row) {

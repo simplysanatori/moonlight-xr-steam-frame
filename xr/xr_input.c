@@ -1565,10 +1565,12 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         // corner's zone reaches under 2 cm into the picture now (CORNER_INSIDE, xr_layout.h), so
         // the desktop's corners are still clicked. A press that started on the picture has no
         // edge here and stays the PC's drag. Gamepad mode, the eyes and the stats window as before.
-        int onHandle = !statsGrab && hand < HAND_COUNT && !ctx->padMode
+        // Native (lane laser-mouse): and the free mouse's left button, in every mode
+        int mouse = hand == SRC_MOUSE;
+        int onHandle = !statsGrab && (mouse || (hand < HAND_COUNT && !ctx->padMode))
                 && (hover == HOVER_BAR || hover == HOVER_CORNER);
         int byTrigger = ctx->triggerEdge[hand] && (offPicture || kbBar || onHandle)
-                && lightgunTriggerMayGrab(&ctx->lightgun, hover == HOVER_BAR || kbBar);
+                && (mouse || lightgunTriggerMayGrab(&ctx->lightgun, hover == HOVER_BAR || kbBar));
         if (!byGrip && !byTrigger) {
             return;
         }
@@ -1922,6 +1924,7 @@ static Vec3 furniturePoint(XrCtx* ctx, int hover, float u, float v, XrPosef scre
 
 void destroyXrInput(XrCtx* ctx) {
     rayDebugStop(ctx);
+    xrMouseDestroy(ctx);   // native (lane laser-mouse)
     for (int h = 0; h < HAND_COUNT; h++) {
         if (ctx->handTrackers[h] != XR_NULL_HANDLE && ctx->pfnDestroyHandTracker != NULL) {
             ctx->pfnDestroyHandTracker(ctx->handTrackers[h]);
@@ -2140,6 +2143,10 @@ static int canPoint(XrCtx* ctx, const InputFrame* f, int h) {
     if (!f->aimValid[h] || !ctx->pointerAwake) {
         return 0;
     }
+    // Native (lane laser-mouse): while the free mouse has the pointer nothing else points
+    if (ctx->mouse.points) {
+        return h == SRC_MOUSE;
+    }
     if (h >= HAND_COUNT) {
         return 1;
     }
@@ -2175,6 +2182,7 @@ static void gazeTrigger(XrCtx* ctx, const InputFrame* f) {
 static void releaseInput(XrCtx* ctx, float* out) {
     ctx->buttonsDown = 0;
     ctx->beamVisible = 0;
+    xrMouseOff(ctx);   // native (lane laser-mouse)
     xrEyeCalCancel(ctx, "the pointer is not read");   // native (lane eye-calibration)
     // Native (lane wave4-headinput, PLAN 6.5): no dwell survives the pointer going unwatched
     dwellReset(&ctx->dwell);
@@ -2580,7 +2588,7 @@ static void readSources(XrCtx* ctx, InputFrame* f) {
     // The bridge still asks for the gaze, since it has to see the eyes come
     // back, but gives it nothing to point with
     int gazeWatch = gazeWanted(ctx) && gazeSpace;
-    for (int h = 0; h < SRC_COUNT; h++) {
+    for (int h = 0; h <= SRC_GAZE; h++) {
         if (h < HAND_COUNT && padHand(ctx, h)) {
             continue;
         }
@@ -3114,7 +3122,7 @@ static void updatePointerWake(XrCtx* ctx, InputFrame* f) {
 static void pickPointingSource(XrCtx* ctx, InputFrame* f) {
     // The hand holding the trigger wins, so a drag is never stolen by the other
     // one drifting across the screen. Right hand otherwise.
-    static const int order[SRC_COUNT] = { HAND_RIGHT, HAND_LEFT, SRC_GAZE };
+    static const int order[SRC_MOUSE] = { HAND_RIGHT, HAND_LEFT, SRC_GAZE };
 
     // While the eyes point, a controller has to be in use to take the pointer
     // off them. One put down goes on reporting a pose, and lying with its ray
@@ -3136,8 +3144,8 @@ static void pickPointingSource(XrCtx* ctx, InputFrame* f) {
     // resting in the margin never takes the pointer off the one being aimed.
     PickIn* in = &f->pick;
     memset(in, 0, sizeof(*in));
-    in->count = SRC_COUNT;
-    for (int i = 0; i < SRC_COUNT; i++) {
+    in->count = SRC_MOUSE;
+    for (int i = 0; i < SRC_MOUSE; i++) {
         int h = order[i];
         in->order[i] = h;
         in->hover[h] = f->hovers[h] == HOVER_NONE ? PICK_OFF
@@ -3153,6 +3161,15 @@ static void pickPointingSource(XrCtx* ctx, InputFrame* f) {
             in->awake[h] = 1;
             in->pressed[h] = ctx->triggerDown[h];
         }
+    }
+    if (ctx->mouse.points) {
+        // Native (lane laser-mouse): the free mouse is the source, on something or not; the pick is
+        // left as it was for when it rests
+        ctx->pointerAwake = 1;
+        f->hand = SRC_MOUSE;
+        f->hover = f->hovers[SRC_MOUSE];
+        ctx->hoverCorner = f->hover == HOVER_CORNER ? f->corners[SRC_MOUSE] : ctx->hoverCorner;
+        return;
     }
     f->hand = pickHand(&ctx->pick, in, f->now, PICK_HOLD_NS);
 
@@ -5091,11 +5108,158 @@ void xrPointerToHost(XrCtx* ctx, int hand, float u, float v, float* out) {
     }
 }
 
+// ---- Native (lane laser-mouse): the free mouse as a source (xr_mouse.h) -------
+// Read after the hands and the eyes, once they are known: whoever was used last has the pointer, and
+// while that is the mouse nothing else points or presses.
+
+// Whether something else that points is pressed: a controller's button as it goes down or its trigger
+// for as long as it is held, a pinch that starts (not the hand that moves the mouse, just after it did),
+// a grab or the headset's button
+static int mouseOtherPress(XrCtx* ctx, const InputFrame* f) {
+    XrMouse* m = &ctx->mouse;
+    int press = ctx->assistPress != 0 || (ctx->grabMode != GRAB_NONE && ctx->grabHand != SRC_MOUSE);
+    for (int h = 0; h < HAND_COUNT; h++) {
+        if (ctx->profileKind[h] == PROFILE_CONTROLLER) {
+            int down = !padHand(ctx, h) && controllerPressed(ctx, f, h);
+            press |= (down && !m->pressPrev[h]) || (!padHand(ctx, h) && ctx->triggerDown[h]);
+            m->pressPrev[h] = down;
+            m->pinchPrev[h] = 0;
+            continue;
+        }
+        m->pressPrev[h] = 0;
+        press |= !m->points && ctx->triggerDown[h] && !m->pinchHeld[h];
+        int pinch = ctx->pinchDown[h];
+        press |= pinch && !m->pinchPrev[h] && m->points && f->now - m->usedNs > MOUSE_PINCH_QUIET_NS;
+        m->pinchPrev[h] = pinch;
+    }
+    return press;
+}
+
+static void mouseSource(XrCtx* ctx, InputFrame* f) {
+    XrMouse* m = &ctx->mouse;
+    XrMouseIn in;
+    memset(&in, 0, sizeof(in));
+    in.now = f->now;
+    in.toHead = f->xform.toHead;
+    in.headValid = f->headValid;
+    in.head = f->headPose;
+    in.headPoints = headPointing(ctx);
+    in.other = mouseOtherPress(ctx, f);
+    for (int h = 0; h < HAND_COUNT; h++) {
+        in.controller[h] = f->aimValid[h] && ctx->profileKind[h] == PROFILE_CONTROLLER
+                && ctx->aimTracked[h] && !padHand(ctx, h);
+        in.controllerAim[h] = f->aimPoses[h];
+    }
+    f->aimValid[SRC_MOUSE] = xrMouseStep(ctx, &in, &f->aimPoses[SRC_MOUSE]);
+    for (int h = 0; h < HAND_COUNT; h++) {
+        // Pressed while the mouse points, and not what takes the pointer from it: a press of nothing
+        // until it is let go
+        m->pinchHeld[h] = ctx->triggerDown[h] && (m->pinchHeld[h] || m->points);
+        if (m->points || m->pinchHeld[h]) {
+            ctx->triggerDown[h] = 0;
+            ctx->triggerEdge[h] = 0;
+        }
+        if (m->points) {
+            f->hovers[h] = HOVER_NONE;
+        }
+    }
+    int toPc = 0, corner = 0;
+    if (m->points) {
+        f->hovers[SRC_GAZE] = HOVER_NONE;
+        ctx->triggerDown[SRC_GAZE] = 0;
+        ctx->triggerEdge[SRC_GAZE] = 0;
+        hoverSource(ctx, f, SRC_MOUSE);
+        float* u = &f->hitU[SRC_MOUSE];
+        float* v = &f->hitV[SRC_MOUSE];
+        if (m->pcDown != 0 && f->hovers[SRC_MOUSE] != HOVER_SCREEN) {
+            // A button of the PC's held: the cursor keeps to the picture's edge, and nothing beside it
+            // is hovered on the way
+            float pu, pv;
+            if (screenProject(f->aimPoses[SRC_MOUSE], f->screenPose, ctx->screenWidth, f->height, f->radius,
+                              f->curved, &pu, &pv)) {
+                *u = pu < 0.0f ? 0.0f : (pu > 1.0f ? 1.0f : pu);
+                *v = pv < 0.0f ? 0.0f : (pv > 1.0f ? 1.0f : pv);
+                f->hovers[SRC_MOUSE] = HOVER_SCREEN;
+            }
+        }
+        int hover = f->hovers[SRC_MOUSE];
+        corner = hover == HOVER_CORNER;
+        int modal = ctx->pickerOpen || ctx->cogOpen || ctx->exitConfirmOpen || ctx->reportOpen
+                || ctx->hintOpen || ctx->kofiOpen || ctx->hostOpen;
+        toPc = (hover == HOVER_SCREEN || (corner && *u >= 0.0f && *u <= 1.0f && *v >= 0.0f && *v <= 1.0f))
+                && !modal && ctx->grabMode == GRAB_NONE && ctx->pointerOn && ctx->launcher == LAUNCHER_NONE;
+    }
+    xrMouseRoute(ctx, toPc, corner);
+    // Where the mode's ring shows while nothing of the mouse's points: on the picture, where the head
+    // looks, which is where the free pointer starts
+    if (xrMouseRingFrame(ctx) >= 0 && !m->points) {
+        float u = 0.5f, v = 0.5f;
+        if (f->headValid) {
+            screenProject(f->headPose, f->screenPose, ctx->screenWidth, f->height, f->radius, f->curved, &u, &v);
+        }
+        u = u >= 0.0f && u <= 1.0f ? u : 0.5f;
+        v = v >= 0.0f && v <= 1.0f ? v : 0.5f;
+        Vec3 p = screenPoint(u, v, f->screenPose, ctx->screenWidth, f->height, f->radius, f->curved);
+        m->ringAt = (XrVector3f){ p.x, p.y, p.z };
+    }
+}
+
+// The free mouse's point on the picture to the PC, as it is: a mouse neither trembles nor jolts its aim
+// with a press, so neither the smoothing nor Click steadiness is for it
+static void mouseSend(XrCtx* ctx, InputFrame* f) {
+    float u = f->hitU[SRC_MOUSE], v = f->hitV[SRC_MOUSE];
+    ctx->lastHand = SRC_MOUSE;   // a hand that points next starts its filters afresh
+    ctx->lastHitNs = f->now;
+    xrPointerToHost(ctx, SRC_MOUSE, u, v, f->out);
+    Vec3 end = screenPoint(u, v, f->screenPose, ctx->screenWidth, f->height, f->radius, f->curved);
+    beamFrom(ctx, f, SRC_MOUSE, BEAM_BY_SCREEN);
+    ctx->beamEnd = (XrVector3f){ end.x, end.y, end.z };
+    ctx->beamVisible = f->headValid;
+}
+
+// The free mouse's pointer is its dot alone (a beam out of the eye would be seen end on), which shows
+// where the ray is on nothing too, at the distance it last had
+static void mouseDot(XrCtx* ctx, const InputFrame* f) {
+    XrMouse* m = &ctx->mouse;
+    m->dotOut = 0;
+    if (!m->points || !f->headValid) {   // (a panel that is up has the hand off itself: the dot stays)
+        return;
+    }
+    Vec3 from = { f->aimPoses[SRC_MOUSE].position.x, f->aimPoses[SRC_MOUSE].position.y,
+                  f->aimPoses[SRC_MOUSE].position.z };
+    if (ctx->beamVisible && !ctx->beamFree) {
+        Vec3 to = { ctx->beamEnd.x - from.x, ctx->beamEnd.y - from.y, ctx->beamEnd.z - from.z };
+        m->distance = sqrtf(vecDot(to, to));
+    }
+    else {
+        Vec3 forward = { 0.0f, 0.0f, -1.0f };
+        Vec3 d = quatRotate(f->aimPoses[SRC_MOUSE].orientation, forward);
+        beamFrom(ctx, f, SRC_MOUSE, BEAM_BY_ROOM);
+        ctx->beamEnd = (XrVector3f){ from.x + d.x * m->distance, from.y + d.y * m->distance,
+                                     from.z + d.z * m->distance };
+        ctx->beamVisible = 1;
+        ctx->beamFree = 0;
+    }
+    ctx->beamStart = ctx->beamEnd;
+    m->dotOut = f->hover != HOVER_SCREEN;
+    // Behind the head there is no dot to draw (and no beam run into the eyes to speak of)
+    Vec3 ahead = { ctx->beamEnd.x - ctx->headPos.x, ctx->beamEnd.y - ctx->headPos.y,
+                   ctx->beamEnd.z - ctx->headPos.z };
+    Vec3 fwd = { ctx->headForward.x, ctx->headForward.y, ctx->headForward.z };
+    if (vecDot(ahead, fwd) < 0.1f) {
+        ctx->beamVisible = 0;
+    }
+}
+
 // Smooths the hit point, hands it to Java and ends the ray on it
 static void sendPointer(XrCtx* ctx, InputFrame* f, int hit) {
     if (!hit) {
         // Native (lane radial-dwell): the dwell's start, while its radial menu has the dot off the picture
         xrDwellMenuSendHeld(ctx, f->hand, f->now, f->out);
+        return;
+    }
+    if (f->hand == SRC_MOUSE) {
+        mouseSend(ctx, f);   // native (lane laser-mouse)
         return;
     }
     // Filtering across a gap or a change of hands would slide the cursor
@@ -5334,10 +5498,11 @@ static void updateScroll(XrCtx* ctx, InputFrame* f, int hit) {
 
 // Native (lane wave4-headinput, PLAN 6.5): a beam out of the face would be seen
 // end on, so the head's pointer is the dot alone: the beam starts where it ends
-static void headBeamDotOnly(XrCtx* ctx, int hand) {
-    if (headPointing(ctx) && hand == SRC_GAZE) {
+static void headBeamDotOnly(XrCtx* ctx, const InputFrame* f) {
+    if (headPointing(ctx) && f->hand == SRC_GAZE) {
         ctx->beamStart = ctx->beamEnd;
     }
+    mouseDot(ctx, f);   // native (lane laser-mouse)
 }
 
 // Aimed at nothing at all, so the ray runs off into the room rather than
@@ -6238,7 +6403,8 @@ static int dwellPanelHover(XrCtx* ctx, const InputFrame* f) {
 static void updateDwell(XrCtx* ctx, InputFrame* f) {
     ctx->dwellUiEdge = 0;
     // native (lane eye-calibration): no dwell while the eyes rest on the calibration's dots
-    if (!headPointing(ctx) || ctx->headDwellMs <= 0 || xrEyeCalUp(ctx)) {
+    // native (lane laser-mouse): nor while the free mouse has the pointer
+    if (!headPointing(ctx) || ctx->headDwellMs <= 0 || xrEyeCalUp(ctx) || ctx->mouse.points) {
         dwellReset(&ctx->dwell);
         ctx->dwellFraction = -1.0f;
         xrDwellMenuReset(ctx);   // native (lane radial-dwell)
@@ -6300,6 +6466,7 @@ static void pointerPass(XrCtx* ctx, InputFrame* f) {
     gazeBridgeTrack(&ctx->gazeBridge, f->gazeAsked, f->gazeUsable, f->now);
     updateLockGesture(ctx, f);
     applyHandLock(ctx, f);
+    mouseSource(ctx, f);   // native (lane laser-mouse)
     updatePointerWake(ctx, f);
     pickPointingSource(ctx, f);
     rayRowEnd(ctx, f);
@@ -6340,6 +6507,44 @@ void xrPointerPanelStep(XrCtx* ctx, int64_t now, int headLocked, float* out) {
     }
     xrEyeCalSave(ctx, out);
     ctx->hoverKind = f.hover;
+}
+
+// Native (lane laser-mouse), for the tests: see xr_native.h
+void xrPointerFrameStep(XrCtx* ctx, int64_t now, int headLocked, float* out) {
+    memset(out, 0, sizeof(float) * IN_SLOTS);
+    out[IN_SETTING] = -1.0f;
+    out[IN_KEY] = -1.0f;
+    InputFrame f;
+    beginPointerFrame(ctx, &f, out, headLocked, now);
+    pointerPass(ctx, &f);
+    clearHotState(ctx);
+    if (ctx->cogOpen) {
+        updateCogPanel(ctx, &f);
+    }
+    else {
+        updateFurniture(ctx, &f);
+    }
+    int offPicture = f.hand >= 0 && (f.hitU[f.hand] < 0.0f || f.hitU[f.hand] > 1.0f
+                                     || f.hitV[f.hand] < 0.0f || f.hitV[f.hand] > 1.0f);
+    XrVector2f sticks[HAND_COUNT] = { { 0.0f, 0.0f } };
+    applyGrab(ctx, f.aimPoses, f.aimValid, f.grab, f.hand, f.hover, ctx->hoverCorner,
+              offPicture, f.height, f.curved, sticks);
+    f.screenPose = ctx->screenPose;
+    f.height = ctx->screenWidth * (float)ctx->videoHeight / (float)ctx->videoWidth;
+    f.bar = barFrame(ctx);
+    ctx->hoverKind = f.hover;
+    ctx->beamVisible = 0;
+    ctx->beamFree = 0;
+    if (ctx->grabMode != GRAB_NONE) {
+        beamToHandle(ctx, &f);
+    }
+    else {
+        if (f.hand >= 0 && f.hover != HOVER_NONE && f.hover != HOVER_SCREEN && f.headValid) {
+            beamToFurniture(ctx, &f);
+        }
+        sendPointer(ctx, &f, f.hover == HOVER_SCREEN || f.hover == HOVER_CORNER);
+    }
+    headBeamDotOnly(ctx, &f);
 }
 
 // Native (lane wave2-lightgun-gyro), for the tests: see xr_native.h
@@ -6407,6 +6612,7 @@ void xrUpdateInput(XrCtx* ctx, float distance, float quadWidth, float curvature,
     out[IN_REPORT] = -1.0f;
     if (ctx != NULL) {
         xrKeyboardSync(ctx, out);
+        evmouse_free_allow(pointerEnabled && ctx->mouseSwitch);   // native (lane laser-mouse)
     }
 
     // Anything held has to come back up when pointing stops, or the host is
@@ -6583,7 +6789,7 @@ void xrUpdateInput(XrCtx* ctx, float distance, float quadWidth, float curvature,
     if (ctx->grabMode != GRAB_NONE) {
         beamToHandle(ctx, &f);
         grabBeamWatch(ctx, &f);
-        headBeamDotOnly(ctx, f.hand);
+        headBeamDotOnly(ctx, &f);
         writeInputPose(ctx, out);
         handBack(ctx, out);
         return;
@@ -6595,7 +6801,7 @@ void xrUpdateInput(XrCtx* ctx, float distance, float quadWidth, float curvature,
         if (f.hand >= 0 && f.hover != HOVER_NONE && f.hover != HOVER_SCREEN) {
             beamToFurniture(ctx, &f);
         }
-        headBeamDotOnly(ctx, f.hand);
+        headBeamDotOnly(ctx, &f);
         ctx->buttonsDown = 0;
         writeInputPose(ctx, out);
         handBack(ctx, out);
@@ -6624,7 +6830,7 @@ void xrUpdateInput(XrCtx* ctx, float distance, float quadWidth, float curvature,
     updateScroll(ctx, &f, hit);
     beamIntoRoom(ctx, &f);
     grabBeamWatch(ctx, &f);
-    headBeamDotOnly(ctx, f.hand);
+    headBeamDotOnly(ctx, &f);
 
     writeInputPose(ctx, out);
     out[IN_PICKER_PICK] = (float)ctx->pickerPick;

@@ -144,7 +144,7 @@ static const char* const README_KEYS[] = {
     // VR Settings
     "pointer", "pointer_sleep", "show_ray", "controller_model", "head_aim",
     "head_aim_sensitivity", "head_aim_deadzone", "gamepad_toggle", "pad_grip", "rumble_mix", "rumble_intensity", "click_sound", "gaze",
-    "notices", "click_steadiness", "scroll_speed", "lightgun", "lightgun_reload", "lightgun_recoil", "pad_gyro", "pad_gyro_ratchet", "head_look", "head_look_px_deg", "opentrack", "opentrack_host", "opentrack_port", "pointer_source", "head_dwell_ms", "mouse_mode", "back_as_guide", "hand_tracking", "passthrough", "environment", "depth_source", "env_res",
+    "notices", "click_steadiness", "scroll_speed", "lightgun", "lightgun_reload", "lightgun_recoil", "pad_gyro", "pad_gyro_ratchet", "head_look", "head_look_px_deg", "opentrack", "opentrack_host", "opentrack_port", "pointer_source", "head_dwell_ms", "mouse_mode", "mouse_switching", "back_as_guide", "hand_tracking", "passthrough", "environment", "depth_source", "env_res",
     "picture_brightness", "picture_contrast", "picture_gamma", "picture_saturation",
     // VR Debugging
     "depth_rate", "depth_debug", "eye_swap", "file_log",
@@ -2083,6 +2083,35 @@ static void test_foveated(void) {
     CHECK(settings_find("display.foveated") != NULL && settings_find("foveated") != NULL);
 }
 
+// Native (lane laser-mouse): Mouse Switching, on unless somebody turned it off; missing or unreadable is on
+static void test_mouse_switching(void) {
+    Settings s, back;
+    SettingsLoadInfo info;
+    SessionToggles t;
+    settings_defaults(&s);
+    session_from_settings(&s, &t);
+    CHECK(s.mouse_switching == 1 && settings_option_cell(&s, &t, COG_OPTION_MOUSE_SWITCH) == 1);
+    char* text = settings_to_text(&s);
+    CHECK(text != NULL && strstr(text, "\n#mouse_switching = true\n") != NULL);
+    free(text);
+    s.mouse_switching = 0;
+    CHECK(settings_option_cell(&s, &t, COG_OPTION_MOUSE_SWITCH) == 0);
+    text = settings_to_text(&s);
+    CHECK(text != NULL && strstr(text, "\nmouse_switching = false\n") != NULL);
+    settings_defaults(&back);
+    settings_from_text(&back, text, &info);
+    CHECK(back.mouse_switching == 0 && info.bad == 0 && info.unknown == 0);
+    free(text);
+    settings_defaults(&back);
+    settings_from_text(&back, "[vr]\nmouse_mode = relative\n", &info);
+    CHECK(back.mouse_switching == 1);
+    settings_from_text(&back, "[vr]\nmouse_switching = sometimes\n", &info);
+    CHECK(back.mouse_switching == 1 && info.bad == 1);
+    settings_from_text(&back, "[vr]\nmouse_switching = off\n", &info);
+    CHECK(back.mouse_switching == 0 && info.bad == 0);
+    CHECK(settings_find("vr.mouse_switching") != NULL);
+}
+
 int main(void) {
     test_aspect_ratio();
     test_surroundings();
@@ -2123,6 +2152,7 @@ int main(void) {
     test_stereo_source();
     test_depth_source_default();
     test_foveated();
+    test_mouse_switching();
     test_files();
     test_sliders();
     return checksDone("ui_settings");

@@ -273,7 +273,7 @@ static int alive(const World* w, int tab, int row) {
     case COG_TAB_ROOM: return room || row < 4;
     case COG_TAB_3D: return row == 1 || (w->stereo && (w->source == STEREO_SOURCE_DEPTH || row == 0 || row == 5));
     case COG_TAB_CONTROLS:
-        return row >= 8 ? w->headLocked && !room : !(w->gun && (row == 4 || row == 5));
+        return row >= 9 ? w->headLocked && !room : !(w->gun && (row == 4 || row == 5));
     case COG_TAB_ACCESS: return row == 0;   // the controllers point, so the rest have nothing to set
     default: return 1;
     }
@@ -330,7 +330,8 @@ static void cellMakes(const World* w, int tab, int row, int cell, Settings* s, T
     case COG_TAB_CONTROLS * 100 + 4: s->pointer_sleep = cell; break;
     case COG_TAB_CONTROLS * 100 + 5: s->click_steadiness = cell; break;
     case COG_TAB_CONTROLS * 100 + 6: s->click_sound = cell; break;
-    case COG_TAB_CONTROLS * 100 + 8: t->headAim = cell; break;
+    case COG_TAB_CONTROLS * 100 + 8: s->mouse_switching = cell; break;   // native (lane laser-mouse)
+    case COG_TAB_CONTROLS * 100 + 9: t->headAim = cell; break;
     case COG_TAB_ACCESS * 100 + 0: s->pointer_source = cell; break;
     default: CHECK(0); break;
     }
@@ -370,8 +371,8 @@ static const Track TRACKS[] = {
     { COG_TAB_3D, 9, "motion_reset", 10, 25, 5, 15 },
     { COG_TAB_3D, 10, "eye_balance", 20, 0, 10, 30 },
     { COG_TAB_CONTROLS, 7, "scroll_speed", 75, 100, 50, 100, AT },
-    { COG_TAB_CONTROLS, 9, "head_aim_sensitivity", 10, 13, 9, 11, AT },
-    { COG_TAB_CONTROLS, 10, "head_aim_deadzone", 5, 10, 4, 6 },
+    { COG_TAB_CONTROLS, 10, "head_aim_sensitivity", 10, 13, 9, 11, AT },
+    { COG_TAB_CONTROLS, 11, "head_aim_deadzone", 5, 10, 4, 6 },
 };
 
 // The key and the value of a track in a world: Size in a room is the room's own, in whole percent

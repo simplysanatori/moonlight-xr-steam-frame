@@ -67,6 +67,7 @@
 #include "xr_lightgun.h"
 #include "xr_padgyro.h"
 #include "xr_ray.h"
+#include "xr_mouse.h"
 #include "xr_raylog.h"
 #include "room_logic.h"
 
@@ -110,7 +111,10 @@ static inline int64_t nowNs(void) {
 // of a ray, so the pointing code counts it alongside the two hands and
 // everything downstream stays the same. Only the hands carry buttons.
 #define SRC_GAZE  HAND_COUNT
-#define SRC_COUNT (HAND_COUNT + 1)
+// Native (lane laser-mouse): a physical mouse's free pointer (xr_mouse.h). It never competes through the
+// pick: while it has the pointer it is the source, and while it has not it is nothing (xr_input.c).
+#define SRC_MOUSE (HAND_COUNT + 1)
+#define SRC_COUNT (HAND_COUNT + 2)
 
 // Trigger and grip are analog, and a single threshold chatters around the
 // crossing, so presses and releases use different ones
@@ -1075,6 +1079,9 @@ typedef struct XrCtx {
     GazeFall gazeFall;
     XrPosef eyesHold;
     int eyesHoldValid;
+    // Native (lane laser-mouse): a physical mouse's free pointer (xr_mouse.h)
+    XrMouse mouse;
+    int mouseSwitch;   // [vr] mouse_switching: the hold that switches its mode is there
     // Native (lane a11y-final): the Eyes pointer's steadying of the gaze's direction (xr_access.h),
     // in place of the head's One Euro on its rotation; the right hand's Menu and grip chord that
     // gives the pointer back to the controllers, and its pointer_source = controller still to be

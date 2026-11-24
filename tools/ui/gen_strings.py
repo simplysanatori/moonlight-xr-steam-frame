@@ -89,6 +89,7 @@ MAP = [
     ("vr_panel_glow_level", SAME),
     ("vr_panel_notices", NATIVE),
     ("native_row_foveated", NATIVE),  # native (1.3.4): the Picture tab's Foveated rendering row
+    ("native_row_mouse_switch", NATIVE),  # native (lane laser-mouse): the Controls tab's Mouse switching row
     ("vr_panel_click_steadiness", NATIVE),
     ("native_mouse_mode", NATIVE),
     ("native_mouse_absolute", NATIVE),

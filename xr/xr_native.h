@@ -63,6 +63,8 @@
 #define SETTING_MOUSE_MODE 50
 #define SETTING_SCROLL_SPEED 51
 #define SETTING_RESET_ROOM 52
+// Native (lane laser-mouse): the Controls tab's Mouse switching row, its cell (0 Off, 1 On)
+#define SETTING_MOUSE_SWITCH 53
 // Not upstream's: the knob's name for xr_display.c's log lines
 #define PROP_REFRESH "the refresh knob"
 
@@ -482,6 +484,9 @@ void xrPointerStep(XrCtx* ctx, int64_t now, int headLocked);
 // Native (lane a11y-tab), for the tests: the same, then the settings panel's part when it is open
 // (hover, presses, a dwell's click on it), with what the frame hands back in out
 void xrPointerPanelStep(XrCtx* ctx, int64_t now, int headLocked, float* out);
+// Native (lane laser-mouse), for the tests: the same, with the furniture where no panel is up, the grab
+// and the point to the PC after it, as xrUpdateInput has them
+void xrPointerFrameStep(XrCtx* ctx, int64_t now, int headLocked, float* out);
 // Native (lane wave2-lightgun-gyro): for the tests, the buttons part of a pointer frame: the host
 // buttons the controllers ask for (VR_BUTTON_ bits, as the bindings leave them), what the ray is over
 // (HOVER_*) and whether that is the picture. Returns the buttons that go to the host, which are

@@ -1072,6 +1072,9 @@ int cogOptionValue(XrCtx* ctx, int option, int headLocked) {
     if (option == COG_OPTION_CLICK_STEADY) {
         return ctx->clickSteady;
     }
+    if (option == COG_OPTION_MOUSE_SWITCH) {
+        return ctx->mouseSwitch;
+    }
     if (option == COG_OPTION_FOVEATED) {
         // Native (1.3.4): the setting, for the next stream (auto is On); this session's own is
         // whatever its start said
@@ -1204,6 +1207,12 @@ int cogApplyOption(XrCtx* ctx, int option, int cell) {
         // Native (lane wave2-bind-wire): from the next click
         xrSetClickSteadiness(ctx, cell);
         return SETTING_CLICK_STEADY;
+    }
+    if (option == COG_OPTION_MOUSE_SWITCH) {
+        // Native (lane laser-mouse): from the next frame; off pins a mouse that is free
+        ctx->mouseSwitch = cell != 0;
+        LOGEV("mouse switching %s from the panel", cell != 0 ? "on" : "off");
+        return SETTING_MOUSE_SWITCH;
     }
     if (option == COG_OPTION_FOVEATED) {
         // Native (1.3.4): stored as a choice (on or off, never auto again), taken from the next stream:

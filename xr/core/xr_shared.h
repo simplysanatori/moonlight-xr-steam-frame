@@ -247,7 +247,7 @@
 // nothing. Every frame. As many as COG_OPTION_COUNT below, which the native
 // side checks when it builds.
 #define IN_MARKS    (IN_CLICK + 1)
-#define MARK_VALUES 16
+#define MARK_VALUES 17
 // 1 while the settings panel is up, fading out included, so Java keeps the
 // clock line over it up to the minute
 #define IN_COG_OPEN (IN_MARKS + MARK_VALUES)
@@ -779,10 +779,11 @@
 // Controls tab rows, in the order they are drawn: Mode (Pointer or Gamepad,
 // what the controllers are, the bar's button for the session), what the ray
 // sends (Mouse mode), which controller model is drawn, the ray (the saved half
-// of the bar's button), the pointer's own rows, the wheel's speed, then head
-// aim's three (the bar's button for the session, and its two tracks), which
-// only act with the screen locked to the head outside a room. Pointer sleep
-// and Click steadiness are greyed while the light gun sets them.
+// of the bar's button), the pointer's own rows, the wheel's speed, (lane
+// laser-mouse) whether a physical mouse's held middle button frees it, then
+// head aim's three (the bar's button for the session, and its two tracks),
+// which only act with the screen locked to the head outside a room. Pointer
+// sleep and Click steadiness are greyed while the light gun sets them.
 #define COG_CONTROLS_ROW_MODE 0
 #define COG_CONTROLS_ROW_MOUSE_MODE 1
 #define COG_CONTROLS_ROW_MODELS 2
@@ -791,15 +792,17 @@
 #define COG_CONTROLS_ROW_STEADY 5
 #define COG_CONTROLS_ROW_CLICK_SOUND 6
 #define COG_CONTROLS_ROW_SCROLL 7
-#define COG_CONTROLS_ROW_HEAD_AIM 8
-#define COG_CONTROLS_ROW_AIM_SENSITIVITY 9
-#define COG_CONTROLS_ROW_AIM_DEADZONE 10
-#define COG_CONTROLS_ROW_COUNT 11
-// Eleven rows and no reset button
-#define COG_CONTROLS_ROW_V0 0.215f
-#define COG_CONTROLS_ROW_STEP 0.0715f
-#define COG_CONTROLS_ROW_HALF 0.0355f
-#define COG_CONTROLS_CELL_HALF 0.029f
+#define COG_CONTROLS_ROW_MOUSE_SWITCH 8
+#define COG_CONTROLS_ROW_HEAD_AIM 9
+#define COG_CONTROLS_ROW_AIM_SENSITIVITY 10
+#define COG_CONTROLS_ROW_AIM_DEADZONE 11
+#define COG_CONTROLS_ROW_COUNT 12
+// Twelve rows and no reset button, closer than the eleven were (the 3D tab's
+// pitch, near enough): the last band ends at 0.9645, as the eleventh's did at 0.9655
+#define COG_CONTROLS_ROW_V0 0.2055f
+#define COG_CONTROLS_ROW_STEP 0.066f
+#define COG_CONTROLS_ROW_HALF 0.033f
+#define COG_CONTROLS_CELL_HALF 0.027f
 // The scroll speed's places along its track, the flat Settings page's own
 // (percent: 50, 75, 100, 150, 200, 300, xr_layout.h scrollStepPercent)
 #define COG_SCROLL_STEPS 5
@@ -829,7 +832,9 @@
 #define COG_OPTION_FOVEATED 14
 // Native (1.3.4): Mouse mode (Absolute, Relative), [vr] mouse_mode, at once
 #define COG_OPTION_MOUSE_MODE 15
-#define COG_OPTION_COUNT   16
+// Native (lane laser-mouse): Mouse switching (Off, On), [vr] mouse_switching, at once
+#define COG_OPTION_MOUSE_SWITCH 16
+#define COG_OPTION_COUNT   17
 #define COG_SHARPEN_CELLS 3
 #define COG_SUPERSAMPLE_CELLS 3
 // Off, then the stats window's styles: Full, Compact, Minimal (stats_style full, hud, lite)
@@ -852,6 +857,7 @@
 #define COG_ROOM_LIGHT_CELLS 2
 #define COG_NOTICES_CELLS 3
 #define COG_FOVEATED_CELLS 2
+#define COG_MOUSE_SWITCH_CELLS 2
 // The time and the battery on a strip just over the panel's top edge, drawn
 // in Java when the minute or the battery moves. Half the panel's width.
 #define COG_CLOCK_TEX_W 384

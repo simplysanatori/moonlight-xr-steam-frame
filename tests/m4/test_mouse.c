@@ -1,0 +1,489 @@
+// Moonlight XR Native, tests/m4: a physical mouse's free pointer (xr_mouse.h, lane laser-mouse) through
+// the input pass's seams, from evdev events on a pipe to what the PC is sent: on the picture its position,
+// its buttons and its wheels; off it nothing; a button's release where its press went; a panel's cell
+// pressed with it; the screen moved by its bar and sized by a corner with it; a controller taking the
+// pointer and the mouse taking it back; the dot and the ring; the Mouse switching row turned off with the
+// mouse that is free. GPLv3.
+#include <math.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "check.h"
+#include "evmouse.h"
+#include "scene.h"
+#include "Limelight.h"
+
+#define FAKE(n) ((uintptr_t)(n))
+#define VIEW ((XrSpace)FAKE(0x703))
+#define LOCAL ((XrSpace)FAKE(0x704))
+#define RIGHT_AIM ((XrSpace)FAKE(0x702))
+#define FRAME_NS 11111111LL
+
+static int64_t g_now = 1000000000LL;
+static int64_t fakeNow(void) { return g_now; }
+static int fakeGrab(int fd, int on) { (void)fd; (void)on; return 0; }
+
+// What the PC has
+static unsigned pcDown;
+static int pcEvents, pcScroll, pcHScroll, pcMoves;
+static float pcU = -1.0f, pcV = -1.0f;
+static void onMove(int dx, int dy, void* u) { (void)dx; (void)dy; (void)u; pcMoves++; }
+static void onButton(int b, int down, void* u) {
+    (void)u;
+    pcEvents++;
+    pcDown = down ? pcDown | 1u << b : pcDown & ~(1u << b);
+}
+static void onScroll(int a, void* u) { (void)u; pcScroll += a; }
+static void onHScroll(int a, void* u) { (void)u; pcHScroll += a; }
+
+// The head at the origin looking down -z, and the right controller
+static struct { int there; XrVector3f pos; float yaw, trigger; } g_hand;
+
+static XrQuaternionf yawed(float yaw) {
+    Vec3 up = { 0.0f, 1.0f, 0.0f };
+    return axisAngleQuat(up, yaw);
+}
+static XrResult fakeLocate(XrCtx* ctx, XrSpace space, XrSpace base, XrTime time, XrSpaceLocation* out) {
+    (void)ctx; (void)base; (void)time;
+    out->locationFlags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT
+            | XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
+    out->pose.position = (XrVector3f){ 0.0f, 0.0f, 0.0f };
+    out->pose.orientation = (XrQuaternionf){ 0.0f, 0.0f, 0.0f, 1.0f };
+    if (space == VIEW) {
+        return XR_SUCCESS;
+    }
+    if (space == RIGHT_AIM && g_hand.there) {
+        out->pose.position = g_hand.pos;
+        out->pose.orientation = yawed(g_hand.yaw);
+        return XR_SUCCESS;
+    }
+    out->locationFlags = 0;
+    return XR_ERROR_HANDLE_INVALID;
+}
+static int fakePoseActive(XrCtx* ctx, XrAction a, int hand) {
+    (void)ctx; (void)a;
+    return hand == HAND_RIGHT && g_hand.there;
+}
+static float fakeFloat(XrCtx* ctx, XrAction a, int hand) {
+    return hand == HAND_RIGHT && a == ctx->triggerAction ? g_hand.trigger : 0.0f;
+}
+static int fakeBool(XrCtx* ctx, XrAction a, int hand) { (void)ctx; (void)a; (void)hand; return 0; }
+static XrVector2f fakeVec2(XrCtx* ctx, XrAction a, int hand) {
+    (void)ctx; (void)a; (void)hand;
+    return (XrVector2f){ 0.0f, 0.0f };
+}
+
+static int g_pipe[2];
+static float g_yaw, g_pitch;   // where the mouse's ray is, degrees
+static float g_out[IN_SLOTS];
+static int g_lastSetting, g_lastValue;
+
+static void put(int type, int code, int value) {
+    struct input_event e;
+    memset(&e, 0, sizeof(e));
+    e.type = (unsigned short)type;
+    e.code = (unsigned short)code;
+    e.value = value;
+    CHECK(write(g_pipe[1], &e, sizeof(e)) == (ssize_t)sizeof(e));
+}
+static void syn(void) { put(EV_SYN, SYN_REPORT, 0); }
+
+static void frames(XrCtx* c, int n) {
+    for (int i = 0; i < n; i++) {
+        g_now += FRAME_NS;
+        while (evmouse_step(0) > 0) {}
+        c->predictedDisplayTime = (XrTime)g_now;
+        evmouse_free_allow(c->mouseSwitch);   // as xrUpdateInput does
+        xrPointerFrameStep(c, g_now, 0, g_out);
+        if (g_out[IN_HIT] != 0.0f) {
+            pcU = g_out[IN_U];
+            pcV = g_out[IN_V];
+        }
+        if (g_out[IN_SETTING] >= 0.0f) {
+            g_lastSetting = (int)g_out[IN_SETTING];
+            g_lastValue = (int)g_out[IN_SETTING_VALUE];
+        }
+        xrMouseFlush(c);   // as dispatchInput does, after the position
+    }
+}
+static void key(XrCtx* c, int code, int down) {
+    put(EV_KEY, code, down);
+    syn();
+    frames(c, 1);
+}
+// The ray to a point of the room, from the origin
+static void aim(XrCtx* c, Vec3 p) {
+    float yaw = atan2f(-p.x, -p.z) * 180.0f / (float)M_PI;
+    float pitch = atan2f(p.y, sqrtf(p.x * p.x + p.z * p.z)) * 180.0f / (float)M_PI;
+    int dx = (int)lroundf((g_yaw - yaw) / 0.03f), dy = (int)lroundf((g_pitch - pitch) / 0.03f);
+    g_yaw -= dx * 0.03f;
+    g_pitch -= dy * 0.03f;
+    if (dx) put(EV_REL, REL_X, dx);
+    if (dy) put(EV_REL, REL_Y, dy);
+    syn();
+    frames(c, 2);
+}
+
+static void setUp(Scene* s) {
+    XrCtx* c = s->ctx;
+    scene_reset(s);
+    float place[10] = { 0.0f, 0.0f, -2.5f, 0.0f, 0.0f, 0.0f, 1.0f, 2.4f, 2.5f, -1.0f };
+    xrSetScreenPose(c, place);
+    c->viewSpace = VIEW;
+    c->localSpace = LOCAL;
+    c->aimSpaces[0] = XR_NULL_HANDLE;
+    c->aimSpaces[1] = RIGHT_AIM;
+    c->aimAction = (XrAction)FAKE(0x801);
+    c->triggerAction = (XrAction)FAKE(0x802);
+    c->grabAction = (XrAction)FAKE(0x803);
+    c->profileKind[0] = PROFILE_NONE;
+    c->profileKind[1] = PROFILE_CONTROLLER;
+    c->locateSpace = fakeLocate;
+    c->poseActive = fakePoseActive;
+    c->readFloat = fakeFloat;
+    c->readBool = fakeBool;
+    c->readVec2 = fakeVec2;
+    c->pointerSleepOn = 0;
+    c->pointerAwake = 1;
+    c->pointerOn = 1;
+    c->padMode = 0;
+    c->cogDragSlider = -1;
+    c->mouseSwitch = 1;
+    memset(&g_hand, 0, sizeof(g_hand));
+    static const EvMouseSink sink = { onMove, onButton, onScroll, onHScroll, NULL, NULL };
+    EvMouseCfg cfg = { fakeGrab, 0, fakeNow };
+    evmouse_init(&sink, NULL, &cfg);
+    CHECK(pipe(g_pipe) == 0);
+    evmouse_add_fd(g_pipe[0], "fake mouse", 0);
+    evmouse_set_active(1);
+    frames(c, 3);
+    pcDown = 0;
+    pcEvents = pcScroll = pcHScroll = pcMoves = 0;
+}
+static void hold(XrCtx* c, float seconds) {
+    put(EV_KEY, BTN_MIDDLE, 1);
+    syn();
+    frames(c, (int)(seconds * 1e9f / FRAME_NS) + 2);
+}
+static void letMiddle(XrCtx* c) { key(c, BTN_MIDDLE, 0); }
+static void toFree(XrCtx* c) {
+    hold(c, 3.0f);
+    letMiddle(c);
+    frames(c, 1);
+    CHECK(c->mouse.in.free && c->mouse.points);
+    CHECK(pcDown == 0);
+    pcEvents = 0;
+    g_yaw = g_pitch = 0.0f;
+}
+
+static Vec3 cell(XrCtx* c, int tab, int row, int n, int i) {
+    float u = COG_TRACK_L + (i + 0.5f) * (COG_TRACK_R - COG_TRACK_L) / (float)n;
+    Vec3 local = { (u - 0.5f) * c->cogW, (0.5f - cogRowV(tab, row)) * c->cogH, 0.0f };
+    Vec3 off = quatRotate(c->cogPose.orientation, local);
+    return (Vec3){ c->cogPose.position.x + off.x, c->cogPose.position.y + off.y, c->cogPose.position.z + off.z };
+}
+
+// Whether a layer of the frame shows this part of the atlas
+static int shows(Scene* s, UiRectPx r) {
+    scene_frame(s, NULL);
+    for (uint32_t i = 0; i < s->out.count; i++) {
+        const XrCompositionLayerQuad* q = (const XrCompositionLayerQuad*)s->out.order[i];
+        if (q->type == XR_TYPE_COMPOSITION_LAYER_QUAD && q->subImage.imageRect.offset.x == r.x
+                && q->subImage.imageRect.offset.y == r.y && q->subImage.imageRect.extent.width == r.w) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// The ring: none for the first half second, then filling at the place the head looks; the PC has the press
+static void ringAndSwitch(Scene* s) {
+    XrCtx* c = s->ctx;
+    setUp(s);
+    hold(c, 0.4f);
+    CHECK(pcDown == 1u << BUTTON_MIDDLE && xrMouseRingFrame(c) < 0 && !c->mouse.points);
+    frames(c, 100);   // about 1.5 s in
+    CHECK(xrMouseRingFrame(c) >= 0 && c->mouse.ring > 0.3f && c->mouse.ring < 0.6f);
+    CHECK_NEAR(c->mouse.ringAt.x, 0.0, 1e-3);
+    CHECK_NEAR(c->mouse.ringAt.z, -2.5, 1e-3);
+    XrDwellArt art;
+    CHECK(!xrDwellMenuArt(c, &art) || art.mark.w == 0);
+    CHECK(shows(s, xrDwellRingRect(xrMouseRingFrame(c))));
+    put(EV_REL, REL_X, 200);   // a drag: gone, fading
+    syn();
+    frames(c, 2);
+    CHECK(c->mouse.ring < 0.0f && xrMouseRingFrame(c) >= 0);
+    frames(c, 60);
+    CHECK(xrMouseRingFrame(c) < 0 && !c->mouse.in.free && pcMoves > 0);
+    letMiddle(c);
+    toFree(c);
+    CHECK(c->beamVisible && !c->mouse.dotOut && c->beamHand == SRC_MOUSE);
+    CHECK_NEAR(pcU, 0.5, 0.01);
+    CHECK_NEAR(pcV, 0.5, 0.01);
+    // the same in free mode, round the dot; on the picture the PC has the press, and its release at 3 s
+    hold(c, 1.5f);
+    CHECK(pcDown == 1u << BUTTON_MIDDLE && xrDwellMenuArt(c, &art) && art.dot.w > 0);
+    CHECK(shows(s, art.dot));
+    c->dotOn = 0;   // with no dot otherwise, the ring still shows
+    CHECK(shows(s, art.dot));
+    c->dotOn = 1;
+    frames(c, 140);
+    CHECK(pcDown == 0 && !c->mouse.in.free && !c->mouse.points);
+    letMiddle(c);
+    CHECK(pcEvents == 2);
+    // on empty space the PC hears nothing of it
+    toFree(c);
+    Vec3 away = { 4.0f, 1.0f, -2.5f };
+    aim(c, away);
+    CHECK(c->hoverKind == HOVER_NONE && c->mouse.dotOut && c->beamVisible);
+    pcEvents = 0;
+    hold(c, 3.0f);
+    letMiddle(c);
+    CHECK(!c->mouse.in.free && pcEvents == 0);
+}
+
+static void picture(Scene* s) {
+    XrCtx* c = s->ctx;
+    setUp(s);
+    toFree(c);
+    Vec3 at = { 0.6f, 0.3375f, -2.5f };
+    aim(c, at);
+    CHECK(c->hoverKind == HOVER_SCREEN);
+    CHECK_NEAR(pcU, 0.75, 0.005);
+    CHECK_NEAR(pcV, 0.25, 0.005);
+    CHECK(pcMoves == 0);   // the position says it all: no relative motion with it
+    static const int CODES[] = { BTN_LEFT, BTN_RIGHT, BTN_MIDDLE, BTN_SIDE, BTN_EXTRA };
+    static const int BUTTONS[] = { BUTTON_LEFT, BUTTON_RIGHT, BUTTON_MIDDLE, BUTTON_X1, BUTTON_X2 };
+    for (int i = 0; i < 5; i++) {
+        key(c, CODES[i], 1);
+        CHECK(pcDown == 1u << BUTTONS[i]);
+        key(c, CODES[i], 0);
+        CHECK(pcDown == 0);
+    }
+    put(EV_REL, REL_WHEEL, 2);
+    put(EV_REL, REL_HWHEEL, 1);
+    syn();
+    frames(c, 1);
+    CHECK(pcScroll == 240 && pcHScroll == 120);
+    // a drag off the picture keeps to its edge, and the release out there is the PC's
+    key(c, BTN_LEFT, 1);
+    Vec3 out = { 3.0f, 0.0f, -2.5f };
+    aim(c, out);
+    CHECK(pcDown == 1u << BUTTON_LEFT && pcU == 1.0f && c->hoverKind == HOVER_SCREEN);
+    key(c, BTN_LEFT, 0);
+    CHECK(pcDown == 0);
+    frames(c, 1);
+    CHECK(c->hoverKind == HOVER_NONE);
+    // out there nothing is the PC's, and what went down there does not reach it on the picture
+    pcEvents = pcScroll = 0;
+    for (int i = 0; i < 5; i++) {
+        key(c, CODES[i], 1);
+        if (i == 0) aim(c, at);
+        key(c, CODES[i], 0);
+        if (i == 0) aim(c, out);
+    }
+    put(EV_REL, REL_WHEEL, 1);
+    syn();
+    frames(c, 1);
+    CHECK(pcEvents == 0 && pcScroll == 0);
+    // unplugged mid-drag, and focus lost mid-drag
+    aim(c, at);
+    key(c, BTN_LEFT, 1);
+    CHECK(pcDown != 0);
+    evmouse_set_active(0);
+    CHECK(pcDown == 0);
+    frames(c, 1);
+    CHECK(c->mouse.pcDown == 0 && !c->mouse.points);
+    evmouse_set_active(1);
+    key(c, BTN_LEFT, 0);
+    aim(c, at);
+    key(c, BTN_RIGHT, 1);
+    frames(c, 1);
+    close(g_pipe[1]);
+    frames(c, 3);
+    CHECK(pcDown == 0 && !c->mouse.points);
+}
+
+static void panel(Scene* s) {
+    XrCtx* c = s->ctx;
+    setUp(s);
+    toFree(c);
+    c->cogOpen = 1;
+    c->cogTab = COG_TAB_CONTROLS;
+    c->cogPose = cogPanelPose(c, &c->cogW, &c->cogH);
+    // a press on a cell: the panel's, at once, and its release is nobody's on the picture
+    aim(c, cell(c, COG_TAB_CONTROLS, COG_CONTROLS_ROW_CLICK_SOUND, 2, 0));
+    CHECK(c->hoverKind == HOVER_COGPANEL && c->mouse.dotOut);
+    g_lastSetting = -1;
+    key(c, BTN_LEFT, 1);
+    CHECK(g_lastSetting == SETTING_CLICK_SOUND && g_lastValue == 0 && pcEvents == 0);
+    Vec3 pic = { -1.0f, 0.6f, -2.5f };
+    c->cogOpen = 0;
+    aim(c, pic);
+    CHECK(c->hoverKind == HOVER_SCREEN && pcDown == 0);   // held: still not the PC's
+    key(c, BTN_LEFT, 0);
+    CHECK(pcEvents == 0);
+    // the other buttons and the wheel do nothing on a panel, and the picture beside an open one is not
+    // the PC's (the panel is modal)
+    c->cogOpen = 1;
+    aim(c, cell(c, COG_TAB_CONTROLS, COG_CONTROLS_ROW_CLICK_SOUND, 2, 1));
+    g_lastSetting = -1;
+    key(c, BTN_RIGHT, 1);
+    key(c, BTN_RIGHT, 0);
+    put(EV_REL, REL_WHEEL, 3);
+    syn();
+    frames(c, 1);
+    CHECK(g_lastSetting == -1 && pcEvents == 0 && pcScroll == 0);
+    // the hold over a panel: nothing to the PC, pinned
+    hold(c, 3.0f);
+    letMiddle(c);
+    CHECK(pcEvents == 0 && !c->mouse.in.free);
+    // Mouse switching turned off with the mouse that is free: pinned from the next frame, nothing held
+    toFree(c);
+    aim(c, cell(c, COG_TAB_CONTROLS, COG_CONTROLS_ROW_MOUSE_SWITCH, 2, 0));
+    key(c, BTN_LEFT, 1);
+    CHECK(g_lastSetting == SETTING_MOUSE_SWITCH && g_lastValue == 0 && c->mouseSwitch == 0);
+    frames(c, 1);
+    CHECK(!c->mouse.in.free && !c->mouse.points && !c->mouse.uiDown && pcDown == 0);
+    pcEvents = 0;
+    key(c, BTN_LEFT, 0);
+    CHECK(pcEvents == 0);
+    hold(c, 2.0f);
+    CHECK(xrMouseRingFrame(c) < 0);
+    frames(c, 200);
+    letMiddle(c);
+    CHECK(!c->mouse.in.free && pcEvents == 2);   // an ordinary middle button
+    c->cogOpen = 0;
+    c->mouseSwitch = 1;
+}
+
+static void grab(Scene* s) {
+    XrCtx* c = s->ctx;
+    setUp(s);
+    toFree(c);
+    // a corner: sized
+    Vec3 corner = { 1.22f, 0.695f, -2.5f };
+    aim(c, corner);
+    CHECK(c->hoverKind == HOVER_CORNER);
+    float w = c->screenWidth;
+    key(c, BTN_LEFT, 1);
+    CHECK(c->grabMode == GRAB_RESIZE && c->grabHand == SRC_MOUSE && pcEvents == 0);
+    Vec3 further = { 1.6f, 0.9f, -2.5f };
+    aim(c, further);
+    CHECK(c->screenWidth > w + 0.05f && c->beamVisible);
+    key(c, BTN_LEFT, 0);
+    frames(c, 1);
+    CHECK(c->grabMode == GRAB_NONE && pcEvents == 0);
+    // the bar: moved
+    setUp(s);
+    toFree(c);
+    Vec3 bar = { 0.0f, -(0.675f + BAR_DROP_FRAC * 2.4f), -2.5f };
+    aim(c, bar);
+    CHECK(c->hoverKind == HOVER_BAR);
+    XrVector3f from = c->screenPose.position;
+    key(c, BTN_LEFT, 1);
+    CHECK(c->grabMode == GRAB_MOVE && pcEvents == 0);
+    Vec3 left = { -1.0f, bar.y, -2.5f };
+    aim(c, left);
+    frames(c, 2);
+    CHECK(c->screenPose.position.x < from.x - 0.3f);
+    // the controller does not take it mid-grab; afterwards it can
+    g_hand.there = 1;
+    g_hand.trigger = 1.0f;
+    frames(c, 5);
+    CHECK(c->grabMode == GRAB_MOVE && c->mouse.points);
+    key(c, BTN_LEFT, 0);
+    frames(c, 2);
+    CHECK(c->grabMode == GRAB_NONE && !c->mouse.points && pcEvents == 0);
+    CHECK(!c->triggerDown[HAND_RIGHT]);   // that pull was nothing's
+    g_hand.trigger = 0.0f;
+    frames(c, 2);
+    g_hand.trigger = 1.0f;
+    frames(c, 1);
+    CHECK(c->triggerDown[HAND_RIGHT] && c->triggerEdge[HAND_RIGHT]);
+    g_hand.trigger = 0.0f;
+    frames(c, 2);
+}
+
+// The last one used points: a controller lying still leaves the mouse alone, moved or pressed it has the
+// pointer, and the mouse has it back when it is moved
+static void lastUsed(Scene* s) {
+    XrCtx* c = s->ctx;
+    setUp(s);
+    g_hand.there = 1;
+    frames(c, 60);
+    toFree(c);
+    frames(c, 100);
+    CHECK(c->mouse.points && c->hoverKind == HOVER_SCREEN);
+    g_hand.trigger = 1.0f;
+    frames(c, 1);
+    CHECK(!c->mouse.points && c->triggerEdge[HAND_RIGHT]);
+    frames(c, 1);
+    CHECK(c->triggerDown[HAND_RIGHT]);
+    // not while its trigger is held
+    put(EV_REL, REL_X, 300);
+    syn();
+    frames(c, 1);
+    CHECK(!c->mouse.points);
+    g_hand.trigger = 0.0f;
+    frames(c, 120);
+    put(EV_REL, REL_X, 300);
+    syn();
+    frames(c, 1);
+    CHECK(c->mouse.points);
+    // moved on purpose, with nothing pressed
+    frames(c, 100);
+    int gave = 0;
+    for (int i = 0; i < 40 && !gave; i++) {
+        g_hand.pos.x += 0.01f;
+        frames(c, 1);
+        gave = !c->mouse.points;
+    }
+    CHECK(gave);
+    // a click wakes it and lands on nothing
+    frames(c, 120);
+    pcEvents = 0;
+    key(c, BTN_LEFT, 1);
+    CHECK(c->mouse.points && pcEvents == 0);
+    key(c, BTN_LEFT, 0);
+    key(c, BTN_LEFT, 1);
+    CHECK(pcDown == 1u << BUTTON_LEFT);
+    key(c, BTN_LEFT, 0);
+    // rested for half a minute: the controller's again
+    frames(c, 2800);
+    CHECK(!c->mouse.points);
+    // pinned, the controller is as it ever was
+    evmouse_pin();
+    frames(c, 60);
+    g_hand.trigger = 1.0f;
+    frames(c, 1);
+    CHECK(c->triggerDown[HAND_RIGHT] && !c->mouse.points);
+    g_hand.trigger = 0.0f;
+    frames(c, 2);
+}
+
+// The pointer is not read any more (the dashboard, the splash): nothing held, the mode kept
+static void letGo(Scene* s) {
+    XrCtx* c = s->ctx;
+    setUp(s);
+    toFree(c);
+    key(c, BTN_LEFT, 1);
+    CHECK(pcDown == 1u << BUTTON_LEFT);
+    xrMouseOff(c);
+    CHECK(pcDown == 0 && !c->triggerDown[SRC_MOUSE] && c->mouse.pcDown == 0);
+    key(c, BTN_LEFT, 0);
+    frames(c, 2);
+    CHECK(pcDown == 0 && c->mouse.in.free);
+}
+
+int main(void) {
+    Scene* s = scene_new();
+    ringAndSwitch(s);
+    picture(s);
+    panel(s);
+    grab(s);
+    lastUsed(s);
+    letGo(s);
+    scene_free(s);
+    return checksDone("m4_mouse");
+}

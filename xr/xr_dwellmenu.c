@@ -210,6 +210,12 @@ UiRectPx xrDwellMenuRect(int frame) {
 
 int xrDwellMenuArt(const XrCtx* ctx, XrDwellArt* art) {
     memset(art, 0, sizeof(*art));
+    // Native (lane laser-mouse): the hold that switches the mouse's mode, round the free pointer's dot
+    if (ctx->mouse.points) {
+        art->dot = xrDwellRingRect(xrMouseRingFrame(ctx));
+        art->dotSide = RADIAL_ART_SIDE;
+        return art->dot.w > 0;
+    }
     if (!pointing(ctx)) {
         return 0;
     }
