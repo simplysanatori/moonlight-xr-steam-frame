@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Moonlight XR Native <noreply@example.invalid>
+Date: Mon, 30 Nov 2026 12:00:00 -0500
+Subject: [PATCH] close() hook: the real close() is looked up once, not in a
+ signal handler
+
+---
+ app/masterhook.c |   19 ++++++++++++++++++-
+ 1 file changed, 18 insertions(+), 1 deletion(-)
+
+diff --git a/app/masterhook.c b/app/masterhook.c
+--- a/app/masterhook.c
++++ b/app/masterhook.c
+@@ -109,10 +109,27 @@
+ 
+ // Our close() hook handles restoring DRM master to the Qt FD
+ // after SDL closes its DRM FD.
++//
++// It runs in signal handlers too: Qt's SIGCHLD handler closes a pipe when a
++// process we started ends. dlsym() is not safe there (it deadlocks when the
++// signal lands in another dlsym()), so the real close() is looked up once.
++static typeof(close)* s_RealClose;
++
++__attribute__((constructor))
++static void findRealClose(void)
++{
++    s_RealClose = (typeof(close)*)dlsym(RTLD_NEXT, "close");
++}
++
+ int close(int fd)
+ {
++    if (s_RealClose == NULL) {
++        // Before our constructor, so before any signal handler
++        findRealClose();
++    }
++
+     // Call the real thing
+-    int ret = ((typeof(close)*)dlsym(RTLD_NEXT, __FUNCTION__))(fd);
++    int ret = s_RealClose(fd);
+     if (ret == 0) {
+         // If we just closed the SDL DRM master FD, restore master
+         // to the Qt DRM FD. This works because the Qt DRM master FD

@@ -381,6 +381,15 @@ rm -rf "$fakebin" "$nobin"
 
 # The Help button (patch 0011): this app's readme in hand-off mode, stock's Setup-Guide otherwise. The QML is
 # compiled into the binary, so this reads the patched main.qml that launcher/build.sh left next to it.
+# close() replaced by moonlight-qt's DRM hook must be safe in a signal handler (Qt's SIGCHLD handler calls it; the launcher
+# froze when a helper ended at the wrong moment). Only where the built source, a compiler and the headers are there.
+mh="$(dirname "$L")/src/app/masterhook.c"
+if [ -f "$mh" ] && cc -O2 -w $(pkg-config --cflags sdl2 libdrm 2>/dev/null) "$here/close_stress.c" "$mh" "${mh%.c}_internal.c" -o "$t/close_stress" \
+        $(pkg-config --libs sdl2 libdrm 2>/dev/null) -ldl >"$t/close_stress.out" 2>&1; then
+    timeout -s KILL 30 "$t/close_stress" >"$t/close_stress.out" 2>&1 && ok "close() in a signal handler: no deadlock ($(cat "$t/close_stress.out"))" || fail "close() in a signal handler: $(cat "$t/close_stress.out")"
+else
+    echo "note: close() in a signal handler not tested (no built source, or it does not compile here): $(tail -1 "$t/close_stress.out" 2>/dev/null)"
+fi
 mq="$(dirname "$L")/src/app/gui/main.qml"
 if [ -f "$mq" ]; then
     grep -q 'SystemProperties.nativeVrHandoff ?' "$mq" && grep -q 'SystemProperties.openExternalUrl("https://github.com/simplysanatori/moonlight-xr-steam-frame#readme") :' "$mq" \
