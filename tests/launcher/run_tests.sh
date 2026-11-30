@@ -12,6 +12,12 @@ t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
 unset LD_LIBRARY_PATH XDG_CONFIG_HOME XDG_CACHE_HOME MLXR_CONFIG_DIR MLXR_NATIVE_CLIENT MLXR_HANDOFF MLXR_LAUNCHER_DRYRUN
 export HOME="$t/home" QT_QPA_PLATFORM=offscreen SDL_VIDEODRIVER=dummy QT_QUICK_BACKEND=software
 export MLXR_LOG_DIR="$t/log" MLXR_CONFIG_DIR="$t/native"
+# Every run of the launcher has a time limit (MLXR_TEST_RUN_LIMIT s): a frozen one fails its check, and where it stopped
+# (the threads' stacks, what it printed) is in $HANGS, beside the pictures, and printed at the end
+HANGS="${SHOTS:-$t}/hangs"; RUN="$t/run-launcher"
+rm -rf "$HANGS"
+printf '#!/bin/bash\nexec python3 -I %q %q %q %q "$@"\n' "$here/run_limited.py" "${MLXR_TEST_RUN_LIMIT:-100}" "$HANGS" "$L" > "$RUN"
+chmod +x "$RUN"
 # lane wave4-launcher: the check before a stream asks the PC; only section 3e turns it on, against a fake PC
 export MLXR_LAUNCHER_PREFLIGHT=0
 unset MLXR_LAUNCHER_PREFLIGHT_URL MLXR_APP_UUID
@@ -85,7 +91,7 @@ open(p,'w').write('\n'.join(out))
 PY
 }
 selftest() { # spec -> stdout of the launcher
-    MLXR_LAUNCHER_SELFTEST="$1" "$L" 2>"$t/stderr"
+    MLXR_LAUNCHER_SELFTEST="$1" "$RUN" 2>"$t/stderr"
 }
 dry() { # spec -> the command line it would run
     MLXR_LAUNCHER_DRYRUN=1 MLXR_NATIVE_CLIENT= MLXR_LAUNCHER_DRYRUN_OUT="$t/dry.out" selftest "$1" >"$t/stdout"; rc=$?
@@ -328,7 +334,7 @@ SECTION=mlxr setconf clipboard_sync=false
 # 500 kbps, capped at the slider's maximum (150000). The dry-run variable makes the hand-off count
 # as active; MLXR_HANDOFF=0 gives stock's own figure.
 bitrate() { # WxHxFPS[x444] -> the default bitrate in kbps
-    MLXR_LAUNCHER_DRYRUN=1 MLXR_LAUNCHER_SELFTEST="bitrate:$1" "$L" 2>/dev/null | sed -n 's/^SELFTEST: bitrate=\([0-9]*\) .*/\1/p'
+    MLXR_LAUNCHER_DRYRUN=1 MLXR_LAUNCHER_SELFTEST="bitrate:$1" "$RUN" 2>/dev/null | sed -n 's/^SELFTEST: bitrate=\([0-9]*\) .*/\1/p'
 }
 # lane refresh: 1440p120 and 1440p144 from the same rule (stock's square root of the rate over 60)
 for c in 1920x1080x60:40000 1920x1080x90:49000 2560x1440x60:80000 2560x1440x72:87500 2560x1440x90:98000 \
@@ -338,13 +344,13 @@ for c in 1920x1080x60:40000 1920x1080x90:49000 2560x1440x60:80000 2560x1440x72:8
 done
 # hand-off off: stock's figure (1440p90 rounds to 49000, 1080p60 to 20000)
 for c in 2560x1440x90:49000 1920x1080x60:20000 2560x1440x120:57000 2560x1440x144:62000; do
-    got="$(MLXR_HANDOFF=0 MLXR_LAUNCHER_SELFTEST="bitrate:${c%%:*}" "$L" 2>/dev/null | sed -n 's/^SELFTEST: bitrate=\([0-9]*\) .*/\1/p')"
+    got="$(MLXR_HANDOFF=0 MLXR_LAUNCHER_SELFTEST="bitrate:${c%%:*}" "$RUN" 2>/dev/null | sed -n 's/^SELFTEST: bitrate=\([0-9]*\) .*/\1/p')"
     [ "$got" = "${c##*:}" ] && ok "hand-off off: stock bitrate ${c%%:*} = ${c##*:} kbps" || fail "stock bitrate ${c%%:*}: wanted ${c##*:}, got [$got]"
 done
 # the first-run seed (section 1: bitrate=98000) is the same function's 1440p90 value
 [ "$(bitrate 2560x1440x90)" = 98000 ] && ok "first-run seed value matches the rule" || fail "seed and rule disagree"
 scale() { # [VAR=value ...] -> "scale=X QT_SCALE_FACTOR=Y"
-    env -u QT_SCALE_FACTOR -u MLXR_LAUNCHER_SCALE "$@" MLXR_LAUNCHER_SELFTEST=scale "$L" 2>/dev/null | sed -n 's/^SELFTEST: //p'
+    env -u QT_SCALE_FACTOR -u MLXR_LAUNCHER_SCALE "$@" MLXR_LAUNCHER_SELFTEST=scale "$RUN" 2>/dev/null | sed -n 's/^SELFTEST: //p'
 }
 expect "Game Mode: scale 1.5 by default" "$(scale XDG_CURRENT_DESKTOP=gamescope)" "scale=1.5 QT_SCALE_FACTOR=1.5"
 expect "Game Mode: MLXR_LAUNCHER_SCALE=2" "$(scale XDG_CURRENT_DESKTOP=gamescope MLXR_LAUNCHER_SCALE=2)" "scale=2 QT_SCALE_FACTOR=2"
@@ -353,7 +359,7 @@ expect "Game Mode: scale clamped to 1.0" "$(scale XDG_CURRENT_DESKTOP=gamescope 
 expect "Game Mode: junk scale falls back to 1.5" "$(scale XDG_CURRENT_DESKTOP=gamescope MLXR_LAUNCHER_SCALE=big)" "scale=1.5 QT_SCALE_FACTOR=1.5"
 expect "desktop: stock, QT_SCALE_FACTOR untouched" "$(scale XDG_CURRENT_DESKTOP=KDE MLXR_LAUNCHER_SCALE=2)" "scale=1 QT_SCALE_FACTOR="
 refute "desktop: no QT_SCALE_FACTOR set" "$(scale XDG_CURRENT_DESKTOP=KDE MLXR_LAUNCHER_SCALE=2)" "QT_SCALE_FACTOR=2"
-expect "Game Mode: the owner's QT_SCALE_FACTOR is kept" "$(env XDG_CURRENT_DESKTOP=gamescope QT_SCALE_FACTOR=1.25 MLXR_LAUNCHER_SELFTEST=scale "$L" 2>/dev/null)" "QT_SCALE_FACTOR=1.25"
+expect "Game Mode: the owner's QT_SCALE_FACTOR is kept" "$(env XDG_CURRENT_DESKTOP=gamescope QT_SCALE_FACTOR=1.25 MLXR_LAUNCHER_SELFTEST=scale "$RUN" 2>/dev/null)" "QT_SCALE_FACTOR=1.25"
 
 # Opening a page for the headset's user (patch 0014, lane wave6-kofi): in Game Mode with steam on PATH it is
 # `steam steam://openurl/<url>`, else the normal openUrl. The self-test prints the choice without running it.
@@ -361,7 +367,7 @@ kofi_url="https://ko-fi.com/moonlightxr"
 fakebin="$(mktemp -d)"; printf '#!/bin/sh\nexit 0\n' > "$fakebin/steam"; chmod +x "$fakebin/steam"
 nobin="$(mktemp -d)"
 openurl() { # PATHDIR DESKTOP URL -> "steam steam://openurl/URL" or "qt URL"
-    env PATH="$1:/usr/bin:/bin" XDG_CURRENT_DESKTOP="$2" MLXR_LAUNCHER_SELFTEST="openurl:$3" "$L" 2>/dev/null | sed -n 's/^SELFTEST: openurl=//p'
+    env PATH="$1:/usr/bin:/bin" XDG_CURRENT_DESKTOP="$2" MLXR_LAUNCHER_SELFTEST="openurl:$3" "$RUN" 2>/dev/null | sed -n 's/^SELFTEST: openurl=//p'
 }
 if command -v steam >/dev/null 2>&1; then
     echo "skip: a real steam is on this PATH (openurl checks)"
@@ -389,8 +395,8 @@ fi
 # stream settings; the one for the PC or the app is in force while makePlan builds the command line and until
 # the stream ends, and nothing of it is saved over the Settings page's own values. profileops runs the
 # MlxrProfiles calls the Stream profiles page makes; plan: prints the settings before, during and after a plan.
-pops() { MLXR_LAUNCHER_SELFTEST="profileops:$1" "$L" 2>"$t/stderr"; }
-pplan() { MLXR_LAUNCHER_DRYRUN=1 MLXR_NATIVE_CLIENT= MLXR_LAUNCHER_SELFTEST="plan:$1" "$L" 2>"$t/stderr"; }
+pops() { MLXR_LAUNCHER_SELFTEST="profileops:$1" "$RUN" 2>"$t/stderr"; }
+pplan() { MLXR_LAUNCHER_DRYRUN=1 MLXR_NATIVE_CLIENT= MLXR_LAUNCHER_SELFTEST="plan:$1" "$RUN" 2>"$t/stderr"; }
 setconf width=2560 height=1440 fps=90 bitrate=80000 videocfg=0
 SECTION=mlxr setconf match_headset_fps=true virtual_display=false scale_factor=100 custom_refresh_rate=
 out="$(pops 'set|width|1920~set|height|1080~set|fps|60~set|bitrateKbps|20000~set|matchHeadsetFps|false~create|Desktop~set|width|3840~set|height|2160~set|fps|120~set|bitrateKbps|150000~set|virtualDisplay|true~set|scaleFactor|150~set|perfOverlay|true~set|notices|off~set|depthScale|150~set|stereoSource|sbs~set|bitrateAdapter|60000~set|padGyro|controller~set|networkPath|adapter~create|Game~create|desktop~create|Default~create|~duplicate|Game~rename|Game copy|Cinema~rename|Nope|X~assign|gaming-pc||Desktop~assign|gaming-pc|Desktop|Game~assign|gaming-pc|Desktop|Nope~dump')"
@@ -639,7 +645,7 @@ if [ -n "${MLXR_SETTINGS_DUMP:-}" ] && [ -x "$MLXR_SETTINGS_DUMP" ]; then
 fi
 
 # 6.2: the update check. upd [VAR=value ...] -> its log lines; GitHub's answer is a file or a fake on 127.0.0.1
-upd() { env MLXR_LAUNCHER_DRYRUN=1 MLXR_LAUNCHER_UPDATE=1 "$@" MLXR_LAUNCHER_SELFTEST=update "$L" 2>&1 | grep -E 'MLXR_LAUNCHER_UPDATE|SELFTEST: update'; }
+upd() { env MLXR_LAUNCHER_DRYRUN=1 MLXR_LAUNCHER_UPDATE=1 "$@" MLXR_LAUNCHER_SELFTEST=update "$RUN" 2>&1 | grep -E 'MLXR_LAUNCHER_UPDATE|SELFTEST: update'; }
 VER="$(head -n 1 "$here/../../VERSION")"
 REL=https://github.com/simplysanatori/moonlight-xr-steam-frame/releases
 rel() { printf '{"tag_name":"%s","html_url":"%s","draft":false,"prerelease":%s,"assets":[]}' "$1" "${2:-$REL/tag/$1}" "${3:-false}" > "$t/rel.json"; }
@@ -799,7 +805,7 @@ if [ -n "$SHOTS" ]; then
     mkdir -p "$SHOTS"
     setconf mdns=false   # no discovery: the UI tests must not talk to real PCs
     # with the hand-off active (a client is found): no local decoder probe, so no hardware-decoder warning
-    MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_SCREENSHOT="$SHOTS/pcs.png@2500" "$L" >"$t/ui.out" 2>&1; rc=$?
+    MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_SCREENSHOT="$SHOTS/pcs.png@2500" "$RUN" >"$t/ui.out" 2>&1; rc=$?
     [ $rc = 0 ] && ok "UI starts, loads, exits (offscreen)" || fail "UI exit $rc"
     QMLERR='TypeError|ReferenceError|is not a function|is not defined|Cannot assign|Unable to assign|qrc:/[^ ]*(Error|error)'
     # defined here, before the first section that checks a page's output with it (lane a11y-2: the Accessibility
@@ -808,20 +814,20 @@ if [ -n "$SHOTS" ]; then
     grep -Eq "$QMLERR" "$t/ui.out" && { fail "QML errors:"; grep -E "$QMLERR" "$t/ui.out" | head; } || ok "no QML errors on start"
     grep -q "Screenshot.*saved" "$t/ui.out" && ok "screenshot written" || fail "no screenshot"
     grep -q "Failed to find ANY working\|Unable to find working decoder" "$t/ui.out" && fail "decoder probe ran in hand-off mode" || ok "hand-off mode: no local decoder probe"
-    MLXR_LAUNCHER_IW_FILE="$here/iw-dev-sample.txt" MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings.png@3000" "$L" >"$t/ui3.out" 2>&1
+    MLXR_LAUNCHER_IW_FILE="$here/iw-dev-sample.txt" MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings.png@3000" "$RUN" >"$t/ui3.out" 2>&1
     grep -Eq "$QMLERR" "$t/ui3.out" && { fail "settings QML errors"; grep -E "$QMLERR" "$t/ui3.out" | head; } || ok "settings page loads in hand-off mode (no QML errors)"
     # lane artemis-settings: hand-off mode shows the Artemis-style page, stock mode the stock one
     grep -q "MLXR_LAUNCHER_PAGE: qrc:/gui/XrSettingsView.qml" "$t/ui3.out" && ok "hand-off mode: Artemis-style Settings page" || fail "not the Artemis-style page: $(grep MLXR_LAUNCHER_PAGE "$t/ui3.out")"
     grep -q "Screenshot.*settings.png.*saved" "$t/ui3.out" && ok "settings page rendered" || fail "no settings screenshot"
     grep -q "MLXR_LAUNCHER_WIFI: Wi-Fi (Example Net 5G, 5 GHz)" "$t/ui3.out" && ok "Network connection: the managed Wi-Fi's name and band (not the AP)" || fail "wifi label: $(grep MLXR_LAUNCHER_WIFI "$t/ui3.out")"
-    MLXR_HANDOFF=0 MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_SCREENSHOT="$t/stock-settings.png@3000" "$L" >"$t/ui5.out" 2>&1
+    MLXR_HANDOFF=0 MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_SCREENSHOT="$t/stock-settings.png@3000" "$RUN" >"$t/ui5.out" 2>&1
     grep -q "MLXR_LAUNCHER_PAGE: qrc:/gui/SettingsView.qml" "$t/ui5.out" && ok "hand-off off: stock Settings page" || fail "stock page missing with MLXR_HANDOFF=0"
     # the page edits the VR client's config.ini: only the keys changed, the rest byte for byte
     ini="$MLXR_CONFIG_DIR/config.ini"
     printf '# Moonlight XR settings\n[display]\n# Display tab: show performance stats [true | false] (default false)\n#stats = false\nglow = true\n\n[3d]\nseparation = 9\nstereo = false\n' > "$ini"
     cp "$ini" "$t/ini.before"
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=statsRow,flipRow,noticesRow,scrollSpeedRow,doffRow,idleRow,controllerModelRow,stereoSourceRow,sbsFullRow,idrCapRow,padCardRow,firstRunRow,pathFailoverRow,failoverBurstRow \
-        MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-clicked.png@3000" "$L" >"$t/ui6.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-clicked.png@3000" "$RUN" >"$t/ui6.out" 2>&1
     grep -q "no clickable" "$t/ui6.out" && fail "click hook: $(grep 'no clickable' "$t/ui6.out")"
     grep -q '^stats = true$' "$ini" && ok "stats overlay row writes [display] stats = true" || { fail "stats not written"; cat "$ini"; }
     grep -q '^#stats' "$ini" && fail "commented stats line left as well" || ok "the commented default line was replaced"
@@ -848,18 +854,18 @@ if [ -n "$SHOTS" ]; then
     mkdir -p "$t/netroot/usb0" "$t/netroot/eth0"
     echo 1 > "$t/netroot/usb0/carrier"; echo 0 > "$t/netroot/eth0/carrier"
     MLXR_LAUNCHER_NET_ROOT="$t/netroot" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
-        MLXR_LAUNCHER_SCREENSHOT="$t/usb-cable.png@3000" "$L" >"$t/ui7.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$t/usb-cable.png@3000" "$RUN" >"$t/ui7.out" 2>&1
     grep -Eq "$QMLERR" "$t/ui7.out" && { fail "usb row QML errors"; grep -E "$QMLERR" "$t/ui7.out" | head; } || ok "settings page loads with the USB cable row (no QML errors)"
     grep -q "MLXR_LAUNCHER_USB: cable on usb0" "$t/ui7.out" && ok "USB cable: usb0 with carrier is detected" || fail "usb cable not detected: $(grep MLXR_LAUNCHER_USB "$t/ui7.out")"
     echo 0 > "$t/netroot/usb0/carrier"
     MLXR_LAUNCHER_NET_ROOT="$t/netroot" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
-        MLXR_LAUNCHER_SCREENSHOT="$t/usb-nocable.png@3000" "$L" >"$t/ui8.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$t/usb-nocable.png@3000" "$RUN" >"$t/ui8.out" 2>&1
     grep -q "MLXR_LAUNCHER_USB: no cable" "$t/ui8.out" && ok "USB cable: usb0 without carrier is ignored" || fail "usb0 without carrier: $(grep MLXR_LAUNCHER_USB "$t/ui8.out")"
     # lane wave4b-abr: one bitrate row per network path under Network connection ("Same as above" at 0). Lane flat-input:
     # each opens a list (Same as above, 10 to 500 Mbps, Custom...); pathPick picks an entry as the list does
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
         MLXR_LAUNCHER_INVOKE='pathPick:bitrateWifiRow|7;pathPick:bitrateAdapterRow|10;pathPick:bitrateUsbRow|15;pathPick:bitrateWiredRow|0;saveAll' \
-        MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-path-bitrates.png@3000" "$L" >"$t/uiabr1.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-path-bitrates.png@3000" "$RUN" >"$t/uiabr1.out" 2>&1
     grep -q "no row" "$t/uiabr1.out" && fail "bitrate rows not found: $(grep 'no row' "$t/uiabr1.out" | head -2)"
     grep -Eq "$QMLERR" "$t/uiabr1.out" && { fail "path bitrate rows: QML errors"; grep -E "$QMLERR" "$t/uiabr1.out" | head; } || ok "settings page loads with the path bitrate rows (no QML errors)"
     grep -A12 '^\[stream\]' "$ini" | grep -q '^bitrate_wifi = 80000$' && ok "Wi-Fi bitrate row: 80 Mbps writes [stream] bitrate_wifi" || { fail "bitrate_wifi not written"; cat "$ini"; }
@@ -870,14 +876,14 @@ if [ -n "$SHOTS" ]; then
     # a second page start reads the keys back (the rows show them), and 80000 goes on to 100000
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
         MLXR_LAUNCHER_INVOKE='logBitrates;pathPick:bitrateWifiRow|8;saveAll' \
-        MLXR_LAUNCHER_SCREENSHOT="$t/path-bitrates-2.png@3000" "$L" >"$t/uiabr2.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$t/path-bitrates-2.png@3000" "$RUN" >"$t/uiabr2.out" 2>&1
     expect "path bitrates are read back from config.ini" "$(grep MLXR_SETTINGS_BITRATE "$t/uiabr2.out")" \
         "bitrateWifiRow=80 Mbps bitrateAdapterRow=150 Mbps bitrateWiredRow=Same as above bitrateUsbRow=500 Mbps"
     grep -q '^bitrate_wifi = 100000$' "$ini" && ok "path bitrate changed again (80000 to 100000)" || { fail "bitrate_wifi not changed"; cat "$ini"; }
     # PC VR was taken out: the keys an older version saved for it load without trouble and are dropped
     SECTION=mlxr setconf pcvr_client=76561198000000001 pcvr_client_name=gaming-pc pcvr_app=620980 "pcvr_app_name=Beat Saber"
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
-        MLXR_LAUNCHER_SCREENSHOT="$t/old-pcvr.png@3000" "$L" >"$t/uipcvr.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$t/old-pcvr.png@3000" "$RUN" >"$t/uipcvr.out" 2>&1
     grep -Eq "$QMLERR" "$t/uipcvr.out" && { fail "old PC VR keys: QML errors"; grep -E "$QMLERR" "$t/uipcvr.out" | head -3; } || ok "settings page loads with an old config's PC VR keys (no QML errors)"
     grep -q '^pcvr_' "$CONF" && fail "old PC VR keys kept after a save: $(grep '^pcvr_' "$CONF" | tr '\n' ' ')" || ok "old PC VR keys are dropped"
     # what the VR client's own parser makes of it
@@ -907,7 +913,7 @@ if [ -n "$SHOTS" ]; then
     was="$(grep -E '^(width|height|videocfg|bitrate)=' "$CONF" | tr '\n' ' ')"
     aspectpage() { # out-file invoke-list
         MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_INVOKE="$2" \
-            MLXR_LAUNCHER_SCREENSHOT="$t/$1.png@2500" "$L" >"$t/$1.out" 2>&1
+            MLXR_LAUNCHER_SCREENSHOT="$t/$1.png@2500" "$RUN" >"$t/$1.out" 2>&1
         grep -Eq "$QMLERR" "$t/$1.out" && { fail "$1: QML errors"; grep -E "$QMLERR" "$t/$1.out" | head -3; }
     }
     # the owner's 3440x1440 (a Custom size before the row) is Ultrawide 1440p now, written beside the size
@@ -963,7 +969,7 @@ if [ -n "$SHOTS" ]; then
     setconf bitrate=98000 unlockbitrate=false
     br() { # name invoke-list
         MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_INVOKE="$2" \
-            MLXR_LAUNCHER_SCREENSHOT="$t/$1.png@3000" "$L" >"$t/$1.out" 2>&1
+            MLXR_LAUNCHER_SCREENSHOT="$t/$1.png@3000" "$RUN" >"$t/$1.out" 2>&1
         uiout "$t/$1.out" "bitrate route $1"
         grep -q "no row\|no function" "$t/$1.out" && fail "bitrate route $1: $(grep 'no row\|no function' "$t/$1.out" | head -2)"
     }
@@ -1009,7 +1015,7 @@ if [ -n "$SHOTS" ]; then
     # lane flat-input: the thumbsticks (MLXR_LAUNCHER_STICK injects stick values; launcher/src/mlxrstick.h)
     stick() { # name stick-spec [invoke] [click]
         MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE="${PAGE:-settings}" MLXR_LAUNCHER_STICK="$2" \
-            MLXR_LAUNCHER_INVOKE="${3:-}" MLXR_LAUNCHER_CLICK="${4:-}" MLXR_LAUNCHER_SCREENSHOT="$t/$1.png@${END:-5000}" "$L" >"$t/$1.out" 2>&1
+            MLXR_LAUNCHER_INVOKE="${3:-}" MLXR_LAUNCHER_CLICK="${4:-}" MLXR_LAUNCHER_SCREENSHOT="$t/$1.png@${END:-5000}" "$RUN" >"$t/$1.out" 2>&1
         grep -v 'CenteredGridView.qml:10: TypeError' "$t/$1.out" > "$t/$1.qml"   # stock's grid, before the hook parents it
         uiout "$t/$1.qml" "sticks $1"
     }
@@ -1051,7 +1057,7 @@ sys.exit(0 if full>900 and 0.15*full<part<0.5*full and e==f and h<g else 1)" "$a
     # as the Steam Frame controller, here and in the VR client, so one press steps it on to Gun
     printf '[vr]\ncontroller_model = generic\n' > "$ini"
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=controllerModelRow \
-        MLXR_LAUNCHER_SCREENSHOT="$t/model-generic.png@3000" "$L" >"$t/uimodel.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$t/model-generic.png@3000" "$RUN" >"$t/uimodel.out" 2>&1
     grep -q "no clickable" "$t/uimodel.out" && fail "controller row click hook: $(grep 'no clickable' "$t/uimodel.out")"
     grep -A2 '^\[vr\]' "$ini" | grep -q '^controller_model = gun$' && ok "an old generic reads as Steam Frame: the row steps it to Gun" || { fail "generic did not step to gun"; cat "$ini"; }
     if [ -n "${MLXR_SETTINGS_DUMP:-}" ] && [ -x "$MLXR_SETTINGS_DUMP" ]; then
@@ -1066,7 +1072,7 @@ sys.exit(0 if full>900 and 0.15*full<part<0.5*full and e==f and h<g else 1)" "$a
     # from the file's values and write only their keys; the void colour is read as typed and kept
     printf '[vr]\nvoid_color = #204060\n\n[3d]\nseparation = 9\n' > "$ini"
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=backgroundDimRow,backgroundDimRow,eyeBalanceRow,eyeBalanceRow \
-        MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-surroundings.png@3000" "$L" >"$t/ui6b.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-surroundings.png@3000" "$RUN" >"$t/ui6b.out" 2>&1
     grep -q "no clickable" "$t/ui6b.out" && fail "surroundings click hook: $(grep 'no clickable' "$t/ui6b.out")"
     grep -Eq "$QMLERR" "$t/ui6b.out" && { fail "surroundings QML errors"; grep -E "$QMLERR" "$t/ui6b.out" | head; } || ok "surroundings rows load (no QML errors)"
     grep -A4 '^\[vr\]' "$ini" | grep -q '^background_dim = 50$' && ok "background row steps 0 to 25 to 50 and writes [vr] background_dim" || { fail "background_dim not written"; cat "$ini"; }
@@ -1082,7 +1088,7 @@ sys.exit(0 if full>900 and 0.15*full<part<0.5*full and e==f and h<g else 1)" "$a
     # read over by the page and by the VR client, whatever they say
     printf '[display]\nglow = true\nglow_feather = wide\nglow_behind = backlight\nglow_spread = 70\nglow_bezel = 2\n' > "$ini"
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=backgroundDimRow \
-        MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-glow.png@3000" "$L" >"$t/ui6g.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-glow.png@3000" "$RUN" >"$t/ui6g.out" 2>&1
     grep -Eq "$QMLERR" "$t/ui6g.out" && { fail "glow rows QML errors"; grep -E "$QMLERR" "$t/ui6g.out" | head; } || ok "the page opens on a file with the old glow keys"
     grep -q '^glow = true$' "$ini" && grep -q '^glow_spread = 70$' "$ini" && grep -q '^background_dim = 25$' "$ini" && ok "and keeps the glow's own keys when it saves" || { fail "glow or glow_spread changed"; cat "$ini"; }
     if [ -n "${MLXR_SETTINGS_DUMP:-}" ] && [ -x "$MLXR_SETTINGS_DUMP" ]; then
@@ -1095,7 +1101,7 @@ sys.exit(0 if full>900 and 0.15*full<part<0.5*full and e==f and h<g else 1)" "$a
     # which the VR client reads (at its next start); the rest of the file is kept
     cp "$ini" "$t/ini.lang-before"
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=headsetLanguageRow,headsetLang_de \
-        MLXR_LAUNCHER_SCREENSHOT="$t/language.png@3000" "$L" >"$t/lang.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$t/language.png@3000" "$RUN" >"$t/lang.out" 2>&1
     grep -q "no clickable" "$t/lang.out" && fail "language click hook: $(grep 'no clickable' "$t/lang.out")"
     grep -Eq "$QMLERR" "$t/lang.out" && { fail "language row QML errors"; grep -E "$QMLERR" "$t/lang.out" | head; } || ok "headset language row loads (no QML errors)"
     grep -A1 '^\[ui\]' "$ini" | grep -q '^language = de$' && ok "headset language row writes [ui] language = de" || { fail "[ui] language not written"; cat "$ini"; }
@@ -1106,12 +1112,12 @@ sys.exit(0 if full>900 and 0.15*full<part<0.5*full and e==f and h<g else 1)" "$a
     # the locale's spelling in the file reads as the client spells it, and survives a save untouched
     sed -i 's/^language = de$/language = pt_br/' "$ini"
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=headsetLanguageRow \
-        MLXR_LAUNCHER_SCREENSHOT="$t/language2.png@3000" "$L" >"$t/lang2.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$t/language2.png@3000" "$RUN" >"$t/lang2.out" 2>&1
     grep -q '^language = pt_br$' "$ini" && ok "an unchanged headset language is not rewritten" || { fail "[ui] language rewritten"; grep -A1 '^\[ui\]' "$ini"; }
     # lane wave5-depth: the 3D rows that only the file and this page carry (3D on, so they are live)
     printf '[3d]\nstereo = true\nseparation = 9\n' > "$ini"
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=edgeRow,motionRow,depthScaleRow,depthGlobalRow,zoomRow \
-        MLXR_LAUNCHER_SCREENSHOT="$t/settings-3d.png@3000" "$L" >"$t/ui9.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$t/settings-3d.png@3000" "$RUN" >"$t/ui9.out" 2>&1
     grep -q "no clickable" "$t/ui9.out" && fail "3d click hook: $(grep 'no clickable' "$t/ui9.out")"
     grep -A4 '^\[3d\]' "$ini" | grep -q '^edge_sharpness = 25$' && ok "edge row steps 0 to 25 and writes [3d] edge_sharpness" || { fail "edge_sharpness not written"; cat "$ini"; }
     grep -A4 '^\[3d\]' "$ini" | grep -q '^motion_reset = 5$' && ok "motion row steps off to 5 and writes [3d] motion_reset" || { fail "motion_reset not written"; cat "$ini"; }
@@ -1132,7 +1138,7 @@ sys.exit(0 if full>900 and 0.15*full<part<0.5*full and e==f and h<g else 1)" "$a
     printf '[vr]\nhead_aim = true\nopentrack_host = gaming-pc.local\nopentrack_port = 5555\n' > "$ini"
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
         MLXR_LAUNCHER_CLICK=headLookRow,headLookPxRow,opentrackRow,pointerSourceRow \
-        MLXR_LAUNCHER_SCREENSHOT="$t/settings-headinput.png@3000" "$L" >"$t/ui13.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$t/settings-headinput.png@3000" "$RUN" >"$t/ui13.out" 2>&1
     grep -q "no clickable" "$t/ui13.out" && fail "head input click hook: $(grep 'no clickable' "$t/ui13.out")"
     grep -Eq "$QMLERR" "$t/ui13.out" && { fail "head input rows: QML errors"; grep -E "$QMLERR" "$t/ui13.out" | head -3; } || ok "head input rows load (no QML errors)"
     grep -A8 '^\[vr\]' "$ini" | grep -q '^head_look = true$' && ok "head-look switch writes [vr] head_look = true" || { fail "head_look not written"; cat "$ini"; }
@@ -1154,7 +1160,7 @@ sys.exit(0 if full>900 and 0.15*full<part<0.5*full and e==f and h<g else 1)" "$a
     printf '[vr]\nhead_aim = true\n' > "$ini"
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
         MLXR_LAUNCHER_CLICK=mouseModeRow,backAsGuideRow,headLookRow,opentrackRow \
-        MLXR_LAUNCHER_SCREENSHOT="$t/settings-mousemode.png@3000" "$L" >"$t/ui13b.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$t/settings-mousemode.png@3000" "$RUN" >"$t/ui13b.out" 2>&1
     grep -q "no clickable" "$t/ui13b.out" && fail "mouse mode click hook: $(grep 'no clickable' "$t/ui13b.out")"
     grep -Eq "$QMLERR" "$t/ui13b.out" && { fail "mouse mode rows: QML errors"; grep -E "$QMLERR" "$t/ui13b.out" | head -3; } || ok "mouse mode and Back as Guide rows load (no QML errors)"
     grep -A8 '^\[vr\]' "$ini" | grep -q '^mouse_mode = relative$' && ok "mouse mode row steps to relative and writes [vr] mouse_mode" || { fail "mouse_mode not written"; cat "$ini"; }
@@ -1174,7 +1180,7 @@ sys.exit(0 if full>900 and 0.15*full<part<0.5*full and e==f and h<g else 1)" "$a
     printf '[vr]\nhead_aim = true\n' > "$ini"
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
         MLXR_LAUNCHER_INVOKE='saveAll;setSearch:first-person;setSearch:accessibility' \
-        MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-accessibility.png@3000" "$L" >"$t/acc0.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-accessibility.png@3000" "$RUN" >"$t/acc0.out" 2>&1
     uiout "$t/acc0.out" "accessibility section"
     grep -Eq '^(pointer_source|head_dwell_ms|assist_dot_size|assist_headset_button|assist_dwell_style) *=' "$ini" && { fail "opening the page wrote an accessibility key"; cat "$ini"; } || ok "the page opened and saved writes no accessibility key"
     s="$(grep 'MLXR_SETTINGS_SEARCH: text="accessibility"' "$t/acc0.out")"
@@ -1185,7 +1191,7 @@ sys.exit(0 if full>900 and 0.15*full<part<0.5*full and e==f and h<g else 1)" "$a
     expect "search: head-look is found under Input" "$s" "titles=Head turns the game's camera (first-person games) sections=Input settings"
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
         MLXR_LAUNCHER_CLICK=pointerSourceRow,headDwellRow \
-        MLXR_LAUNCHER_INVOKE='setSearch:dwell' MLXR_LAUNCHER_SCREENSHOT="$t/acc1.png@3000" "$L" >"$t/acc1.out" 2>&1
+        MLXR_LAUNCHER_INVOKE='setSearch:dwell' MLXR_LAUNCHER_SCREENSHOT="$t/acc1.png@3000" "$RUN" >"$t/acc1.out" 2>&1
     grep -q "no clickable" "$t/acc1.out" && fail "accessibility click hook: $(grep 'no clickable' "$t/acc1.out")"
     grep -Eq "$QMLERR" "$t/acc1.out" && { fail "accessibility rows: QML errors"; grep -E "$QMLERR" "$t/acc1.out" | head -3; } || ok "accessibility rows load (no QML errors)"
     grep -A8 '^\[vr\]' "$ini" | grep -q '^pointer_source = head$' && ok "What points steps to Head and writes [vr] pointer_source = head" || { fail "pointer_source not written"; cat "$ini"; }
@@ -1202,7 +1208,7 @@ sys.exit(0 if full>900 and 0.15*full<part<0.5*full and e==f and h<g else 1)" "$a
     printf '[vr]\nhead_aim = true\n' > "$ini"
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
         MLXR_LAUNCHER_INVOKE='showTip:pointerSourceRow;showTip:headDwellRow;showTip:assistDwellStyleRow;showTip:assistDotSizeRow;setPref:assistDotSize|175;saveAll' \
-        MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-accessibility-tip.png@3000" "$L" >"$t/acc2.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-accessibility-tip.png@3000" "$RUN" >"$t/acc2.out" 2>&1
     uiout "$t/acc2.out" "accessibility tips"
     grep -A8 '^\[vr\]' "$ini" | grep -q '^assist_dot_size = 175$' && ok "Dot size writes [vr] assist_dot_size = 175" || { fail "assist_dot_size not written"; cat "$ini"; }
     grep -Eq '^(pointer_source|head_dwell_ms|assist_headset_button|assist_dwell_style) *=' "$ini" && { fail "the dot size wrote another accessibility key"; cat "$ini"; } || ok "the dot size writes only its key"
@@ -1213,13 +1219,13 @@ sys.exit(0 if full>900 and 0.15*full<part<0.5*full and e==f and h<g else 1)" "$a
     # lane a11y-final: the headset button's row is gone (a future feature), and a key the file has is kept
     printf '[vr]\nhead_aim = true\nassist_headset_button = true\n' > "$ini"
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
-        MLXR_LAUNCHER_CLICK=assistHeadsetButtonRow MLXR_LAUNCHER_INVOKE='saveAll' MLXR_LAUNCHER_SCREENSHOT="$t/acc3.png@3000" "$L" >"$t/acc3.out" 2>&1
+        MLXR_LAUNCHER_CLICK=assistHeadsetButtonRow MLXR_LAUNCHER_INVOKE='saveAll' MLXR_LAUNCHER_SCREENSHOT="$t/acc3.png@3000" "$RUN" >"$t/acc3.out" 2>&1
     grep -q "no clickable" "$t/acc3.out" && ok "no Headset button clicks row" || fail "the Headset button clicks row is still there"
     grep -A8 '^\[vr\]' "$ini" | grep -q '^assist_headset_button = true$' && ok "the page keeps a file's assist_headset_button as it is" || { fail "assist_headset_button changed"; cat "$ini"; }
     # lane radial-dwell: Dwell click style steps Simple to Radial menu and writes its key, and only it
     printf '[vr]\nhead_aim = true\n' > "$ini"
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
-        MLXR_LAUNCHER_CLICK=assistDwellStyleRow MLXR_LAUNCHER_SCREENSHOT="$t/acc4.png@3000" "$L" >"$t/acc4.out" 2>&1
+        MLXR_LAUNCHER_CLICK=assistDwellStyleRow MLXR_LAUNCHER_SCREENSHOT="$t/acc4.png@3000" "$RUN" >"$t/acc4.out" 2>&1
     uiout "$t/acc4.out" "dwell click style row"
     grep -q "no clickable" "$t/acc4.out" && fail "accessibility click hook: $(grep 'no clickable' "$t/acc4.out")"
     grep -A8 '^\[vr\]' "$ini" | grep -q '^assist_dwell_style = radial$' && ok "Dwell click style steps to Radial menu and writes [vr] assist_dwell_style = radial" || { fail "assist_dwell_style not written"; cat "$ini"; }
@@ -1235,11 +1241,11 @@ sys.exit(0 if full>900 and 0.15*full<part<0.5*full and e==f and h<g else 1)" "$a
     expect "tip: Dot size" "$tips" 'assistDotSizeRow visible=true text="How big the dot is when you point with your head or eyes."'
     grep -q 'MLXR_LAUNCHER_CLICK\|showTip: no row' "$t/acc2.out" && fail "a tip row is missing: $(grep 'showTip: no row' "$t/acc2.out")"
     # MLXR_HANDOFF=0: the stock probe runs again
-    MLXR_HANDOFF=0 MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_SCREENSHOT="$SHOTS/pcs-stock-mode.png@2500" "$L" >"$t/ui4.out" 2>&1
+    MLXR_HANDOFF=0 MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_SCREENSHOT="$SHOTS/pcs-stock-mode.png@2500" "$RUN" >"$t/ui4.out" 2>&1
     grep -q "Unable to find working decoder\|Failed to initialize VAAPI" "$t/ui4.out" && ok "hand-off off: stock decoder probe runs" || fail "stock probe missing with MLXR_HANDOFF=0"
     # the segue with a running fake client, then the client failing: dialog
     FAKE_SLEEP=4 FAKE_MODE=err MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_DEMO="gaming-pc:Desktop" \
-      MLXR_LAUNCHER_SCREENSHOT="$SHOTS/segue.png@2500,$SHOTS/after.png@7500" "$L" >"$t/ui2.out" 2>&1; rc=$?
+      MLXR_LAUNCHER_SCREENSHOT="$SHOTS/segue.png@2500,$SHOTS/after.png@7500" "$RUN" >"$t/ui2.out" 2>&1; rc=$?
     [ $rc = 0 ] && ok "segue demo ran (client started, failed, UI came back)" || fail "segue demo exit $rc"
     grep -E "$QMLERR" "$t/ui2.out" && fail "segue QML errors" || ok "no QML errors in the segue"
     grep -q "The VR client exited with 6" "$t/ui2.out" && ok "client failure seen by the UI" || fail "no exit seen: $(tail -5 "$t/ui2.out")"
@@ -1248,7 +1254,7 @@ sys.exit(0 if full>900 and 0.15*full<part<0.5*full and e==f and h<g else 1)" "$a
     srvinfo 50331648 true false SUNSHINE_SERVER_BUSY 1439608285 1 769
     SECTION=mlxr setconf virtual_display=true
     FAKE_SLEEP=4 FAKE_MODE=err MLXR_LAUNCHER_PREFLIGHT=1 MLXR_LAUNCHER_PREFLIGHT_URL="$PFURL" MLXR_NATIVE_CLIENT="$fake" \
-      MLXR_LAUNCHER_DEMO="gaming-pc:Desktop" MLXR_LAUNCHER_SCREENSHOT="$SHOTS/segue-hints.png@2000,$SHOTS/after-hints.png@7500" "$L" >"$t/hint.out" 2>&1
+      MLXR_LAUNCHER_DEMO="gaming-pc:Desktop" MLXR_LAUNCHER_SCREENSHOT="$SHOTS/segue-hints.png@2000,$SHOTS/after-hints.png@7500" "$RUN" >"$t/hint.out" 2>&1
     grep -E "$QMLERR" "$t/hint.out" && fail "hints demo QML errors" || ok "hints demo: no QML errors"
     expect "hints: the segue shows them (toast)" "$(grep 'Qt Warning: gaming-pc does not let this client launch apps' "$t/hint.out")" "launch apps"
     expect "hints: the virtual display one too" "$(cat "$t/hint.out")" "Use virtual display is on, but Apollo's virtual display driver is not ready"
@@ -1258,7 +1264,7 @@ sys.exit(0 if full>900 and 0.15*full<part<0.5*full and e==f and h<g else 1)" "$a
     # lane launcher-return: the window is hidden for the stream (MLXR_STREAMING), shown after it,
     # and the log says when it was exposed and drawn again (outside Game Mode: in it the window fades)
     FAKE_SLEEP=1 FAKE_MODE=stream XDG_CURRENT_DESKTOP=KDE MLXR_LAUNCHER_HIDE_WINDOW=1 MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_DEMO="gaming-pc:Desktop" \
-      MLXR_LAUNCHER_SCREENSHOT="$SHOTS/returned.png@6000" "$L" >"$t/ui7.out" 2>&1; rc=$?
+      MLXR_LAUNCHER_SCREENSHOT="$SHOTS/returned.png@6000" "$RUN" >"$t/ui7.out" 2>&1; rc=$?
     [ $rc = 0 ] && ok "return demo ran" || fail "return demo exit $rc"
     grep -E "$QMLERR" "$t/ui7.out" && fail "return demo QML errors"
     r="$(grep -E "flat window|VR client exited" "$t/ui7.out")"
@@ -1273,7 +1279,7 @@ sys.exit(0 if full>900 and 0.15*full<part<0.5*full and e==f and h<g else 1)" "$a
     case "$order" in *"flat window hidden:"*"VR client exited with 0"*"flat window shown:"*"exposed after"*) ok "hide, exit, show, exposed: in that order";; *) fail "order: $order";; esac
     # a window that does not come back (test hook: the first two checks miss): shown again twice
     FAKE_SLEEP=1 FAKE_MODE=stream XDG_CURRENT_DESKTOP=KDE MLXR_LAUNCHER_HIDE_WINDOW=1 MLXR_LAUNCHER_TEST_RETURN_MISS=2 MLXR_NATIVE_CLIENT="$fake" \
-      MLXR_LAUNCHER_DEMO="gaming-pc:Desktop" MLXR_LAUNCHER_SCREENSHOT="$SHOTS/returned-again.png@8000" "$L" >"$t/ui8.out" 2>&1; rc=$?
+      MLXR_LAUNCHER_DEMO="gaming-pc:Desktop" MLXR_LAUNCHER_SCREENSHOT="$SHOTS/returned-again.png@8000" "$RUN" >"$t/ui8.out" 2>&1; rc=$?
     [ $rc = 0 ] && ok "missed-return demo ran" || fail "missed-return demo exit $rc"
     r="$(grep -E "flat window|VR client exited" "$t/ui8.out")"
     echo "$r" | sed 's/^/    /'
@@ -1284,7 +1290,7 @@ sys.exit(0 if full>900 and 0.15*full<part<0.5*full and e==f and h<g else 1)" "$a
     # Game Mode: the window fades out for the stream and stays mapped (gamescope aborts on a volume
     # key when the hidden window took the keyboard focus with it), fades back in after it
     FAKE_SLEEP=1 FAKE_MODE=stream XDG_CURRENT_DESKTOP=gamescope SteamAppId= MLXR_LAUNCHER_HIDE_WINDOW=1 MLXR_NATIVE_CLIENT="$fake" \
-      MLXR_LAUNCHER_DEMO="gaming-pc:Desktop" MLXR_LAUNCHER_SCREENSHOT="$SHOTS/returned-faded.png@6000" "$L" >"$t/ui10.out" 2>&1; rc=$?
+      MLXR_LAUNCHER_DEMO="gaming-pc:Desktop" MLXR_LAUNCHER_SCREENSHOT="$SHOTS/returned-faded.png@6000" "$RUN" >"$t/ui10.out" 2>&1; rc=$?
     [ $rc = 0 ] && ok "Game Mode return demo ran" || fail "Game Mode return demo exit $rc"
     grep -E "$QMLERR" "$t/ui10.out" && fail "Game Mode return demo QML errors"
     r="$(grep -E "flat window|VR client exited" "$t/ui10.out")"
@@ -1331,7 +1337,7 @@ PY
         for _ in $(seq 50); do [ -s "$ovl/port" ] && break; sleep 0.1; done
         env FAKE_SLEEP=1 FAKE_MODE=stream XDG_CURRENT_DESKTOP=gamescope SteamAppId=$APPID MLXR_LAUNCHER_HIDE_WINDOW=1 MLXR_NATIVE_CLIENT="$fake" \
           MLXR_STEAM_CEF="$here/../../packaging/steam_cef.py" STEAM_CEF_PORT="$(cat "$ovl/port")" MLXR_VRCMD="$t/fake-vrcmd-ovl" OVL="$ovl" MLXR_LAUNCHER_TEST_FLAT_MS=2500,1000 \
-          MLXR_LAUNCHER_DEMO="gaming-pc:Desktop" "$@" MLXR_LAUNCHER_SCREENSHOT="$SHOTS/flatcheck-$n.png@$end" "$L" >"$t/flatcheck-$n.out" 2>&1; rc=$?
+          MLXR_LAUNCHER_DEMO="gaming-pc:Desktop" "$@" MLXR_LAUNCHER_SCREENSHOT="$SHOTS/flatcheck-$n.png@$end" "$RUN" >"$t/flatcheck-$n.out" 2>&1; rc=$?
         kill $cef 2>/dev/null; wait $cef 2>/dev/null; rm -f "$ovl/port"
         [ $rc = 0 ] && ok "flat check, $n: demo ran" || fail "flat check, $n: exit $rc"
         r="$(grep -E "flat window in the headset|Asked Steam|VR client exited|a stream starts|launcher quits" "$t/flatcheck-$n.out")"
@@ -1394,7 +1400,7 @@ PY
     bindrun() { # name, then env assignments: opens the page, output in $t/bind-<name>.out
         local n="$1"; shift
         env MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=bindings MLXR_LAUNCHER_BIND_DUMP=1 \
-            MLXR_LAUNCHER_WINDOW=1280x1500 "$@" "$L" >"$t/bind-$n.out" 2>&1
+            MLXR_LAUNCHER_WINDOW=1280x1500 "$@" "$RUN" >"$t/bind-$n.out" 2>&1
     }
     bindcanon() { # the core's serialization of the file, as of the last load or save in that output
         grep 'MLXR_BINDINGS_FILE|' "$1" | awk '/MLXR_BINDINGS_FILE\| begin/ {buf=""; on=1; next} /MLXR_BINDINGS_FILE\| end/ {on=0; last=buf; next} on {sub(/^.*MLXR_BINDINGS_FILE\| ?/, ""); if ($0 != "") buf=buf $0 "\n"} END {printf "%s", last}'
@@ -1502,14 +1508,14 @@ PY
     # the Settings page opens it
     rm -f "$bf"
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=bindingsRow \
-        MLXR_LAUNCHER_SCREENSHOT="$t/via-settings.png@3000" "$L" >"$t/bind-via.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$t/via-settings.png@3000" "$RUN" >"$t/bind-via.out" 2>&1
     grep -q "no clickable" "$t/bind-via.out" && fail "bindings row: $(grep 'no clickable' "$t/bind-via.out")"
     expect "bindings: the Settings page's row opens the Controller bindings page" "$(cat "$t/bind-via.out")" "MLXR_BINDINGS_UI:"
     bindqml "$t/bind-via.out" "bindings via Settings"
     # lane wave4-launcher: the Stream profiles page (PLAN 4.7), opened as an app's menu opens it (PC 0, app Desktop);
     # the page's own functions make a profile and use it for the app
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE="profiles:0:Desktop" MLXR_LAUNCHER_WINDOW=1280x1100 \
-        MLXR_LAUNCHER_INVOKE='doCreate:Couch;doUse:Couch;doCreate:Default' MLXR_LAUNCHER_SCREENSHOT="$SHOTS/profiles.png@3000" "$L" >"$t/prof1.out" 2>&1
+        MLXR_LAUNCHER_INVOKE='doCreate:Couch;doUse:Couch;doCreate:Default' MLXR_LAUNCHER_SCREENSHOT="$SHOTS/profiles.png@3000" "$RUN" >"$t/prof1.out" 2>&1
     uiout "$t/prof1.out" "profiles page"
     grep -q "MLXR_LAUNCHER_PAGE: qrc:/gui/XrProfilesView.qml" "$t/prof1.out" && ok "profiles page opened" || fail "no profiles page"
     expect "profiles page: made a profile" "$(cat "$t/prof1.out")" "MLXR_PROFILES_UI: Saved the settings now in force as Couch."
@@ -1525,12 +1531,12 @@ PY
     expect "profiles page: the app streams with it" "$out" "SELFTEST: profile: Couch"
     # the other app of the PC has none; the page says so
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE="profiles:0:Assassin's Creed Origins" \
-        MLXR_LAUNCHER_SCREENSHOT="$t/prof2.png@2500" "$L" >"$t/prof2.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$t/prof2.png@2500" "$RUN" >"$t/prof2.out" 2>&1
     uiout "$t/prof2.out" "profiles page, another app"
     expect "profiles page: another app uses the Default" "$(grep 'MLXR_PROFILES_UI: pcs=' "$t/prof2.out")" "assigned= effective="
     # the Settings page's row opens it, and an app's menu has the entry
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=profilesRow \
-        MLXR_LAUNCHER_SCREENSHOT="$t/prof3.png@3000" "$L" >"$t/prof3.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$t/prof3.png@3000" "$RUN" >"$t/prof3.out" 2>&1
     grep -q "no clickable" "$t/prof3.out" && fail "profiles row: $(grep 'no clickable' "$t/prof3.out")"
     expect "profiles: the Settings page's row opens the Stream profiles page" "$(cat "$t/prof3.out")" "MLXR_PROFILES_UI: pcs="
     uiout "$t/prof3.out" "profiles via Settings"
@@ -1545,7 +1551,7 @@ PY
 
     # lane wave4-launcher: search and the jump list on the Settings page (PLAN 4b.17)
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_WINDOW=1280x1100 \
-        MLXR_LAUNCHER_INVOKE='setSearch:refresh rate' MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-search.png@3000" "$L" >"$t/srch1.out" 2>&1
+        MLXR_LAUNCHER_INVOKE='setSearch:refresh rate' MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-search.png@3000" "$RUN" >"$t/srch1.out" 2>&1
     uiout "$t/srch1.out" "settings search"
     s="$(grep 'MLXR_SETTINGS_SEARCH: text="refresh rate"' "$t/srch1.out")"
     expect "search: the Refresh rate row matches" "$s" "titles=Refresh rate"
@@ -1554,7 +1560,7 @@ PY
     grep -q "settings-search.png\" QSize.* saved" "$t/srch1.out" && ok "search rendered" || fail "no search screenshot"
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
         MLXR_LAUNCHER_INVOKE='setSearch:AUDIO;setSearch:virtual display;setSearch:nothing like this;setSearch:' \
-        MLXR_LAUNCHER_SCREENSHOT="$t/srch2.png@3000" "$L" >"$t/srch2.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$t/srch2.png@3000" "$RUN" >"$t/srch2.out" 2>&1
     uiout "$t/srch2.out" "settings search 2"
     expect "search: a section's name finds its rows, case ignored" "$(grep 'text="AUDIO"' "$t/srch2.out")" "titles=Surround sound configuration|"
     expect "search: and the sections they are in" "$(grep 'text="AUDIO"' "$t/srch2.out")" "sections=Audio settings|"
@@ -1567,7 +1573,7 @@ PY
     # "Same as above" it is, and no longer under Video settings
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
         MLXR_LAUNCHER_INVOKE='setSearch:bitrate;setSearch:video settings' \
-        MLXR_LAUNCHER_SCREENSHOT="$t/srch3.png@3000" "$L" >"$t/srch3.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$t/srch3.png@3000" "$RUN" >"$t/srch3.out" 2>&1
     uiout "$t/srch3.out" "settings search 3"
     s="$(grep 'MLXR_SETTINGS_SEARCH: text="bitrate"' "$t/srch3.out")"
     expect "Video bitrate: first of the bitrate rows, right above the per-connection ones" "$s" \
@@ -1580,7 +1586,7 @@ PY
     # lane flat-coherence: rows in the category they belong to, the rows that did nothing gone, one Apollo wording
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
         MLXR_LAUNCHER_INVOKE='setSearch:performance monitor;setSearch:background dim;setSearch:disconnect when;setSearch:controls card;setSearch:eye balance;setSearch:scroll speed;setSearch:hdr;setSearch:unlock;setSearch:custom;setSearch:needs apollo' \
-        MLXR_LAUNCHER_SCREENSHOT="$t/srch4.png@3000" "$L" >"$t/srch4.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$t/srch4.png@3000" "$RUN" >"$t/srch4.out" 2>&1
     uiout "$t/srch4.out" "settings search 4"
     sq() { grep "MLXR_SETTINGS_SEARCH: text=\"$1\"" "$t/srch4.out"; }
     expect "Performance monitor holds only the stats rows" "$(sq 'performance monitor')" "rows=2 titles=Stats|Stats style sections=Performance monitor"
@@ -1595,7 +1601,7 @@ PY
     refute "no Custom Resolution row (it is in the list)" "$(sq custom)" "Custom resolution"
     expect "one wording for the Apollo-only rows" "$(sq 'needs apollo')" "titles=Refresh rate|Use virtual display|Resolution scale factor|Smart clipboard sync (experimental)"
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=jump_audio \
-        MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-jump.png@3000" "$L" >"$t/jump.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-jump.png@3000" "$RUN" >"$t/jump.out" 2>&1
     grep -q "no clickable" "$t/jump.out" && fail "jump list: $(grep 'no clickable' "$t/jump.out")"
     uiout "$t/jump.out" "jump list"
     grep -Eq 'MLXR_SETTINGS_JUMP: Audio settings y=[1-9][0-9]+' "$t/jump.out" && ok "jump list: Audio goes down the page to its section" || fail "jump: $(grep MLXR_SETTINGS_JUMP "$t/jump.out")"
@@ -1607,7 +1613,7 @@ PY
     for pg in pcs settings; do
         pa=""; [ $pg = settings ] && pa="MLXR_LAUNCHER_PAGE=settings"
         env HAS_DESKTOP_ENVIRONMENT=1 QT_SCALE_FACTOR=1.5 MLXR_LAUNCHER_WINDOW=1280x720 $pa MLXR_LAUNCHER_IW_FILE=/dev/null \
-            MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_SCREENSHOT="$SHOTS/scale15-$pg.png@3500" "$L" >"$t/ui9.out" 2>&1
+            MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_SCREENSHOT="$SHOTS/scale15-$pg.png@3500" "$RUN" >"$t/ui9.out" 2>&1
         grep -Eq "$QMLERR" "$t/ui9.out" && { fail "scale 1.5 $pg: QML errors"; grep -E "$QMLERR" "$t/ui9.out" | head -3; } || ok "scale 1.5: $pg page, no QML errors"
         grep -q "scale15-$pg.png\" QSize(1920, 1080) saved" "$t/ui9.out" && ok "scale 1.5: $pg rendered 1920x1080 from a 1280x720 logical window" || fail "scale 1.5 $pg: $(grep Screenshot "$t/ui9.out")"
     done
@@ -1617,7 +1623,7 @@ PY
     printf '[vr]\n# checkbox_vr_show_ray: show the controller ray [true | false] (default true)\n#show_ray = true\nnotices = off\n\n[screen]\ndistance_cm = 280\n' > "$ini"
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=vr.pointer_sleep,vr.passthrough,display.glow \
         MLXR_LAUNCHER_INVOKE='confirmAnswer:1;vrPick:rayRow|1;vrPick:headLockRow|2;vrSet:vr.picture_contrast|120;vrSet:vr.picture_gamma|135;vrSet:vr.head_aim_sensitivity|99;vrSet:screen.width_cm|450;vrPick:vr.environment|3;vrPick:display.stats_style|1;vrPick:vr.depth_source|1;confirmAnswer:0;vrPick:vr.depth_source|1;confirmAnswer:1;vrPick:vr.gamepad_toggle|2;pickOnStart:1;saveAll;setSearch:picture' \
-        MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-vrkeys.png@3000" "$L" >"$t/vrk.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-vrkeys.png@3000" "$RUN" >"$t/vrk.out" 2>&1
     grep -q "no clickable\|no function\|could not call\|vrPick: no row" "$t/vrk.out" && fail "config key rows: $(grep -E 'no clickable|no function|could not call|vrPick' "$t/vrk.out" | head -3)"
     uiout "$t/vrk.out" "config key rows"
     sec() { sed -n "/^\[$1\]/,/^\[/p" "$ini"; }
@@ -1664,19 +1670,19 @@ PY
     printf '[vr]\npassthrough = true\ncontroller_model = gun\nnotices = off\n' > "$ptini/config.ini"
     MLXR_CONFIG_DIR="$ptini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
         MLXR_LAUNCHER_CLICK=controllerModelRow MLXR_LAUNCHER_INVOKE='confirmAnswer:0;saveAll' \
-        MLXR_LAUNCHER_SCREENSHOT="$t/pt1.png@3000" "$L" >"$t/pt1.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$t/pt1.png@3000" "$RUN" >"$t/pt1.out" 2>&1
     uiout "$t/pt1.out" "passthrough sheets"
     expect "Show controllers in passthrough asks first" "$(grep -c 'MLXR_SETTINGS_CONFIRM: open=true title="Controllers in Passthrough?"' "$t/pt1.out")" "1"
     refute "Show controllers: Cancel stores nothing" "$(cat "$ptini/config.ini")" "passthrough_controllers_ok"
     expect "Show controllers: Cancel leaves the model as it was" "$(cat "$ptini/config.ini")" "controller_model = gun"
     MLXR_CONFIG_DIR="$ptini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
         MLXR_LAUNCHER_CLICK=controllerModelRow MLXR_LAUNCHER_INVOKE='confirmAnswer:1;saveAll' \
-        MLXR_LAUNCHER_SCREENSHOT="$t/pt2.png@3000" "$L" >"$t/pt2.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$t/pt2.png@3000" "$RUN" >"$t/pt2.out" 2>&1
     expect "Show controllers: I Understand is kept" "$(cat "$ptini/config.ini")" "passthrough_controllers_ok = true"
     expect "Show controllers: and the model as it was" "$(cat "$ptini/config.ini")" "controller_model = gun"
     MLXR_CONFIG_DIR="$ptini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
         MLXR_LAUNCHER_CLICK=display.glow MLXR_LAUNCHER_INVOKE='confirmAnswer:0;saveAll' \
-        MLXR_LAUNCHER_SCREENSHOT="$t/pt3.png@3000" "$L" >"$t/pt3.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$t/pt3.png@3000" "$RUN" >"$t/pt3.out" 2>&1
     expect "Glow in passthrough asks first, then Cancel" "$(grep -c 'MLXR_SETTINGS_CONFIRM: open=true title="Glow in Passthrough?"' "$t/pt3.out")" "1"
     refute "Glow: Cancel leaves it off" "$(cat "$ptini/config.ini")" "glow = true"
     refute "Glow: Cancel stores no answer" "$(cat "$ptini/config.ini")" "passthrough_glow_ok"
@@ -1688,19 +1694,19 @@ PY
     printf '[vr]\nnotices = off\n' > "$fvini/config.ini"
     MLXR_CONFIG_DIR="$fvini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
         MLXR_LAUNCHER_INVOKE='setSearch:foveated;vrPick:display.foveated|1;saveAll' \
-        MLXR_LAUNCHER_SCREENSHOT="$t/fv1.png@3000" "$L" >"$t/fv1.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$t/fv1.png@3000" "$RUN" >"$t/fv1.out" 2>&1
     uiout "$t/fv1.out" "Foveated rendering row"
     expect "Foveated rendering: search finds it" "$(grep 'text="foveated"' "$t/fv1.out")" "titles=Foveated rendering"
     expect "Foveated rendering: Off written" "$(cat "$fvini/config.ini")" "foveated = off"
     MLXR_CONFIG_DIR="$fvini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
-        MLXR_LAUNCHER_INVOKE='vrPick:display.foveated|0;saveAll' MLXR_LAUNCHER_SCREENSHOT="$t/fv2.png@3000" "$L" >"$t/fv2.out" 2>&1
+        MLXR_LAUNCHER_INVOKE='vrPick:display.foveated|0;saveAll' MLXR_LAUNCHER_SCREENSHOT="$t/fv2.png@3000" "$RUN" >"$t/fv2.out" 2>&1
     expect "Foveated rendering: On written as a choice" "$(cat "$fvini/config.ini")" "foveated = on"
     if [ -n "${MLXR_SETTINGS_DUMP:-}" ] && [ -x "$MLXR_SETTINGS_DUMP" ]; then
         expect "VR client reads display.foveated = on" "$("$MLXR_SETTINGS_DUMP" "$fvini/config.ini")" "display.foveated = on"
     fi
     # read back: the switch starts off now, a click turns it on again
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=vr.pointer_sleep \
-        MLXR_LAUNCHER_INVOKE='vrPick:headLockRow|1;vrPick:vr.depth_source|0;vrPick:vr.depth_source|1;confirmAnswer:0;saveAll;setSearch:steadiness' MLXR_LAUNCHER_SCREENSHOT="$t/vrk2.png@3000" "$L" >"$t/vrk2.out" 2>&1
+        MLXR_LAUNCHER_INVOKE='vrPick:headLockRow|1;vrPick:vr.depth_source|0;vrPick:vr.depth_source|1;confirmAnswer:0;saveAll;setSearch:steadiness' MLXR_LAUNCHER_SCREENSHOT="$t/vrk2.png@3000" "$RUN" >"$t/vrk2.out" 2>&1
     expect "depth model: ZipDepth Light needs no confirming, and Cancel on Full keeps it" "$(sec vr | grep -x 'depth_source = zipdepth-int8')" "depth_source = zipdepth-int8"
     expect "the rows read config.ini back (Pointer sleep off -> on)" "$(sec vr)" "pointer_sleep = true"
     expect "Head locked On after Follow: head_locked = true" "$(sec display)" "head_locked = true"
@@ -1712,7 +1718,7 @@ PY
     # file); a click writes [stream] vpn_only_away = false, which the VR client reads, and a second start reads it back
     printf '[stream]\nfailover = on\n' > "$ini"
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=stream.vpn_only_away \
-        MLXR_LAUNCHER_INVOKE='setSearch:vpn' MLXR_LAUNCHER_SCREENSHOT="$t/vpn.png@3000" "$L" >"$t/vpn.out" 2>&1
+        MLXR_LAUNCHER_INVOKE='setSearch:vpn' MLXR_LAUNCHER_SCREENSHOT="$t/vpn.png@3000" "$RUN" >"$t/vpn.out" 2>&1
     grep -q "no clickable" "$t/vpn.out" && fail "VPN row: $(grep 'no clickable' "$t/vpn.out")"
     uiout "$t/vpn.out" "VPN row"
     expect "VPN row: a click turns it off, written to [stream]" "$(sec stream)" "vpn_only_away = false"
@@ -1723,17 +1729,17 @@ PY
         expect "VR client: on by default" "$("$MLXR_SETTINGS_DUMP" --table)" "stream.vpn_only_away b true"
     fi
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=stream.vpn_only_away \
-        MLXR_LAUNCHER_SCREENSHOT="$t/vpn2.png@3000" "$L" >"$t/vpn2.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$t/vpn2.png@3000" "$RUN" >"$t/vpn2.out" 2>&1
     expect "VPN row: read back off, a click turns it on again" "$(sec stream)" "vpn_only_away = true"
 
     # --- PLAN 6.2: the update notice in the toolbar (stock's update button) with this project's version
     rel v999.0.0
     MLXR_LAUNCHER_UPDATE=1 MLXR_LAUNCHER_UPDATE_JSON="$t/rel.json" MLXR_NATIVE_CLIENT="$fake" \
-        MLXR_LAUNCHER_SCREENSHOT="$SHOTS/pcs-update.png@2500" "$L" >"$t/upd.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$SHOTS/pcs-update.png@2500" "$RUN" >"$t/upd.out" 2>&1
     uiout "$t/upd.out" "update notice"
     expect "update: the toolbar's notice gets the version and page" "$(grep MLXR_LAUNCHER_UPDATE_NOTICE "$t/upd.out")" "999.0.0 $REL/tag/v999.0.0"
     MLXR_HANDOFF=0 MLXR_LAUNCHER_UPDATE=1 MLXR_LAUNCHER_UPDATE_JSON="$t/rel.json" \
-        MLXR_LAUNCHER_SCREENSHOT="$t/pcs-update-stock.png@2500" "$L" >"$t/upd2.out" 2>&1
+        MLXR_LAUNCHER_SCREENSHOT="$t/pcs-update-stock.png@2500" "$RUN" >"$t/upd2.out" 2>&1
     refute "update: stock mode shows no notice" "$(cat "$t/upd2.out")" "MLXR_LAUNCHER_UPDATE"
 
     # --- PLAN 6.4 end to end against a Moonlight host on 127.0.0.1 (tests/backend's fake host, MLXR_FAKE_HOST): the
@@ -1751,14 +1757,14 @@ PY
         read -r _ fhttp _ < <(grep '^PORTS' "$e2e/fake.out")
         echo 1234 >&7
         ( export HOME="$e2e/home" MLXR_CONFIG_DIR="$e2e/native" MLXR_NO_SEED=1
-          MLXR_LAUNCHER_SCREENSHOT="$e2e/pair.png@6000" "$L" pair "127.0.0.1:$fhttp" --pin 1234 > "$e2e/pair.out" 2>&1
+          MLXR_LAUNCHER_SCREENSHOT="$e2e/pair.png@6000" "$RUN" pair "127.0.0.1:$fhttp" --pin 1234 > "$e2e/pair.out" 2>&1
           grep -q '^1\\srvcert=' "$ECONF" && echo paired
-          MLXR_LAUNCHER_DRYRUN=1 MLXR_NATIVE_CLIENT= timeout 120 "$L" stream fake-host Desktop > "$e2e/cli.out" 2>&1; echo "cli rc $?"
+          MLXR_LAUNCHER_DRYRUN=1 MLXR_NATIVE_CLIENT= "$RUN" stream fake-host Desktop > "$e2e/cli.out" 2>&1; echo "cli rc $?"
           grep '^MLXR_LAUNCHER_DRYRUN: ' "$e2e/cli.out" | tail -1
           sed -i 's/^\[mlxr\]$/[mlxr]\non_start=desktop/' "$ECONF"
           grep -q '^on_start=' "$ECONF" || printf '\n[mlxr]\non_start=desktop\n' >> "$ECONF"
           : > "$FAKE_LOG"
-          FAKE_SLEEP=1 MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_SCREENSHOT="$SHOTS/onstart-after.png@8000" "$L" > "$e2e/gui.out" 2>&1
+          FAKE_SLEEP=1 MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_SCREENSHOT="$SHOTS/onstart-after.png@8000" "$RUN" > "$e2e/gui.out" 2>&1
           echo "gui rc $?"
         ) > "$e2e/steps" 2>&1
         exec 7>&-; kill "$FHPID" 2>/dev/null; wait "$FHPID" 2>/dev/null
@@ -1776,5 +1782,9 @@ PY
         echo "note: no MLXR_FAKE_HOST (tests/backend's backend_fake_host_main): the end-to-end On start and CLI checks are skipped"
     fi
 fi
+for h in "$HANGS"/hang-*.txt; do
+    [ -e "$h" ] || continue
+    fail "the launcher froze"; sed 's/^/    /' "$h"
+done
 echo "failures: $fails"
 [ $fails = 0 ]

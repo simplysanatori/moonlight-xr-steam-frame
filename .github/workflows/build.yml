@@ -254,7 +254,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             clang lld cmake ninja-build pkg-config python3 python3-venv \
-            build-essential rsync patch patchelf \
+            build-essential rsync patch patchelf gdb \
             glslc libvulkan-dev \
             libavcodec-dev libavformat-dev libswscale-dev libavutil-dev \
             libssl-dev libcurl4-openssl-dev libxml2-dev \
@@ -320,6 +320,7 @@ jobs:
       # launcher_vs_stock is not run: it needs a second full moonlight-qt build
       # (tests/launcher/build-stock.sh), so it skips itself (exit 77).
       - name: Test
+        timeout-minutes: 25
         run: ctest --test-dir build -R '^launcher_' --output-on-failure
 
       # The launcher as the release ships it: its Qt libraries, plugins and QML modules in a lib/, plugins/
@@ -340,6 +341,7 @@ jobs:
       # draws must come from the QML modules and plugins stage-launcher.sh picked. The Qt it was built
       # with is moved away first, so nothing can fall back to it.
       - name: Test the staged launcher
+        timeout-minutes: 25
         run: |
           T="$RUNNER_TEMP/staged"; rm -rf "$T"; mkdir -p "$T"
           tar -xzf "$RUNNER_TEMP/launcher-stage.tar.gz" -C "$T"
