@@ -299,8 +299,8 @@ int launcher_wants_fresh_process(int appliedOff, int wantOff, int exitToCaller, 
 }
 
 int launcher_fresh_argv(int argc, char* const* argv, const char* host, const char* app, char** out, int cap) {
-    int n = 0;
-    if (argc < 1 || host == NULL || app == NULL || cap < 6) return -1;
+    int n = 0, canSwitch = 0;
+    if (argc < 1 || host == NULL || app == NULL || cap < 8) return -1;
     for (int i = 0; i < argc; i++) {
         if (i > 0 && (!strcmp(argv[i], "--host") || !strcmp(argv[i], "--app"))) {
             i++;   // and its value
@@ -308,8 +308,20 @@ int launcher_fresh_argv(int argc, char* const* argv, const char* host, const cha
         }
         // the clipboard key came on stdin once, for that stream: the fresh process has none to read
         if (i > 0 && (!strcmp(argv[i], "--clipboard-sync") || !strcmp(argv[i], "--clipboard-key-stdin"))) continue;
-        if (n >= cap - 5) return -1;
+        // native (lane flatvr-140): --start was for the stream this process started with; the fresh one opens in VR,
+        // where its app was picked (the headset's own lists)
+        if (i > 0 && !strcmp(argv[i], "--start")) {
+            canSwitch = 1;
+            if (i + 1 < argc) i++;
+            continue;
+        }
+        if (i > 0 && !strcmp(argv[i], "--flat-vr")) canSwitch = 1;
+        if (n >= cap - 7) return -1;
         out[n++] = argv[i];
+    }
+    if (canSwitch) {
+        out[n++] = (char*)"--start";
+        out[n++] = (char*)"vr";
     }
     out[n++] = (char*)"--host";
     out[n++] = (char*)host;

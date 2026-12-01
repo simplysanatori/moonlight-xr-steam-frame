@@ -236,6 +236,21 @@ int main(void) {
         n = launcher_fresh_argv(5, clip, "PC", "7", out, 16);
         CHECK(n == 7 && !strcmp(out[1], "--bitrate") && !strcmp(out[2], "50000") && !strcmp(out[3], "--host"));
         for (int i = 0; i < n; i++) CHECK(strncmp(out[i], "--clipboard", 11) != 0);
+        // 1.4.0: --start was for this process's stream; the fresh one opens in VR, where its app was picked
+        char* const once[] = { "moonlight-xr", "--flat-vr", "--start", "flat", "--bitrate", "50000", NULL };
+        n = launcher_fresh_argv(6, once, "PC", "7", out, 16);
+        CHECK(n == 10 && !strcmp(out[1], "--flat-vr") && !strcmp(out[2], "--bitrate") && !strcmp(out[4], "--start") &&
+              !strcmp(out[5], "vr") && !strcmp(out[6], "--host"));
+        int starts = 0;
+        for (int i = 0; i < n; i++) starts += !strcmp(out[i], "--start") || !strcmp(out[i], "flat");
+        CHECK(starts == 1);
+        // a run that can switch with no --start: VR too, not Start streams in (it may say Flat)
+        char* const fv[] = { "moonlight-xr", "--flat-vr", NULL };
+        n = launcher_fresh_argv(2, fv, "PC", "7", out, 16);
+        CHECK(n == 8 && !strcmp(out[2], "--start") && !strcmp(out[3], "vr"));
+        // a 1.3.4 run gets no --start
+        n = launcher_fresh_argv(1, bare, "PC", "7", out, 16);
+        for (int i = 0; i < n; i++) CHECK(strcmp(out[i], "--start") != 0);
     }
     return checksDone("m4 launcher");
 }

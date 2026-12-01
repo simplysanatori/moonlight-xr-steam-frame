@@ -133,6 +133,7 @@ const char* launcher_state_name(LaunchState s);
 int launcher_wants_fresh_process(int appliedOff, int wantOff, int exitToCaller, int fileMode);
 // The fresh process's arguments: this one's (argv[0] .. argv[argc-1]) without --host, --app and their values
 // and without --clipboard-sync and --clipboard-key-stdin (the key on stdin was read once), then --host host
-// --app app. out takes at most cap - 1 of them and a NULL; the count back, -1 when they do
-// not fit.
+// --app app. --start and its value go too: in a run that can switch (--flat-vr or --start) the fresh process gets
+// --start vr, since its app was picked in VR. out takes at most cap - 1 of them and a NULL; the count back, -1 when
+// they do not fit.
 int launcher_fresh_argv(int argc, char* const* argv, const char* host, const char* app, char** out, int cap);
