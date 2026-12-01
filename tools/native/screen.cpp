@@ -9,6 +9,7 @@
 #include <poll.h>
 #include <regex>
 #include <signal.h>
+#include <sys/prctl.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -63,6 +64,7 @@ std::string vrcmd(const std::vector<std::string>& args) {
         return {};
     }
     if (pid == 0) {
+        prctl(PR_SET_PDEATHSIG, SIGKILL); // the helper killed (a newer screen asked): vrcmd with it
         dup2(fds[1], 1);
         int null = open("/dev/null", O_WRONLY);
         if (null >= 0) dup2(null, 2);

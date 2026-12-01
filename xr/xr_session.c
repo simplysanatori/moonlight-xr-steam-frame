@@ -3537,6 +3537,9 @@ fail:;
         xrDepthDestroy(ctx);
         xrWorldDestroy(ctx);
         if (!keepCore) hwDestroy(&vk, &vd);
+        // Native (lane flatvr-140): the imports kept, the frames the GPU is done with go back to the decoder now,
+        // not only when the next presenter polls (the switch in between may take seconds)
+        else if (vd.imp) mlxr_vkimp_poll(vd.imp);
     }
     // Native (lane decoder-recovery): a stop waiting in xr_app_release_video is answered only once the imports
     // are gone (hwDestroy above), so the decoder cannot be closed under them. Native (lane flatvr-140): with the

@@ -8,6 +8,7 @@
 // ControllerHandler.java: QUICK_MENU_FIRST_STAGE_MS 200, START_DOWN_TIME_MOUSE_MODE_MS 750). No rooms, 3D or glow.
 
 #include <SDL.h>
+#include <fcntl.h>
 #include <sys/wait.h>
 
 #include "../input/gamepads_sdl.h"
@@ -204,18 +205,29 @@ static void flatSetMenu(FlatUi* u, int open, const char* why) {
 }
 
 static void flatShowKeyboard(void) {
-    // Steam's own keyboard (the theater has no keyboard of the app's): steam://open/keyboard through Steam
-    pid_t pid = fork();
-    if (pid == 0) {
+    // Steam's own keyboard (the theater has no keyboard of the app's): steam://open/keyboard through Steam. Twice
+    // forked, as the Ko-fi page is (xr_kofi.c): the middle one is reaped here at once and steam, init's child, leaves
+    // no zombie; SIGCHLD stays as it was. Its output goes nowhere: this process's stdout is the launcher's
+    // MLXR_MODE channel, which must close when this process ends.
+    pid_t first = fork();
+    if (first == 0) {
+        pid_t second = fork();
+        if (second != 0) _exit(second < 0 ? 1 : 0);
+        setsid();
+        int null = open("/dev/null", O_RDWR);
+        if (null >= 0) {
+            dup2(null, 0);
+            dup2(null, 1);
+            dup2(null, 2);
+            if (null > 2) close(null);
+        }
         unsetenv("LD_PRELOAD");
         execlp("steam", "steam", "steam://open/keyboard", (char*)NULL);
         _exit(127);
     }
-    LOGEV("flat: Show Keyboard: asked Steam for its keyboard (%s)", pid > 0 ? "started" : "could not start steam");
-    if (pid > 0) {
-        // reaped later, without waiting
-        signal(SIGCHLD, SIG_DFL);
-    }
+    int status = 0;
+    int ok = first > 0 && waitpid(first, &status, 0) == first && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    LOGEV("flat: Show Keyboard: asked Steam for its keyboard (%s)", ok ? "started" : "could not start steam");
 }
 
 // A row chosen. Returns XR_APP_SWITCH_VR when the switch was asked.

@@ -151,8 +151,18 @@ int flatwin_swapchain(const XrVk* vk, FlatWin* w) {
         w->swapchain = VK_NULL_HANDLE;
         return -1;
     }
+    // The driver may make more images than asked: more than FLATWIN_IMAGES can't be drawn into (VK_INCOMPLETE)
+    uint32_t made = 0;
+    vkGetSwapchainImagesKHR(vk->device, w->swapchain, &made, NULL);
     w->count = FLATWIN_IMAGES;
-    vkGetSwapchainImagesKHR(vk->device, w->swapchain, &w->count, w->images);
+    r = made <= FLATWIN_IMAGES ? vkGetSwapchainImagesKHR(vk->device, w->swapchain, &w->count, w->images) : VK_INCOMPLETE;
+    if (r != VK_SUCCESS || w->count == 0) {
+        MLOG_E("flat: the swapchain has %u images (%d), at most %d can be used", made, (int)r, FLATWIN_IMAGES);
+        vkDestroySwapchainKHR(vk->device, w->swapchain, NULL);
+        w->swapchain = VK_NULL_HANDLE;
+        w->count = 0;
+        return -1;
+    }
     VkSemaphoreCreateInfo si = { VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
     for (uint32_t i = 0; i < w->count; i++) {
         vkCreateSemaphore(vk->device, &si, NULL, &w->drawn[i]);

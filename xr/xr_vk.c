@@ -55,8 +55,8 @@ int xr_vk_has_instance_ext(const XrVk* vk, const char* name) {
 
 // The instance, the physical device and the device: through the runtime (instance not NULL) or made
 // by the app (desktop tests, no runtime)
-static int create(XrInstance instance, XrSystemId system, const char* const* extraDeviceExts, uint32_t nExtra,
-                  XrVk* vk) {
+static int createIn(XrInstance instance, XrSystemId system, const char* const* extraDeviceExts, uint32_t nExtra,
+                    XrVk* vk) {
     memset(vk, 0, sizeof(*vk));
     PFN_xrGetVulkanGraphicsRequirements2KHR xrGetVulkanGraphicsRequirements2KHR = NULL;
     PFN_xrCreateVulkanInstanceKHR xrCreateVulkanInstanceKHR = NULL;
@@ -212,6 +212,15 @@ static int create(XrInstance instance, XrSystemId system, const char* const* ext
                names[0] ? names : "none listed", vk->deviceSwapchain ? VK_KHR_SWAPCHAIN_EXTENSION_NAME : "no swapchain");
     }
     return 0;
+}
+
+// Native (lane flatvr-140): a failure part way leaves nothing behind (the instance, a device), so a try again
+// without the window extensions, or the app's own device after it, starts clean
+static int create(XrInstance instance, XrSystemId system, const char* const* extraDeviceExts, uint32_t nExtra,
+                  XrVk* vk) {
+    int r = createIn(instance, system, extraDeviceExts, nExtra, vk);
+    if (r != 0) xr_vk_destroy(vk);
+    return r;
 }
 
 int xr_vk_create(XrInstance instance, XrSystemId system, const char* const* extraDeviceExts, uint32_t nExtra,

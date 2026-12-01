@@ -1525,8 +1525,12 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
     const QString tools = steamCefHelper();
     auto screen = [&](const QStringList& args, std::function<void(int)> done) {
         if (screenHelper) {
+            // The one before is superseded: it and its vrcmd go (its own process group), and the object with them
             screenHelper->disconnect();
+            const qint64 pid = screenHelper->processId();
+            if (pid > 0) ::kill(-(pid_t)pid, SIGKILL);
             screenHelper->kill();
+            screenHelper->deleteLater();
         }
         if (tools.isEmpty()) {
             done(-1);
@@ -1538,7 +1542,10 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
         e.remove("LD_PRELOAD");
         h->setProcessEnvironment(e);
         h->setProcessChannelMode(QProcess::MergedChannels);
-        h->setChildProcessModifier([]() { prctl(PR_SET_PDEATHSIG, SIGKILL); });
+        h->setChildProcessModifier([]() {
+            setpgid(0, 0); // a group of its own: a superseded helper is killed with its vrcmd
+            prctl(PR_SET_PDEATHSIG, SIGKILL);
+        });
         QObject::connect(h, &QProcess::finished, h, [h, args, done](int code, QProcess::ExitStatus st) {
             qInfo().noquote() << "flat/VR: screen" << args.join(' ') << "->" << (st == QProcess::NormalExit ? code : -1)
                               << QString::fromUtf8(h->readAll()).trimmed();

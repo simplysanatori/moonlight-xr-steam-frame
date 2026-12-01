@@ -835,6 +835,24 @@ expect "flat/VR: after VR the dock tries again once" "$fv" "tools: screen theate
 order="$(grep -n 'screen dashboard\|answer:' "$t/fv.log" | head -2 | cut -d: -f2- | tr '\n' '|')"
 expect "flat/VR: the answer comes after the dock back" "$order" "tools: screen dashboard 4242|answer: MLXR_MODE_OK leave-flat 1|"
 refute "flat/VR: a stream that ends in the theater opens no dashboard" "$fv" "ShowDashboard"
+# A dock still under way when the switch back comes: that helper and its child (vrcmd) are killed, not left behind
+cat >"$t/fv-tools-slow.sh" <<'FV'
+#!/bin/bash
+echo "tools: $*" >> "$FV_LOG"
+if [ "$2" = theater ] && [ ! -e "$FV_DIR/child.pid" ]; then sleep 30 & echo $! > "$FV_DIR/child.pid"; wait; fi
+[ "$1" = screen ] && echo "$2: docked (fake)"
+exit 0
+FV
+chmod +x "$t/fv-tools-slow.sh"
+rm -rf "$t/fvslow"; mkdir -p "$t/fvslow"; : > "$t/fv.log"
+FV_LOG="$t/fv.log" FV_DIR="$t/fvslow" XDG_CURRENT_DESKTOP=gamescope SteamAppId=4242 MLXR_LAUNCHER_FADE_WINDOW=0 MLXR_LAUNCHER_FLAT_CHECK=0 \
+    MLXR_STEAM_CEF="$t/fv-tools-slow.sh" MLXR_NATIVE_CLIENT="$t/fv-client.sh" selftest "gaming-pc:Desktop" >"$t/stdout"
+expect "flat/VR: a superseded dock still answers the switch" "$(cat "$t/fv.log")" "answer: MLXR_MODE_OK leave-flat 1"
+sleep 0.3
+cp="$(cat "$t/fvslow/child.pid" 2>/dev/null)"
+if [ -z "$cp" ]; then fail "flat/VR: the slow dock never ran"
+elif kill -0 "$cp" 2>/dev/null; then fail "flat/VR: a superseded dock's child is still running"; kill "$cp"
+else ok "flat/VR: a superseded dock's child is killed with it"; fi
 # the control: a stream that ends in VR asks Steam for the flat window as before
 printf '#!/bin/bash\necho "MLXR_MODE vr"; echo MLXR_STREAMING; sleep 0.5; exit 0\n' > "$t/fv-client-vr.sh"; chmod +x "$t/fv-client-vr.sh"
 : > "$t/fv.log"
