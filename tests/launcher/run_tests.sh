@@ -829,6 +829,7 @@ expect "flat/VR: then the client is told (a line split over two writes)" "$fv" "
 expect "flat/VR: after VR the dock tries again once" "$fv" "tools: screen theater 4242 15 --after-vr"
 order="$(grep -n 'screen dashboard\|answer:' "$t/fv.log" | head -2 | cut -d: -f2- | tr '\n' '|')"
 expect "flat/VR: the answer comes after the dock back" "$order" "tools: screen dashboard 4242|answer: MLXR_MODE_OK leave-flat|"
+refute "flat/VR: a stream that ends in the theater opens no dashboard" "$fv" "ShowDashboard"
 # Not in Game Mode: nothing asked of Steam, the answer at once
 : > "$t/fv.log"
 FV_LOG="$t/fv.log" MLXR_STEAM_CEF="$t/fv-tools.sh" MLXR_LAUNCHER_FLAT_CHECK=0 MLXR_NATIVE_CLIENT="$t/fv-client.sh" selftest "gaming-pc:Desktop" >"$t/stdout"

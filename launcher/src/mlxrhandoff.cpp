@@ -797,6 +797,9 @@ static int s_flatReturn = 0;
 // The headset was off when the last client ended (its MLXR_HEADSET_OFF line)
 static std::atomic<bool> s_headsetOff{false};
 static QList<QPointer<QProcess>> s_flatHelpers;
+// Native (lane flatvr-140): the last client ended in its flat window, docked in SteamVR's theater: this window comes
+// back there by itself, and the dashboard is not opened over it (Azahar for Frame: never ShowDashboard in flat)
+static bool s_endedInTheater = false;
 
 static void cancelFlatRequests(const QString& why)
 {
@@ -882,6 +885,10 @@ static void askSteamForFlatScreen(const QString& when)
 {
     const QString cef = steamCefHelper();
     if (cef.isEmpty()) {
+        return;
+    }
+    if (s_endedInTheater) {
+        qInfo().noquote() << "Flat screen" << when + ": the stream ended in the theater, the dashboard stays closed";
         return;
     }
     const QString js = QString("SteamClient.OpenVR.VROverlay.ShowDashboard('valve.steam.desktopgame.%1')")
@@ -1071,6 +1078,10 @@ private:
         }
         if (s_headsetOff) {
             qInfo().noquote() << "flat window in the headset: headset off when the stream ended, not checked";
+            return;
+        }
+        if (s_endedInTheater) { // its --show would open the dashboard over the theater
+            qInfo().noquote() << "flat window in the headset: the stream ended in the theater, not checked";
             return;
         }
         headsetAt(headsetTimes().first, [this]() { headsetCheck(); });
@@ -1390,6 +1401,7 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
 {
     Result r;
     cancelFlatRequests("a stream starts");
+    s_endedInTheater = false;
     // Native (lane refresh): before the VR client's session starts, so SteamVR runs it at that rate
     if (plan.steamVrRefreshRate > 0) {
         setSteamVrRefreshRate(plan.steamVrRefreshRate);
@@ -1477,6 +1489,7 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
     // before VR again: back into the dashboard, then the client is told (LeaveFlat, 5 s at the most on its side).
     QByteArray modeBuf;
     bool flatDocked = false, wasVr = false, flatAsked = false;
+    QString lastMode;
     QPointer<QProcess> screenHelper;
     const QString tools = steamCefHelper();
     auto screen = [&](const QStringList& args, std::function<void(int)> done) {
@@ -1518,6 +1531,7 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
     const QString appId = qEnvironmentVariable("SteamAppId").trimmed();
     auto onMode = [&](const QString& m) {
         qInfo().noquote() << "flat/VR: the client says" << m;
+        lastMode = m;
         if (m == "flat" && !flatAsked) {
             // A flat start may take a while to show; after VR SteamVR leaves the frame where it was
             flatAsked = true;
@@ -1657,6 +1671,7 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
         return run(again, nullptr, onStreaming);
     }
     s_headsetOff = tail.contains("MLXR_HEADSET_OFF");
+    s_endedInTheater = plan.flatVr && flatDocked && lastMode == "flat";
     log.write(QString("\n== VR client exited: code %1%2\n").arg(r.exitCode).arg(r.crashed ? " (crashed)" : "").toUtf8());
     reopenFlatScreen();
     qInfo().noquote() << "The VR client exited with" << r.exitCode << r.message;

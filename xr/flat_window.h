@@ -45,6 +45,8 @@ int flatwin_swapchain(const XrVk* vk, FlatWin* w);
 void flatwin_drop_swapchain(const XrVk* vk, FlatWin* w);
 // Shows it (the first time) and sets its opacity: 1 opaque (flat), 0 see-through (VR, still mapped)
 void flatwin_fade(int opaque);
+// Tests only (MLXR_TEST_FLAT_RESIZE): the window to this size, as a theater or desktop resize does
+void flatwin_test_resize(int width, int height);
 // This frame's events (the window's, the mouse's); controller events stay for the pad thread
 void flatwin_pump(FlatWinEvents* ev);
 int flatwin_has_focus(void);

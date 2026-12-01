@@ -174,6 +174,10 @@ int flatwin_swapchain(const XrVk* vk, FlatWin* w) {
     return 0;
 }
 
+void flatwin_test_resize(int width, int height) {
+    if (g.window && width > 0 && height > 0) SDL_SetWindowSize(g.window, width, height);
+}
+
 void flatwin_fade(int opaque) {
     if (!g.window) return;
     if (!g.shown && opaque) {

@@ -486,6 +486,9 @@ int xr_flat_run(const XrAppConfig* cfg) {
     int64_t start = flatNowMs(), lastStats = start;
     uint64_t presents = 0, newPictures = 0;
     int shown = 0, faded = 0, exitAsked = 0;
+    // Tests: MLXR_TEST_FLAT_RESIZE=WxH,WxH,... resizes the window every 2 s once the picture shows
+    const char* resizeTest = getenv("MLXR_TEST_FLAT_RESIZE");
+    int64_t resizeAt = 0;
     int forceRedraw = vd->heldValid || vd->swValid; // the frame held across the switch, before a new one comes
     int lastX = -1, lastY = -1;
     LOGEV("flat: presenter up (window %ux%u, held frame %s, importer resets so far %llu)", w.extent.width,
@@ -544,6 +547,18 @@ int xr_flat_run(const XrAppConfig* cfg) {
             LOGEV("flat: window close asked: ending as the exit does");
             ev.exitConfirmed = 0;
             atomic_store(&g_quit, 1);
+        }
+        if (resizeTest && *resizeTest && shown && now >= resizeAt) {
+            if (resizeAt) {
+                int rw = 0, rh = 0;
+                if (sscanf(resizeTest, "%dx%d", &rw, &rh) == 2) {
+                    LOGEV("flat: test resize to %dx%d", rw, rh);
+                    flatwin_test_resize(rw, rh);
+                }
+                resizeTest = strchr(resizeTest, ',');
+                if (resizeTest) resizeTest++;
+            }
+            resizeAt = now + 2000;
         }
         if (we.resized) w.stale = 1;
         if (we.focus >= 0) LOGEV("flat: window focus %s (sound and input stay on)", we.focus ? "gained" : "lost");
@@ -606,6 +621,11 @@ int xr_flat_run(const XrAppConfig* cfg) {
             }
             flatLayout(&u, w.extent);
             forceRedraw = 1;
+            {
+                VkRect2D f = flatFit(w.extent, pw, ph);
+                LOGEV("flat: window %ux%u, picture %dx%d at %d,%d %ux%u", w.extent.width, w.extent.height, pw, ph,
+                      f.offset.x, f.offset.y, f.extent.width, f.extent.height);
+            }
         }
         vkWaitForFences(vk->device, 1, &fence, VK_TRUE, UINT64_MAX);
         if (vd->imp) mlxr_vkimp_poll(vd->imp);
