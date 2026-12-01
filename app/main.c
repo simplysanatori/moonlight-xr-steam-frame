@@ -2100,6 +2100,8 @@ static void presenterShownHook(void* user, int flat) {
     (void)user;
     if (!g_fvCapable) return; // a 1.3.4 run says nothing new
     fvSay(flat ? "flat" : "vr");
+    // A crash in the flat window is offered by the flat launcher, one in VR in the headset (focusHook says 1)
+    mlxr_crash_note_vr(!flat);
     if (g_fv.lastFlat != flat) {
         g_fv.lastFlat = flat;
         if (flatvr_prefs_save(g_fvPath, &g_fv) != 0) MLOG_W("flatvr: could not write %s", g_fvPath);

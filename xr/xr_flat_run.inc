@@ -493,6 +493,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
           (unsigned long long)g_core.importsDropped);
 
     while (1) {
+        mlxr_crash_heartbeat();   // as the VR loop: a flat loop that stops here is a freeze
         int64_t now = flatNowMs();
         if (atomic_load(&g_quit) || (cfg->seconds > 0 && (now - start) / 1000.0 > cfg->seconds) || exitAsked) {
             rc = 0;
