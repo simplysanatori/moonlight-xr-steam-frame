@@ -2585,6 +2585,9 @@ int main(int argc, char** argv) {
     int rc;
     for (;;) {
         atomic_store(&g_fvFlat, fvRun.flat);
+        // Native (lane laser-mouse): the flat window has no free pointer to show: the mouse is the PC's there
+        evmouse_pin_hold(fvRun.flat);
+        MLOG_I("flatvr: mouse %s", fvRun.flat ? "held pinned to the PC (flat window)" : "pin hold released (VR)");
         if (fvRun.flat) fvSay("to-flat");
         rc = fvRun.flat ? xr_flat_run(&cfg) : xr_app_run(&cfg);
         g_fvCapable = g_fvCapable && xr_app_flat_capable();
@@ -2610,6 +2613,7 @@ int main(int argc, char** argv) {
     if (g_fvCapable && rc == 0) unlink(g_fvMarker); // a clean quit
     // Native (lane flatvr-140): the imports let go and the device of the run and the flat window gone before the
     // stream stops below (the decoder must not close under imports; the window before the pad thread's SDL_Quit)
+    evmouse_pin_hold(0);
     xr_core_shutdown();
 
     // Quitting the app ends the stream and the host's session first
