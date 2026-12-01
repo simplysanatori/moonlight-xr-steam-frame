@@ -796,6 +796,52 @@ FAKE_MODE=disc MLXR_NATIVE_CLIENT="$fake" selftest "gaming-pc:Desktop" >"$t/stdo
 [ $rc = 0 ] && expect "disconnect chord (exit 11) is not an error" "$(cat "$t/stdout")" "error=none" || fail "exit 11 gave $rc"
 FAKE_MODE=crash MLXR_NATIVE_CLIENT="$fake" selftest "gaming-pc:Desktop" >"$t/stdout"; rc=$?
 expect "crash reported" "$(cat "$t/stdout")" "crashed"
+# --- 4a. lane flatvr-140: VR and the flat window. The client is told it may switch (--flat-vr --mode-stdin), its
+# MLXR_MODE lines are read line by line, the flat window is docked in the theater (mlxr-frame-tools screen) and,
+# before VR again, back into the dashboard, then the client gets its answer on stdin. flatvr.ini can turn it off.
+expect "flat/VR: the client may switch" "$(cat "$FAKE_LOG")" "--exit-to-caller --flat-vr --mode-stdin"
+cat >"$t/fv-client.sh" <<'FV'
+#!/bin/bash
+echo "MLXR_MODE vr"; echo "MLXR_STREAMING"
+echo "MLXR_MODE to-flat"; echo "MLXR_MODE flat"
+sleep 0.5
+printf 'MLXR_MODE to-'; sleep 0.2; echo 'vr'   # a line in two writes
+if IFS= read -r -t 8 ans; then echo "answer: $ans" >> "$FV_LOG"; else echo "answer: none" >> "$FV_LOG"; fi
+echo "MLXR_MODE vr"; echo "MLXR_MODE to-flat"; echo "MLXR_MODE flat"
+sleep 0.5
+exit 0
+FV
+chmod +x "$t/fv-client.sh"
+cat >"$t/fv-tools.sh" <<'FV'
+#!/bin/bash
+echo "tools: $*" >> "$FV_LOG"
+[ "$1" = screen ] && echo "$2: docked (fake)"
+exit 0
+FV
+chmod +x "$t/fv-tools.sh"
+: > "$t/fv.log"
+FV_LOG="$t/fv.log" XDG_CURRENT_DESKTOP=gamescope SteamAppId=4242 MLXR_LAUNCHER_FADE_WINDOW=0 MLXR_LAUNCHER_FLAT_CHECK=0 \
+    MLXR_STEAM_CEF="$t/fv-tools.sh" MLXR_NATIVE_CLIENT="$t/fv-client.sh" selftest "gaming-pc:Desktop" >"$t/stdout"; rc=$?
+fv="$(cat "$t/fv.log")"
+[ $rc = 0 ] && ok "flat/VR: a run with switches ends normally" || fail "flat/VR: exit $rc"
+expect "flat/VR: a flat start's dock waits up to 20 s" "$fv" "tools: screen theater 4242 20"
+expect "flat/VR: before VR the frame goes back into the dashboard" "$fv" "tools: screen dashboard 4242"
+expect "flat/VR: then the client is told (a line split over two writes)" "$fv" "answer: MLXR_MODE_OK leave-flat"
+expect "flat/VR: after VR the dock tries again once" "$fv" "tools: screen theater 4242 15 --after-vr"
+order="$(grep -n 'screen dashboard\|answer:' "$t/fv.log" | head -2 | cut -d: -f2- | tr '\n' '|')"
+expect "flat/VR: the answer comes after the dock back" "$order" "tools: screen dashboard 4242|answer: MLXR_MODE_OK leave-flat|"
+# Not in Game Mode: nothing asked of Steam, the answer at once
+: > "$t/fv.log"
+FV_LOG="$t/fv.log" MLXR_STEAM_CEF="$t/fv-tools.sh" MLXR_LAUNCHER_FLAT_CHECK=0 MLXR_NATIVE_CLIENT="$t/fv-client.sh" selftest "gaming-pc:Desktop" >"$t/stdout"
+fv="$(cat "$t/fv.log")"
+refute "flat/VR: outside Game Mode Steam is not asked" "$fv" "tools:"
+expect "flat/VR: outside Game Mode the answer comes at once" "$fv" "answer: MLXR_MODE_OK leave-flat"
+# flatvr.ini's flat_window = 0: VR only, as 1.3.4
+printf 'start_mode = flat\nlast_mode = flat\nflat_window = 0\n' > "$MLXR_CONFIG_DIR/flatvr.ini"
+: > "$FAKE_LOG"
+MLXR_NATIVE_CLIENT="$fake" selftest "gaming-pc:Desktop" >"$t/stdout"
+refute "flat/VR: flat_window = 0 keeps the client VR only" "$(cat "$FAKE_LOG")" "--flat-vr"
+rm -f "$MLXR_CONFIG_DIR/flatvr.ini"
 # the app's id changed on the PC (the list here is old): its one app of that name, spaces aside, is started once
 appsnow() { # name=id ...
     { echo '<?xml version="1.0" encoding="utf-8"?><root status_code="200">'

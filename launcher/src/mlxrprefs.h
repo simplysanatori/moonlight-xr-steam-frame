@@ -13,6 +13,8 @@
 // StreamingPreferences under their stock keys, so existing configs keep working.
 #pragma once
 
+#include "mlxrhandoff.h"
+
 #include <QMap>
 #include <QObject>
 #include <QVariantMap>
@@ -178,6 +180,10 @@ class MlxrPrefs : public QObject
     // Desktop app of the PC the last stream went to) or "app" (onStartApp on onStartPc). Keys mlxr/on_start,
     // mlxr/on_start_pc, mlxr/on_start_app; the last stream's PC is mlxr/last_pc (written by the hand-off)
     Q_PROPERTY(QString onStart MEMBER onStart NOTIFY changed)
+    // Native (lane flatvr-140): Start Streams In (last, vr, flat), kept in the client's flatvr.ini (not QSettings: the
+    // headset's row writes the same file); takes effect at the next stream
+    Q_PROPERTY(QString startStreamsIn READ startStreamsIn WRITE setStartStreamsIn NOTIFY changed)
+    Q_PROPERTY(bool flatWindowOn READ flatWindowOn CONSTANT)
     Q_PROPERTY(QString onStartPc MEMBER onStartPc NOTIFY changed)
     Q_PROPERTY(QString onStartApp MEMBER onStartApp NOTIFY changed)
     Q_PROPERTY(QString lastPc READ lastPc NOTIFY changed)
@@ -337,6 +343,13 @@ public:
     int assistDotSize = 100;   // native (lane a11y-2): [vr] assist_dot_size, percent, 50..300
     bool assistHeadsetButton = false;                // [vr] assist_headset_button
     QString assistDwellStyle = QStringLiteral("simple");   // [vr] assist_dwell_style (lane radial-dwell)
+
+    QString startStreamsIn() const { return MlxrHandoff::flatVrStartMode(); }
+    void setStartStreamsIn(const QString& mode)
+    {
+        if (mode != startStreamsIn() && MlxrHandoff::setFlatVrStartMode(mode)) emit changed();
+    }
+    bool flatWindowOn() const { return MlxrHandoff::flatVrWindowOn(); }
 
 signals:
     void changed();

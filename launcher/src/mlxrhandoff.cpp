@@ -255,6 +255,62 @@ void setSteamVrRefreshRateEarly(int hz, const QString& why)
     p->start(vrcmd, args);
 }
 
+// ---- Native (lane flatvr-140): flatvr.ini ------------------------------------------------------------
+
+static QString flatVrPath()
+{
+    return nativeConfigDir() + "/flatvr.ini";
+}
+
+static QMap<QString, QString> flatVrRead()
+{
+    QMap<QString, QString> m;
+    QFile f(flatVrPath());
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        return m;
+    }
+    for (const QByteArray& raw : f.readAll().split('\n')) {
+        const QString line = QString::fromUtf8(raw).trimmed();
+        if (line.isEmpty() || line.startsWith('#') || line.startsWith(';') || line.startsWith('[')) continue;
+        const int eq = line.indexOf('=');
+        if (eq > 0) m.insert(line.left(eq).trimmed(), line.mid(eq + 1).trimmed());
+    }
+    return m;
+}
+
+QString flatVrStartMode()
+{
+    const QString v = flatVrRead().value("start_mode", "last");
+    return v == "vr" || v == "flat" ? v : QString("last");
+}
+
+bool flatVrWindowOn()
+{
+    return flatVrRead().value("flat_window", "1") != "0";
+}
+
+bool setFlatVrStartMode(const QString& mode)
+{
+    if (mode != "last" && mode != "vr" && mode != "flat") return false;
+    QMap<QString, QString> m = flatVrRead();
+    const QString last = m.value("last_mode") == "flat" ? "flat" : "vr";
+    const QString window = m.value("flat_window", "1") == "0" ? "0" : "1";
+    // The same text the client writes (ui/flatvr_mode.c flatvr_prefs_format)
+    const QByteArray text = QString("# Moonlight XR for Frame: VR and the flat window (written by the headset and the flat window)\n"
+                                    "# start_mode: last (Last Used), vr or flat. last_mode: where the last stream was. flat_window: 0\n"
+                                    "# keeps every stream in VR, with no flat window.\n"
+                                    "start_mode = %1\nlast_mode = %2\nflat_window = %3\n")
+                                .arg(mode, last, window).toUtf8();
+    QDir().mkpath(nativeConfigDir());
+    QSaveFile f(flatVrPath());
+    if (!f.open(QIODevice::WriteOnly) || f.write(text) != text.size() || !f.commit()) {
+        qWarning().noquote() << "Start Streams In: could not write" << flatVrPath();
+        return false;
+    }
+    qInfo().noquote() << "Start Streams In:" << mode;
+    return true;
+}
+
 Plan makePlan(const NvComputer& c, const NvApp& app, const StreamingPreferences& p)
 {
     Plan plan;
@@ -397,6 +453,11 @@ Plan makePlan(const NvComputer& c, const NvApp& app, const StreamingPreferences&
         }
     }
     a << "--exit-to-caller";
+    // Native (lane flatvr-140): VR and the flat window, unless flatvr.ini turns the flat window off (or a test)
+    if (flatVrWindowOn() && qEnvironmentVariable("MLXR_LAUNCHER_FLAT_VR") != "0") {
+        a << "--flat-vr" << "--mode-stdin";
+        plan.flatVr = true;
+    }
     // Debugging and tests: extra flags for the client, e.g. "--seconds 30"
     const QString extra = qEnvironmentVariable("MLXR_LAUNCHER_EXTRA_ARGS");
     if (!extra.isEmpty()) {
@@ -1411,10 +1472,92 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
 
     QByteArray tail;
     bool streaming = false;
+    // Native (lane flatvr-140): the client's MLXR_MODE lines, read line by line (a switch can come many times).
+    // The flat window shown: its frame docked in SteamVR's theater (Azahar for Frame's StartFlat / ReturnToFlat);
+    // before VR again: back into the dashboard, then the client is told (LeaveFlat, 5 s at the most on its side).
+    QByteArray modeBuf;
+    bool flatDocked = false, wasVr = false, flatAsked = false;
+    QPointer<QProcess> screenHelper;
+    const QString tools = steamCefHelper();
+    auto screen = [&](const QStringList& args, std::function<void(int)> done) {
+        if (screenHelper) {
+            screenHelper->disconnect();
+            screenHelper->kill();
+        }
+        if (tools.isEmpty()) {
+            done(-1);
+            return;
+        }
+        QProcess* h = new QProcess(qApp);
+        QProcessEnvironment e = QProcessEnvironment::systemEnvironment();
+        e.remove("LD_LIBRARY_PATH");
+        e.remove("LD_PRELOAD");
+        h->setProcessEnvironment(e);
+        h->setProcessChannelMode(QProcess::MergedChannels);
+        h->setChildProcessModifier([]() { prctl(PR_SET_PDEATHSIG, SIGKILL); });
+        QObject::connect(h, &QProcess::finished, h, [h, args, done](int code, QProcess::ExitStatus st) {
+            qInfo().noquote() << "flat/VR: screen" << args.join(' ') << "->" << (st == QProcess::NormalExit ? code : -1)
+                              << QString::fromUtf8(h->readAll()).trimmed();
+            h->deleteLater();
+            done(st == QProcess::NormalExit ? code : -1);
+        });
+        QObject::connect(h, &QProcess::errorOccurred, h, [h, done](QProcess::ProcessError err) {
+            if (err == QProcess::FailedToStart) {
+                h->deleteLater();
+                done(-1);
+            }
+        });
+        screenHelper = h;
+        h->start(tools, QStringList { "screen" } + args);
+    };
+    auto answer = [&](const QByteArray& line) {
+        if (proc.state() != QProcess::NotRunning) {
+            proc.write(line + "\n");
+        }
+    };
+    const QString appId = qEnvironmentVariable("SteamAppId").trimmed();
+    auto onMode = [&](const QString& m) {
+        qInfo().noquote() << "flat/VR: the client says" << m;
+        if (m == "flat" && !flatAsked) {
+            // A flat start may take a while to show; after VR SteamVR leaves the frame where it was
+            flatAsked = true;
+            screen(wasVr ? QStringList { "theater", appId, "15", "--after-vr" } : QStringList { "theater", appId, "20" },
+                   [&flatDocked](int code) { flatDocked = code == 0 || code == 2; });
+        }
+        else if (m == "to-vr") {
+            flatAsked = false;
+            if (flatDocked) {
+                screen({ "dashboard", appId }, [&](int) {
+                    flatDocked = false;
+                    answer("MLXR_MODE_OK leave-flat");
+                });
+            }
+            else {
+                if (screenHelper) {
+                    screenHelper->disconnect();
+                    screenHelper->kill(); // a move to the theater may still be under way
+                }
+                answer("MLXR_MODE_OK leave-flat");
+            }
+        }
+        else if (m == "vr") {
+            wasVr = true;
+        }
+    };
     QObject::connect(&proc, &QProcess::readyRead, [&]() {
         const QByteArray d = proc.readAll();
         log.write(d);
         log.flush();
+        if (plan.flatVr) {
+            modeBuf += d;
+            int nl;
+            while ((nl = modeBuf.indexOf('\n')) >= 0) {
+                const QByteArray line = modeBuf.left(nl).trimmed();
+                modeBuf.remove(0, nl + 1);
+                if (line.startsWith("MLXR_MODE ")) onMode(QString::fromUtf8(line.mid(10)).trimmed());
+            }
+            if (modeBuf.size() > 65536) modeBuf.clear();
+        }
         tail += d;
         if (!streaming && tail.contains("MLXR_STREAMING")) {
             streaming = true;
@@ -1449,7 +1592,8 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
         proc.write(line, (qint64)MLXR_CLIPSEAL_KEY_LINE_BYTES);
         OPENSSL_cleanse(line, sizeof(line));
         proc.waitForBytesWritten(3000);
-        proc.closeWriteChannel();
+        // Native (lane flatvr-140): with --mode-stdin the channel stays open for the MLXR_MODE answers
+        if (!plan.flatVr) proc.closeWriteChannel();
     }
     if (onStarted) onStarted();
     // The Qt window stays up and answers paints and network replies, but takes no clicks or keys
@@ -1465,6 +1609,11 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
             proc.kill();
             proc.waitForFinished(5000);
         }
+    }
+    // Native (lane flatvr-140): a dock still running talks to this run's locals: stopped with it
+    if (screenHelper) {
+        screenHelper->disconnect();
+        screenHelper->kill();
     }
     tail += proc.readAll();
     int crashSignal = 0;

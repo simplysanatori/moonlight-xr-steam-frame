@@ -513,6 +513,12 @@ Flickable {
     }
 
     // Native (lane launcher-bundle, PLAN 6.4): the On start row
+    // Native (lane flatvr-140): Start Streams In, from the client's flatvr.ini (PROPOSED text)
+    readonly property var startInValues: ["last", "vr", "flat"]
+    readonly property var startInNames: [qsTr("Last Used"), qsTr("VR"), qsTr("Flat")]
+    function startInIndex() {
+        return Math.max(0, startInValues.indexOf(MlxrPrefs.startStreamsIn))
+    }
     readonly property var onStartValues: ["none", "desktop", "app"]
     readonly property var onStartNames: [qsTr("Nothing"), qsTr("Last PC's Desktop"), qsTr("An app")]
     function onStartText() {
@@ -2261,6 +2267,22 @@ Flickable {
             summary: qsTr("Copies the Frame's clipboard to the PC when a stream starts, and the PC's back when it ends.") + " " + settingsPage.apolloNote
             isOn: MlxrPrefs.clipboardSync
             onSwitched: function(on) { MlxrPrefs.clipboardSync = on }
+        }
+
+        // Native (lane flatvr-140): where a stream opens, VR or the flat window (Last Used by default)
+        PrefRow {
+            objectName: "startStreamsInRow"
+            title: qsTr("Start Streams In")
+            visible: searchHit && MlxrPrefs.flatWindowOn
+            valueText: settingsPage.startInNames[settingsPage.startInIndex()]
+            summary: qsTr("Where a stream opens. You can switch between VR and Flat at any time.")
+            onClicked: {
+                var e = []
+                for (var i = 0; i < settingsPage.startInNames.length; i++) e.push({ text: settingsPage.startInNames[i], reason: "" })
+                listDialog.show(title, e, settingsPage.startInIndex(), function(i) {
+                    MlxrPrefs.startStreamsIn = settingsPage.startInValues[i]
+                })
+            }
         }
 
         // Native (lane launcher-bundle, PLAN 6.4): what the launcher opens by itself once the PC is online

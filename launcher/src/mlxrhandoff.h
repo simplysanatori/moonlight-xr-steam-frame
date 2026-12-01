@@ -47,7 +47,16 @@ struct Plan {
     QMap<QString, QString> extraEnv;
     // For the client's exit code 5: gives the Plan the id the PC has the app under now, or says no
     std::function<bool(Plan*)> findApp;
+    // Native (lane flatvr-140): the client may show its flat window and switch (--flat-vr --mode-stdin): its
+    // MLXR_MODE lines are answered here and the window docked in SteamVR's theater
+    bool flatVr = false;
 };
+
+// Native (lane flatvr-140): flatvr.ini next to the client's config.ini (ui/flatvr_mode.h): Start Streams In
+// (last, vr, flat) and the Flat window switch. Read and written whole; unknown lines are kept out.
+QString flatVrStartMode();               // "last" (default), "vr" or "flat"
+bool flatVrWindowOn();                   // flat_window, default on
+bool setFlatVrStartMode(const QString& mode);
 
 struct Result {
     int exitCode = 0;          // the client's exit code; 0 normal
