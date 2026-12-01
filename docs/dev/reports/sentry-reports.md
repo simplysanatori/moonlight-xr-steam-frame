@@ -14,7 +14,7 @@ What the user sees is in the user guide ([Reports](../../USER_GUIDE.md#reports))
 | `report/outbox.c` | `reports/sent.log`, the limits (30 s, 10 a day), the queue (`reports/outgoing/queue/<event id>`, 5 at most, 7 days) and Send Saved Reports. |
 | `report/report_cli.c` | `mlxr-cli report ...`: what the flat launcher runs, and the tests' way in. |
 | `xr/xr_report.c` | The worker thread behind the headset's report sheet, and the crash offer after the session is focused. |
-| `launcher/src/mlxrreport.cpp`, `launcher/qml/XrReportDialog.qml` | The launcher's crash offer (patch 0021). |
+| `launcher/src/mlxrreport.cpp`, `launcher/qml/XrReportDialog.qml` | The launcher's crash offer (patch 0022). |
 
 There is no Sentry SDK. The envelope is a header line and one item per file, so what See What's Sent shows is byte for byte what Send posts, nothing has to be stripped from an SDK's defaults (user, `server_name`, modules, breadcrumbs, sessions), and no third-party code, licence or build step comes with it. Crash capture is our own handler either way.
 
