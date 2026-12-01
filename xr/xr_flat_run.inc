@@ -342,8 +342,29 @@ static VkRect2D flatFit(VkExtent2D ext, int pw, int ph) {
 
 // The device of the run for a flat start: through a throwaway XrInstance (no session), else the app's own when
 // there is no runtime (desktop tests). The shader passes and the timeline with it.
-static int flatMakeCore(void) {
+static int flatMakeCore(const Settings* s) {
     if (g_core.made) return 0;
+    // The GPU switches a VR start sets before its Vulkan instance (the Foveated rendering setting turns Valve's
+    // fdm_injection layer off through the environment): this device is the one VR uses later
+    {
+        uint32_t n = 0;
+        XrExtensionProperties* exts = NULL;
+        if (XR_SUCCEEDED(xrEnumerateInstanceExtensionProperties(NULL, 0, &n, NULL)) && n > 0 && n < 1024) {
+            exts = calloc(n, sizeof(*exts));
+            if (exts) {
+                for (uint32_t i = 0; i < n; i++) exts[i].type = XR_TYPE_EXTENSION_PROPERTIES;
+                if (XR_FAILED(xrEnumerateInstanceExtensionProperties(NULL, n, &n, exts))) n = 0;
+            }
+            else {
+                n = 0;
+            }
+        }
+        else {
+            n = 0;
+        }
+        gpuSwitchesAtStart(exts, n, s);
+        free(exts);
+    }
     uint32_t nImp = 0;
     const char* const* imp = mlxr_vkimp_device_extensions(&nImp);
     xr_vk_want_window(1);
@@ -431,7 +452,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
         atomic_store(&g_streaming, cfg->startStreaming);
     }
     if (atomic_load(&g_switchTo) == XR_APP_SWITCH_FLAT) atomic_store(&g_switchTo, 0); // this is that switch
-    if (flatMakeCore() != 0) {
+    if (flatMakeCore(cfg->settings) != 0) {
         LOGE("flat: no Vulkan device with a window swapchain");
         return 1;
     }
