@@ -584,6 +584,31 @@ static void letGo(Scene* s) {
     CHECK(pcDown == 0 && c->mouse.in.free);
 }
 
+// Native (lane laser-mouse, on 1.3.4): gamepad mode with Look to point on, the controllers the pad: the eyes
+// point at nothing (1.3.4's gazePadOnly), and the free mouse still points, on the picture and the bar
+static void padModeEyes(Scene* s) {
+    XrCtx* c = s->ctx;
+    setUp(s);
+    c->padMode = 1;
+    c->profileKind[HAND_LEFT] = c->profileKind[HAND_RIGHT] = PROFILE_CONTROLLER;
+    c->eyeGaze = 1;
+    c->gazeEnabled = 1;
+    frames(c, 3);
+    toFree(c);
+    frames(c, 10);
+    CHECK(c->mouse.points && c->hoverKind == HOVER_SCREEN && !c->beamGaze);
+    key(c, BTN_LEFT, 1);
+    CHECK(pcDown == 1u << BUTTON_LEFT);
+    key(c, BTN_LEFT, 0);
+    CHECK(pcDown == 0);
+    c->padMode = 0;
+    c->profileKind[HAND_LEFT] = PROFILE_NONE;
+    c->profileKind[HAND_RIGHT] = PROFILE_CONTROLLER;
+    c->eyeGaze = c->gazeEnabled = 0;
+    evmouse_pin();
+    frames(c, 1);
+}
+
 int main(void) {
     Scene* s = scene_new();
     ringAndSwitch(s);
@@ -595,6 +620,7 @@ int main(void) {
     grab(s);
     lastUsed(s);
     letGo(s);
+    padModeEyes(s);
     scene_free(s);
     return checksDone("m4_mouse");
 }
