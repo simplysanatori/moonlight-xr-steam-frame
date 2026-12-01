@@ -346,6 +346,7 @@ typedef struct {
     int unknown;    // keys or sections no setting has
     int bad;        // lines or values that could not be read
     int clamped;    // numeric values pulled into range
+    int kept;       // native (lane laser-mouse): settings_load's, values taken from config.keep.ini
 } SettingsLoadInfo;
 
 // Text form. settings_to_text returns a malloc'd NUL terminated string.
@@ -360,6 +361,22 @@ void settings_from_text(Settings* s, const char* text, SettingsLoadInfo* info);
 const char* settings_default_path(char* buf, size_t cap);
 int settings_load(Settings* s, const char* path, SettingsLoadInfo* info);
 int settings_save(const Settings* s, const char* path);
+
+// Native (lane laser-mouse): config.keep.ini, beside config.ini. A version that does not know a
+// key drops it from config.ini the next time it saves (1.3.3 and 1.3.4 write the file from their own
+// table), so the keys in it that matter after a step back and forward again (KEEP_KEYS: [vr]
+// mouse_switching) are also written here, which no older version reads or writes. settings_save
+// writes it after config.ini; settings_load takes a key from it only when config.ini has no line for
+// that key at all, set or commented out, which is how a file an older version saved looks. The
+// file is there only while one of its keys is away from its default (keep_needed); a save at the
+// defaults removes it.
+// keep_path: the file beside a config.ini path ("config.keep.ini" for config.ini, else path +
+// ".keep"). keep_to_text: malloc'd. keep_from_text: applies keepText's keys that configText does
+// not name; returns how many.
+int settings_keep_needed(const Settings* s);
+const char* settings_keep_path(const char* configPath, char* buf, size_t cap);
+char* settings_keep_to_text(const Settings* s);
+int settings_keep_from_text(Settings* s, const char* configText, const char* keepText);
 
 // ---- derived values ------------------------------------------------------------
 void settings_resolution(const Settings* s, int* w, int* h);

@@ -931,11 +931,10 @@ static int mkdir_p(const char* path) {
     return 0;
 }
 
-int settings_load(Settings* s, const char* path, SettingsLoadInfo* info) {
-    char def[1024];
-    if (!path) path = settings_default_path(def, sizeof def);
+// The whole file as a string (malloc'd), or NULL with errno set (ENOENT for no file)
+static char* read_text_file(const char* path) {
     FILE* f = fopen(path, "rb");
-    if (!f) return errno == ENOENT ? 1 : -1;
+    if (!f) return NULL;
     char* text = NULL;
     size_t len = 0, cap = 0;
     char chunk[4096];
@@ -944,7 +943,7 @@ int settings_load(Settings* s, const char* path, SettingsLoadInfo* info) {
         if (len + got + 1 > cap) {
             cap = (len + got + 1) * 2;
             char* nt = realloc(text, cap);
-            if (!nt) { free(text); fclose(f); return -1; }
+            if (!nt) { free(text); fclose(f); errno = ENOMEM; return NULL; }
             text = nt;
         }
         memcpy(text + len, chunk, got);
@@ -952,9 +951,26 @@ int settings_load(Settings* s, const char* path, SettingsLoadInfo* info) {
     }
     int err = ferror(f);
     fclose(f);
-    if (err) { free(text); return -1; }
-    if (text) text[len] = 0;
-    settings_from_text(s, text ? text : "", info);
+    if (err) { free(text); errno = EIO; return NULL; }
+    if (!text) text = strdup("");
+    else text[len] = 0;
+    return text;
+}
+
+int settings_load(Settings* s, const char* path, SettingsLoadInfo* info) {
+    char def[1024];
+    if (!path) path = settings_default_path(def, sizeof def);
+    char* text = read_text_file(path);
+    if (!text) return errno == ENOENT ? 1 : -1;
+    settings_from_text(s, text, info);
+    // native (lane laser-mouse): what an older version's save left out of config.ini
+    char kp[1100];
+    char* keep = read_text_file(settings_keep_path(path, kp, sizeof kp));
+    if (keep) {
+        int kept = settings_keep_from_text(s, text, keep);
+        if (info) info->kept = kept;
+        free(keep);
+    }
     free(text);
     return 0;
 }
@@ -982,7 +998,144 @@ int settings_save(const Settings* s, const char* path) {
     free(text);
     if (!ok) { unlink(tmp); return -EIO; }
     if (rename(tmp, path) != 0) { int e = errno; unlink(tmp); return -e; }
+    // native (lane laser-mouse): and config.keep.ini beside it, while one of its keys is away from its
+    // default (at the default there is nothing an older version's save could lose, and no file is left).
+    // config.ini is what counts, so a keep file that cannot be written does not fail the save: a step back
+    // to an older version would then lose the keys config.ini alone has, as it did before.
+    char kp[1100], ktmp[1200];
+    settings_keep_path(path, kp, sizeof kp);
+    if (!settings_keep_needed(s)) {
+        unlink(kp);
+        return 0;
+    }
+    snprintf(ktmp, sizeof ktmp, "%s.tmp", kp);
+    char* keep = settings_keep_to_text(s);
+    FILE* kf = keep ? fopen(ktmp, "wb") : NULL;
+    if (kf) {
+        size_t kn = strlen(keep);
+        int kok = fwrite(keep, 1, kn, kf) == kn;
+        kok = (fclose(kf) == 0) && kok;
+        if (!kok || rename(ktmp, kp) != 0) unlink(ktmp);
+    }
+    free(keep);
     return 0;
+}
+
+// ---- config.keep.ini (native, lane laser-mouse) ----------------------------------------------
+
+// The keys older versions drop from config.ini that are kept beside it: 1.3.3 and 1.3.4 save
+// config.ini from their own table and leave out every key they do not know. Only choices worth
+// carrying over a step back and forward are listed; a key added here must be one those versions
+// never had, or its value there (the one config.ini keeps) would be overruled.
+static const struct { const char* section; const char* key; } KEEP_KEYS[] = {
+    { "vr", "mouse_switching" },
+};
+#define KEEP_COUNT ((int)(sizeof KEEP_KEYS / sizeof KEEP_KEYS[0]))
+
+static const SettingDesc* keep_desc(int i) {
+    for (int t = 0; t < TABLE_COUNT; t++) {
+        if (streq_ci(TABLE[t].section, KEEP_KEYS[i].section) && streq_ci(TABLE[t].key, KEEP_KEYS[i].key)) return &TABLE[t];
+    }
+    return NULL;
+}
+
+int settings_keep_needed(const Settings* s) {
+    for (int i = 0; i < KEEP_COUNT; i++) {
+        const SettingDesc* d = keep_desc(i);
+        if (d && !settings_is_default(s, d)) return 1;
+    }
+    return 0;
+}
+
+const char* settings_keep_path(const char* configPath, char* buf, size_t cap) {
+    char def[1024];
+    if (!configPath) configPath = settings_default_path(def, sizeof def);
+    size_t n = strlen(configPath);
+    static const char INI[] = "config.ini";
+    size_t in = sizeof INI - 1;
+    if (n >= in && strcmp(configPath + n - in, INI) == 0 && (n == in || configPath[n - in - 1] == '/')) {
+        snprintf(buf, cap, "%.*sconfig.keep.ini", (int)(n - in), configPath);
+    }
+    else {
+        snprintf(buf, cap, "%s.keep", configPath);
+    }
+    return buf;
+}
+
+char* settings_keep_to_text(const Settings* s) {
+    Buf b = { 0 };
+    buf_add(&b, "# Moonlight XR Native: a copy of the settings in config.ini that versions before 1.4.0 do\n"
+                "# not know. Those versions leave them out of config.ini when they save it, so after going\n"
+                "# back to one and forward again they are taken from here. config.ini wins whenever it has\n"
+                "# a line for the key (set, or commented out at its default). Written with config.ini.\n");
+    const char* section = "";
+    for (int i = 0; i < KEEP_COUNT; i++) {
+        const SettingDesc* d = keep_desc(i);
+        if (!d) continue;
+        if (strcmp(section, d->section) != 0) {
+            buf_add(&b, "\n[%s]\n", d->section);
+            section = d->section;
+        }
+        char val[UI_STR_MAX + 8];
+        value_text(s, d, val, sizeof val);
+        buf_add(&b, "%s = %s\n", d->key, val);
+    }
+    return b.p ? b.p : strdup("");
+}
+
+// Whether a config.ini text has a line for key, active or commented out, in any section (a key
+// that moved section is still the same setting, as settings_from_text reads it)
+static int text_names_key(const char* text, const char* key) {
+    size_t kl = strlen(key);
+    for (const char* p = text; p && *p;) {
+        const char* eol = strchr(p, '\n');
+        const char* l = p;
+        p = eol ? eol + 1 : NULL;
+        while (*l == ' ' || *l == '\t') l++;
+        while (*l == '#' || *l == ';' || *l == ' ' || *l == '\t') l++;
+        if (strncasecmp(l, key, kl) != 0) continue;
+        l += kl;
+        while (*l == ' ' || *l == '\t') l++;
+        if (*l == '=') return 1;
+    }
+    return 0;
+}
+
+int settings_keep_from_text(Settings* s, const char* configText, const char* keepText) {
+    if (!keepText) return 0;
+    int kept = 0;
+    for (int i = 0; i < KEEP_COUNT; i++) {
+        if (configText && text_names_key(configText, KEEP_KEYS[i].key)) continue;
+        // the keep file's own line for it, through the same reader as config.ini (one key at a time)
+        char one[UI_STR_MAX + 160];
+        char section[64] = "";
+        for (const char* p = keepText; p && *p;) {
+            const char* eol = strchr(p, '\n');
+            size_t n = eol ? (size_t)(eol - p) : strlen(p);
+            char line[UI_STR_MAX + 128];
+            if (n >= sizeof line) n = sizeof line - 1;
+            memcpy(line, p, n);
+            line[n] = 0;
+            p = eol ? eol + 1 : NULL;
+            char* l = trim(line);
+            if (*l == '[') {
+                char* close = strchr(l, ']');
+                if (close) { *close = 0; snprintf(section, sizeof section, "%s", trim(l + 1)); }
+                continue;
+            }
+            if (!*l || *l == '#' || *l == ';' || !streq_ci(section, KEEP_KEYS[i].section)) continue;
+            char* eq = strchr(l, '=');
+            if (!eq) continue;
+            *eq = 0;
+            if (!streq_ci(trim(l), KEEP_KEYS[i].key)) continue;
+            snprintf(one, sizeof one, "[%s]\n%s = %s\n", KEEP_KEYS[i].section, KEEP_KEYS[i].key, trim(eq + 1));
+            SettingsLoadInfo li;
+            settings_from_text(s, one, &li);
+            kept += li.applied > 0;
+            break;
+        }
+    }
+    return kept;
 }
 
 // ---- derived ---------------------------------------------------------------------------------

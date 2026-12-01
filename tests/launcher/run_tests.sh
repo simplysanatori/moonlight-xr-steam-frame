@@ -1767,6 +1767,20 @@ PY
         fi
     done
     expect "Mouse switching: the other settings stay" "$(cat "$msini/config.ini")" "notices = off"
+    # lane laser-mouse: after an older version saved config.ini (no mouse_switching line at all), Off comes from
+    # config.keep.ini, for the VR client and for the page: a click turns it On
+    printf '[vr]\nnotices = off\n' > "$msini/config.ini"; printf '[vr]\nmouse_switching = false\n' > "$msini/config.keep.ini"
+    if [ -n "${MLXR_SETTINGS_DUMP:-}" ] && [ -x "$MLXR_SETTINGS_DUMP" ]; then
+        expect "VR client takes config.keep.ini's mouse_switching" "$("$MLXR_SETTINGS_DUMP" "$msini/config.ini")" "vr.mouse_switching = false"
+    fi
+    MLXR_CONFIG_DIR="$msini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
+        MLXR_LAUNCHER_CLICK=vr.mouse_switching MLXR_LAUNCHER_INVOKE='saveAll' MLXR_LAUNCHER_SCREENSHOT="$t/mskeep.png@3000" "$RUN" >"$t/mskeep.out" 2>&1
+    expect "Mouse switching: Off from config.keep.ini, a click writes On" "$(cat "$msini/config.ini")" "mouse_switching = true"
+    expect "Mouse switching: and into config.keep.ini" "$(cat "$msini/config.keep.ini")" "mouse_switching = true"
+    printf '[vr]\nnotices = off\n' > "$msini/config.ini"
+    if [ -n "${MLXR_SETTINGS_DUMP:-}" ] && [ -x "$MLXR_SETTINGS_DUMP" ]; then
+        expect "VR client: On after an older version's save too" "$("$MLXR_SETTINGS_DUMP" "$msini/config.ini")" "vr.mouse_switching = true"
+    fi
     # read back: the switch starts off now, a click turns it on again
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=vr.pointer_sleep \
         MLXR_LAUNCHER_INVOKE='vrPick:headLockRow|1;vrPick:vr.depth_source|0;vrPick:vr.depth_source|1;confirmAnswer:0;saveAll;setSearch:steadiness' MLXR_LAUNCHER_SCREENSHOT="$t/vrk2.png@3000" "$RUN" >"$t/vrk2.out" 2>&1

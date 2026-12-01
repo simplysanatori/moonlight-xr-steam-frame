@@ -2083,7 +2083,7 @@ static void test_foveated(void) {
     CHECK(settings_find("display.foveated") != NULL && settings_find("foveated") != NULL);
 }
 
-// Native (lane laser-mouse): Mouse Switching, on unless somebody turned it off; missing or unreadable is on
+// Native (lane laser-mouse): Mouse switching, on unless somebody turned it off; missing or unreadable is on
 static void test_mouse_switching(void) {
     Settings s, back;
     SettingsLoadInfo info;
@@ -2110,6 +2110,104 @@ static void test_mouse_switching(void) {
     settings_from_text(&back, "[vr]\nmouse_switching = off\n", &info);
     CHECK(back.mouse_switching == 0 && info.bad == 0);
     CHECK(settings_find("vr.mouse_switching") != NULL);
+}
+
+// Native (lane laser-mouse): config.keep.ini. 1.3.3 and 1.3.4 save config.ini from their own table, so
+// mouse_switching is gone from it after they save; the copy beside it gives it back, and config.ini wins
+// whenever it has a line for the key, set or commented out
+static char* without_lines(const char* text, const char* what) {   // what an older version's save writes
+    char* out = malloc(strlen(text) + 1);
+    size_t o = 0;
+    for (const char* p = text; *p;) {
+        const char* eol = strchr(p, '\n');
+        size_t n = eol ? (size_t)(eol - p) + 1 : strlen(p);
+        int drop = 0;
+        for (size_t i = 0; i + strlen(what) <= n && !drop; i++) drop = strncmp(p + i, what, strlen(what)) == 0;
+        if (!drop) { memcpy(out + o, p, n); o += n; }
+        p += n;
+    }
+    out[o] = 0;
+    return out;
+}
+static void test_keep_file(void) {
+    char buf[600];
+    CHECK(strcmp(settings_keep_path("/a/b/config.ini", buf, sizeof buf), "/a/b/config.keep.ini") == 0);
+    CHECK(strcmp(settings_keep_path("config.ini", buf, sizeof buf), "config.keep.ini") == 0);
+    CHECK(strcmp(settings_keep_path("/a/myconfig.ini", buf, sizeof buf), "/a/myconfig.ini.keep") == 0);
+    Settings s, back;
+    settings_defaults(&s);
+    CHECK(!settings_keep_needed(&s));
+    s.mouse_switching = 0;
+    CHECK(settings_keep_needed(&s));
+    char* keep = settings_keep_to_text(&s);
+    CHECK(keep != NULL && strstr(keep, "\n[vr]\nmouse_switching = false\n") != NULL);
+    char* text = settings_to_text(&s);
+    // an older version's save: no line for the key at all, so the keep file's value comes back
+    char* old = without_lines(text, "mouse_switching");
+    CHECK(strstr(old, "mouse_switching") == NULL && strstr(old, "[vr]") != NULL);
+    settings_defaults(&back);
+    settings_from_text(&back, old, NULL);
+    CHECK(back.mouse_switching == 1);
+    CHECK(settings_keep_from_text(&back, old, keep) == 1 && back.mouse_switching == 0);
+    // config.ini set: it wins over the keep file
+    settings_defaults(&back);
+    settings_from_text(&back, "[vr]\nmouse_switching = true\n", NULL);
+    CHECK(settings_keep_from_text(&back, "[vr]\nmouse_switching = true\n", keep) == 0 && back.mouse_switching == 1);
+    // commented out at its default (the user turned it back on in 1.4.0): config.ini wins too
+    settings_defaults(&back);
+    CHECK(settings_keep_from_text(&back, "[vr]\n#mouse_switching = true\n", keep) == 0 && back.mouse_switching == 1);
+    CHECK(settings_keep_from_text(&back, "[vr]\n  ;  MOUSE_SWITCHING= true\n", keep) == 0 && back.mouse_switching == 1);
+    // a doc line that only names it in its text is no line for it
+    CHECK(settings_keep_from_text(&back, "[vr]\n# mouse_switching: off pins the mouse\n", keep) == 1 && back.mouse_switching == 0);
+    // nothing to take: no keep file, an empty one, a bad value, the key in the wrong section
+    settings_defaults(&back);
+    CHECK(settings_keep_from_text(&back, old, NULL) == 0 && back.mouse_switching == 1);
+    CHECK(settings_keep_from_text(&back, old, "") == 0 && back.mouse_switching == 1);
+    CHECK(settings_keep_from_text(&back, old, "[vr]\nmouse_switching = sometimes\n") == 0 && back.mouse_switching == 1);
+    CHECK(settings_keep_from_text(&back, old, "[stream]\nmouse_switching = false\n") == 0 && back.mouse_switching == 1);
+    CHECK(settings_keep_from_text(&back, old, "[vr]\n#mouse_switching = false\n") == 0 && back.mouse_switching == 1);
+    free(keep);
+    free(text);
+
+    // The files: 1.4.0 saves (both written), an older version saves config.ini (the line gone, the keep
+    // file untouched), 1.4.0 reads both back
+    char tmpl[] = "/tmp/mlxr-keep-test-XXXXXX";
+    char* dir = mkdtemp(tmpl);
+    CHECK(dir != NULL);
+    if (!dir) { free(old); return; }
+    char path[512], kp[600];
+    snprintf(path, sizeof path, "%s/config.ini", dir);
+    settings_keep_path(path, kp, sizeof kp);
+    struct stat st;
+    CHECK(settings_save(&s, path) == 0 && stat(kp, &st) == 0);
+    char ktmp[700];
+    snprintf(ktmp, sizeof ktmp, "%s.tmp", kp);
+    CHECK(stat(ktmp, &st) != 0);
+    FILE* f = fopen(path, "wb");
+    CHECK(f != NULL);
+    if (f) { fputs(old, f); fclose(f); }
+    SettingsLoadInfo info;
+    settings_defaults(&back);
+    CHECK(settings_load(&back, path, &info) == 0 && back.mouse_switching == 0 && info.kept == 1);
+    // and saved again by 1.4.0, config.ini has it once more
+    CHECK(settings_save(&back, path) == 0);
+    settings_defaults(&back);
+    CHECK(settings_load(&back, path, &info) == 0 && back.mouse_switching == 0 && info.kept == 0);
+    // turned back on: the keep file goes, and an older version's save leaves it on
+    back.mouse_switching = 1;
+    CHECK(settings_save(&back, path) == 0 && stat(kp, &st) != 0);
+    settings_defaults(&back);
+    back.mouse_switching = 0;
+    settings_defaults(&back);
+    CHECK(settings_load(&back, path, &info) == 0 && back.mouse_switching == 1 && info.kept == 0);
+    // a keep file that cannot be written does not fail the save
+    CHECK(mkdir(kp, 0755) == 0);
+    CHECK(settings_save(&s, path) == 0);
+    rmdir(kp);
+    unlink(ktmp);
+    unlink(path);
+    rmdir(dir);
+    free(old);
 }
 
 int main(void) {
@@ -2153,6 +2251,7 @@ int main(void) {
     test_depth_source_default();
     test_foveated();
     test_mouse_switching();
+    test_keep_file();
     test_files();
     test_sliders();
     return checksDone("ui_settings");

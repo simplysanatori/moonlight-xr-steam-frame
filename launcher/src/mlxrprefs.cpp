@@ -490,7 +490,15 @@ void MlxrPrefs::load()
     for (const VrKey& k : kVrKeys) {
         const QString id = QLatin1String(k.id);
         const int dot = id.indexOf('.');
-        m_vr[id] = vrNormalize(id, iniValue(ini, id.left(dot), id.mid(dot + 1), vrDefault(k), false));
+        QString v = iniValue(ini, id.left(dot), id.mid(dot + 1), vrDefault(k), false);
+        // Native (lane laser-mouse): a key older versions drop when they save (ui/settings.c KEEP_KEYS): with no
+        // line for it in config.ini at all, set or commented out, the VR client takes config.keep.ini's, so the
+        // page shows that one too
+        static const QString kNone = QStringLiteral("\x01none");
+        if (id == QLatin1String("vr.mouse_switching") && iniValue(ini, id.left(dot), id.mid(dot + 1), kNone) == kNone) {
+            v = iniValue(MlxrHandoff::nativeConfigDir() + "/config.keep.ini", id.left(dot), id.mid(dot + 1), v, false);
+        }
+        m_vr[id] = vrNormalize(id, v);
     }
     m_iniVr = m_vr;
 
@@ -673,6 +681,12 @@ void MlxrPrefs::save()
         if (it.value() != m_iniVr.value(it.key())) {
             const int dot = it.key().indexOf('.');
             setIniValue(ini, it.key().left(dot), it.key().mid(dot + 1), it.value());
+            // Native (lane laser-mouse): and its copy in config.keep.ini, where there is one, so an older
+            // version's save of config.ini does not bring back the value the copy had before this change
+            const QString keep = MlxrHandoff::nativeConfigDir() + "/config.keep.ini";
+            if (it.key() == QLatin1String("vr.mouse_switching") && QFile::exists(keep)) {
+                setIniValue(keep, it.key().left(dot), it.key().mid(dot + 1), it.value());
+            }
         }
     }
     m_iniVr = m_vr;

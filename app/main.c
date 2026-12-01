@@ -2236,7 +2236,7 @@ int main(int argc, char** argv) {
         return EXIT_USAGE;
     }
     settings_defaults(&g_settings);
-    SettingsLoadInfo info;
+    SettingsLoadInfo info = { 0 };
     int lr = settings_load(&g_settings, NULL, &info);
     xrStreamPrefsSetRfiIdrMs(g_settings.rfi_idr_ms); // Native (lane wave1-burst): the stream session reads it at its start
     // Native (lane sentry-reports): a run that did not end cleanly becomes a crash report (offered in the headset
@@ -2260,8 +2260,9 @@ int main(int argc, char** argv) {
     openLog();
     char cfgPath[512];
     settings_default_path(cfgPath, sizeof(cfgPath));
-    MLOG_I("== moonlight-xr starting; config %s: %s (%d set, %d unknown, %d unreadable)", cfgPath,
-           lr == 0 ? "read" : lr == 1 ? "not there yet, defaults" : "read error", info.applied, info.unknown, info.bad);
+    MLOG_I("== moonlight-xr starting; config %s: %s (%d set, %d unknown, %d unreadable, %d from config.keep.ini)", cfgPath,
+           lr == 0 ? "read" : lr == 1 ? "not there yet, defaults" : "read error", info.applied, info.unknown, info.bad,
+           info.kept);
     if (lr == 1) settings_save(&g_settings, NULL); // a file to edit, every setting commented with its default
     {
         char args[512] = "";
