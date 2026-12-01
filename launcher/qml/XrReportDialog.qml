@@ -36,7 +36,7 @@ NavigableDialog {
     closePolicy: busy ? Popup.NoAutoClose : (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
     modal: true
 
-    function reset() {
+    function resetState() {   // not reset(): that is Dialog's own signal (Qt 6), which a function cannot replace
         previewing = false
         consenting = false
         status = ""
@@ -52,7 +52,7 @@ NavigableDialog {
         headline = h
         hint = t
         canSend = c
-        reset()
+        resetState()
         open()
     }
 
@@ -63,7 +63,7 @@ NavigableDialog {
         headline = qsTr("Suggest a Feature")
         hint = ""
         canSend = c
-        reset()
+        resetState()
         open()
     }
 

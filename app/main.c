@@ -2078,6 +2078,10 @@ static void freshProcess(int argc, char** argv) {
     xrLogFlush();
     fflush(stdout);
     fflush(stderr);
+    // Native (lane sentry-reports, 1.4.0): this run ends here, cleanly: its marker goes (before the descriptors, while
+    // the crash watch's thread may still write it), so the fresh process (the same pid) finds no run to report; the
+    // fresh one writes its own
+    mlxr_crash_clean_exit();
     long maxFd = sysconf(_SC_OPEN_MAX);
     if (maxFd < 0 || maxFd > 65536) maxFd = 65536;
     for (int fd = 3; fd < (int)maxFd; fd++) close(fd);
