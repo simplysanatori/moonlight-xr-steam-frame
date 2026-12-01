@@ -294,19 +294,22 @@ static void exitAndKeys(Scene* s) {
     ui_hits_clear(&hits);
     ui_draw_panel(UI_PANEL_EXIT, &cv, &v, &hits);
     CHECK(hits.count == 4);
-    static const struct { float l, r; int zone, btn; } FOUR[4] = {
-        { EXIT4_QUIT_L, EXIT4_QUIT_R, EXIT_ZONE_EXIT, UI_BTN_EXIT_CONFIRM },
-        { EXIT4_DISC_L, EXIT4_DISC_R, EXIT_ZONE_DISCONNECT, UI_BTN_EXIT_DISCONNECT },
-        { EXIT4_FLAT_L, EXIT4_FLAT_R, EXIT_ZONE_FLAT, UI_BTN_EXIT_FLAT },
-        { EXIT4_CANCEL_L, EXIT4_CANCEL_R, EXIT_ZONE_CANCEL, UI_BTN_EXIT_CANCEL },
+    static const struct { float l, r, t, b; int zone, btn; } FOUR[4] = {
+        { EXIT4_QUIT_L, EXIT4_QUIT_R, EXIT4_QUIT_T, EXIT4_QUIT_B, EXIT_ZONE_EXIT, UI_BTN_EXIT_CONFIRM },
+        { EXIT4_DISC_L, EXIT4_DISC_R, EXIT4_DISC_T, EXIT4_DISC_B, EXIT_ZONE_DISCONNECT, UI_BTN_EXIT_DISCONNECT },
+        { EXIT4_FLAT_L, EXIT4_FLAT_R, EXIT4_FLAT_T, EXIT4_FLAT_B, EXIT_ZONE_FLAT, UI_BTN_EXIT_FLAT },
+        { EXIT4_CANCEL_L, EXIT4_CANCEL_R, EXIT4_CANCEL_T, EXIT4_CANCEL_B, EXIT_ZONE_CANCEL, UI_BTN_EXIT_CANCEL },
     };
     for (int b = 0; b < 4; b++) {
         pu = (FOUR[b].l + FOUR[b].r) * 0.5f;
-        i = ui_hits_at(&hits, pu, pv);
-        CHECK(exitPromptZoneFor(pu, pv, 2) == FOUR[b].zone && i >= 0 && hits.hit[i].a == FOUR[b].btn);
+        float bv = (FOUR[b].t + FOUR[b].b) * 0.5f;
+        i = ui_hits_at(&hits, pu, bv);
+        CHECK(exitPromptZoneFor(pu, bv, 2) == FOUR[b].zone && i >= 0 && hits.hit[i].a == FOUR[b].btn);
     }
-    CHECK(exitPromptZoneFor((EXIT4_DISC_R + EXIT4_FLAT_L) * 0.5f, pv, 2) == EXIT_ZONE_NONE);
-    CHECK(EXIT4_QUIT_R < EXIT4_DISC_L && EXIT4_DISC_R < EXIT4_FLAT_L && EXIT4_FLAT_R < EXIT4_CANCEL_L && EXIT4_CANCEL_R <= 1.0f);
+    // two by two, with gaps between them, below the Disconnect line
+    CHECK(exitPromptZoneFor(0.5f, (EXIT4_ROW1_T + EXIT4_ROW1_B) * 0.5f, 2) == EXIT_ZONE_NONE);
+    CHECK(exitPromptZoneFor(0.25f, (EXIT4_ROW1_B + EXIT4_ROW2_T) * 0.5f, 2) == EXIT_ZONE_NONE);
+    CHECK(EXIT4_QUIT_R < EXIT4_DISC_L && EXIT4_ROW1_B < EXIT4_ROW2_T && EXIT4_HINT_V < EXIT4_ROW1_T && EXIT4_ROW2_B <= 1.0f);
     v.exit_disconnect = 0;
     // every key of every sheet: the context's layout (handed over at
     // xrPanelsCreate) and kbKeyAt agree with the drawn keys

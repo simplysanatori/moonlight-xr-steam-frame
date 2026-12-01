@@ -2120,6 +2120,16 @@ static void presenterShownHook(void* user, int flat) {
     }
 }
 
+// The Picture tab's Start streams in and Flat window rows: flatvr.ini, from the next stream
+static void flatVrPrefsHook(void* user, int start, int window) {
+    (void)user;
+    g_fv.start = start == 1 ? MLXR_START_VR : start == 2 ? MLXR_START_FLAT : MLXR_START_LAST;
+    g_fv.flatWindow = window != 0;
+    if (flatvr_prefs_save(g_fvPath, &g_fv) != 0) MLOG_W("flatvr: could not write %s", g_fvPath);
+    else MLOG_I("flatvr: from the headset: Start streams in %s, flat window %s", flatvr_start_name(g_fv.start),
+                g_fv.flatWindow ? "on" : "off");
+}
+
 // The launcher's answers (--mode-stdin): "MLXR_MODE_OK leave-flat" once the window's frame is back in the dashboard
 static void* fvStdinThread(void* arg) {
     (void)arg;
@@ -2431,6 +2441,8 @@ int main(int argc, char** argv) {
         flatvr_prefs_path(g_fvPath, sizeof(g_fvPath));
         flatvr_marker_path(g_fvMarker, sizeof(g_fvMarker));
         int lr2 = flatvr_prefs_load(g_fvPath, &g_fv);
+        g_settings.flatvr_start = (int)g_fv.start;   // the Picture tab's rows
+        g_settings.flatvr_window = g_fv.flatWindow;
         const char* we = getenv("MLXR_VK_WINDOW_EXTS");
         int asked = g_args.flatVr || g_args.startOnce >= 0 || (we && we[0] == '1');
         g_fvCapable = asked && g_fv.flatWindow;
@@ -2519,6 +2531,7 @@ int main(int argc, char** argv) {
     cfg.hooks.presence = presenceHook;
     cfg.hooks.hostAction = hostActionHook;   // Native (lane wave4-apollo)
     cfg.hooks.presenterShown = presenterShownHook; // native (lane flatvr-140)
+    cfg.hooks.flatVrPrefs = flatVrPrefsHook;
 
     FileSource* src = NULL;
     if (g_args.file) {

@@ -249,7 +249,7 @@
 // nothing. Every frame. As many as COG_OPTION_COUNT below, which the native
 // side checks when it builds.
 #define IN_MARKS    (IN_CLICK + 1)
-#define MARK_VALUES 17
+#define MARK_VALUES 19
 // 1 while the settings panel is up, fading out included, so Java keeps the
 // clock line over it up to the minute
 #define IN_COG_OPEN (IN_MARKS + MARK_VALUES)
@@ -771,12 +771,15 @@
 #define COG_PICTURE_ROW_FOVEATED 6
 #define COG_PICTURE_ROW_STATS 7
 #define COG_PICTURE_ROW_NOTICES 8
-#define COG_PICTURE_ROW_COUNT 9
-// Nine rows over the reset button. The last row's band ends at 0.838.
-#define COG_PICTURE_ROW_V0 0.205f
-#define COG_PICTURE_ROW_STEP 0.0745f
-#define COG_PICTURE_ROW_HALF 0.037f
-#define COG_PICTURE_CELL_HALF 0.031f
+// Native (lane flatvr-140): where a stream opens and the flat window's switch
+#define COG_PICTURE_ROW_START_IN 9
+#define COG_PICTURE_ROW_FLAT_WINDOW 10
+#define COG_PICTURE_ROW_COUNT 11
+// Eleven rows over the reset button, as the 3D tab's. The last row's band ends at 0.85625.
+#define COG_PICTURE_ROW_V0 0.2f
+#define COG_PICTURE_ROW_STEP 0.0625f
+#define COG_PICTURE_ROW_HALF 0.03125f
+#define COG_PICTURE_CELL_HALF 0.027f
 
 // Controls tab rows, in the order they are drawn: Mode (Pointer or Gamepad,
 // what the controllers are, the bar's button for the session), what the ray
@@ -836,7 +839,11 @@
 #define COG_OPTION_MOUSE_MODE 15
 // Native (lane laser-mouse): Mouse switching (Off, On), [vr] mouse_switching, at once
 #define COG_OPTION_MOUSE_SWITCH 16
-#define COG_OPTION_COUNT   17
+// Native (lane flatvr-140): Start streams in (Last used, VR, Flat) and Flat window (Off, On), flatvr.ini's
+// start_mode and flat_window (not config.ini: app/main.c keeps them), from the next stream
+#define COG_OPTION_START_IN 17
+#define COG_OPTION_FLAT_WINDOW 18
+#define COG_OPTION_COUNT   19
 #define COG_SHARPEN_CELLS 3
 #define COG_SUPERSAMPLE_CELLS 3
 // Off, then the stats window's styles: Full, Compact, Minimal (stats_style full, hud, lite)
@@ -860,6 +867,8 @@
 #define COG_NOTICES_CELLS 3
 #define COG_FOVEATED_CELLS 2
 #define COG_MOUSE_SWITCH_CELLS 2
+#define COG_START_IN_CELLS 3
+#define COG_FLAT_WINDOW_CELLS 2
 // The time and the battery on a strip just over the panel's top edge, drawn
 // in Java when the minute or the battery moves. Half the panel's width.
 #define COG_CLOCK_TEX_W 384
@@ -1001,16 +1010,31 @@
 #define EXIT3_DISC_R 0.65f
 #define EXIT3_CANCEL_L 0.67f
 #define EXIT3_CANCEL_R 0.97f
-// Native (lane flatvr-140): four in a row when the flat window can take the stream: Quit app, Disconnect, Switch to
-// Flat, Cancel
-#define EXIT4_QUIT_L 0.02f
-#define EXIT4_QUIT_R 0.245f
-#define EXIT4_DISC_L 0.265f
-#define EXIT4_DISC_R 0.49f
-#define EXIT4_FLAT_L 0.51f
-#define EXIT4_FLAT_R 0.735f
-#define EXIT4_CANCEL_L 0.755f
-#define EXIT4_CANCEL_R 0.98f
+// Native (lane flatvr-140): four, two by two, when the flat window can take the stream: Quit app and Disconnect over
+// Switch to Flat and Cancel (four in a row cut "Switch to Flat" and "Disconnect" short at a readable size). The
+// question and the Disconnect line move up for them (EXIT4_QUESTION_V, EXIT4_HINT_V).
+#define EXIT4_QUESTION_V 0.17f
+#define EXIT4_HINT_V 0.33f
+#define EXIT4_ROW1_T 0.45f
+#define EXIT4_ROW1_B 0.66f
+#define EXIT4_ROW2_T 0.71f
+#define EXIT4_ROW2_B 0.92f
+#define EXIT4_QUIT_L 0.04f
+#define EXIT4_QUIT_R 0.48f
+#define EXIT4_QUIT_T EXIT4_ROW1_T
+#define EXIT4_QUIT_B EXIT4_ROW1_B
+#define EXIT4_DISC_L 0.52f
+#define EXIT4_DISC_R 0.96f
+#define EXIT4_DISC_T EXIT4_ROW1_T
+#define EXIT4_DISC_B EXIT4_ROW1_B
+#define EXIT4_FLAT_L EXIT4_QUIT_L
+#define EXIT4_FLAT_R EXIT4_QUIT_R
+#define EXIT4_FLAT_T EXIT4_ROW2_T
+#define EXIT4_FLAT_B EXIT4_ROW2_B
+#define EXIT4_CANCEL_L EXIT4_DISC_L
+#define EXIT4_CANCEL_R EXIT4_DISC_R
+#define EXIT4_CANCEL_T EXIT4_ROW2_T
+#define EXIT4_CANCEL_B EXIT4_ROW2_B
 
 // The hand lock hint, the sheet that says once a session how the triple pinch
 // locks the hands, the first time they point: its words over OK and "Don't

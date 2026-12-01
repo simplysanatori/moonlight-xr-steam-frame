@@ -63,6 +63,12 @@
     X(MOUSE_ABSOLUTE, "native_mouse_absolute", "Absolute") \
     X(MOUSE_RELATIVE, "native_mouse_relative", "Relative") \
     X(ROW_SCROLL_SPEED, "native_scroll_speed", "Scroll speed") \
+    /* native (lane flatvr-140): the Picture tab's flat window rows (PROPOSED text) */ \
+    X(ROW_START_IN, "native_row_start_in", "Start streams in") \
+    X(START_LAST_USED, "native_start_last_used", "Last used") \
+    X(START_VR, "native_start_vr", "VR") \
+    X(START_FLAT, "native_start_flat", "Flat") \
+    X(ROW_FLAT_WINDOW, "native_row_flat_window", "Flat window") \
     X(STATS_FULL, "native_stats_full", "Full") \
     X(STATS_COMPACT, "native_stats_compact", "Compact") \
     X(STATS_MINIMAL, "native_stats_minimal", "Minimal") \

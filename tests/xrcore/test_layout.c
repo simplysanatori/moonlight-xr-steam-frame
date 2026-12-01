@@ -588,7 +588,7 @@ static void testThePresetAccent(void) {
 // bands apart and every cell drawn inside its own band, clear of the reset
 // button where there is one and with a gap between neighbouring thumbs
 static void testTheRowsFit(void) {
-    static const int COUNTS[COG_TAB_COUNT] = { 10, 7, 9, 11, 12, 5, 0 };
+    static const int COUNTS[COG_TAB_COUNT] = { 10, 7, 11, 11, 12, 5, 0 };
     static const int RESET[COG_TAB_COUNT] = { 1, 1, 1, 1, 0, 0, 0 };
     for (int tab = 0; tab < COG_TAB_COUNT; tab++) {
         CHECK(cogTabRowCount(tab) == COUNTS[tab]);
@@ -622,6 +622,8 @@ static void testTheRowsFit(void) {
         { COG_TAB_PICTURE, 6, COG_OPTION_FOVEATED, 2 },
         { COG_TAB_PICTURE, 7, COG_OPTION_STATS, 4 },
         { COG_TAB_PICTURE, 8, COG_OPTION_NOTICES, 3 },
+        { COG_TAB_PICTURE, 9, COG_OPTION_START_IN, 3 },
+        { COG_TAB_PICTURE, 10, COG_OPTION_FLAT_WINDOW, 2 },
         { COG_TAB_CONTROLS, 0, COG_OPTION_GAMEPAD, 2 },
         { COG_TAB_CONTROLS, 1, COG_OPTION_MOUSE_MODE, 2 },
         { COG_TAB_CONTROLS, 2, COG_OPTION_CONTROLLERS, 3 },

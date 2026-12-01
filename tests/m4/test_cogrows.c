@@ -309,6 +309,8 @@ static void cellMakes(const World* w, int tab, int row, int cell, Settings* s, T
         if (cell > 0) s->stats_style = cell - 1;
         break;
     case COG_TAB_PICTURE * 100 + 8: s->notices = cell; break;
+    case COG_TAB_PICTURE * 100 + 9: s->flatvr_start = cell; break;    // native (lane flatvr-140)
+    case COG_TAB_PICTURE * 100 + 10: s->flatvr_window = cell; break;
     case COG_TAB_3D * 100 + 0: t->stereoLive = cell; break;
     case COG_TAB_3D * 100 + 1: s->stereo_source = cell; break;
     case COG_TAB_3D * 100 + 2:

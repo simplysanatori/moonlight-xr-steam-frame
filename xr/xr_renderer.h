@@ -863,6 +863,9 @@ typedef struct XrCtx {
     int hintKind;
     // Native (1.3.4): [display] foveated as the Picture tab's row has it (FOVEATED_*), for the next stream
     int foveated;
+    // Native (lane flatvr-140): flatvr.ini's start_mode and flat_window as the Picture tab's rows have them
+    int flatvrStart;
+    int flatvrWindow;
     // Native (1.3.4): whether Foveated rendering was on as this stream's settings were first read, once
     // known (foveatedStartKnown), so a change back to it says nothing about the next stream
     int foveatedStartOn;

@@ -94,6 +94,11 @@ MAP = [
     ("native_mouse_mode", NATIVE),
     ("native_mouse_absolute", NATIVE),
     ("native_mouse_relative", NATIVE),
+    ("native_row_start_in", NATIVE),  # native (lane flatvr-140): the Picture tab's flat window rows
+    ("native_start_last_used", NATIVE),
+    ("native_start_vr", NATIVE),
+    ("native_start_flat", NATIVE),
+    ("native_row_flat_window", NATIVE),
     ("native_scroll_speed", NATIVE),
     ("native_stats_full", NATIVE),
     ("native_stats_compact", NATIVE),

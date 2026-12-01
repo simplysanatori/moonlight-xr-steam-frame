@@ -2082,7 +2082,12 @@ static void dispatchInput(Host* h, XrUiEvents* ev) {
         saveSettings(h, "hand lock hint");
     }
     int setting = (int)in[IN_SETTING];
-    if (setting >= 0) {
+    if (setting == SETTING_FLATVR_START || setting == SETTING_FLAT_WINDOW) {
+        // Native (lane flatvr-140): flatvr.ini, not config.ini
+        xrStoreSetting(ctx, s, setting, (int)in[IN_SETTING_VALUE]);
+        if (h->cfg->hooks.flatVrPrefs) h->cfg->hooks.flatVrPrefs(h->cfg->hooks.user, s->flatvr_start, s->flatvr_window);
+    }
+    else if (setting >= 0) {
         if (xrStoreSetting(ctx, s, setting, (int)in[IN_SETTING_VALUE])) {
             saveSettings(h, "panel");
         }

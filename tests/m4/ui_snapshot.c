@@ -212,6 +212,15 @@ int main(int argc, char** argv) {
     c->exitHoverZone = EXIT_ZONE_EXIT;
     scene_ray_to(s, hand(), panelPoint(c->exitPose, c->exitW, c->exitH, 0.3f, 0.75f));
     shot(s, "11-exit-stream", NULL);
+    // Native (lane flatvr-140): a run that can show the flat window: four buttons, Switch to Flat hovered
+    scene_reset(s);
+    c->flatAvailable = 1;
+    c->exitConfirmOpen = 1;
+    c->exitPose = exitPromptPose(c, &c->exitW, &c->exitH);
+    c->exitHoverZone = EXIT_ZONE_FLAT;
+    scene_ray_to(s, hand(), panelPoint(c->exitPose, c->exitW, c->exitH, 0.26f, 0.80f));
+    shot(s, "11b-exit-stream-flat", NULL);
+    c->flatAvailable = 0;
 
     scene_reset(s);
     c->pickerOpen = 1;

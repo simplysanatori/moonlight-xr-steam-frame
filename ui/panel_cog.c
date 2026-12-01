@@ -218,6 +218,7 @@ static const UiStr OPT_RAY[] = { UIS_OFF, UIS_NATIVE_DOT, UIS_NATIVE_RAY };
 static const UiStr OPT_STEADY[] = { UIS_OFF, UIS_NORMAL, UIS_STEADY };
 static const UiStr OPT_NOTICES[] = { UIS_NOTICE_CELL_ALL, UIS_NOTICE_CELL_IMPORTANT, UIS_OFF };
 static const UiStr OPT_MOUSE_MODE[] = { UIS_MOUSE_ABSOLUTE, UIS_MOUSE_RELATIVE };
+static const UiStr OPT_START_IN[] = { UIS_START_LAST_USED, UIS_START_VR, UIS_START_FLAT };
 static const struct {
     UiStr name;
     const UiStr* cells;
@@ -239,6 +240,8 @@ static const struct {
     [COG_OPTION_FOVEATED] = { UIS_ROW_FOVEATED, OPT_OFF_ON },
     [COG_OPTION_MOUSE_MODE] = { UIS_ROW_MOUSE_MODE, OPT_MOUSE_MODE },
     [COG_OPTION_MOUSE_SWITCH] = { UIS_ROW_MOUSE_SWITCH, OPT_OFF_ON },   // native (lane laser-mouse)
+    [COG_OPTION_START_IN] = { UIS_ROW_START_IN, OPT_START_IN },
+    [COG_OPTION_FLAT_WINDOW] = { UIS_ROW_FLAT_WINDOW, OPT_OFF_ON },
 };
 
 static const char* row_name(int tab, int row) {

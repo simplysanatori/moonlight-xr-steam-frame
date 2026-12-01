@@ -65,6 +65,9 @@
 #define SETTING_RESET_ROOM 52
 // Native (lane laser-mouse): the Controls tab's Mouse switching row, its cell (0 Off, 1 On)
 #define SETTING_MOUSE_SWITCH 53
+// Native (lane flatvr-140): the Picture tab's Start streams in and Flat window (flatvr.ini, app/main.c)
+#define SETTING_FLATVR_START 54
+#define SETTING_FLAT_WINDOW 55
 // Not upstream's: the knob's name for xr_display.c's log lines
 #define PROP_REFRESH "the refresh knob"
 

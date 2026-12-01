@@ -755,6 +755,42 @@ static void mouseSwitchRow(void) {
     scene_free(sc);
 }
 
+// Native (lane flatvr-140): the Picture tab's Start streams in (Last used, VR, Flat) and Flat window (Off, On):
+// a press gives its setting, stored in the Settings' flatvr fields (flatvr.ini, written by app/main.c's hook)
+// without making config.ini differ; defaults Last used and On
+static void flatVrRows(void) {
+    Scene* sc = scene_new();
+    XrCtx* c = sc->ctx;
+    Settings s;
+    settings_defaults(&s);
+    xrApplySettings(c, &s);
+    CHECK(s.flatvr_start == 0 && s.flatvr_window == 1);
+    CHECK(cogOptionCells(COG_OPTION_START_IN) == 3 && cogOptionCells(COG_OPTION_FLAT_WINDOW) == 2);
+    CHECK(cogOptionValue(c, COG_OPTION_START_IN, 0) == 0 && cogOptionValue(c, COG_OPTION_FLAT_WINDOW, 0) == 1);
+    float out[IN_SLOTS];
+    for (int cell = 2; cell >= 0; cell--) {
+        memset(out, 0, sizeof(out));
+        out[IN_SETTING] = -1;
+        scene_press_option(c, COG_OPTION_START_IN, cell, out);
+        CHECK((int)out[IN_SETTING] == SETTING_FLATVR_START && (int)out[IN_SETTING_VALUE] == cell);
+        CHECK(xrStoreSetting(c, &s, (int)out[IN_SETTING], (int)out[IN_SETTING_VALUE]) == 0);   // config.ini unchanged
+        CHECK(s.flatvr_start == cell && cogOptionValue(c, COG_OPTION_START_IN, 0) == cell);
+    }
+    for (int cell = 0; cell < 2; cell++) {
+        memset(out, 0, sizeof(out));
+        out[IN_SETTING] = -1;
+        scene_press_option(c, COG_OPTION_FLAT_WINDOW, cell, out);
+        CHECK((int)out[IN_SETTING] == SETTING_FLAT_WINDOW && (int)out[IN_SETTING_VALUE] == cell);
+        xrStoreSetting(c, &s, (int)out[IN_SETTING], (int)out[IN_SETTING_VALUE]);
+        CHECK(s.flatvr_window == cell && cogOptionValue(c, COG_OPTION_FLAT_WINDOW, 0) == cell);
+        Settings back;
+        settings_defaults(&back);
+        xrSettingsFromCtx(c, &back);
+        CHECK(back.flatvr_window == cell);
+    }
+    scene_free(sc);
+}
+
 // The Picture tab's Notices row (All / Important / Off): applied to the
 // board, stored, round-tripped, and what it silences (the Hz toast, #42)
 static void noticesRow(void) {
@@ -1211,6 +1247,7 @@ int main(void) {
     rayRowSaved();
     noticesRow();
     foveatedRow();
+    flatVrRows();
     passthroughSheets();
     clickSteadyRow();
     mouseSwitchRow();

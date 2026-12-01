@@ -85,6 +85,9 @@ typedef struct XrAppHooks {
     // Native (lane flatvr-140): once per presenter run, when it first showed (flat 1: the flat window, 0: VR). May
     // be NULL.
     void (*presenterShown)(void* user, int flat);
+    // Native (lane flatvr-140): the Picture tab's Start streams in (0 Last used, 1 VR, 2 Flat) or Flat window changed;
+    // the hook writes flatvr.ini. Frame loop. May be NULL.
+    void (*flatVrPrefs)(void* user, int start, int window);
 } XrAppHooks;
 
 typedef struct XrAppConfig {

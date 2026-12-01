@@ -420,6 +420,7 @@ void settings_defaults(Settings* s) {
         if (d->type == SET_STR) settings_set_str(s, d, d->sdef);
         else *(int*)((char*)s + d->offset) = default_of(d);
     }
+    s->flatvr_window = 1;   // native (lane flatvr-140): flatvr.ini's default
 }
 
 void settings_clamp(Settings* s) {
@@ -1577,6 +1578,8 @@ int settings_option_cell(const Settings* s, const SessionToggles* t, int option)
     case COG_OPTION_CLICK_STEADY: return clamp_int(s->click_steadiness, 0, 2);
     case COG_OPTION_FOVEATED: return settings_foveated_on(s);   // native (1.3.4): auto shows Off
     case COG_OPTION_MOUSE_SWITCH: return s->mouse_switching != 0;   // native (lane laser-mouse): Off, On
+    case COG_OPTION_START_IN: return clamp_int(s->flatvr_start, 0, 2);   // native (lane flatvr-140)
+    case COG_OPTION_FLAT_WINDOW: return s->flatvr_window != 0;
     default: return -1;
     }
 }

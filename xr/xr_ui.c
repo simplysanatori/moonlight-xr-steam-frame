@@ -653,14 +653,16 @@ int exitPromptZone(float u, float v) {
 // The same for the prompt a stream gets, whose three buttons (Quit app,
 // Disconnect, Cancel) share the row when withDisconnect is set
 int exitPromptZoneFor(float u, float v, int withDisconnect) {
-    if (v < EXIT_BTN_T || v > EXIT_BTN_B) {
+    if (withDisconnect == 2) { // native (lane flatvr-140): with Switch to Flat, two by two
+        int row = v >= EXIT4_ROW1_T && v <= EXIT4_ROW1_B ? 1 : v >= EXIT4_ROW2_T && v <= EXIT4_ROW2_B ? 2 : 0;
+        int left = u >= EXIT4_QUIT_L && u <= EXIT4_QUIT_R, right = u >= EXIT4_DISC_L && u <= EXIT4_DISC_R;
+        if (row == 1 && left) return EXIT_ZONE_EXIT;
+        if (row == 1 && right) return EXIT_ZONE_DISCONNECT;
+        if (row == 2 && left) return EXIT_ZONE_FLAT;
+        if (row == 2 && right) return EXIT_ZONE_CANCEL;
         return EXIT_ZONE_NONE;
     }
-    if (withDisconnect == 2) { // native (lane flatvr-140): with Switch to Flat
-        if (u >= EXIT4_QUIT_L && u <= EXIT4_QUIT_R) return EXIT_ZONE_EXIT;
-        if (u >= EXIT4_DISC_L && u <= EXIT4_DISC_R) return EXIT_ZONE_DISCONNECT;
-        if (u >= EXIT4_FLAT_L && u <= EXIT4_FLAT_R) return EXIT_ZONE_FLAT;
-        if (u >= EXIT4_CANCEL_L && u <= EXIT4_CANCEL_R) return EXIT_ZONE_CANCEL;
+    if (v < EXIT_BTN_T || v > EXIT_BTN_B) {
         return EXIT_ZONE_NONE;
     }
     if (withDisconnect) {
@@ -1096,6 +1098,8 @@ int cogOptionValue(XrCtx* ctx, int option, int headLocked) {
     if (option == COG_OPTION_MOUSE_MODE) {
         return ctx->mouseMode == MOUSE_MODE_RELATIVE ? 1 : 0;
     }
+    if (option == COG_OPTION_START_IN) return ctx->flatvrStart;   // native (lane flatvr-140)
+    if (option == COG_OPTION_FLAT_WINDOW) return ctx->flatvrWindow ? 1 : 0;
     return -1;
 }
 
@@ -1120,6 +1124,13 @@ int cogApplyOption(XrCtx* ctx, int option, int cell) {
         }
         LOGEV("stats %s from the panel", cell == 0 ? "off" : cell == 1 ? "full" : cell == 2 ? "compact" : "minimal");
         return SETTING_STATS;
+    }
+    if (option == COG_OPTION_START_IN || option == COG_OPTION_FLAT_WINDOW) {
+        // Native (lane flatvr-140): flatvr.ini, from the next stream (app/main.c writes it)
+        if (option == COG_OPTION_START_IN) ctx->flatvrStart = cell;
+        else ctx->flatvrWindow = cell != 0;
+        LOGEV("%s %d from the panel", option == COG_OPTION_START_IN ? "start streams in" : "flat window", cell);
+        return option == COG_OPTION_START_IN ? SETTING_FLATVR_START : SETTING_FLAT_WINDOW;
     }
     if (option == COG_OPTION_MOUSE_MODE) {
         // Native (1.3.4): from the next frame's motion
