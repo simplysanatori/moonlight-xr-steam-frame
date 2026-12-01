@@ -1,0 +1,52 @@
+// Moonlight XR Native (lane flatvr-140): the flat window. One SDL window (X11) for the whole run, made the first
+// time the flat window shows, on the device of the run (xr_vk.c with the window extensions). It is never
+// destroyed mid-run (gamescope asserted when a window went away under it, 2026-10-27): in VR it stays mapped at
+// opacity 0 and its swapchain goes; in flat it is opaque. Destroyed at the end of the run (faded to 0 first).
+// SDL events: the pad thread (input/gamepads_sdl.c) pumps them while there is no window; once the window is
+// made, the flat loop pumps them and the pad thread only takes the controller events. GPLv3.
+#pragma once
+
+#include <stdint.h>
+
+#include "xr_vk.h"
+
+#define FLATWIN_IMAGES 8
+
+typedef struct FlatWinEvents {
+    int closeAsked;          // the window's close button, or SDL_QUIT
+    int resized;
+    int focus;               // -1 no change, 0 lost, 1 gained
+    int mouseMoved;          // the pointer moved over the window (x, y below)
+    int x, y;                // the pointer's last position, window pixels
+    int buttonDown[4];       // left, middle, right (1..3) went down this frame
+    int buttonUp[4];
+    int wheel;               // notches, positive up
+} FlatWinEvents;
+
+typedef struct FlatWin {
+    VkSwapchainKHR swapchain;
+    VkFormat format;
+    VkExtent2D extent;
+    uint32_t count;
+    VkImage images[FLATWIN_IMAGES];
+    VkImageView views[FLATWIN_IMAGES];
+    VkSemaphore drawn[FLATWIN_IMAGES];
+    int stale;
+    uint64_t made;
+    int refreshHz;           // the display's, for the pacer (60 when SDL can't say)
+} FlatWin;
+
+// The window (made once, hidden at opacity 0) and its surface. 0 ok.
+int flatwin_open(const XrVk* vk);
+int flatwin_is_open(void);
+// The swapchain at the window's size (again after a resize). 0 ok, 1 not now (minimised), -1 failed.
+int flatwin_swapchain(const XrVk* vk, FlatWin* w);
+// Waits for the GPU and drops the swapchain (leaving flat, or before making it again)
+void flatwin_drop_swapchain(const XrVk* vk, FlatWin* w);
+// Shows it (the first time) and sets its opacity: 1 opaque (flat), 0 see-through (VR, still mapped)
+void flatwin_fade(int opaque);
+// This frame's events (the window's, the mouse's); controller events stay for the pad thread
+void flatwin_pump(FlatWinEvents* ev);
+int flatwin_has_focus(void);
+// The end of the run: faded to 0, the surface and the window destroyed. The device must still be there.
+void flatwin_destroy(const XrVk* vk);

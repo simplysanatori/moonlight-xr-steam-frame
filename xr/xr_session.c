@@ -38,6 +38,7 @@
 #include "xr_heat.h"
 #include "xr_report.h"
 #include "crash.h"
+#include "flat_window.h"
 #include <dirent.h>
 
 // Native: the GPU time each Vulkan device in this process used since the last
@@ -437,11 +438,18 @@ static int swPlanes(const XrVk* vk, Video* vd, const AVFrame* f) {
     return 0;
 }
 
+static void swUploadRaw(Video* vd, VkCommandBuffer cmd, const AVFrame* f);
+
 // Copies a software frame into the planes (recorded into cmd)
 static void swUpload(XrCtx* ctx, Video* vd, VkCommandBuffer cmd, const AVFrame* f) {
     // Native (lane frames-in-flight): the frame before may still be copying out of the staging
     xrGpuWaitFor(ctx, vd->swSerial);
     vd->swSerial = ctx->gpuSerial;
+    swUploadRaw(vd, cmd, f);
+}
+
+// Native (lane flatvr-140): the copy itself (the flat window waits for its one frame in flight first)
+static void swUploadRaw(Video* vd, VkCommandBuffer cmd, const AVFrame* f) {
     int ch = (f->height + 1) / 2, cw = (f->width + 1) / 2;
     int hs[3] = { f->height, ch, ch }, ws[3] = { f->width, cw, cw };
     VkDeviceSize off = 0;
@@ -2526,6 +2534,7 @@ void xr_core_shutdown(void) {
         vkDeviceWaitIdle(g_core.vk.device);
         hwDestroy(&g_core.vk, &g_core.vd);
     }
+    flatwin_destroy(g_core.made ? &g_core.vk : NULL); // native (lane flatvr-140): faded out first, then gone
     pthread_mutex_lock(&g_reqLock);
     g_running = 0;
     g_releaseAsked = 0;
@@ -2796,6 +2805,10 @@ int xr_app_run(const XrAppConfig* cfg) {
     // (after xrWaitFrame returned)
     int64_t latShowNsSum = 0, latShowNsMax = 0, latTakeNsSum = 0, latTakeNsMax = 0;
     int exitAsked = 0;
+    // Native (lane flatvr-140): the picture held across a switch, drawn before a new frame comes (a still desktop
+    // may send none for a while); and the first frame said to the caller (Last Used, MLXR_MODE vr)
+    int carried = coreReused && (vd.heldValid || vd.swValid);
+    int shownSaid = 0;
     uint64_t counterFailed = 0; // native (lane fif-sync): frame timeline reads failed in a row
     int decodeToJudge = 0;      // native (lane fif-sync): a new decoder whose first window is not judged yet
     while (!ctx->exitRequested) {
@@ -2865,6 +2878,10 @@ int xr_app_run(const XrAppConfig* cfg) {
         displayFrameBegun(ctx, &fs);
         frames++;
         framesWindow++;
+        if (!shownSaid && frames >= 2 && fs.shouldRender) {
+            shownSaid = 1;
+            if (cfg->hooks.presenterShown) cfg->hooks.presenterShown(cfg->hooks.user, 0);
+        }
         int64_t now = nowNs();
 
         // The last frame's GPU work is done: the atlas copy and the staging
@@ -3108,7 +3125,14 @@ int xr_app_run(const XrAppConfig* cfg) {
         // The grade or the sharpening moved on a picture standing still: the
         // frame in hand is drawn again (upstream's warpRedraw); the glow's
         // switch or level moved: the glow is (upstream's redrawGlow)
-        int redrawPicture = !videoAcquired && vd.swapchain && videoStale(ctx, &vd, ownKey);
+        int carriedNow = 0;
+        if (carried && !videoAcquired && fs.shouldRender && cmd) {
+            int cw = vd.heldValid ? (int)vd.held.width : vd.planeW, ch = vd.heldValid ? (int)vd.held.height : vd.planeH;
+            carriedNow = videoSwapchain(ctx, &vd, cw, ch) == 0;
+            carried = 0;
+            LOGEV("flatvr: the picture held across the switch %s", carriedNow ? "drawn" : "could not be drawn");
+        }
+        int redrawPicture = !videoAcquired && vd.swapchain && (videoStale(ctx, &vd, ownKey) || carriedNow);
         int redrawGlowNow = !videoAcquired && ctx->ambiReady && glowStale(ctx) && ctx->videoShown;
         if ((redrawPicture || redrawGlowNow) && fs.shouldRender && cmd && (vd.heldValid || vd.swValid)) {
             MlxrVideo mv;
@@ -3543,3 +3567,6 @@ fail:;
     free(ctx);
     return rc;
 }
+
+// ---- native (lane flatvr-140): the flat presenter -------------------------------------------
+#include "xr_flat_run.inc"

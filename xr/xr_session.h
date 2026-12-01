@@ -82,6 +82,9 @@ typedef struct XrAppHooks {
     // number of the host command, its place in XrHostInfo.cmd). text is only good for the call. Must not
     // block: it starts the work and says how it went through xr_app_notice. May be NULL.
     void (*hostAction)(void* user, int action, int arg, const char* text);
+    // Native (lane flatvr-140): once per presenter run, when it first showed (flat 1: the flat window, 0: VR). May
+    // be NULL.
+    void (*presenterShown)(void* user, int flat);
 } XrAppHooks;
 
 typedef struct XrAppConfig {

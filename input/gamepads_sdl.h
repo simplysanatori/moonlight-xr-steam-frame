@@ -27,4 +27,12 @@ void gpSdlDescribe(SDL_GameController* c, GpInfo* info);
 // The pad's state as the host would get it (Moonlight's units, y up positive)
 void gpSdlReadPacket(SDL_GameController* c, PadOutPacket* pk);
 
+// Native (lane flatvr-140): 1 when the flat window's loop pumps SDL's events from now on (the pad thread then only
+// takes the controllers' events off the queue); returns once the pad thread has stopped pumping. 0 gives the pump
+// back. A no-op without the pad thread (--file, MLXR_GAMEPADS=0).
+void gamepadsSdlWindowPumps(int on);
+// The buttons held on the pad that changed last (SDL_CONTROLLER_BUTTON_* bits), for the flat window's own hold
+// and its menu; 0 with no pad. Any thread.
+unsigned gamepadsSdlButtons(void);
+
 #endif

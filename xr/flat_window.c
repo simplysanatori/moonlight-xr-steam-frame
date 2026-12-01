@@ -1,0 +1,258 @@
+// Moonlight XR Native (lane flatvr-140): the flat window (flat_window.h). From the flat spike (app/flat_spike.c,
+// phase 0.5). GPLv3.
+#include "flat_window.h"
+
+#include <SDL.h>
+#include <SDL_vulkan.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "../input/gamepads_sdl.h"
+#include "mlxr_log.h"
+
+static struct {
+    SDL_Window* window;
+    VkSurfaceKHR surface;
+    int shown;
+    int videoInit;
+    float opacity;
+} g;
+
+int flatwin_is_open(void) { return g.window != NULL && g.surface != VK_NULL_HANDLE; }
+
+static const char* eventName(Uint8 e) {
+    switch (e) {
+    case SDL_WINDOWEVENT_SHOWN: return "shown";
+    case SDL_WINDOWEVENT_HIDDEN: return "hidden";
+    case SDL_WINDOWEVENT_EXPOSED: return "exposed";
+    case SDL_WINDOWEVENT_MINIMIZED: return "minimised";
+    case SDL_WINDOWEVENT_MAXIMIZED: return "maximised";
+    case SDL_WINDOWEVENT_RESTORED: return "restored";
+    case SDL_WINDOWEVENT_FOCUS_GAINED: return "focus gained";
+    case SDL_WINDOWEVENT_FOCUS_LOST: return "focus lost";
+    case SDL_WINDOWEVENT_CLOSE: return "close asked";
+    default: return NULL;
+    }
+}
+
+int flatwin_open(const XrVk* vk) {
+    if (flatwin_is_open()) return 0;
+    if (!vk->deviceSwapchain || !xr_vk_has_instance_ext(vk, "VK_KHR_surface")) {
+        MLOG_E("flat: the device has no window extensions");
+        return -1;
+    }
+    if (!g.videoInit) {
+        // gamescope's Xwayland: the launcher strips SDL_VIDEODRIVER for the client, and X11 is what was tested
+        setenv("SDL_VIDEODRIVER", "x11", 1);
+        // From here on this thread pumps SDL's events; the pad thread only takes the controllers' from the queue
+        gamepadsSdlWindowPumps(1);
+        if (SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
+            MLOG_E("flat: SDL video could not start: %s", SDL_GetError());
+            gamepadsSdlWindowPumps(0);
+            return -1;
+        }
+        g.videoInit = 1;
+        MLOG_I("flat: SDL video driver %s", SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "none");
+    }
+    if (!g.window) {
+        g.window = SDL_CreateWindow("Moonlight XR for Frame", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 720,
+                                    SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE);
+        if (!g.window) {
+            MLOG_E("flat: SDL_CreateWindow failed: %s", SDL_GetError());
+            return -1;
+        }
+        SDL_SetWindowOpacity(g.window, 0.0f);
+        g.opacity = 0.0f;
+        MLOG_I("flat: window made (hidden, opacity 0)");
+    }
+    unsigned int n = 0;
+    const char* names[16];
+    if (SDL_Vulkan_GetInstanceExtensions(g.window, &n, NULL) && n <= 16 && SDL_Vulkan_GetInstanceExtensions(g.window, &n, names)) {
+        for (unsigned int i = 0; i < n; i++)
+            if (!xr_vk_has_instance_ext(vk, names[i])) {
+                MLOG_E("flat: SDL needs %s, which the device's instance doesn't have", names[i]);
+                return -1;
+            }
+    }
+    if (!SDL_Vulkan_CreateSurface(g.window, vk->instance, &g.surface)) {
+        MLOG_E("flat: SDL_Vulkan_CreateSurface failed: %s", SDL_GetError());
+        g.surface = VK_NULL_HANDLE;
+        return -1;
+    }
+    VkBool32 ok = VK_FALSE;
+    vkGetPhysicalDeviceSurfaceSupportKHR(vk->phys, vk->queueFamily, g.surface, &ok);
+    if (!ok) {
+        MLOG_E("flat: the device's queue family %u cannot present to the window", vk->queueFamily);
+        vkDestroySurfaceKHR(vk->instance, g.surface, NULL);
+        g.surface = VK_NULL_HANDLE;
+        return -1;
+    }
+    return 0;
+}
+
+void flatwin_drop_swapchain(const XrVk* vk, FlatWin* w) {
+    vkDeviceWaitIdle(vk->device);
+    for (uint32_t i = 0; i < FLATWIN_IMAGES; i++) {
+        if (w->drawn[i]) vkDestroySemaphore(vk->device, w->drawn[i], NULL);
+        if (w->views[i]) vkDestroyImageView(vk->device, w->views[i], NULL);
+        w->drawn[i] = VK_NULL_HANDLE;
+        w->views[i] = VK_NULL_HANDLE;
+    }
+    if (w->swapchain) vkDestroySwapchainKHR(vk->device, w->swapchain, NULL);
+    w->swapchain = VK_NULL_HANDLE;
+    w->count = 0;
+}
+
+int flatwin_swapchain(const XrVk* vk, FlatWin* w) {
+    if (!flatwin_is_open()) return -1;
+    VkSurfaceCapabilitiesKHR caps;
+    if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(vk->phys, g.surface, &caps) != VK_SUCCESS) return -1;
+    int pw = 0, ph = 0;
+    SDL_Vulkan_GetDrawableSize(g.window, &pw, &ph);
+    VkExtent2D ext = caps.currentExtent;
+    if (ext.width == UINT32_MAX) ext = (VkExtent2D){ (uint32_t)pw, (uint32_t)ph };
+    if (ext.width == 0 || ext.height == 0) return 1;
+    uint32_t nf = 0;
+    VkSurfaceFormatKHR formats[32];
+    vkGetPhysicalDeviceSurfaceFormatsKHR(vk->phys, g.surface, &nf, NULL);
+    if (nf > 32) nf = 32;
+    vkGetPhysicalDeviceSurfaceFormatsKHR(vk->phys, g.surface, &nf, formats);
+    if (nf == 0) return -1;
+    // UNORM: the warp writes the picture's own (gamma) values, as the display wants them
+    VkSurfaceFormatKHR fmt = formats[0];
+    for (uint32_t i = 0; i < nf; i++)
+        if (formats[i].format == VK_FORMAT_B8G8R8A8_UNORM || formats[i].format == VK_FORMAT_R8G8B8A8_UNORM) {
+            fmt = formats[i];
+            break;
+        }
+    flatwin_drop_swapchain(vk, w);
+    uint32_t want = caps.minImageCount + 1;
+    if (caps.maxImageCount && want > caps.maxImageCount) want = caps.maxImageCount;
+    if (want > FLATWIN_IMAGES) want = FLATWIN_IMAGES;
+    VkSwapchainCreateInfoKHR ci = { VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR };
+    ci.surface = g.surface;
+    ci.minImageCount = want;
+    ci.imageFormat = fmt.format;
+    ci.imageColorSpace = fmt.colorSpace;
+    ci.imageExtent = ext;
+    ci.imageArrayLayers = 1;
+    ci.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    ci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    ci.preTransform = caps.currentTransform;
+    ci.compositeAlpha = (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)
+                            ? VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR
+                            : (VkCompositeAlphaFlagBitsKHR)(caps.supportedCompositeAlpha & -caps.supportedCompositeAlpha);
+    ci.presentMode = VK_PRESENT_MODE_FIFO_KHR; // paced by the display (the theater's refresh under gamescope)
+    ci.clipped = VK_TRUE;
+    VkResult r = vkCreateSwapchainKHR(vk->device, &ci, NULL, &w->swapchain);
+    if (r != VK_SUCCESS) {
+        MLOG_E("flat: vkCreateSwapchainKHR failed (%d)", (int)r);
+        w->swapchain = VK_NULL_HANDLE;
+        return -1;
+    }
+    w->count = FLATWIN_IMAGES;
+    vkGetSwapchainImagesKHR(vk->device, w->swapchain, &w->count, w->images);
+    VkSemaphoreCreateInfo si = { VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
+    for (uint32_t i = 0; i < w->count; i++) {
+        vkCreateSemaphore(vk->device, &si, NULL, &w->drawn[i]);
+        VkImageViewCreateInfo vi = { VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
+        vi.image = w->images[i];
+        vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        vi.format = fmt.format;
+        vi.subresourceRange = (VkImageSubresourceRange){ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+        vkCreateImageView(vk->device, &vi, NULL, &w->views[i]);
+    }
+    w->format = fmt.format;
+    w->extent = ext;
+    w->stale = 0;
+    w->made++;
+    SDL_DisplayMode dm;
+    int di = SDL_GetWindowDisplayIndex(g.window);
+    w->refreshHz = di >= 0 && SDL_GetCurrentDisplayMode(di, &dm) == 0 && dm.refresh_rate > 0 ? dm.refresh_rate : 60;
+    MLOG_I("flat: window swapchain %ux%u, %u images, format %d, FIFO at %d Hz (made %llu)", ext.width, ext.height,
+           w->count, (int)fmt.format, w->refreshHz, (unsigned long long)w->made);
+    return 0;
+}
+
+void flatwin_fade(int opaque) {
+    if (!g.window) return;
+    if (!g.shown && opaque) {
+        SDL_ShowWindow(g.window);
+        g.shown = 1;
+    }
+    float o = opaque ? 1.0f : 0.0f;
+    if (o == g.opacity) return;
+    // _NET_WM_WINDOW_OPACITY: gamescope skips a window at 0, so VR keeps the theater (Azahar for Frame's rule)
+    int r = SDL_SetWindowOpacity(g.window, o);
+    g.opacity = o;
+    if (opaque) SDL_RaiseWindow(g.window);
+    MLOG_I("flat: window %s%s%s", opaque ? "opaque (flat)" : "see-through for VR (still mapped)", r ? ": " : "",
+           r ? SDL_GetError() : "");
+}
+
+int flatwin_has_focus(void) { return g.window && (SDL_GetWindowFlags(g.window) & SDL_WINDOW_INPUT_FOCUS) != 0; }
+
+void flatwin_pump(FlatWinEvents* ev) {
+    memset(ev, 0, sizeof(*ev));
+    ev->focus = -1;
+    ev->x = ev->y = -1;
+    SDL_PumpEvents();
+    SDL_Event e;
+    // Everything but the controllers' (SDL_JOYAXISMOTION .. 0x6FF), which the pad thread takes
+    while (SDL_PeepEvents(&e, 1, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_JOYAXISMOTION - 1) > 0
+           || SDL_PeepEvents(&e, 1, SDL_GETEVENT, 0x700, SDL_LASTEVENT) > 0) {
+        switch (e.type) {
+        case SDL_QUIT:
+            ev->closeAsked = 1;
+            break;
+        case SDL_WINDOWEVENT: {
+            const char* n = eventName(e.window.event);
+            if (n) MLOG_I("flat: window %s", n);
+            if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_RESIZED) ev->resized = 1;
+            if (e.window.event == SDL_WINDOWEVENT_CLOSE) ev->closeAsked = 1;
+            if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) ev->focus = 1;
+            if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) ev->focus = 0;
+            break;
+        }
+        case SDL_MOUSEMOTION:
+            ev->mouseMoved = 1;
+            ev->x = e.motion.x;
+            ev->y = e.motion.y;
+            break;
+        case SDL_MOUSEBUTTONDOWN:
+        case SDL_MOUSEBUTTONUP:
+            if (e.button.button >= 1 && e.button.button <= 3) {
+                if (e.type == SDL_MOUSEBUTTONDOWN) ev->buttonDown[e.button.button] = 1;
+                else ev->buttonUp[e.button.button] = 1;
+            }
+            ev->x = e.button.x;
+            ev->y = e.button.y;
+            break;
+        case SDL_MOUSEWHEEL:
+            ev->wheel += e.wheel.y;
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+void flatwin_destroy(const XrVk* vk) {
+    if (g.window) {
+        flatwin_fade(0);
+        SDL_PumpEvents();
+    }
+    if (g.surface && vk && vk->instance) vkDestroySurfaceKHR(vk->instance, g.surface, NULL);
+    g.surface = VK_NULL_HANDLE;
+    if (g.window) {
+        SDL_DestroyWindow(g.window);
+        MLOG_I("flat: window destroyed");
+    }
+    g.window = NULL;
+    if (g.videoInit) {
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        gamepadsSdlWindowPumps(0);
+    }
+    g.videoInit = 0;
+    g.shown = 0;
+}

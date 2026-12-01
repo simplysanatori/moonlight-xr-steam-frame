@@ -88,6 +88,7 @@
 #include "../xr/xr_session.h"
 #include "../xr/xr_stream_prefs.h"
 #include "flat_spike.h"
+#include "../ui/flatvr_mode.h"
 #include "launcher.h"
 #include "../xr/xr_report.h"
 #include "collect.h"
@@ -196,7 +197,19 @@ static struct {
     // Native (lane flat-vr): the dev-only window check (app/flat_spike.c), kept out of the usage text
     int flatSpike, spikeResize;
     double spikeVr;
+    // Native (lane flatvr-140): --flat-vr (the launcher's: this run may show the flat window and switch, as
+    // flatvr.ini says), --start vr|flat (this stream only), --mode-stdin (the launcher answers MLXR_MODE lines on
+    // stdin, which then stays open)
+    int flatVr, modeStdin;
+    int startOnce; // -1 none, 0 VR, 1 flat
 } g_args;
+
+// Native (lane flatvr-140): VR and the flat window
+static MlxrFlatVrPrefs g_fv;
+static char g_fvPath[1024], g_fvMarker[1024];
+static int g_fvCapable;           // this run may switch (fixed at start; the VR presenter may turn it off)
+static atomic_int g_fvFlat;       // the presenter now running is the flat window
+static atomic_int g_fvLeaveDone;  // the launcher said the window's frame is back in the dashboard
 
 // Native (lane artemis-settings): headset display rate cap for Artemis's custom refresh rate.
 // Native (lane refresh): the 144 ceiling here; the launch caps it again at the display's rate.
@@ -686,7 +699,7 @@ static void clipboardReadKey(void) {
     }
     g_clipKeyOk = mlxr_clipseal_parse_key_line(line, got, g_clipKey) == 0;
     OPENSSL_cleanse(line, sizeof(line));
-    int devnull = open("/dev/null", O_RDONLY | O_CLOEXEC);
+    int devnull = g_args.modeStdin ? -1 : open("/dev/null", O_RDONLY | O_CLOEXEC); // native (lane flatvr-140)
     if (devnull >= 0) {
         dup2(devnull, STDIN_FILENO);
         close(devnull);
@@ -2073,6 +2086,104 @@ static void keyDisconnectHook(void* user) {
     pthread_mutex_unlock(&g_lock);
 }
 
+// ---- native (lane flatvr-140): VR and the flat window -------------------------------------
+
+// One line on stdout for the launcher: MLXR_MODE vr|flat (shown), to-vr|to-flat (a switch starts)
+static void fvSay(const char* what) {
+    printf("MLXR_MODE %s\n", what);
+    fflush(stdout);
+    MLOG_I("flatvr: MLXR_MODE %s", what);
+}
+
+// The presenter showed: Last Used follows it, and the crash marker is there only while the flat window is
+static void presenterShownHook(void* user, int flat) {
+    (void)user;
+    if (!g_fvCapable) return; // a 1.3.4 run says nothing new
+    fvSay(flat ? "flat" : "vr");
+    if (g_fv.lastFlat != flat) {
+        g_fv.lastFlat = flat;
+        if (flatvr_prefs_save(g_fvPath, &g_fv) != 0) MLOG_W("flatvr: could not write %s", g_fvPath);
+        else MLOG_I("flatvr: Last Used is now %s", flat ? "Flat" : "VR");
+    }
+    if (flat) {
+        FILE* f = fopen(g_fvMarker, "w");
+        if (f) {
+            fprintf(f, "%d\n", (int)getpid());
+            fclose(f);
+        }
+    }
+    else {
+        unlink(g_fvMarker);
+    }
+}
+
+// The launcher's answers (--mode-stdin): "MLXR_MODE_OK leave-flat" once the window's frame is back in the dashboard
+static void* fvStdinThread(void* arg) {
+    (void)arg;
+    char line[256];
+    size_t got = 0;
+    for (;;) {
+        ssize_t r = read(STDIN_FILENO, line + got, sizeof(line) - 1 - got);
+        if (r <= 0) break;
+        got += (size_t)r;
+        line[got] = 0;
+        char* nl;
+        while ((nl = strchr(line, '\n')) != NULL) {
+            *nl = 0;
+            if (!strcmp(line, "MLXR_MODE_OK leave-flat")) atomic_store(&g_fvLeaveDone, 1);
+            else if (line[0]) MLOG_I("flatvr: launcher said \"%.80s\"", line);
+            size_t rest = got - (size_t)(nl + 1 - line);
+            memmove(line, nl + 1, rest);
+            got = rest;
+            line[got] = 0;
+        }
+        if (got >= sizeof(line) - 1) got = 0;
+    }
+    MLOG_I("flatvr: the launcher's channel closed");
+    return NULL;
+}
+
+// Tests: MLXR_TEST_SWITCH=SECONDSxCOUNT switches every SECONDS, COUNT times, both ways
+static void* fvTestThread(void* arg) {
+    (void)arg;
+    double every = 0;
+    int count = 0;
+    if (sscanf(getenv("MLXR_TEST_SWITCH"), "%lfx%d", &every, &count) != 2 || every <= 0) return NULL;
+    MLOG_I("flatvr: test: a switch every %.1f s, %d times", every, count);
+    for (int i = 0; i < count && !atomic_load(&g_workerQuit); i++) {
+        for (int t = 0; t < (int)(every * 10) && !atomic_load(&g_workerQuit); t++) usleep(100000);
+        if (atomic_load(&g_workerQuit)) break;
+        int toFlat = !atomic_load(&g_fvFlat);
+        MLOG_I("flatvr: test: switch %d to %s", i + 1, toFlat ? "Flat" : "VR");
+        xr_app_request_switch(toFlat ? XR_APP_SWITCH_FLAT : XR_APP_SWITCH_VR);
+    }
+    return NULL;
+}
+
+static const char* fvNoticeText(MlxrFlatVrNotice n) {
+    // PROPOSED text (the owner approves it before release)
+    switch (n) {
+    case MLXR_FV_NOTICE_FLAT_FAILED: return "Couldn't switch to Flat: staying in VR";
+    case MLXR_FV_NOTICE_VR_FAILED: return "Couldn't switch to VR: staying in Flat";
+    default: return NULL;
+    }
+}
+
+// Between two presenters: the Steam side. Before VR the launcher moves the window's frame back into the dashboard
+// (Azahar for Frame's LeaveFlat, 5 s at the most, then VR anyway); a stop of the stream meanwhile is answered.
+static void fvBetween(int toFlat) {
+    fvSay(toFlat ? "to-flat" : "to-vr");
+    xr_core_service();
+    if (toFlat || !g_args.modeStdin) return;
+    int64_t until = monoMs() + 5000;
+    while (!atomic_load(&g_fvLeaveDone) && monoMs() < until && !atomic_load(&g_workerQuit)) {
+        xr_core_service();
+        usleep(20000);
+    }
+    MLOG_I("flatvr: the window's frame %s", atomic_load(&g_fvLeaveDone) ? "is back in the dashboard" : "not confirmed back in 5 s: VR anyway");
+    atomic_store(&g_fvLeaveDone, 0);
+}
+
 // ---- main ---------------------------------------------------------------------------
 
 // Native (1.3.4): the client started over, with g_fresh's PC and app (the XR session and the streams are down,
@@ -2140,6 +2251,7 @@ static void openLog(void) {
 
 int main(int argc, char** argv) {
     memset(&g_args, 0, sizeof(g_args));
+    g_args.startOnce = -1;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--file") && i + 1 < argc) g_args.file = argv[++i];
         else if (!strcmp(argv[i], "--host") && i + 1 < argc) g_args.host = argv[++i];
@@ -2152,6 +2264,16 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--sw-decode")) g_args.swDecode = 1;
         else if (!strcmp(argv[i], "--exit-to-caller")) g_args.exitToCaller = 1;
         else if (!strcmp(argv[i], "--flat-spike")) g_args.flatSpike = 1;
+        else if (!strcmp(argv[i], "--flat-vr")) g_args.flatVr = 1;
+        else if (!strcmp(argv[i], "--mode-stdin")) g_args.modeStdin = 1;
+        else if (!strcmp(argv[i], "--start") && i + 1 < argc) {
+            const char* v = argv[++i];
+            if (strcmp(v, "vr") && strcmp(v, "flat")) {
+                fprintf(stderr, "MLXR_ERROR: --start takes vr or flat\n");
+                return EXIT_USAGE;
+            }
+            g_args.startOnce = !strcmp(v, "flat");
+        }
         else if (!strcmp(argv[i], "--spike-vr") && i + 1 < argc) g_args.spikeVr = atof(argv[++i]);
         else if (!strcmp(argv[i], "--spike-resize")) g_args.spikeResize = 1;
         else if (!strcmp(argv[i], "--packet-size") && i + 1 < argc) g_args.packetSize = atoi(argv[++i]);
@@ -2285,6 +2407,33 @@ int main(int argc, char** argv) {
         return spikeRc;
     }
     clipboardReadKey(); // native (lane clipseal)
+    // Native (lane flatvr-140): flatvr.ini, where this stream starts, whether it can switch
+    int fvStartFlat = 0;
+    {
+        flatvr_prefs_path(g_fvPath, sizeof(g_fvPath));
+        flatvr_marker_path(g_fvMarker, sizeof(g_fvMarker));
+        int lr2 = flatvr_prefs_load(g_fvPath, &g_fv);
+        const char* we = getenv("MLXR_VK_WINDOW_EXTS");
+        int asked = g_args.flatVr || g_args.startOnce >= 0 || (we && we[0] == '1');
+        g_fvCapable = asked && g_fv.flatWindow;
+        if (g_fvCapable) {
+            int crashed = access(g_fvMarker, F_OK) == 0;
+            const char* why = "";
+            fvStartFlat = flatvr_resolve_start(&g_fv, g_args.startOnce, crashed, &why);
+            MLOG_I("flatvr: %s (%s; Start Streams In %s, Last Used %s)", fvStartFlat ? "starts in the flat window" : "starts in VR",
+                   why, flatvr_start_name(g_fv.start), g_fv.lastFlat ? "Flat" : "VR");
+            if (crashed) {
+                unlink(g_fvMarker);
+                // PROPOSED text
+                if (!fvStartFlat && g_fv.lastFlat) xr_app_notice("Started in VR: the last Flat session didn't close properly");
+            }
+        }
+        else {
+            MLOG_I("flatvr: VR only (%s)", !asked ? "no --flat-vr: as 1.3.4" : "flat_window = 0 in flatvr.ini");
+        }
+        if (lr2 < 0) MLOG_W("flatvr: %s unreadable, defaults", g_fvPath);
+        xr_app_set_flat_capable(g_fvCapable);
+    }
     // The panels' pictures (room thumbnails, the Ko-fi code, the gear) from the
     // installed tree when there is one, else the source tree's
     if (access("assets/images", R_OK) == 0) ui_panels_set_assets_dir("assets");
@@ -2351,6 +2500,7 @@ int main(int argc, char** argv) {
     cfg.hooks.bindKey = bindKeyHook;
     cfg.hooks.presence = presenceHook;
     cfg.hooks.hostAction = hostActionHook;   // Native (lane wave4-apollo)
+    cfg.hooks.presenterShown = presenterShownHook; // native (lane flatvr-140)
 
     FileSource* src = NULL;
     if (g_args.file) {
@@ -2390,7 +2540,46 @@ int main(int argc, char** argv) {
     }
     pthread_t th;
     pthread_create(&th, NULL, worker, NULL);
-    int rc = xr_app_run(&cfg);
+    // Native (lane flatvr-140): VR and the flat window take turns; a 1.3.4 run is the one VR presenter
+    if (g_args.modeStdin) {
+        pthread_t st;
+        if (pthread_create(&st, NULL, fvStdinThread, NULL) == 0) pthread_detach(st);
+    }
+    if (g_fvCapable && getenv("MLXR_TEST_SWITCH")) {
+        pthread_t tt;
+        if (pthread_create(&tt, NULL, fvTestThread, NULL) == 0) pthread_detach(tt);
+    }
+    MlxrFlatVrRun fvRun;
+    flatvr_run_init(&fvRun, fvStartFlat);
+    int rc;
+    for (;;) {
+        atomic_store(&g_fvFlat, fvRun.flat);
+        if (fvRun.flat) fvSay("to-flat");
+        rc = fvRun.flat ? xr_flat_run(&cfg) : xr_app_run(&cfg);
+        g_fvCapable = g_fvCapable && xr_app_flat_capable();
+        if (!g_fvCapable && !fvRun.flat) break;
+        MlxrFlatVrNotice fvn = MLXR_FV_NOTICE_NONE;
+        MlxrFlatVrNext next = flatvr_run_ended(&fvRun, rc, &fvn);
+        xr_app_switch_clear();
+        MLOG_I("flatvr: presenter ended (%d): %s", rc,
+               next == MLXR_NEXT_QUIT ? "quit" : next == MLXR_NEXT_FAILED ? "failed" : next == MLXR_NEXT_VR ? "VR next" : "Flat next");
+        if (next == MLXR_NEXT_QUIT) {
+            rc = 0;
+            break;
+        }
+        if (next == MLXR_NEXT_FAILED || atomic_load(&g_workerQuit)) {
+            rc = rc == 0 ? 0 : 1;
+            break;
+        }
+        if (fvNoticeText(fvn)) xr_app_notice(fvNoticeText(fvn));
+        // The headset-off state is VR's: never carried into the other presenter (sound must not stay muted)
+        atomic_store(&g_doffed, 0);
+        if (next == MLXR_NEXT_VR) fvBetween(0);
+    }
+    if (g_fvCapable && rc == 0) unlink(g_fvMarker); // a clean quit
+    // Native (lane flatvr-140): the imports let go and the device of the run and the flat window gone before the
+    // stream stops below (the decoder must not close under imports; the window before the pad thread's SDL_Quit)
+    xr_core_shutdown();
 
     // Quitting the app ends the stream and the host's session first
     atomic_store(&g_workerQuit, 1);

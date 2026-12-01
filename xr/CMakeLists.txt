@@ -28,9 +28,9 @@ target_link_libraries(mlxr_xrui PUBLIC openxr_loader OpenXR::headers Vulkan::Vul
 target_link_libraries(mlxr_xrui PUBLIC mlxr_backend)
 target_compile_definitions(mlxr_xrui PRIVATE MLXR_ASSETS_DIR="${MLXR_ASSETS_DIR}")
 
-add_library(mlxr_xr STATIC xr_session.c)
+add_library(mlxr_xr STATIC xr_session.c flat_window.c)
 target_include_directories(mlxr_xr PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(mlxr_xr PUBLIC mlxr_xrui PkgConfig::AV mlxr_video mlxr_passes mlxr_audio)
+target_link_libraries(mlxr_xr PUBLIC mlxr_xrui PkgConfig::AV mlxr_video mlxr_passes mlxr_audio mlxr_input_sdl)
 
 # M6: the depth model behind the 3D, when lane D's LiteRT build is there
 # (depth/CMakeLists.txt skips mlxr_depth otherwise and the 3D stays off)

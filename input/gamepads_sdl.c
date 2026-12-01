@@ -25,6 +25,9 @@ static struct {
     pthread_t thread;
     int started;
     atomic_int stop;
+    atomic_int windowPumps;  // native (lane flatvr-140): the flat window's loop pumps SDL's events
+    atomic_int pumpAck;      // what the pad thread last saw of windowPumps
+    atomic_uint buttons;     // the last changed pad's buttons
 } g;
 
 static void logHook(void* user, char level, const char* line) {
@@ -93,6 +96,10 @@ static int ignored(const GpInfo* info) {
 static void sendState(SDL_JoystickID id) {
     SDL_GameController* c = SDL_GameControllerFromInstanceID(id);
     if (!c) return;
+    unsigned b = 0;
+    for (int i = 0; i < SDL_CONTROLLER_BUTTON_MAX && i < 32; i++)
+        if (SDL_GameControllerGetButton(c, (SDL_GameControllerButton)i)) b |= 1u << i;
+    atomic_store(&g.buttons, b);
     PadOutPacket pk;
     gpSdlReadPacket(c, &pk);
     gpState(gamepadsGlobal(), id, &pk);
@@ -160,7 +167,21 @@ static void* run(void* arg) {
         // A pad that is a mouse (or a Start being held to make it one) is stepped about every
         // PADMOUSE_TICK_MS: a stick held still sends no event, and the chord's second runs on the clock
         int ticking = gamepadsWantsTick();
-        int got = SDL_WaitEventTimeout(&ev, ticking ? PADMOUSE_TICK_MS : 250);
+        // Native (lane flatvr-140): with the flat window up its loop pumps; here only the controllers' events are
+        // taken off the queue (SDL_JOYAXISMOTION .. 0x6FF)
+        int windowPumps = atomic_load(&g.windowPumps);
+        atomic_store(&g.pumpAck, windowPumps);
+        int got;
+        if (windowPumps) {
+            got = SDL_PeepEvents(&ev, 1, SDL_GETEVENT, SDL_JOYAXISMOTION, 0x6FF) > 0;
+            if (!got) {
+                struct timespec ts = { 0, (ticking ? PADMOUSE_TICK_MS : 4) * 1000000L };
+                nanosleep(&ts, NULL);
+            }
+        }
+        else {
+            got = SDL_WaitEventTimeout(&ev, ticking ? PADMOUSE_TICK_MS : 250);
+        }
         while (got) {
             switch (ev.type) {
             case SDL_CONTROLLERDEVICEADDED:
@@ -207,7 +228,8 @@ static void* run(void* arg) {
             default:
                 break;
             }
-            got = SDL_PollEvent(&ev); // a burst of axis events is one state
+            got = windowPumps ? SDL_PeepEvents(&ev, 1, SDL_GETEVENT, SDL_JOYAXISMOTION, 0x6FF) > 0
+                              : SDL_PollEvent(&ev); // a burst of axis events is one state
         }
         for (int i = 0; i < nd; i++) sendState(dirty[i]);
         if (ticking || gamepadsWantsTick()) gamepadsTick();
@@ -254,6 +276,19 @@ int gamepadsStart(void (*disconnect)(void*), void* user) {
     g.started = 1;
     return 0;
 }
+
+void gamepadsSdlWindowPumps(int on) {
+    atomic_store(&g.windowPumps, on ? 1 : 0);
+    if (!g.started) return;
+    // The pad thread sees it within one wait (250 ms at the most)
+    for (int i = 0; i < 200 && atomic_load(&g.pumpAck) != (on ? 1 : 0); i++) {
+        struct timespec ts = { 0, 5000000L };
+        nanosleep(&ts, NULL);
+    }
+    MLOG_I("gamepad: SDL events pumped by the %s", on ? "flat window's loop" : "pad thread");
+}
+
+unsigned gamepadsSdlButtons(void) { return atomic_load(&g.buttons); }
 
 void gamepadsStop(void) {
     if (!g.started) return;
