@@ -94,6 +94,9 @@ void MlxrReport::startOfRun()
     const QByteArray lastLog = QFile::encodeName(logDir() + "/moonlight-launcher.log.1");
     mlxr_crash_take(nullptr, "launcher", lastLog.constData());
     mlxr_crash_start(nullptr, "launcher", MLXR_VERSION);
+    // 1.4.0: Steam closes the flat window with SIGTERM, which during a stream ended it with the run marker left: a
+    // crash offer at the next start. Now SIGTERM always ends it at once, the marker gone.
+    mlxr_crash_quit_signals();
     s_Watching = true;
     // 1.4.0: the GUI thread is alive (the hand-off's event loop runs timers too); a stale heartbeat is a freeze
     mlxr_crash_heartbeat();

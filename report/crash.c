@@ -30,11 +30,12 @@
 static const int SIGNALS[] = { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, SIGTRAP, SIGSYS };
 #define NSIGS (int)(sizeof SIGNALS / sizeof SIGNALS[0])
 
-static int g_started;
+static volatile sig_atomic_t g_started;   // volatile: the quit signals' handler clears it
 static char g_dir[512];
 static char g_part[16];
 static char g_marker[600];
 static char g_crash[600];
+static char g_marker_tmp[620];   // write_marker_locked's temporary file
 static char g_version[64];
 static char g_exe[512];
 static char g_build_id[130];
@@ -90,8 +91,7 @@ static void mkdirs(const char* path) {
 // The caller holds g_lock
 static void write_marker_locked(void) {
     if (!g_started) return;
-    char tmp[620];
-    snprintf(tmp, sizeof tmp, "%s.tmp", g_marker);
+    const char* tmp = g_marker_tmp;
     FILE* f = fopen(tmp, "w");
     if (!f) return;
     fprintf(f, "part=%s\npid=%d\nstarted=%lld\nversion=%s\nexe=%s\nbuild_id=%s\nboot_id=%s\nin_vr=%d\ncause=%s\ndetail=%s\n",
@@ -382,6 +382,7 @@ void mlxr_crash_start(const char* dir, const char* part, const char* version) {
     snprintf(g_part, sizeof g_part, "%s", part ? part : "vr");
     snprintf(g_marker, sizeof g_marker, "%s/%s-running", g_dir, g_part);
     snprintf(g_crash, sizeof g_crash, "%s/%s-crash", g_dir, g_part);
+    snprintf(g_marker_tmp, sizeof g_marker_tmp, "%s.tmp", g_marker);
     snprintf(g_version, sizeof g_version, "%s", version ? version : "");
     ssize_t n = readlink("/proc/self/exe", g_exe, sizeof g_exe - 1);
     g_exe[n > 0 ? n : 0] = 0;
@@ -412,6 +413,32 @@ void mlxr_crash_start(const char* dir, const char* part, const char* version) {
         sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
         sigemptyset(&sa.sa_mask);
         sigaction(SIGNALS[i], &sa, &g_old[i]);
+    }
+}
+
+// 1.4.0: a quit signal ends the process at once, as the default action does, and as a clean quit: the marker goes
+// first (async-signal-safe calls only), so SteamOS or Steam closing the app is not offered as a crash
+static void quit_handler(int sig) {
+    int e = errno;
+    g_started = 0;   // the watchdog writes no marker after this
+    unlink(g_marker_tmp);
+    unlink(g_marker);
+    unlink(g_crash);
+    signal(sig, SIG_DFL);
+    raise(sig);
+    errno = e;
+}
+
+void mlxr_crash_quit_signals(void) {
+    static const int QUIT[] = { SIGTERM, SIGINT, SIGHUP };
+    for (size_t i = 0; i < sizeof QUIT / sizeof QUIT[0]; i++) {
+        struct sigaction sa, old;
+        // one the process was started with ignored stays ignored (nohup)
+        if (sigaction(QUIT[i], NULL, &old) == 0 && old.sa_handler == SIG_IGN) continue;
+        memset(&sa, 0, sizeof sa);
+        sa.sa_handler = quit_handler;
+        sigemptyset(&sa.sa_mask);
+        sigaction(QUIT[i], &sa, NULL);
     }
 }
 

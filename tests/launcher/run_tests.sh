@@ -758,7 +758,7 @@ sleep "${FAKE_SLEEP:-0.5}"
 case "${FAKE_MODE:-ok}" in
   ok|stream) exit 0;;
   err) echo "some log line"; echo "MLXR_ERROR: The host is on fire" >&2; exit 6;;
-  silent) exit 3;;
+  silent) exit "${FAKE_CODE:-3}";;
   noapp) case "$*" in *"--app ${FAKE_APP:-0} "*) exit 0;; esac; echo "MLXR_ERROR: gaming-pc has no such app" >&2; exit 5;;
   disc) exit 11;;
   crash) kill -SEGV $$;;
@@ -777,8 +777,11 @@ grep -q "launcher runs" "$MLXR_LOG_DIR/moonlight-console.log" && ok "client outp
 FAKE_MODE=err MLXR_NATIVE_CLIENT="$fake" selftest "gaming-pc:Desktop" >"$t/stdout"; rc=$?
 [ $rc = 1 ] && ok "client failure -> error (exit 1)" || fail "exit code for failure was $rc"
 expect "client error message reaches the dialog" "$(cat "$t/stdout")" "error=The host is on fire"
+FAKE_MODE=silent FAKE_CODE=7 MLXR_NATIVE_CLIENT="$fake" selftest "gaming-pc:Desktop" >"$t/stdout"; rc=$?
+expect "code without a message" "$(cat "$t/stdout")" "stopped with code 7"
+# 1.4.0 (reports): the client's 3 (the PC did not answer) is a notice of its own, never a crash report
 FAKE_MODE=silent MLXR_NATIVE_CLIENT="$fake" selftest "gaming-pc:Desktop" >"$t/stdout"; rc=$?
-expect "code without a message" "$(cat "$t/stdout")" "stopped with code 3"
+expect "exit 3: PC Unreachable" "$(cat "$t/stdout")" "error=PC Unreachable"
 FAKE_MODE=disc MLXR_NATIVE_CLIENT="$fake" selftest "gaming-pc:Desktop" >"$t/stdout"; rc=$?
 [ $rc = 0 ] && expect "disconnect chord (exit 11) is not an error" "$(cat "$t/stdout")" "error=none" || fail "exit 11 gave $rc"
 FAKE_MODE=crash MLXR_NATIVE_CLIENT="$fake" selftest "gaming-pc:Desktop" >"$t/stdout"; rc=$?
@@ -1307,6 +1310,26 @@ sys.exit(0 if full>900 and 0.15*full<part<0.5*full and e==f and h<g else 1)" "$a
     refute "Game Mode: never hidden (unmapped)" "$r" "flat window hidden"
     order="$(echo "$r" | grep -n "faded out for the stream\|VR client exited with 0\|faded back in\|exposed after" | cut -d: -f2- | sed 's/ - Qt Info//' | tr '\n' '|')"
     case "$order" in *"faded out for the stream"*"VR client exited with 0"*"faded back in"*"exposed after"*) ok "Game Mode: fade out, exit, fade in, exposed: in that order";; *) fail "Game Mode order: $order";; esac
+    # 1.4.0 (reports): Steam closes the flat window with SIGTERM, also while a stream runs. That is no crash: the
+    # launcher's run marker goes, so the next start offers nothing. (The launcher itself, not "$RUN", gets the signal.)
+    cst="$HOME/.local/state/moonlight-xr"
+    for when in idle stream; do
+        rm -f "$cst"/launcher-* "$cst"/vr-*
+        if [ $when = stream ]; then
+            FAKE_SLEEP=30 FAKE_MODE=stream MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_DEMO="gaming-pc:Desktop" timeout -k 5 60 "$L" >"$t/term-$when.out" 2>&1 &
+        else
+            MLXR_NATIVE_CLIENT="$fake" timeout -k 5 60 "$L" >"$t/term-$when.out" 2>&1 &
+        fi
+        lp=$!
+        want="watching this run"; [ $when = stream ] && want="Starting the VR client"
+        for _ in $(seq 150); do grep -q "$want" "$t/term-$when.out" && break; sleep 0.2; done
+        grep -q "$want" "$t/term-$when.out" && ok "SIGTERM, $when: launcher up" || fail "SIGTERM, $when: never got to [$want]"
+        sleep 2
+        lpid=$(pgrep -P $lp -x moonlight-xr-la | head -1)
+        kill -TERM "${lpid:-$lp}"; wait $lp 2>/dev/null; rc=$?
+        [ $rc != 124 ] && [ $rc != 137 ] && ok "SIGTERM, $when: the launcher ended (exit $rc)" || fail "SIGTERM, $when: still running at the time limit"
+        [ ! -e "$cst/launcher-running" ] && [ ! -e "$cst/launcher-crash" ] && ok "SIGTERM, $when: no crash marker left" || fail "SIGTERM, $when: left $(ls "$cst" | tr '\n' ' ')"
+    done
     # 1.3.4: after the stream SteamVR is asked whether the window shows in the headset (mlxr-frame-tools cef --show, the
     # real helper, against a fake Steam and a fake vrcmd). $1: name; the fake's files are in $ovl; more environment after it.
     # The helper is the build's (MLXR_FRAME_TOOLS, set by ctest; else beside mlxr-cli's build); without it these fail.

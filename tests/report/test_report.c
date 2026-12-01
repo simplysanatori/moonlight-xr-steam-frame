@@ -234,6 +234,45 @@ static void test_crash_round_trip(void) {
     waitpid(pid, &st, 0);
     CHECK(mlxr_crash_take(cdir, "vr", logp) == 0);
 
+    // 1.4.0: the flat launcher's quit signals (Steam closes it with SIGTERM): it still ends at once on the signal, and
+    // as a clean quit; one ignored at the start (nohup) stays ignored
+    for (int i = 0; i < 3; i++) {
+        const int sigs[] = { SIGTERM, SIGINT, SIGHUP };
+        pid = fork();
+        if (pid == 0) {
+            mlxr_crash_start(cdir, "launcher", "9.9.9");
+            mlxr_crash_quit_signals();
+            raise(sigs[i]);
+            _exit(0);
+        }
+        waitpid(pid, &st, 0);
+        CHECK(WIFSIGNALED(st) && WTERMSIG(st) == sigs[i]);
+        CHECK(mlxr_crash_take(cdir, "launcher", logp) == 0);
+    }
+    pid = fork();
+    if (pid == 0) {
+        signal(SIGHUP, SIG_IGN);
+        mlxr_crash_start(cdir, "launcher", "9.9.9");
+        mlxr_crash_quit_signals();
+        raise(SIGHUP);
+        mlxr_crash_clean_exit();
+        _exit(7);
+    }
+    waitpid(pid, &st, 0);
+    CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 7);
+    CHECK(mlxr_crash_take(cdir, "launcher", logp) == 0);
+    // SIGKILL is still a run that did not end cleanly
+    pid = fork();
+    if (pid == 0) {
+        mlxr_crash_start(cdir, "launcher", "9.9.9");
+        mlxr_crash_quit_signals();
+        raise(SIGKILL);
+        _exit(0);
+    }
+    waitpid(pid, &st, 0);
+    CHECK(mlxr_crash_take(cdir, "launcher", logp) == 1);
+    mlxr_crash_pending_done(cdir, "launcher");
+
     // a fatal signal
     pid = fork();
     if (pid == 0) {

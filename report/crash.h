@@ -53,6 +53,12 @@ void mlxr_crash_thread_start(void);
 long mlxr_crash_slept_seconds(void);
 // A clean quit: the marker and any crash record go.
 void mlxr_crash_clean_exit(void);
+// 1.4.0: SIGTERM, SIGINT and SIGHUP (unless ignored) end the process at once, as their default action does, but as
+// a clean quit (the marker goes first): SteamOS or Steam closing the flat window is not a crash. After
+// mlxr_crash_start. It replaces a handler set before (SDL's, which only asks the app to quit and comes and goes
+// with SDL's subsystems; SDL leaves a handler that is not its own alone). The VR client quits its session on
+// SIGTERM itself, so only the launcher calls this.
+void mlxr_crash_quit_signals(void);
 
 // The flat window, after the VR client it started ended on a signal: adds the signal and whether the
 // kernel's out-of-memory killer took it (the oom_kill count of the cgroup went up) to that run's
