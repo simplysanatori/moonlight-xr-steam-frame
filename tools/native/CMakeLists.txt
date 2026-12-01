@@ -40,4 +40,4 @@ add_library(fake_openvr SHARED tests/fake_openvr.cpp)
 set_target_properties(fake_openvr PROPERTIES OUTPUT_NAME fake_openvr PREFIX "lib")
 add_test(NAME native_tools_unit
   COMMAND test_native_tools $<TARGET_FILE:mlxr-frame-tools> $<TARGET_FILE:fake_openvr> ${PROJECT_ROOT}/assets/branding)
-set_tests_properties(native_tools_unit PROPERTIES TIMEOUT 120)
+set_tests_properties(native_tools_unit PROPERTIES TIMEOUT 300)

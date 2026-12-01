@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <algorithm>
 #include <functional>
 #include <netinet/in.h>
 #include <string>
@@ -14,6 +15,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <thread>
+#include <tuple>
 #include <unistd.h>
 #include <vector>
 
@@ -55,8 +57,8 @@ static Run runTool(const std::string& env, const std::string& args, const std::s
 }
 
 static std::string makeTempDir() {
-    char t[] = "/tmp/mlxr-native-test.XXXXXX";
-    return mkdtemp(t);
+    std::string t = getEnv("TMPDIR", "/tmp") + "/mlxr-native-test.XXXXXX";
+    return mkdtemp(&t[0]);
 }
 
 // ---- a fake Steam CEF endpoint ---------------------------------------------------------------------------
@@ -347,6 +349,215 @@ static void testCefClient() {
     CHECK(runTool("", "last-pc '" + conf + "'").out == "gaming-pc\n", "last-pc");
 }
 
+// ---- cef --show / --look: is the flat window shown in the headset? (1.3.4's steam_cef.py tests) -----------
+static const std::string KEY = "valve.steam.desktopgame.1234567890";
+// the other dashboard overlays of an open and of a closed dashboard (the app ids of one start as the other's do)
+static const std::string OPEN =
+    "'valve.steam.desktopgame.12345678900' -- 'another', size=0x0 not_visible VROverlayType_Dashboard_Main flags=0x8000\n"
+    "'a.dashboard.main' -- 'Steam', size=64x64 visible VROverlayType_Dashboard_Main flags=0x29e28000 dashboard, smooth_scroll\n"
+    "'a.hud' -- 'x', size=64x64 visible VROverlayType_World flags=0x0\n";
+
+static std::string replaceAll(std::string s, const std::string& a, const std::string& b) {
+    for (size_t at = s.find(a); at != std::string::npos; at = s.find(a, at + b.size())) s.replace(at, a.size(), b);
+    return s;
+}
+static const std::string CLOSED = replaceAll(OPEN, "size=64x64 visible VROverlayType_Dashboard_Main", "size=64x64 not_visible VROverlayType_Dashboard_Main");
+
+// The window's own line as the Frame's SteamVR writes it (2026-11-25), and its layers' (made up)
+static std::string ovLine(const std::string& size = "0x0", const std::string& flags = "0x29e28000", const std::string& vis = "visible", int layers = 1) {
+    std::string s = "'" + KEY + "' -- 'Moonlight XR for Frame', size=" + size + " " + vis + " VROverlayType_Dashboard_Main flags=" + flags +
+                    " dashboard, smooth_scroll, is_premult overlayhandle=0x000000e600000027\n";
+    for (int n = 0; n < layers; n++) s += "'" + KEY + ".layer" + std::to_string(n) + "' -- 'x', size=0x0 " + vis + " VROverlayType_Subview flags=0x0\n";
+    return s;
+}
+static const std::string HIDDEN = ovLine("0x0", "0x29e28000", "not_visible");
+
+static const char* const FAKE_VRCMD =
+    "#!/bin/bash\n"
+    "# --overlays prints $OVL/state (and from the Nth call on, $OVL/state.N); a dock to W makes $OVL/dock.W the state\n"
+    "echo \"$*\" >> \"$OVL/log\"\n"
+    "case \"$1\" in\n"
+    "  --overlays) n=$(grep -c -- --overlays \"$OVL/log\"); [ -e \"$OVL/state.$n\" ] && cp \"$OVL/state.$n\" \"$OVL/state\"\n"
+    "              cat \"$OVL/state\" 2>/dev/null; exit \"${VRCMD_EXIT:-0}\";;\n"
+    "  --dock-overlay) [ -e \"$OVL/dock.$2\" ] && cp \"$OVL/dock.$2\" \"$OVL/state\"; exit 0;;\n"
+    "esac\n";
+
+struct ShowRun { int code; std::string out; std::vector<std::string> calls, js; };
+struct ShowOpts {
+    std::vector<std::pair<std::string, std::string>> files;
+    std::string seconds = "1";
+    bool cefFails = false;
+    std::string env, path, app = "1234567890", cmd = "--show";
+};
+static int g_showN = 0;
+static ShowRun runShow(const ShowOpts& o) {
+    std::string d = g_tmp + "/show" + std::to_string(g_showN++);
+    makeDirs(d);
+    std::string exe = d + "/vrcmd";
+    writeFileAtomic(exe, FAKE_VRCMD, 0755);
+    for (const auto& f : o.files) writeFileAtomic(d + "/" + f.first, f.second);
+    FakeCef cefSrv;
+    bool fails = o.cefFails;
+    cefSrv.answer = [fails](const std::string&) { return fails ? std::string("!x") : std::string("null"); };
+    Run r = runTool("STEAM_CEF_PORT=" + std::to_string(cefSrv.port) + " MLXR_VRCMD='" + (o.path.empty() ? exe : o.path) + "' OVL='" + d + "' " + o.env,
+                    "cef " + o.cmd + " " + o.app + (o.seconds.empty() ? "" : " " + o.seconds));
+    ShowRun s{r.code, r.out, {}, cefSrv.expressions};
+    std::string log;
+    if (readFile(d + "/log", log)) {
+        size_t pos = 0, nl;
+        while ((nl = log.find('\n', pos)) != std::string::npos) { s.calls.push_back(log.substr(pos, nl - pos)); pos = nl + 1; }
+    }
+    return s;
+}
+static std::vector<std::string> docksOf(const std::vector<std::string>& calls) {
+    std::vector<std::string> d;
+    for (const std::string& c : calls) if (c.compare(0, 14, "--dock-overlay") == 0) d.push_back(c);
+    return d;
+}
+static size_t countOf(const std::vector<std::string>& v, const std::string& x) { return (size_t)std::count(v.begin(), v.end(), x); }
+static bool has(const std::string& s, const std::string& x) { return s.find(x) != std::string::npos; }
+
+static void testShow() {
+    // the parsers
+    cef::OverlayLines ol = cef::overlayLines(OPEN + ovLine() + "'" + KEY + ".layer7' -- 'x', not_visible VROverlayType_Subview flags=0x0\n", KEY);
+    std::string own = ovLine("0x0", "0x29e28000", "visible", 0);
+    own.pop_back();
+    CHECK(ol.listed && ol.own == own && ol.layers == 1, "--show: the window's own line and its visible layers");
+    cef::OverlayLines none = cef::overlayLines(OPEN, KEY);
+    CHECK(!none.listed && none.layers == 0, "--show: another app's overlay is not it");
+    cef::OverlayState st = cef::overlayState(ovLine());
+    CHECK(st.inDashboard && st.visible == 1, "overlay: in the dashboard, visible");
+    st = cef::overlayState(ovLine("0x0", "0x10", "not_visible"));
+    CHECK(!st.inDashboard && st.visible == 0, "overlay: nothing of it");
+    st = cef::overlayState("'" + KEY + "' x size=64x64 flags=0x8000 visible VROverlayType");
+    CHECK(st.inDashboard && st.visible == 1, "overlay: the fields in another order");
+    st = cef::overlayState("'" + KEY + "' -- 'x', size=64x64 shown");
+    CHECK(!st.inDashboard && st.visible == -1, "overlay: a line that does not say is not guessed at");
+    st = cef::overlayState("'" + KEY + "' -- 'x', xflags=0x8000 not_visible VROverlayType");
+    CHECK(!st.inDashboard && st.visible == 0, "overlay: flags= only as a word of its own");
+    CHECK(cef::dashboardOpen(OPEN + HIDDEN, KEY) == 1, "dashboard: another of its overlays visible: open");
+    CHECK(cef::dashboardOpen(CLOSED + HIDDEN, KEY) == 0, "dashboard: none of the others visible: closed");
+    std::vector<std::string> by{"x"};
+    CHECK(cef::dashboardOpen(ovLine() + "'a.hud' -- 'x', visible VROverlayType_World flags=0x0\n", KEY, &by) == -1 && by.empty(),
+          "dashboard: the window's own lines and others say nothing of it");
+    cef::dashboardOpen(OPEN, KEY, &by);
+    CHECK(!by.empty() && by[0] == "a.dashboard.main visible", "dashboard: what it is told by is named");
+
+    // a window on show has no size to SteamVR: visible with a layer is shown
+    ShowRun r;
+    for (const char* size : {"0x0", "1920x1080"}) {
+        ShowOpts o;
+        o.files = {{"state", OPEN + ovLine(size)}};
+        r = runShow(o);
+        CHECK(r.code == 0 && r.calls == std::vector<std::string>{"--overlays"} && r.js.empty(), (std::string("--show: shown at ") + size + ": one look, nothing asked or moved").c_str());
+    }
+    CHECK(has(r.out, "in the dashboard, visible, 1 layers visible") && has(r.out, "['" + KEY + "' -- "), "--show: SteamVR's own line is said");
+    CHECK(has(r.out, "the dashboard is open [2 other dashboard overlays: a.dashboard.main visible"), "--show: and what says the dashboard is open");
+    {
+        ShowOpts o; o.files = {{"state", CLOSED + ovLine()}};
+        CHECK(runShow(o).code == 0, "--show: shown, whatever the rest says");
+    }
+    {   // the overlay comes late (gamescope makes it again), and the dashboard shows it then
+        ShowOpts o; o.files = {{"state", OPEN}, {"state.2", OPEN + ovLine("0x0", "0x0", "not_visible")}, {"state.3", OPEN + ovLine()}}; o.seconds = "5";
+        r = runShow(o);
+        CHECK(r.code == 0 && docksOf(r.calls).empty() && r.js.empty(), "--show: waits for the overlay, nothing moved");
+        CHECK(has(r.out, "SteamVR has no overlay") && has(r.out, "not in the dashboard, not visible"), "--show: each state is said");
+    }
+    {   // not shown with the dashboard open: asked for first
+        ShowOpts o; o.files = {{"state", OPEN + HIDDEN}, {"state.2", OPEN + ovLine()}};
+        r = runShow(o);
+        CHECK(r.code == 0 && r.js.size() == 1 && has(r.js[0], "ShowDashboard") && has(r.js[0], KEY) && docksOf(r.calls).empty(), "--show: asked Steam for it first");
+        CHECK(r.js.size() == 1 && r.js[0] == "SteamClient.OpenVR.VROverlay.ShowDashboard(\"" + KEY + "\")", "--show: the call Steam gets");
+    }
+    {   // then docked again
+        ShowOpts o; o.files = {{"state", OPEN + HIDDEN}, {"dock.dashboard", OPEN + ovLine()}};
+        r = runShow(o);
+        CHECK(r.code == 0 && r.js.size() == 2 && docksOf(r.calls) == std::vector<std::string>{"--dock-overlay dashboard " + KEY}, "--show: docked into the dashboard again");
+        CHECK(has(r.out, "not shown, try 2 of 3: docking it again (dashboard) and asking Steam for it"), "--show: the try is said");
+    }
+    {
+        ShowOpts o; o.files = {{"state", OPEN + HIDDEN}, {"state.4", OPEN + ovLine()}};
+        r = runShow(o);
+        CHECK(r.code == 0 && docksOf(r.calls) == std::vector<std::string>(2, "--dock-overlay dashboard " + KEY), "--show: and once more, never anywhere but the dashboard");
+    }
+    {   // bounded
+        ShowOpts o; o.files = {{"state", OPEN + HIDDEN}};
+        r = runShow(o);
+        CHECK(r.code == cef::kExitNotShown && r.js.size() == 3 && docksOf(r.calls).size() == 2 && countOf(r.calls, "--overlays") == 4, "--show: three tries, then it says so");
+    }
+    // no frame of it in the dashboard: a dock would move whichever frame is active, so Steam is asked and nothing moved
+    for (const auto& w : std::vector<std::pair<std::string, std::string>>{{"no flag", OPEN + ovLine("0x0", "0x10", "not_visible")}, {"no overlay", OPEN}}) {
+        ShowOpts o; o.files = {{"state", w.second}};
+        r = runShow(o);
+        CHECK(r.code == cef::kExitNoFrame && r.js.size() == 3 && docksOf(r.calls).empty(), ("--show: " + w.first + ": asked for, nothing moved").c_str());
+    }
+    // a closed dashboard is never opened, nor one that closes meanwhile, nor one that cannot be told
+    {
+        ShowOpts o; o.files = {{"state", CLOSED + HIDDEN}};
+        r = runShow(o);
+        CHECK(r.code == cef::kExitClosed && r.js.empty() && docksOf(r.calls).empty() && has(r.out, "left alone, the dashboard is closed"), "--show: a closed dashboard is left closed");
+    }
+    {
+        ShowOpts o; o.files = {{"state", CLOSED}};
+        CHECK(runShow(o).code == cef::kExitClosed, "--show: closed, and no overlay: left alone");
+    }
+    {
+        ShowOpts o; o.files = {{"state", OPEN + HIDDEN}, {"state.2", CLOSED + HIDDEN}};
+        r = runShow(o);
+        CHECK(r.code == cef::kExitClosed && r.js.size() == 1 && docksOf(r.calls).empty(), "--show: the dashboard closed meanwhile: no more tries");
+    }
+    {
+        ShowOpts o; o.files = {{"state", HIDDEN}};
+        r = runShow(o);
+        CHECK(r.code == cef::kExitCannotTell && r.js.empty() && docksOf(r.calls).empty() && has(r.out, "cannot tell whether the dashboard is open"),
+              "--show: nothing says whether the dashboard is open: left alone");
+    }
+    // nothing to tell it by
+    {
+        std::vector<std::pair<std::string, ShowOpts>> cases(5);
+        cases[0].first = "vrcmd fails"; cases[0].second.files = {{"state", OPEN + HIDDEN}}; cases[0].second.env = "VRCMD_EXIT=1";
+        cases[1].first = "an empty listing";
+        cases[2].first = "another format"; cases[2].second.files = {{"state", OPEN + "'" + KEY + "' -- 'x', size=64x64 shown\n"}};
+        cases[3].first = "visible without a layer"; cases[3].second.files = {{"state", OPEN + ovLine("0x0", "0x29e28000", "visible", 0)}};
+        cases[4].first = "no vrcmd"; cases[4].second.path = "/nonexistent/vrcmd";
+        for (const auto& c : cases) {
+            r = runShow(c.second);
+            CHECK(r.code == cef::kExitCannotTell && r.js.empty() && docksOf(r.calls).empty() && has(r.out, "cannot tell"), ("--show: " + c.first + ": cannot tell, nothing moved").c_str());
+        }
+    }
+    {   // Steam does not answer: the docks still run
+        ShowOpts o; o.files = {{"state", OPEN + HIDDEN}, {"dock.dashboard", OPEN + ovLine()}}; o.cefFails = true;
+        r = runShow(o);
+        CHECK(r.code == 0 && has(r.out, "ShowDashboard failed"), "--show: goes on without Steam");
+    }
+    {   // every line is out as it is said (the launcher reads them live and keeps the last), the time first
+        ShowOpts o; o.files = {{"state", OPEN + HIDDEN}};
+        r = runShow(o);
+        CHECK(r.out.compare(0, 6, "0.0 s:") == 0 && has(r.out, " s: not shown, try 3 of 3: docking it again (dashboard) and asking Steam for it\n"), "--show: one line a step, the time first");
+    }
+    // --look: one reading, nothing asked or moved whatever it says
+    for (const auto& w : std::vector<std::tuple<std::string, std::string, int>>{{"shown", OPEN + ovLine(), 0}, {"not shown", OPEN + HIDDEN, cef::kExitNotShown},
+                                                                                {"no overlay", OPEN, cef::kExitNoFrame}, {"closed", CLOSED + HIDDEN, cef::kExitNotShown},
+                                                                                {"an empty listing", "", cef::kExitCannotTell}}) {
+        ShowOpts o; o.files = {{"state", std::get<1>(w)}}; o.seconds = ""; o.cmd = "--look";
+        r = runShow(o);
+        CHECK(r.code == std::get<2>(w) && r.calls == std::vector<std::string>{"--overlays"} && r.js.empty(), ("--look: " + std::get<0>(w) + ": one look").c_str());
+    }
+    CHECK(runTool("", "cef --look").code == cef::kExitUsage && runTool("", "cef --look 1 2").code == cef::kExitUsage, "usage: --look");
+    for (const char* bad : {"--show", "--show 12a", "--show 12345678901", "--show 1 2 3", "--show 1 x"})
+        CHECK(runTool("", std::string("cef ") + bad).code == cef::kExitUsage, (std::string("usage: ") + bad).c_str());
+    // the app id as a number, as before
+    {
+        ShowOpts o; o.files = {{"state", OPEN + ovLine()}}; o.app = "001234567890"; o.cmd = "--look"; o.seconds = "";
+        CHECK(runShow(o).code == cef::kExitUsage, "--look: twelve digits are too many");
+        o.app = "01234567890";
+        CHECK(runShow(o).code == cef::kExitUsage, "--look: eleven digits too");
+    }
+    // without MLXR_VRCMD SteamVR has to run first (here it does not): cannot tell, nothing run
+    Run nv = runTool("MLXR_VRCMD= PATH=/nonexistent", "cef --look 1");
+    CHECK(nv.code == cef::kExitCannotTell && has(nv.out, "cannot tell"), "--look: no vrcmd or no SteamVR: cannot tell");
+}
+
 static void testDockIcon() {
     std::string home = g_tmp + "/dockhome", dest = g_tmp + "/dockapp";
     makeDirs(home + "/.local/share/Steam/userdata/1/config");
@@ -608,6 +819,7 @@ int main(int argc, char** argv) {
     testJs();
     testVdfAndConf();
     testCefClient();
+    testShow();
     testDockIcon();
     testSeed();
     testVrtiming();

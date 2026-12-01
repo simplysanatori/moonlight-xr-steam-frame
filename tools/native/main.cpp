@@ -2,6 +2,7 @@
 // Python). GPLv3.
 //
 //   cef [--probe] EXPRESSION|-          run JavaScript in Steam (the old packaging/steam_cef.py)
+//   cef --show|--look APPID [SECONDS]   is the flat window shown in the headset (1.3.4's steam_cef.py --show)
 //   steam-shortcut find-id|main|named   the Steam library shortcut (install.sh)
 //   steam-art icon|custom               shortcut icon and library art (install.sh)
 //   last-pc CONFFILE                    the PC for the "Desktop in VR" shortcut (install.sh)
@@ -35,6 +36,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr,
                  "usage: mlxr-frame-tools MODE ...\n"
                  "  cef [--probe] EXPRESSION|-         run JavaScript in the Steam client\n"
+                 "  cef --show|--look APPID [SECONDS]  is the flat window shown in the headset\n"
                  "  steam-shortcut find-id|main|named  the Steam library shortcut\n"
                  "  steam-art icon|custom              shortcut icon and library art\n"
                  "  last-pc CONFFILE                   the PC for the Desktop in VR shortcut\n"

@@ -290,8 +290,8 @@ jobs:
           path: ~/Games/MoonlightXRNative/third-party-build/bundled/dist
           key: bundled-${{ runner.arch }}-${{ hashFiles('tools/build-bundled-libs.sh') }}
 
-      - name: Build mlxr-cli, mlxr-settings-dump and the fake host
-        run: NO_DEPTH=1 SKIP_AUDIT=1 JOBS=4 ./build.sh mlxr-cli mlxr-settings-dump backend_fake_host_main
+      - name: Build mlxr-cli, mlxr-settings-dump, mlxr-frame-tools and the fake host
+        run: NO_DEPTH=1 SKIP_AUDIT=1 JOBS=4 ./build.sh mlxr-cli mlxr-settings-dump mlxr-frame-tools backend_fake_host_main
 
       - name: Build the launcher
         run: |

@@ -1307,12 +1307,15 @@ sys.exit(0 if full>900 and 0.15*full<part<0.5*full and e==f and h<g else 1)" "$a
     refute "Game Mode: never hidden (unmapped)" "$r" "flat window hidden"
     order="$(echo "$r" | grep -n "faded out for the stream\|VR client exited with 0\|faded back in\|exposed after" | cut -d: -f2- | sed 's/ - Qt Info//' | tr '\n' '|')"
     case "$order" in *"faded out for the stream"*"VR client exited with 0"*"faded back in"*"exposed after"*) ok "Game Mode: fade out, exit, fade in, exposed: in that order";; *) fail "Game Mode order: $order";; esac
-    # 1.3.4: after the stream SteamVR is asked whether the window shows in the headset (steam_cef.py --show, the real
-    # helper, against a fake Steam and a fake vrcmd). $1: name; the fake's files are in $ovl; more environment after it
+    # 1.3.4: after the stream SteamVR is asked whether the window shows in the headset (mlxr-frame-tools cef --show, the
+    # real helper, against a fake Steam and a fake vrcmd). $1: name; the fake's files are in $ovl; more environment after it.
+    # The helper is the build's (MLXR_FRAME_TOOLS, set by ctest; else beside mlxr-cli's build); without it these fail.
     ovl="$t/ovl"
+    tools="${MLXR_FRAME_TOOLS:-$(dirname "$CLI")/../tools/native/mlxr-frame-tools}"
+    [ -x "$tools" ] && ok "flat check: mlxr-frame-tools found" || fail "flat check: no mlxr-frame-tools at $tools (build it, or set MLXR_FRAME_TOOLS)"
     cat >"$t/fake-vrcmd-ovl" <<'VRCMD'
 #!/bin/bash
-# as tests/tools/test_steam_cef.py's; $OVL/sleep: how long --overlays takes, "end" is logged after it
+# as tools/native/tests/test_native_tools.cpp's; $OVL/sleep: how long --overlays takes, "end" is logged after it
 echo "$*" >> "$OVL/log"
 case "$1" in
   --overlays) n=$(grep -c -- --overlays "$OVL/log"); [ -e "$OVL/state.$n" ] && cp "$OVL/state.$n" "$OVL/state"
@@ -1345,7 +1348,7 @@ PY
         local cef=$!
         for _ in $(seq 50); do [ -s "$ovl/port" ] && break; sleep 0.1; done
         env FAKE_SLEEP=1 FAKE_MODE=stream XDG_CURRENT_DESKTOP=gamescope SteamAppId=$APPID MLXR_LAUNCHER_HIDE_WINDOW=1 MLXR_NATIVE_CLIENT="$fake" \
-          MLXR_STEAM_CEF="$here/../../packaging/steam_cef.py" STEAM_CEF_PORT="$(cat "$ovl/port")" MLXR_VRCMD="$t/fake-vrcmd-ovl" OVL="$ovl" MLXR_LAUNCHER_TEST_FLAT_MS=2500,1000 \
+          MLXR_STEAM_CEF="$tools" STEAM_CEF_PORT="$(cat "$ovl/port")" MLXR_VRCMD="$t/fake-vrcmd-ovl" OVL="$ovl" MLXR_LAUNCHER_TEST_FLAT_MS=2500,1000 \
           MLXR_LAUNCHER_DEMO="gaming-pc:Desktop" "$@" MLXR_LAUNCHER_SCREENSHOT="$SHOTS/flatcheck-$n.png@$end" "$RUN" >"$t/flatcheck-$n.out" 2>&1; rc=$?
         kill $cef 2>/dev/null; wait $cef 2>/dev/null; rm -f "$ovl/port"
         [ $rc = 0 ] && ok "flat check, $n: demo ran" || fail "flat check, $n: exit $rc"

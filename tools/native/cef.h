@@ -15,6 +15,8 @@ namespace cef {
 
 constexpr int kDefaultPort = 8080;
 enum { kExitFailed = 1, kExitUsage = 2, kExitUnreachable = 3, kExitNoApi = 4 };
+// cef --show / --look: no frame for the window, not shown, cannot tell, the dashboard closed (see below)
+enum { kExitNoFrame = 10, kExitNotShown = 11, kExitCannotTell = 12, kExitClosed = 13 };
 
 // Steam answered, but not with what was asked for.
 struct CefError : std::runtime_error { using std::runtime_error::runtime_error; };
@@ -38,6 +40,28 @@ inline Json evaluate(const std::string& expr) { return evaluate(expr, port()); }
 std::string jsApiCheck();
 std::string probeHint(const Json& result);
 Json probe(int port);
+
+// ---- the flat window in the headset (cef --show APPID [SECONDS], cef --look APPID) -------------------------
+// gamescope gives SteamVR the app's window as the overlay valve.steam.desktopgame.APPID; `vrcmd --overlays` says
+// what SteamVR has of it. Shown = the overlay is "visible" and so is one of its layers (KEY.layer1 ...); its size
+// says nothing (0x0 on the Frame with the window on show). MLXR_VRCMD names another vrcmd (the tests' fake).
+struct OverlayLines { bool listed = false; std::string own; int layers = 0; };
+// The overlay's own line of a listing (trimmed; listed false when it is not there) and how many of its layers
+// are visible.
+OverlayLines overlayLines(const std::string& listing, const std::string& key);
+// Of an overlay's line: in the dashboard (OpenVR's VisibleInDashboard flag) and visible (-1 when the line
+// does not say, 0 not visible, 1 visible).
+struct OverlayState { bool inDashboard = false; int visible = -1; };
+OverlayState overlayState(const std::string& line);
+// Whether the dashboard is open, from the dashboard overlays that are not the app's own: one of them visible
+// is open (1), all of them not visible is closed (0), none listed is -1. `by` gets "NAME visible|not_visible"
+// for each, the visible ones first.
+int dashboardOpen(const std::string& listing, const std::string& key, std::vector<std::string>* by = nullptr);
+// The commands: one line a step on stdout (the time first). look: one reading, nothing asked or moved;
+// show: waits up to `seconds` for SteamVR to have a frame for it, then, while the dashboard is open, asks Steam
+// for it (ShowDashboard) and docks its frame into the dashboard again, three tries at the most.
+int look(const std::string& appid);
+int show(const std::string& appid, double seconds);
 
 // ---- what the installer sends to Steam (strings only: built here, unit-tested) -------------------
 // Every string put into the JavaScript is a JSON string literal; an app id is digits.

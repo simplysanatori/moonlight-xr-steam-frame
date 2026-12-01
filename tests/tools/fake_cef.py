@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""A fake Steam CEF debugging endpoint for the tests of packaging/steam_cef.py. Standard library only.
+"""A fake Steam CEF debugging endpoint for the flat launcher's tests (tests/launcher/run_tests.sh, which run
+mlxr-frame-tools cef --show against it; 1.3.x tested packaging/steam_cef.py with it). Standard library only.
 
-It serves what steam_cef.py asks: GET /json (one SharedJSContext target) and a websocket on that
+It serves what the helper asks: GET /json (one SharedJSContext target) and a websocket on that
 target that answers Runtime.evaluate. It does not run JavaScript: a rule is a substring of the
 expression and the value to answer; the first rule that matches wins, no match answers undefined.
 Every expression received is kept in `.expressions`.

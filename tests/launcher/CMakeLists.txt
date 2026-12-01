@@ -25,6 +25,10 @@ set_tests_properties(launcher_handoff launcher_vs_stock PROPERTIES TIMEOUT 1200 
 if(TARGET mlxr-settings-dump)
   set_property(TEST launcher_handoff APPEND PROPERTY ENVIRONMENT "MLXR_SETTINGS_DUMP=$<TARGET_FILE:mlxr-settings-dump>")
 endif()
+# 1.3.4's flat window check runs the real helper (mlxr-frame-tools cef --show)
+if(TARGET mlxr-frame-tools)
+  set_property(TEST launcher_handoff APPEND PROPERTY ENVIRONMENT "MLXR_FRAME_TOOLS=$<TARGET_FILE:mlxr-frame-tools>")
+endif()
 # lane launcher-bundle: a Moonlight host on 127.0.0.1 (tests/backend's fake host) that the launcher pairs with, for the
 # command line's stream "PC" "Desktop" and the On start setting end to end; skipped without it
 if(TARGET backend_fake_host_main)

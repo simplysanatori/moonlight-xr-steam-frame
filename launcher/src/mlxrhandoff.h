@@ -87,7 +87,7 @@ Result run(const Plan& plan, const std::function<void()>& onStarted,
 // took. In Game Mode (gamescope) it hides and shows the window again if that has not happened
 // after 1 s, once more 2 s later, and asks Steam for the flat screen again once the window drew.
 // In Game Mode SteamVR is then asked whether the window really shows in the headset and its frame is
-// docked again when it does not (steam_cef.py --show); MLXR_LAUNCHER_FLAT_CHECK=0 leaves that out.
+// docked again when it does not (mlxr-frame-tools cef --show); MLXR_LAUNCHER_FLAT_CHECK=0 leaves that out.
 // On a desktop it only logs. MLXR_LAUNCHER_TEST_RETURN_MISS=N (tests): the first N checks count
 // as missed and the Game Mode steps run anywhere.
 void watchFlatWindow(QWindow* window);

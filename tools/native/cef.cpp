@@ -3,13 +3,21 @@
 
 #include <algorithm>
 #include <arpa/inet.h>
+#include <cctype>
 #include <cerrno>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
+#include <map>
 #include <netinet/in.h>
+#include <poll.h>
+#include <signal.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <sys/wait.h>
+#include <thread>
 #include <unistd.h>
 
 #include "util.h"
@@ -25,7 +33,18 @@ const char* const kUsage =
     "       mlxr-frame-tools cef --probe          does the port answer, is SharedJSContext there, is the call the\n"
     "                                             flat launcher brings its window back with (ShowDashboard) present?\n"
     "                                             JSON; exit 0 ok, 3 unreachable, 4 the call missing\n"
-    "STEAM_CEF_PORT changes the port (default 8080).\n";
+    "       mlxr-frame-tools cef --show APPID [SECONDS]\n"
+    "                                             is the app's flat window really shown in the headset? If not, and the\n"
+    "                                             dashboard is open, Steam is asked for it again and its frame docked again,\n"
+    "                                             three times at the most. A closed dashboard is left closed. SECONDS (6):\n"
+    "                                             how long SteamVR may take to have a frame for it. One line a step, the\n"
+    "                                             time first. Exit 0 shown, 10 SteamVR has no frame for it after the last\n"
+    "                                             try, 11 not shown after the last try, 12 cannot tell (no vrcmd, no\n"
+    "                                             SteamVR, nothing that says whether the dashboard is open), 13 the\n"
+    "                                             dashboard is closed\n"
+    "       mlxr-frame-tools cef --look APPID     the same question answered once, nothing asked or moved: exit 0 shown,\n"
+    "                                             10 no frame for it, 11 not shown, 12 cannot tell\n"
+    "STEAM_CEF_PORT changes the port (default 8080), MLXR_VRCMD the vrcmd of --show and --look.\n";
 
 // The call the flat launcher brings its window back with after a stream
 const char* const kApiName = "ShowDashboard";
@@ -445,6 +464,329 @@ std::string desktopPcFromConf(const std::string& text) {
     return !last.empty() ? last : (names.size() == 1 ? names[0] : "");
 }
 
+// ---- the flat window in the headset ------------------------------------------------------------------
+// (1.3.4's steam_cef.py --show and --look.) ShowDashboard answers null whatever came of it: on 2026-11-18 the
+// dashboard opened on the app's frame with nothing in it. Likely (nothing read SteamVR's side then): the stream,
+// which fades the window out, took the overlay away, and the frame came up without the new one's picture.
+// vrcmd --overlays says what SteamVR has. The way to read it and to dock a frame again is from Azahar for Frame,
+// by the same owner. The overlay's size says nothing: on the Frame (2026-11-25) it reads 0x0 with the window on
+// show, "visible" and one of its layers visible. So that is what shown means here.
+
+namespace {
+
+const char* const kVrcmd = "/opt/steamvr/bin/linuxarm64/vrcmd";
+const unsigned kOverlayInDashboard = 0x8000;   // OpenVR's VROverlayFlags_VisibleInDashboard
+// The docks before each ShowDashboard. Only into the dashboard, which is where the frame is meant to be: a try cut
+// short (a stream starts) leaves it nowhere else.
+const std::vector<std::vector<std::string>> kShowTries = {{}, {"dashboard"}, {"dashboard"}};
+const double kShowDeadlineS = 35;              // no new step after this, whatever is left of the tries
+
+std::string vrcmdPath() {
+    std::string e = getEnv("MLXR_VRCMD");
+    return e.empty() ? kVrcmd : e;
+}
+
+std::vector<std::string> splitLines(const std::string& text) {
+    std::vector<std::string> out;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        size_t nl = text.find('\n', pos);
+        std::string l = text.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        out.push_back(l);
+        if (nl == std::string::npos) break;
+        pos = nl + 1;
+    }
+    return out;
+}
+
+bool startsWith(const std::string& s, const std::string& p) { return s.compare(0, p.size(), p) == 0; }
+
+std::string trim(const std::string& s) {
+    size_t b = s.find_first_not_of(" \t\r\n\v\f"), e = s.find_last_not_of(" \t\r\n\v\f");
+    return b == std::string::npos ? std::string() : s.substr(b, e - b + 1);
+}
+
+// The first n characters (UTF-8 code points, as Python's s[:n])
+std::string headChars(const std::string& s, size_t n) {
+    size_t chars = 0;
+    for (size_t i = 0; i < s.size(); i++) {
+        if (((unsigned char)s[i] & 0xC0) != 0x80) {
+            if (chars == n) return s.substr(0, i);
+            chars++;
+        }
+    }
+    return s;
+}
+
+// The first " visible <suffix>" or " not_visible <suffix>" of a line: 1, 0, or -1 when neither is there
+int visibleWord(const std::string& line, const std::string& suffix) {
+    size_t v = line.find(" visible " + suffix), nv = line.find(" not_visible " + suffix);
+    if (v == std::string::npos && nv == std::string::npos) return -1;
+    return v < nv ? 1 : 0;
+}
+
+// Runs argv[0] (found on PATH when `path` is set) with stdin and stderr on /dev/null and without LD_PRELOAD and
+// LD_LIBRARY_PATH, in this process group (the launcher ends a request by its group); its stdout into *out when
+// out is given. The exit code, or -1 when it could not run or took longer than timeoutS (it is killed then).
+int runChild(const std::vector<std::string>& argv, bool path, double timeoutS, std::string* out) {
+    int fds[2] = {-1, -1};
+    if (out && pipe2(fds, O_CLOEXEC) != 0) return -1;
+    pid_t pid = fork();
+    if (pid < 0) {
+        if (out) { ::close(fds[0]); ::close(fds[1]); }
+        return -1;
+    }
+    if (pid == 0) {
+        int nul = ::open("/dev/null", O_RDWR);
+        dup2(nul, 0);
+        dup2(out ? fds[1] : nul, 1);
+        dup2(nul, 2);
+        unsetenv("LD_PRELOAD");
+        unsetenv("LD_LIBRARY_PATH");
+        std::vector<char*> a;
+        for (const std::string& s : argv) a.push_back(const_cast<char*>(s.c_str()));
+        a.push_back(nullptr);
+        if (path) execvp(a[0], a.data());
+        else execv(a[0], a.data());
+        _exit(127);
+    }
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds((long)(timeoutS * 1000));
+    auto left = [&]() {
+        return (int)std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
+    };
+    bool timedOut = false;
+    if (out) {
+        ::close(fds[1]);
+        char buf[65536];
+        while (true) {
+            int ms = left();
+            if (ms <= 0) { timedOut = true; break; }
+            pollfd p{fds[0], POLLIN, 0};
+            int r = poll(&p, 1, ms);
+            if (r < 0 && errno == EINTR) continue;
+            if (r <= 0) { timedOut = true; break; }
+            ssize_t n = ::read(fds[0], buf, sizeof buf);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) break;
+            out->append(buf, (size_t)n);
+        }
+        ::close(fds[0]);
+    }
+    int st = 0;
+    while (!timedOut) {
+        pid_t w = waitpid(pid, &st, WNOHANG);
+        if (w == pid) return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+        if (w < 0 && errno != EINTR) return -1;
+        if (left() <= 0) { timedOut = true; break; }
+        usleep(10000);
+    }
+    ::kill(pid, SIGKILL);
+    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+    return -1;
+}
+
+// vrcmd's output, or false when it failed. A call takes about 2 s (it connects to SteamVR first).
+bool vrcmd(const std::vector<std::string>& args, std::string* out = nullptr) {
+    std::vector<std::string> argv{vrcmdPath()};
+    argv.insert(argv.end(), args.begin(), args.end());
+    std::string got;
+    if (runChild(argv, false, 8, &got) != 0) return false;
+    if (out) *out = got;
+    return true;
+}
+
+// What SteamVR has of the app's window, one vrcmd --overlays a look; says what it read when that changed.
+class Overlays {
+public:
+    explicit Overlays(const std::string& appid)
+        : key("valve.steam.desktopgame." + std::to_string(std::stoull(appid))), start_(std::chrono::steady_clock::now()) {}
+    const std::string key;
+    bool known = false, shown = false, framed = false, listed = false;
+    int dashboard = -1;   // dashboardOpen()
+
+    double elapsed() const {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - start_).count();
+    }
+    void say(const std::string& text, const std::string& about = "") {
+        if (about.empty() || said_[about] != text) {
+            std::printf("%.1f s: %s\n", elapsed(), text.c_str());
+            std::fflush(stdout);
+        }
+        if (!about.empty()) said_[about] = text;
+    }
+    // Whether there is a vrcmd and a SteamVR to ask
+    bool ready() {
+        if (::access(vrcmdPath().c_str(), X_OK) != 0) {
+            say("cannot tell, no vrcmd at " + vrcmdPath());
+            return false;
+        }
+        if (!getEnv("MLXR_VRCMD").empty()) return true;
+        // vrcmd is for a SteamVR that runs
+        bool up = runChild({"pgrep", "-x", "vrserver"}, true, 5, nullptr) == 0;
+        if (!up) say("cannot tell, SteamVR is not running");
+        return up;
+    }
+    // known: the listing says; listed, framed: the window's overlay is there, and is the dashboard's; shown: it is
+    // visible and so is a layer of it; dashboard: open, closed or -1 (dashboardOpen)
+    void look() {
+        known = shown = framed = listed = false;
+        dashboard = -1;
+        std::string listing;
+        if (!vrcmd({"--overlays"}, &listing)) return;
+        bool any = false;
+        for (const std::string& l : splitLines(listing)) any = any || (!l.empty() && l[0] == '\'');
+        if (!any) return;
+        std::vector<std::string> by;
+        dashboard = dashboardOpen(listing, key, &by);
+        OverlayLines o = overlayLines(listing, key);
+        if (!o.listed) {
+            known = true;
+            say("SteamVR has no overlay " + key, "window");
+        } else {
+            listed = true;
+            OverlayState st = overlayState(o.own);
+            framed = st.inDashboard;
+            // (a SteamVR that writes the line another way is not guessed at, nor one visible without a layer)
+            known = st.visible >= 0 && (st.visible == 0 || o.layers > 0);
+            shown = st.visible == 1 && o.layers > 0;
+            say(std::string(framed ? "in" : "not in") + " the dashboard, " + (st.visible == 1 ? "visible" : "not visible") + ", " +
+                    std::to_string(o.layers) + " layers visible [" + headChars(o.own, 300) + "]",
+                "window");
+        }
+        std::string joined;
+        for (size_t i = 0; i < by.size(); i++) joined += (i ? ", " : "") + by[i];
+        say(std::string("the dashboard is ") + (dashboard == 1 ? "open" : dashboard == 0 ? "closed" : "not known to be open or closed") +
+                " [" + std::to_string(by.size()) + " other dashboard overlays" + (by.empty() ? "" : ": ") + headChars(joined, 300) + "]",
+            "dashboard");
+    }
+
+private:
+    std::chrono::steady_clock::time_point start_;
+    std::map<std::string, std::string> said_;
+};
+
+void sleepS(double s) { std::this_thread::sleep_for(std::chrono::milliseconds((long)(s * 1000))); }
+
+}  // namespace
+
+OverlayLines overlayLines(const std::string& listing, const std::string& key) {
+    OverlayLines r;
+    for (const std::string& line : splitLines(listing)) {
+        if (startsWith(line, "'" + key + "' ")) {
+            r.listed = true;
+            r.own = trim(line);
+        } else if (startsWith(line, "'" + key + ".") && line.find(" visible VROverlayType") != std::string::npos) {
+            r.layers++;
+        }
+    }
+    return r;
+}
+
+OverlayState overlayState(const std::string& line) {
+    OverlayState st;
+    // \bflags=0x([0-9a-fA-F]+): the flag is in the last four hex digits
+    for (size_t at = line.find("flags=0x"); at != std::string::npos; at = line.find("flags=0x", at + 1)) {
+        if (at > 0 && (std::isalnum((unsigned char)line[at - 1]) || line[at - 1] == '_')) continue;
+        size_t b = at + 8, e = b;
+        while (e < line.size() && std::isxdigit((unsigned char)line[e])) e++;
+        if (e == b) continue;
+        std::string low = line.substr(e - b > 4 ? e - 4 : b, e - b > 4 ? 4 : e - b);
+        st.inDashboard = (std::strtoul(low.c_str(), nullptr, 16) & kOverlayInDashboard) != 0;
+        break;
+    }
+    st.visible = visibleWord(line, "VROverlayType");
+    return st;
+}
+
+int dashboardOpen(const std::string& listing, const std::string& key, std::vector<std::string>* by) {
+    std::vector<std::pair<bool, std::string>> said;
+    for (const std::string& line : splitLines(listing)) {
+        // '([^']+)' at the start of the line
+        if (line.size() < 4 || line[0] != '\'') continue;
+        size_t q = line.find('\'', 1);
+        if (q == std::string::npos || q == 1 || q + 1 >= line.size() || line[q + 1] != ' ') continue;
+        std::string name = line.substr(1, q - 1);
+        int vis = visibleWord(line, "VROverlayType_Dashboard");
+        if (vis < 0 || name == key || startsWith(name, key + ".")) continue;
+        said.emplace_back(vis == 1, name + (vis == 1 ? " visible" : " not_visible"));
+    }
+    std::stable_sort(said.begin(), said.end(), [](const auto& a, const auto& b) { return a.first && !b.first; });
+    if (by) {
+        by->clear();
+        for (const auto& s : said) by->push_back(s.second);
+    }
+    if (said.empty()) return -1;
+    return std::any_of(said.begin(), said.end(), [](const auto& s) { return s.first; }) ? 1 : 0;
+}
+
+int look(const std::string& appid) {
+    Overlays o(appid);
+    if (!o.ready()) return kExitCannotTell;
+    o.look();
+    if (!o.known) {
+        o.say("cannot tell from vrcmd --overlays");
+        return kExitCannotTell;
+    }
+    return o.shown ? 0 : o.framed ? kExitNotShown : kExitNoFrame;
+}
+
+int show(const std::string& appid, double seconds) {
+    Overlays o(appid);
+    if (!o.ready()) return kExitCannotTell;
+    o.look();
+    int unknown = o.known ? 0 : 1;
+    while (!o.shown && !o.framed && unknown < 2 && o.elapsed() < seconds) {
+        sleepS(0.25);
+        o.look();
+        unknown = o.known ? 0 : unknown + 1;
+    }
+    if (!o.known) {
+        o.say("cannot tell from vrcmd --overlays");
+        return kExitCannotTell;
+    }
+    if (o.shown) return 0;
+    sleepS(0.75);   // the dashboard makes the frame a moment after the overlay can show
+    for (size_t n = 1; n <= kShowTries.size(); n++) {
+        std::vector<std::string> docks = kShowTries[n - 1];
+        // Nothing here opens a dashboard that is closed: the player closed it, or the headset is off
+        if (o.dashboard < 0) {
+            o.say("cannot tell whether the dashboard is open, left alone");
+            return kExitCannotTell;
+        }
+        if (o.dashboard == 0) {
+            o.say("left alone, the dashboard is closed");
+            return kExitClosed;
+        }
+        if (o.elapsed() > kShowDeadlineS) {
+            o.say("out of time");
+            break;
+        }
+        // Without the flag the dashboard has no frame for the window, and a dock request moves whichever frame is
+        // active (Steam's library): Steam is only asked then
+        if (!o.framed) docks.clear();
+        std::string where;
+        for (size_t i = 0; i < docks.size(); i++) where += (i ? ", then " : "") + docks[i];
+        o.say("not shown, try " + std::to_string(n) + " of " + std::to_string(kShowTries.size()) + ": " +
+              (docks.empty() ? "" : "docking it again (" + where + ") and ") + "asking Steam for it");
+        for (const std::string& d : docks)
+            if (!vrcmd({"--dock-overlay", d, o.key})) o.say("vrcmd --dock-overlay " + d + " failed");
+        try {
+            evaluate("SteamClient.OpenVR.VROverlay.ShowDashboard(" + jsonString(o.key) + ")");
+        } catch (const std::exception& e) {
+            o.say(std::string("ShowDashboard failed: ") + e.what());
+        }
+        sleepS(0.5);
+        o.look();
+        if (o.shown) return 0;
+        if (!o.known) {
+            o.say("cannot tell from vrcmd --overlays");
+            return kExitCannotTell;
+        }
+    }
+    return o.framed ? kExitNotShown : kExitNoFrame;
+}
+
 // ---- the command lines -------------------------------------------------------------------------------
 
 int runCefCli(const std::vector<std::string>& args) {
@@ -456,6 +798,21 @@ int runCefCli(const std::vector<std::string>& args) {
             std::printf("%s\n", res.dump().c_str());
             if (!res.find("reachable")->asBool()) return kExitUnreachable;
             return res.find("ok")->asBool() ? 0 : kExitNoApi;
+        }
+        if (cmd == "--show" || cmd == "--look") {
+            bool isShow = cmd == "--show";
+            if (!(isShow ? args.size() == 2 || args.size() == 3 : args.size() == 2) || !validAppId(args[1])) {
+                std::fputs(kUsage, stderr);
+                return kExitUsage;
+            }
+            if (!isShow) return look(args[1]);
+            double seconds = 6.0;
+            if (args.size() == 3) {
+                char* end = nullptr;
+                seconds = std::strtod(args[2].c_str(), &end);
+                if (args[2].empty() || *end) { std::fprintf(stderr, "bad SECONDS %s\n", args[2].c_str()); return kExitUsage; }
+            }
+            return show(args[1], seconds);
         }
         if (cmd.compare(0, 2, "--") == 0 || args.size() != 1) { std::fputs(kUsage, stderr); return kExitUsage; }
         std::string expr = cmd;
