@@ -70,7 +70,7 @@ Keep SteamVR's render resolution for Moonlight XR at **3408 x 3408 per eye**, th
 | What | Where |
 | --- | --- |
 | Program | `~/Games/MoonlightXRNative/app` |
-| Headset settings, pairing keys, saved PCs | `~/.config/moonlight-xr` (`config.ini`, `hosts.ini`, `client.pem`, `client.key`, `servercerts/`) |
+| Headset settings, pairing keys, saved PCs | `~/.config/moonlight-xr` (`config.ini`, `hosts.ini`, `client.pem`, `client.key`, `servercerts/`; `config.keep.ini` while **Mouse switching** is off, a copy that keeps it if an older version saves `config.ini`) |
 | Controller bindings, PC Keys macros, your own controller models | `~/.config/moonlight-xr` (`bindings.ini`, `macros.ini`, `models/`) |
 | Flat window settings and PC list | `~/.config/Moonlight XR Native/Moonlight XR Native.conf` |
 | Logs | `~/Games/MoonlightXRNative/moonlight.log`, `moonlight-launcher.log`, `moonlight-console.log`, `vrtiming.log`, `install.log`; with Stats on, `perf-<date>-<time>.csv` next to `vrtiming.log` |
@@ -299,6 +299,7 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | Click steadiness (Input) | Off, Normal, Steady | Normal | `[vr] click_steadiness` |
 | Click sound (Input) | on, off | on | `[vr] click_sound` |
 | Scroll speed (Input) | 50 to 300 % (press to step) | 100 %. The thumbstick's scroll in pointer mode. | `[vr] scroll_speed` |
+| Mouse switching (Input) | on, off | on. Holding a mouse's middle button 3 s switches it to the free pointer; see [A mouse in the headset](#a-mouse-in-the-headset). | `[vr] mouse_switching` |
 | Show controllers (Input) | Off, Frame, Gun, Your own model (press to step) | Off. See [Controllers](#controllers). | `[vr] controller_model` |
 | Head aim, Aim sensitivity, Aim dead zone (Input) | on, off; 1 to 30 px/°; 0 to 20 °/s | off, 8, 2 | `[vr] head_aim`, `head_aim_sensitivity`, `head_aim_deadzone` |
 | Look to point, Hand tracking (Input) | on, off | off, off. Look to point makes the eyes point while no controller is in use; the Accessibility tab shows whether eye tracking reaches the app. | `[vr] gaze`, `hand_tracking` |
@@ -479,6 +480,7 @@ The tab is greyed when 3D cannot run. It shows why: 3D is off in settings, the d
 | Click steadiness | Off, Normal, Steady | Normal. How still the PC's cursor is held around a click. Normal sends a click where you aimed before the trigger pull moved the controller, and holds the cursor for a double click. Steady also keeps the cursor still from the moment you touch the trigger until you aim a few pixels away. Off sends the aim as it is, for light gun games and fast clicking. Greyed "set by the Gun" while the Gun's lightgun rules override it. |
 | Click sound | Off, On | On |
 | Scroll speed | 50 to 300 % | 100 %. The thumbstick's scroll in pointer mode. |
+| Mouse switching | Off, On | On. Hold a mouse's middle button for 3 seconds to switch it between the PC and a free pointer; see [A mouse in the headset](#a-mouse-in-the-headset). Off, the mouse is always the PC's and the middle button is an ordinary click. Takes effect at once. |
 | Head aim | Off, On | Off. Needs Head locked (Screen tab); not in a room. |
 | Aim sensitivity | 1 to 30 | 8. Greyed unless Head locked is on. |
 | Aim dead zone | 0 to 20 | 2. Greyed unless Head locked is on. |
@@ -787,7 +789,7 @@ The mouse pointer lands on the left eye's half of the PC's desktop. The ambient 
 
 ## Controllers
 
-The cog's **Controls** tab has the controller rows together: **Mode**, **Mouse mode**, **Show controllers**, **Ray**, **Pointer sleep**, **Click steadiness**, **Click sound**, **Scroll speed** and the head aim rows.
+The cog's **Controls** tab has the controller rows together: **Mode**, **Mouse mode**, **Show controllers**, **Ray**, **Pointer sleep**, **Click steadiness**, **Click sound**, **Scroll speed**, **Mouse switching** and the head aim rows.
 
 | Row | What it does |
 | --- | --- |
@@ -807,10 +809,16 @@ The bar is hidden until the ray is over it. With **Ray** set to **Off** (no beam
 | --- | --- |
 | Headset keyboard | The bar's Keyboard button. **Compact** has letter, symbol and function sheets. **Full** is a tenkeyless layout. On both, tap a modifier (Shift, Ctrl, Alt, Win) for one key press, hold it half a second to lock it (a locked key turns blue; tap it again to let it go). On Compact, a locked Shift keeps the capitals on. The key at the right switches between the layouts. Under the keys, on both layouts, every sheet and every keyboard map, a row of media keys: previous, play/pause, next, mute, volume down and volume up. They press the PC's own media keys, so they change the PC's volume and the PC's player, not the stream's. Hide, the bar button or a press elsewhere closes it. |
 | Bluetooth keyboard | Pair it in SteamOS. Keys go to the PC while the stream is in front. The app takes the keyboard for itself during the stream. |
-| Bluetooth mouse | Same as the keyboard. While you use the mouse, the controller ray does not move the cursor. |
+| Bluetooth mouse | Same as the keyboard. While you use the mouse, the controller ray does not move the cursor. Hold the middle button for 3 seconds for the free pointer ([below](#a-mouse-in-the-headset)). |
 | Bluetooth gamepad | Pair it in SteamOS. It shows up as a gamepad on the PC; once you use it the Frame controllers' gamepad steps aside ([below](#frame-controllers-and-a-gamepad-together)). The Steam Virtual Gamepad copy of the same pad is ignored. Hold Start for a second and it becomes the PC's mouse ([below](#a-gamepad-as-the-pcs-mouse)). Start+Select+L1+R1 disconnects. |
 
 Gyro from Bluetooth pads reaches the PC as a DualSense-class pad. A pad with a gyroscope (a DualSense, DualShock 4 or Switch Pro pad, for example) tells the PC so when it arrives, and the PC asks for the motion data only when a game or Steam Input wants it. This needs Apollo or Sunshine with DS4 emulation on the PC (Apollo: ViGEmBus installed). The Frame controllers in gamepad mode are an Xbox pad and send no motion, unless you turn on `pad_gyro` ([Gyro in gamepad mode](#gyro-in-gamepad-mode)), and then only on their own gamepad. The same pad's battery level, touchpad (DualSense) and light bar colour are passed on too.
+
+### A mouse in the headset
+
+A USB or Bluetooth mouse moves the PC's cursor, as on a desk: it is pinned to the PC. Hold its middle button (the wheel click) for 3 seconds without moving it, and a ring fills where you look; then it is a free pointer. A notice says "Mouse: Free pointer. Hold middle click to pin it". The free pointer has its own ray and dot and reaches everything in the headset: on the picture its moves, buttons and wheel go to the PC; on the bar, the cog, the keyboard and the other panels the left button presses, and on the screen's bar and corners it grabs, moves and sizes the screen. A controller moved or pressed takes the pointer back; the mouse takes it again when it moves. Hold the middle button 3 seconds again to pin it ("Mouse: Pinned to the PC. Hold middle click to free it"). Every stream starts pinned.
+
+To keep the mouse always pinned, turn **Mouse switching** off (the cog's Controls tab, or the flat window's Settings page under Input settings). The middle button is then an ordinary click with no wait. `config.ini`: `[vr] mouse_switching`.
 
 ### A gamepad as the PC's mouse
 
