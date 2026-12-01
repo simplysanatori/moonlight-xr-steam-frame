@@ -20,6 +20,7 @@ This guide covers version 1.2.0. For install, update and uninstall, see the [REA
 - [Keyboards, mice and gamepads](#keyboards-mice-and-gamepads)
 - [PC Keys](#pc-keys)
 - [Language](#language)
+- [Flat and VR](#flat-and-vr)
 - [Ending a stream](#ending-a-stream)
 - [Setting up Apollo](#setting-up-apollo)
 - [Apollo on the PC: recipes](#apollo-on-the-pc-recipes)
@@ -72,6 +73,7 @@ Keep SteamVR's render resolution for Moonlight XR at **3408 x 3408 per eye**, th
 | Program | `~/Games/MoonlightXRNative/app` |
 | Headset settings, pairing keys, saved PCs | `~/.config/moonlight-xr` (`config.ini`, `hosts.ini`, `client.pem`, `client.key`, `servercerts/`; `config.keep.ini` while **Mouse switching** is off, a copy that keeps it if an older version saves `config.ini`) |
 | Controller bindings, PC Keys macros, your own controller models | `~/.config/moonlight-xr` (`bindings.ini`, `macros.ini`, `models/`) |
+| Flat and VR: Start streams in, Flat window, where the last stream was | `~/.config/moonlight-xr/flatvr.ini` (`flat-running` next to it while a stream shows in Flat) |
 | Flat window settings and PC list | `~/.config/Moonlight XR Native/Moonlight XR Native.conf` |
 | Logs | `~/Games/MoonlightXRNative/moonlight.log`, `moonlight-launcher.log`, `moonlight-console.log`, `vrtiming.log`, `install.log`; with Stats on, `perf-<date>-<time>.csv` next to `vrtiming.log` |
 | Bug reports | `~/Games/MoonlightXRNative/reports` |
@@ -88,7 +90,7 @@ It works like Moonlight on a PC.
 | --- | --- |
 | PC list | Your PCs. A PC on the same network appears by itself. The **+** button (Add PC manually) adds one by address. Select a PC to pair with it or to open its apps. |
 | Pairing | Moonlight shows a PIN. Type it on the Sunshine or Apollo PIN page (`https://localhost:47990` on the PC). The dialog closes when pairing is done. |
-| App list | The apps your PC offers. Select one to start it. A running app has **Resume Game** and **Quit Game** in its menu. Every app's menu has **Stream settings profile...**, which opens the [Stream profiles](#stream-profiles) page for that app. |
+| App list | The apps your PC offers. Select one to start it. A running app has **Resume Game** and **Quit Game** in its menu. Every app's menu has **Stream settings profile...**, which opens the [Stream profiles](#stream-profiles) page for that app, and, with **Flat window** on, **Start in VR** and **Start in Flat** (see [Flat and VR](#flat-and-vr)). |
 | Settings | The cog at the top. See [Settings page](#settings-page). |
 
 With a gamepad (in Game Mode the Steam Frame controllers count as one, through Steam Input):
@@ -267,6 +269,8 @@ The Frame's video is 8-bit SDR and the stream never goes above the headset's rat
 | Optimize game settings (Host) | on, off | on. Lets the PC switch its display to the stream's resolution, if the host allows it. |
 | Play audio on PC (Host) | on, off | off |
 | Smart clipboard sync (experimental) (General) | on, off | off. Needs Apollo. |
+| Flat window (General) | on, off | on. Off: streams stay in VR. See [Flat and VR](#flat-and-vr). |
+| Start streams in (General) | Last used, VR, Flat | Last used. Shown with Flat window on. |
 | On start (General) | Nothing, Last PC's Desktop, An app | Nothing. See [Opening a stream by itself](#opening-a-stream-by-itself). |
 | App to open on start (General) | the apps of your PCs | Shown with On start set to An app. |
 | Check for updates (General) | on, off | on. See [Updates](#updates). |
@@ -373,7 +377,7 @@ The bar sits under the screen and shows its buttons only while the ray is over i
 | Head aim | Only shown with Head locked on and outside a room. Your head moves the mouse. |
 | Bring here | In the same place as Head aim, shown when Head aim is not: with the screen in the room (Head locked off) and outside a room. A switch between the Screen tab's **Desk** preset and where the screen was before. Pressed anywhere but at Desk, it remembers where the screen is (place, height, direction, tilt, size and curve) and puts it at Desk, exactly as the Screen tab's Desk cell does: 1.2 m away and 1.6 m wide, in the direction it already sat. Pressed at Desk, it puts the screen back exactly where it was. With nothing remembered (the first press ever, at Desk) it goes to the **Cinema** preset, as the Cinema cell does. It never follows your head or where you look. If you move or resize the screen while it is at Desk so that it is no longer the Desk preset, the next press remembers that new place and goes to Desk. The remembered place is kept in `config.ini` (`[screen] back_*`), so it survives a restart. No toast: the screen moving is the sign. |
 | Gamepad / Pointer | Switches the controllers between pointer mode and gamepad mode. |
-| Exit | Asks "Exit the stream?" with three choices. **Quit App** quits the app on the PC and ends the stream. **Disconnect** ends the stream and leaves the app running on the PC (use **Resume Game** in the flat window to go back). **Cancel** closes the question. |
+| Exit | Asks "Exit the stream?". **Quit App** quits the app on the PC and ends the stream. **Disconnect** ends the stream and leaves the app running on the PC (use **Resume Game** in the flat window to go back). **Switch to Flat** moves the stream to a flat window (see [Flat and VR](#flat-and-vr)); it is there when **Flat window** is on, and the four choices sit two by two: Quit App and Disconnect over Switch to Flat and Cancel. **Cancel** closes the question. |
 | Environment | Opens the Rooms picker. |
 | Move pill | Grab it to move the screen. See [Moving and sizing the screen](#moving-and-sizing-the-screen). |
 | Cog | Opens the cog menu. |
@@ -451,6 +455,8 @@ The Room tab is always there, in a room, in the void and in passthrough.
 | Foveated rendering | Off, On | Off. On gives full detail in the middle of your view and less at the edges. Applies from the next stream. Valve's foveation is set up when the app starts, so if you change it here and then start a stream from the headset's own PC and app lists, the app restarts itself with that PC and app first. A stream from the flat window starts the app anyway. `MLXR_FDM_LAYER=0` in the environment still turns it off whatever the row says. |
 | Stats | Off, Full, Compact, Minimal | Off. See [Stats styles](#stats-styles-battery-and-the-slow-connection-badge). |
 | Notices | All, Important, Off | All. The small pop-ups that appear below the picture for about 2.5 seconds. Important leaves out "Display N Hz" and "3D on/off" and keeps mode changes (gamepad, head aim, hands) and messages such as errors. Off shows none. The flat window's Settings page has the same choice. |
+| Start streams in | Last used, VR, Flat | Last used. Where a stream opens. From the next stream. See [Flat and VR](#flat-and-vr). |
+| Flat window | Off, On | On. Off: streams stay in VR. From the next stream. |
 
 **Reset** puts Brightness, Contrast, Gamma and Saturation back.
 
@@ -926,12 +932,47 @@ On the PC, in Apollo:
 
 The clipboard sync at the start and end of a stream (Smart clipboard sync on the Settings page) is separate. The flat window and the headset app pass the text between them in two files in `~/.config/moonlight-xr`, and those files are always encrypted (AES-256-GCM) with a key made fresh for each stream. The key is passed directly from the flat window to the headset app, never written to disk, and forgotten when the stream ends. Each file is deleted as soon as it's read, so nothing you copy or paste is stored in readable form. Between the Frame and the PC the text travels over Apollo's HTTPS connection. The PC Keys sheet's **Paste from PC** and **Send text to PC** keep the text in memory only, and wipe it after use.
 
+## Flat and VR
+
+A stream can show in VR or in a flat window, and switch between them while it runs, as often as you like. The stream is not dropped: the picture holds still for a moment while it moves, and the sound carries on.
+
+| To | Do |
+| --- | --- |
+| Go to Flat | Bar, Exit, then **Switch to Flat**. |
+| Go to VR | In the flat window, open the **Quick Menu**, then **Switch to VR**. |
+
+The flat window is the stream only: no rooms, 3D or glow. In Game Mode SteamVR shows it in Steam's theater. You can resize it there (or on a desktop): the picture keeps its shape, with black bars where the window's shape differs.
+
+### The Quick Menu
+
+Open it with the **Menu** button at the top right, which shows for 3 seconds after the mouse moves, or on a controller: tap Start, then press it again at once and hold it for more than 0.75 seconds (as in Artemis). D-pad up and down move through it, A chooses, B goes back. While it is open the controller does not reach the PC.
+
+| Row | Does |
+| --- | --- |
+| Switch to VR | The stream goes back into the headset. |
+| PC Keys | A page of keys to send to the PC: Esc, Win, Alt+Enter, Alt+F4, Alt+Tab, Win+D, Win+G, F11, Ctrl+Shift+Esc. **Back** returns. |
+| Show Keyboard | Asks Steam for its keyboard. |
+| Disconnect | Ends the stream and leaves the app running on the PC. |
+| Quit App | Quits the app on the PC and ends the stream. |
+| Cancel | Closes the menu. |
+
+In Flat the mouse is always the PC's: the pointer over the picture is the PC's pointer, and a mouse's middle button is an ordinary click (no free pointer, whatever **Mouse switching** says). Controllers go to the PC through Steam Input.
+
+### Where a stream opens
+
+**Start streams in** (the cog's Picture tab, and the flat window's Settings page): **Last used** (where the last stream was), **VR** or **Flat**. **Start in VR** and **Start in Flat** in an app's menu in the flat window open that one stream there, whatever the setting says.
+
+**Flat window** (same places) off keeps every stream in VR, as before 1.4.0: no Switch to Flat, no Start in VR or Start in Flat.
+
+With **Last used**, if a stream in Flat did not end properly, the next one starts in VR once and says "Started in VR: the last Flat session didn't close properly". When a switch cannot be made, the stream stays where it was and says so ("Couldn't switch to Flat: staying in VR", "Couldn't switch to VR: staying in Flat").
+
 ## Ending a stream
 
 | How | What happens on the PC |
 | --- | --- |
 | Bar, Exit, then Quit App | The app on the PC is quit. |
 | Bar, Exit, then Disconnect | The stream ends. The game keeps running on the PC. Use **Resume Game** in the flat window to go back. |
+| Quick Menu, then Quit App or Disconnect (a stream in Flat) | As Bar, Exit, then Quit App or Disconnect. |
 | Start+Select+L1+R1 (gamepad mode, or a Bluetooth gamepad) | The stream ends. The game keeps running on the PC. Use **Resume Game** in the flat window to go back. |
 | Ctrl+Alt+Shift+Q on a Bluetooth keyboard | Same as Start+Select+L1+R1. |
 | The PC ends the stream | The flat window comes back. |
