@@ -492,6 +492,10 @@ int xr_flat_run(const XrAppConfig* cfg) {
     int shown = 0, faded = 0, exitAsked = 0;
     // Tests: MLXR_TEST_FLAT_RESIZE=WxH,WxH,... resizes the window every 2 s once the picture shows
     const char* resizeTest = getenv("MLXR_TEST_FLAT_RESIZE");
+    // Tests: MLXR_TEST_FLAT_ACQUIRE_TIMEOUTS=N: N acquires (from the 30th frame) time out, 0.1 s each
+    int acquireTimeouts = getenv("MLXR_TEST_FLAT_ACQUIRE_TIMEOUTS") ? atoi(getenv("MLXR_TEST_FLAT_ACQUIRE_TIMEOUTS")) : 0;
+    int skippedAcquires = 0;
+    int oddResults = 0; // unexpected acquire or present results in a row (the swapchain made again each time)
     int64_t resizeAt = 0;
     int forceRedraw = vd->heldValid || vd->swValid; // the frame held across the switch, before a new one comes
     int lastX = -1, lastY = -1;
@@ -634,13 +638,43 @@ int xr_flat_run(const XrAppConfig* cfg) {
         vkWaitForFences(vk->device, 1, &fence, VK_TRUE, UINT64_MAX);
         if (vd->imp) mlxr_vkimp_poll(vd->imp);
         uint32_t idx = 0;
-        VkResult ar = vkAcquireNextImageKHR(vk->device, w.swapchain, 1000000000ull, acquired, VK_NULL_HANDLE, &idx);
+        VkResult ar;
+        if (acquireTimeouts > 0 && frames >= 30) {
+            acquireTimeouts--; // tests (MLXR_TEST_FLAT_ACQUIRE_TIMEOUTS): as a compositor that holds every image
+            struct timespec ts = { 0, 100000000L };
+            nanosleep(&ts, NULL);
+            ar = VK_TIMEOUT;
+        }
+        else {
+            ar = vkAcquireNextImageKHR(vk->device, w.swapchain, 1000000000ull, acquired, VK_NULL_HANDLE, &idx);
+        }
+        if (ar == VK_TIMEOUT || ar == VK_NOT_READY) {
+            // No image within the second (the compositor holds them, a hidden window): this frame skipped, the
+            // semaphore untouched
+            if (skippedAcquires++ % 10 == 0) LOGW("flat: no swapchain image within 1 s (%d): frame skipped", (int)ar);
+            continue;
+        }
         if (ar == VK_ERROR_OUT_OF_DATE_KHR) {
             w.stale = 1;
             continue;
         }
-        if (ar != VK_SUCCESS && ar != VK_SUBOPTIMAL_KHR) {
+        if (ar == VK_ERROR_DEVICE_LOST || ar == VK_ERROR_SURFACE_LOST_KHR || ar == VK_ERROR_OUT_OF_HOST_MEMORY
+            || ar == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
             LOGE("flat: vkAcquireNextImageKHR failed (%d)", (int)ar);
+            break;
+        }
+        if (ar != VK_SUCCESS && ar != VK_SUBOPTIMAL_KHR) {
+            // Anything else (full-screen exclusive lost, ...): the swapchain made again
+            LOGW("flat: vkAcquireNextImageKHR returned %d: swapchain made again", (int)ar);
+            if (++oddResults > 3) {
+                LOGE("flat: vkAcquireNextImageKHR keeps returning %d", (int)ar);
+                break;
+            }
+            w.stale = 1;
+            continue;
+        }
+        if (idx >= w.count) {
+            LOGE("flat: swapchain image %u of %u", idx, w.count);
             break;
         }
         if (ar == VK_SUBOPTIMAL_KHR) w.stale = 1;
@@ -834,10 +868,24 @@ int xr_flat_run(const XrAppConfig* cfg) {
         pi.pSwapchains = &w.swapchain;
         pi.pImageIndices = &idx;
         VkResult pr = vkQueuePresentKHR(vk->queue, &pi);
-        if (pr == VK_ERROR_OUT_OF_DATE_KHR || pr == VK_SUBOPTIMAL_KHR) w.stale = 1;
-        else if (pr != VK_SUCCESS) {
+        if (pr == VK_ERROR_DEVICE_LOST || pr == VK_ERROR_SURFACE_LOST_KHR || pr == VK_ERROR_OUT_OF_HOST_MEMORY
+            || pr == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
             LOGE("flat: vkQueuePresentKHR failed (%d)", (int)pr);
             break;
+        }
+        if (pr != VK_SUCCESS) {
+            // Out of date, suboptimal, or anything else that isn't the device or the surface lost: made again
+            if (pr != VK_ERROR_OUT_OF_DATE_KHR && pr != VK_SUBOPTIMAL_KHR) {
+                LOGW("flat: vkQueuePresentKHR returned %d: swapchain made again", (int)pr);
+                if (++oddResults > 3) {
+                    LOGE("flat: vkQueuePresentKHR keeps returning %d", (int)pr);
+                    break;
+                }
+            }
+            w.stale = 1;
+        }
+        else {
+            oddResults = 0;
         }
         frames++;
         presents++;
