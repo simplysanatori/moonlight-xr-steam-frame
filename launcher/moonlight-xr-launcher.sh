@@ -33,6 +33,22 @@ cd "$HERE" || exit 1
 BIN=./moonlight-xr-launcher
 [ -x "$BIN" ] || { echo "no $HERE/moonlight-xr-launcher (run launcher/install-launcher.sh)" >&2; exit 1; }
 [ -f "$LOGDIR/moonlight-launcher.log" ] && mv -f "$LOGDIR/moonlight-launcher.log" "$LOGDIR/moonlight-launcher.log.1"
+# An empty "Moonlight XR Native.conf.lock" is left when a launcher ends while it makes the lock; QSettings then waits on
+# it for ever at the next start (an empty lock says nothing of whose it is). It goes, only when it is empty and no
+# launcher with this HOME (so this settings file) runs, from any install.
+LOCK="${XDG_CONFIG_HOME:-$HOME/.config}/Moonlight XR Native/Moonlight XR Native.conf.lock"
+LOCKNOTE=
+if [ -f "$LOCK" ] && [ ! -s "$LOCK" ]; then
+    running=
+    for e in /proc/[0-9]*/exe; do
+        case "$(readlink "$e" 2>/dev/null)" in
+            */moonlight-xr-launcher|*"/moonlight-xr-launcher (deleted)")
+                tr '\0' '\n' < "${e%/exe}/environ" 2>/dev/null | grep -qxF "HOME=$HOME" && { running=1; break; };;
+        esac
+    done
+    if [ -z "$running" ] && rm -f "$LOCK"; then LOCKNOTE="removed an empty settings lock left by an earlier run"
+    else LOCKNOTE="an empty settings lock is there, but a launcher runs: left alone"; fi
+fi
 # SteamVR's own frame timing for the whole run (frames the compositor reused,
 # dropped or reprojected), a line a second into vrtiming.log, the last run's
 # kept as .1: read-only, MLXR_VRTIMING=0 turns it off
@@ -44,6 +60,7 @@ if [ "${MLXR_VRTIMING:-1}" != 0 ] && [ -x "$HERE/mlxr-frame-tools" ]; then
 fi
 {
     echo "== $(date -Is) launching $BIN $* (SteamAppId=${SteamAppId:-none}, client $MLXR_NATIVE_CLIENT)"
+    [ -n "$LOCKNOTE" ] && echo "== $LOCKNOTE"
     "$BIN" "$@"
 } >"$LOGDIR/moonlight-launcher.log" 2>&1
 rc=$?
