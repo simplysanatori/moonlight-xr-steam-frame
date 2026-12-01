@@ -10,6 +10,7 @@
 //   frame-models OUTDIR [DIR]           Steam Frame controller models from SteamVR (the old converter)
 //   seed-moonlight-qt [...]             import the pairing from Moonlight Qt (the old seed_moonlight_qt.py)
 //   vrtiming SECONDS [OUT]              SteamVR frame timing log (the old tools/vrtiming.py)
+//   screen theater|dashboard APPID ...  where SteamVR shows the client's flat window (flat <-> VR)
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -20,6 +21,7 @@
 #include "framemodels.h"
 #include "seedqt.h"
 #include "vrtiming.h"
+#include "screen.h"
 
 int main(int argc, char** argv) {
     std::vector<std::string> args;
@@ -33,6 +35,7 @@ int main(int argc, char** argv) {
     if (mode == "frame-models") return mlxr::framemodels::run(args);
     if (mode == "seed-moonlight-qt") return mlxr::seedqt::run(args);
     if (mode == "vrtiming") return mlxr::vrtiming::run(args);
+    if (mode == "screen") return mlxr::screen::run(args);
     std::fprintf(stderr,
                  "usage: mlxr-frame-tools MODE ...\n"
                  "  cef [--probe] EXPRESSION|-         run JavaScript in the Steam client\n"
@@ -43,6 +46,7 @@ int main(int argc, char** argv) {
                  "  dock-icon install|remove DEST      SteamVR dock icon\n"
                  "  frame-models OUTDIR [DIR]          Steam Frame controller models from SteamVR\n"
                  "  seed-moonlight-qt [--conf F] [--dest D] [--force]   import the pairing from Moonlight Qt\n"
-                 "  vrtiming SECONDS [OUT]             SteamVR frame timing log\n");
+                 "  vrtiming SECONDS [OUT]             SteamVR frame timing log\n"
+                 "  screen theater|dashboard APPID [SECONDS] [--after-vr]   the flat window in the theater or dashboard\n");
     return mode.empty() || mode == "-h" || mode == "--help" ? 0 : 2;
 }

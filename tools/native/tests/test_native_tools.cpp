@@ -22,6 +22,7 @@
 #include "cef.h"
 #include "dockicon.h"
 #include "json.h"
+#include "screen.h"
 #include "seedqt.h"
 #include "util.h"
 #include "vrtiming.h"
@@ -804,6 +805,56 @@ static void testFrameModelsSmoke() {
     CHECK(nosrc.code == 1 && nosrc.out.find("no Steam Frame controller models here (is SteamVR installed?)") != std::string::npos, "no SteamVR");
 }
 
+// ---- lane flatvr-140: screen (the flat window to the theater, back into the dashboard) ------------------------
+static void testScreen() {
+    using namespace mlxr::screen;
+    const std::string key = "valve.steam.desktopgame.123";
+    std::string listing = "'valve.steam.other' size=10x10 flags=0x8000 visible VROverlayType_Dashboard\n"
+                          "'" + key + "' size=1280x720 flags=0x8100 not_visible VROverlayType_Dashboard\r\n";
+    auto line = findOverlayLine(listing, key);
+    CHECK(line.has_value() && line->find("1280x720") != std::string::npos, "screen: the overlay's line");
+    CHECK(!findOverlayLine(listing, "valve.steam.desktopgame.12").has_value(), "screen: a key's prefix is not the key");
+    OverlayState st = parseOverlayLine(*line);
+    CHECK(st.picture && st.inDashboard && !st.visible, "screen: picture, in the dashboard, not visible");
+    st = parseOverlayLine("'k' size=0x0 flags=0x0100 visible VROverlayType_Dashboard");
+    CHECK(!st.picture && !st.inDashboard && st.visible, "screen: no picture, not in the dashboard, visible");
+    // The command line, against a fake vrcmd: the overlay shows up with a picture on its third listing; the dock is
+    // asked only then, and the dashboard is never opened
+    std::string dir = g_tmp + "/screen";
+    makeDirs(dir);
+    std::string fake = dir + "/vrcmd";
+    writeFileAtomic(fake,
+                    "#!/bin/sh\n"
+                    "echo \"$*\" >> '" + dir + "/log'\n"
+                    "if [ \"$1\" = --overlays ]; then\n"
+                    "  n=$(cat '" + dir + "/n' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '" + dir + "/n'\n"
+                    "  if [ $n -ge 3 ]; then echo \"'" + key + "' size=1280x720 flags=0x8000 visible VROverlayType_Dashboard\";\n"
+                    "  else echo \"'" + key + "' size=0x0 flags=0x0 not_visible VROverlayType_Dashboard\"; fi\n"
+                    "fi\n", 0755);
+    std::string env = "MLXR_VRCMD='" + fake + "' MLXR_SCREEN_SETTLE_MS=0 STEAM_CEF_PORT=1";
+    Run r = runTool(env, "screen theater 123 5");
+    std::string log;
+    readFile(dir + "/log", log);
+    CHECK(r.code == 0, "screen theater: docked");
+    CHECK(log.find("--dock-overlay theater " + key) != std::string::npos, "screen theater: vrcmd --dock-overlay theater");
+    CHECK(log.find("--dock-overlay theater") > log.find("--overlays\n--overlays\n--overlays"), "screen theater: only once showable");
+    CHECK(log.find("showdashboard") == std::string::npos && log.find("ShowDashboard") == std::string::npos, "screen theater: no dashboard opened");
+    // Never showable in time: nothing moved
+    unlink((dir + "/log").c_str());
+    writeFileAtomic(dir + "/n", "-100\n");
+    r = runTool(env, "screen theater 123 0.5");
+    readFile(dir + "/log", log);
+    CHECK(r.code == 1 && log.find("--dock-overlay") == std::string::npos, "screen theater: not showable, nothing moved");
+    // Back into the dashboard (Steam unreachable: vrcmd hides the dashboard)
+    unlink((dir + "/log").c_str());
+    writeFileAtomic(dir + "/n", "5\n");
+    r = runTool(env, "screen dashboard 123");
+    readFile(dir + "/log", log);
+    CHECK(r.code == 0 && log.find("--dock-overlay dashboard " + key) != std::string::npos && log.find("--hidedashboard") != std::string::npos,
+          "screen dashboard: docked back, dashboard hidden");
+    CHECK(runTool(env, "screen theater abc").code == 2 && runTool(env, "screen sideways 123").code == 2, "screen: usage");
+}
+
 int main(int argc, char** argv) {
     if (argc < 4) {
         std::fprintf(stderr, "usage: %s MLXR_FRAME_TOOLS FAKE_OPENVR_LIB BRANDING_DIR\n", argv[0]);
@@ -824,6 +875,7 @@ int main(int argc, char** argv) {
     testSeed();
     testVrtiming();
     testFrameModelsSmoke();
+    testScreen();
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     std::string rm = "rm -rf '" + g_tmp + "'";
     if (system(rm.c_str()) != 0) {}
