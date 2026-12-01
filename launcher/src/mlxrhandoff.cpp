@@ -1480,9 +1480,12 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
             r.disconnected = true; // not an error: no dialog, the app list shows the app as running
         }
         else if (r.exitCode == 10) {
-            // lane sentry-reports (1.4.0): notices, never a crash report
+            // lane sentry-reports (1.4.0): notices, never a crash report. 1.3.4's own line when the PC ended the app as
+            // the connection dropped (stream/host_app.h MLXR_HOSTAPP_TEXT_ENDED) says more, so it stays.
+            const QString said = lastErrorLine(tail);
             r.message = tail.contains("MLXR_SLEPT: ")
                 ? QObject::tr("The headset slept. Start the stream again.")
+                : said.startsWith("The PC ended the app") ? said
                 : QObject::tr("Stream Ended") + "\n" + QObject::tr("The PC closed the stream or the network dropped.");
         }
         else if (r.exitCode == 3) {

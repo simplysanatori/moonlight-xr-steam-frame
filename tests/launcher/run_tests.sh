@@ -12,6 +12,9 @@ t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
 unset LD_LIBRARY_PATH XDG_CONFIG_HOME XDG_CACHE_HOME MLXR_CONFIG_DIR MLXR_NATIVE_CLIENT MLXR_HANDOFF MLXR_LAUNCHER_DRYRUN
 export HOME="$t/home" QT_QPA_PLATFORM=offscreen SDL_VIDEODRIVER=dummy QT_QUICK_BACKEND=software
 export MLXR_LOG_DIR="$t/log" MLXR_CONFIG_DIR="$t/native"
+# 1.4.0 (reports): the crash markers and pending reports of every run here stay in $t
+unset XDG_STATE_HOME
+export MLXR_CRASH_DIR="$t/crash"
 # Every run of the launcher has a time limit (MLXR_TEST_RUN_LIMIT s): a frozen one fails its check, and where it stopped
 # (the threads' stacks, what it printed) is in $HANGS, beside the pictures, and printed at the end
 HANGS="${SHOTS:-$t}/hangs"; RUN="$t/run-launcher"
@@ -761,6 +764,7 @@ case "${FAKE_MODE:-ok}" in
   silent) exit "${FAKE_CODE:-3}";;
   noapp) case "$*" in *"--app ${FAKE_APP:-0} "*) exit 0;; esac; echo "MLXR_ERROR: gaming-pc has no such app" >&2; exit 5;;
   disc) exit 11;;
+  ended) echo "MLXR_ERROR: ${FAKE_SAY:-The stream ended: the host closed the session or the connection was lost}" >&2; exit 10;;
   crash) kill -SEGV $$;;
 esac
 FAKE
@@ -779,6 +783,12 @@ FAKE_MODE=err MLXR_NATIVE_CLIENT="$fake" selftest "gaming-pc:Desktop" >"$t/stdou
 expect "client error message reaches the dialog" "$(cat "$t/stdout")" "error=The host is on fire"
 FAKE_MODE=silent FAKE_CODE=7 MLXR_NATIVE_CLIENT="$fake" selftest "gaming-pc:Desktop" >"$t/stdout"; rc=$?
 expect "code without a message" "$(cat "$t/stdout")" "stopped with code 7"
+# 1.4.0 (reports): the client's 10 (the stream ended) is a notice, but 1.3.4's line for an app the PC ended stays
+FAKE_MODE=ended MLXR_NATIVE_CLIENT="$fake" selftest "gaming-pc:Desktop" >"$t/stdout"; rc=$?
+expect "exit 10: Stream Ended" "$(cat "$t/stdout")" "error=Stream Ended"
+FAKE_MODE=ended FAKE_SAY="The PC ended the app when the connection dropped. Start it again from the app list" MLXR_NATIVE_CLIENT="$fake" \
+  selftest "gaming-pc:Desktop" >"$t/stdout"; rc=$?
+expect "exit 10: the PC ended the app (1.3.4) is said as it was" "$(cat "$t/stdout")" "error=The PC ended the app when the connection dropped"
 # 1.4.0 (reports): the client's 3 (the PC did not answer) is a notice of its own, never a crash report
 FAKE_MODE=silent MLXR_NATIVE_CLIENT="$fake" selftest "gaming-pc:Desktop" >"$t/stdout"; rc=$?
 expect "exit 3: PC Unreachable" "$(cat "$t/stdout")" "error=PC Unreachable"
@@ -1312,7 +1322,7 @@ sys.exit(0 if full>900 and 0.15*full<part<0.5*full and e==f and h<g else 1)" "$a
     case "$order" in *"faded out for the stream"*"VR client exited with 0"*"faded back in"*"exposed after"*) ok "Game Mode: fade out, exit, fade in, exposed: in that order";; *) fail "Game Mode order: $order";; esac
     # 1.4.0 (reports): Steam closes the flat window with SIGTERM, also while a stream runs. That is no crash: the
     # launcher's run marker goes, so the next start offers nothing. (The launcher itself, not "$RUN", gets the signal.)
-    cst="$HOME/.local/state/moonlight-xr"
+    cst="$MLXR_CRASH_DIR"
     for when in idle stream; do
         rm -f "$cst"/launcher-* "$cst"/vr-*
         if [ $when = stream ]; then
@@ -1325,6 +1335,7 @@ sys.exit(0 if full>900 and 0.15*full<part<0.5*full and e==f and h<g else 1)" "$a
         for _ in $(seq 150); do grep -q "$want" "$t/term-$when.out" && break; sleep 0.2; done
         grep -q "$want" "$t/term-$when.out" && ok "SIGTERM, $when: launcher up" || fail "SIGTERM, $when: never got to [$want]"
         sleep 2
+        [ -e "$cst/launcher-running" ] && ok "SIGTERM, $when: the run is watched (its marker is there)" || fail "SIGTERM, $when: no marker before the signal"
         lpid=$(pgrep -P $lp -x moonlight-xr-la | head -1)
         kill -TERM "${lpid:-$lp}"; wait $lp 2>/dev/null; rc=$?
         [ $rc != 124 ] && [ $rc != 137 ] && ok "SIGTERM, $when: the launcher ended (exit $rc)" || fail "SIGTERM, $when: still running at the time limit"
