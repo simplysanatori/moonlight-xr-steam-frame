@@ -141,8 +141,21 @@ static void testHold(void) {
     CHECK(flatvr_hold_update(&h, 1, 13000, 3000) == 1);
 }
 
+static void testLeaveAck(void) {
+    CHECK(flatvr_leave_ack("MLXR_MODE_OK leave-flat 3", 3) == 3);
+    CHECK(flatvr_leave_ack("MLXR_MODE_OK leave-flat 2", 3) == 2); // a late answer to the switch before
+    CHECK(flatvr_leave_ack("MLXR_MODE_OK leave-flat", 5) == 5);   // a launcher that doesn't number them
+    CHECK(flatvr_leave_ack("MLXR_MODE_OK leave-flatx", 1) == -1);
+    CHECK(flatvr_leave_ack("MLXR_MODE_OK leave-flat 0", 1) == -1);
+    CHECK(flatvr_leave_ack("MLXR_MODE_OK leave-flat 2x", 2) == -1);
+    CHECK(flatvr_leave_ack("MLXR_MODE_OK leave-flat ", 2) == -1);
+    CHECK(flatvr_leave_ack("hello", 1) == -1);
+    CHECK(flatvr_leave_ack(NULL, 1) == -1);
+}
+
 int main(void) {
     testPrefs();
+    testLeaveAck();
     testResolve();
     testRuns();
     testHold();

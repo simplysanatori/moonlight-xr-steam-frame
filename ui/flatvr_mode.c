@@ -170,6 +170,19 @@ int flatvr_resolve_start(const MlxrFlatVrPrefs* p, int once, int crashed, const 
     return flat;
 }
 
+int flatvr_leave_ack(const char* line, int asked) {
+    static const char kAck[] = "MLXR_MODE_OK leave-flat";
+    const size_t n = sizeof(kAck) - 1;
+    if (!line || strncmp(line, kAck, n) != 0) return -1;
+    const char* p = line + n;
+    if (*p == 0) return asked;
+    if (*p != ' ') return -1;
+    char* end = NULL;
+    long v = strtol(p + 1, &end, 10);
+    if (end == p + 1 || *end != 0 || v < 1 || v > 1000000000L) return -1;
+    return (int)v;
+}
+
 void flatvr_run_init(MlxrFlatVrRun* r, int startFlat) {
     memset(r, 0, sizeof(*r));
     r->flat = startFlat;

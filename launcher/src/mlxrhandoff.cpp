@@ -1519,6 +1519,7 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
     // before VR again: back into the dashboard, then the client is told (LeaveFlat, 5 s at the most on its side).
     QByteArray modeBuf;
     bool flatDocked = false, wasVr = false, flatAsked = false;
+    int toVrSeen = 0; // the client's "to-vr" lines: each answer carries its number, so a late one can't answer the next
     QString lastMode;
     QPointer<QProcess> screenHelper;
     const QString tools = steamCefHelper();
@@ -1570,11 +1571,12 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
         }
         else if (m == "to-vr") {
             flatAsked = false;
+            const int n = ++toVrSeen;
             // Always back into the dashboard, as Azahar for Frame's LeaveFlat: a move to the theater still under way
             // (stopped by screen()) may already have docked it. No overlay: exit 1, harmless. Not in Game Mode: at once.
-            screen({ "dashboard", appId }, [&](int) {
+            screen({ "dashboard", appId }, [&, n](int) {
                 flatDocked = false;
-                answer("MLXR_MODE_OK leave-flat");
+                answer("MLXR_MODE_OK leave-flat " + QByteArray::number(n));
             });
         }
         else if (m == "vr") {

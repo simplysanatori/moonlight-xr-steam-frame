@@ -209,7 +209,8 @@ static MlxrFlatVrPrefs g_fv;
 static char g_fvPath[1024], g_fvMarker[1024];
 static int g_fvCapable;           // this run may switch (fixed at start; the VR presenter may turn it off)
 static atomic_int g_fvFlat;       // the presenter now running is the flat window
-static atomic_int g_fvLeaveDone;  // the launcher said the window's frame is back in the dashboard
+static atomic_int g_fvLeaveAsked; // "MLXR_MODE to-vr" lines said so far (the launcher numbers its answers the same)
+static atomic_int g_fvLeaveDone;  // the switch the launcher last said the window's frame is back in the dashboard for
 
 // Native (lane artemis-settings): headset display rate cap for Artemis's custom refresh rate.
 // Native (lane refresh): the 144 ceiling here; the launch caps it again at the display's rate.
@@ -2143,7 +2144,11 @@ static void* fvStdinThread(void* arg) {
         char* nl;
         while ((nl = strchr(line, '\n')) != NULL) {
             *nl = 0;
-            if (!strcmp(line, "MLXR_MODE_OK leave-flat")) atomic_store(&g_fvLeaveDone, 1);
+            int ack = flatvr_leave_ack(line, atomic_load(&g_fvLeaveAsked));
+            if (ack >= 0) {
+                atomic_store(&g_fvLeaveDone, ack);
+                if (ack != atomic_load(&g_fvLeaveAsked)) MLOG_I("flatvr: a late answer for switch %d, ignored", ack);
+            }
             else if (line[0]) MLOG_I("flatvr: launcher said \"%.80s\"", line);
             size_t rest = got - (size_t)(nl + 1 - line);
             memmove(line, nl + 1, rest);
@@ -2203,6 +2208,8 @@ static void* fvReleaseTestThread(void* arg) {
 // Between two presenters: the Steam side. Before VR the launcher moves the window's frame back into the dashboard
 // (Azahar for Frame's LeaveFlat, 5 s at the most, then VR anyway); a stop of the stream meanwhile is answered.
 static void fvBetween(int toFlat) {
+    // the number of this switch to VR first, so its answer (and no late one for the switch before) is waited for
+    int asked = toFlat ? 0 : atomic_fetch_add(&g_fvLeaveAsked, 1) + 1;
     fvSay(toFlat ? "to-flat" : "to-vr");
     xr_core_service();
     if (toFlat || !g_args.modeStdin) return;
@@ -2212,12 +2219,12 @@ static void fvBetween(int toFlat) {
         if (pthread_create(&th, NULL, fvReleaseTestThread, NULL) == 0) pthread_detach(th);
     }
     int64_t until = monoMs() + 5000;
-    while (!atomic_load(&g_fvLeaveDone) && monoMs() < until && !atomic_load(&g_workerQuit)) {
+    while (atomic_load(&g_fvLeaveDone) != asked && monoMs() < until && !atomic_load(&g_workerQuit)) {
         xr_core_service();
         usleep(20000);
     }
-    MLOG_I("flatvr: the window's frame %s", atomic_load(&g_fvLeaveDone) ? "is back in the dashboard" : "not confirmed back in 5 s: VR anyway");
-    atomic_store(&g_fvLeaveDone, 0);
+    MLOG_I("flatvr: the window's frame %s (switch %d)",
+           atomic_load(&g_fvLeaveDone) == asked ? "is back in the dashboard" : "not confirmed back in 5 s: VR anyway", asked);
 }
 
 // ---- main ---------------------------------------------------------------------------

@@ -43,6 +43,11 @@ int flatvr_prefs_save(const char* path, const MlxrFlatVrPrefs* p);
 // the flat window; *why says why (static text, for the log).
 int flatvr_resolve_start(const MlxrFlatVrPrefs* p, int once, int crashed, const char** why);
 
+// The launcher's answer to the Nth "MLXR_MODE to-vr" (--mode-stdin): "MLXR_MODE_OK leave-flat N" (from 1.4.0), or
+// without N from a launcher that doesn't number them (then it answers the latest one, asked). Returns the switch
+// it answers, -1 for another line. A late answer to an earlier switch is never taken for the one waiting.
+int flatvr_leave_ack(const char* line, int asked);
+
 // What runs after a presenter ended
 typedef enum MlxrFlatVrNext {
     MLXR_NEXT_QUIT = 0,

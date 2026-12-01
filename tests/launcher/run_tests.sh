@@ -808,6 +808,10 @@ printf 'MLXR_MODE to-'; sleep 0.2; echo 'vr'   # a line in two writes
 if IFS= read -r -t 8 ans; then echo "answer: $ans" >> "$FV_LOG"; else echo "answer: none" >> "$FV_LOG"; fi
 echo "MLXR_MODE vr"; echo "MLXR_MODE to-flat"; echo "MLXR_MODE flat"
 sleep 0.5
+echo "MLXR_MODE to-vr"   # the second switch to VR: its answer carries 2
+if IFS= read -r -t 8 ans; then echo "answer2: $ans" >> "$FV_LOG"; else echo "answer2: none" >> "$FV_LOG"; fi
+echo "MLXR_MODE vr"; echo "MLXR_MODE to-flat"; echo "MLXR_MODE flat"   # and it ends in the theater, as before
+sleep 0.5
 exit 0
 FV
 chmod +x "$t/fv-client.sh"
@@ -825,10 +829,11 @@ fv="$(cat "$t/fv.log")"
 [ $rc = 0 ] && ok "flat/VR: a run with switches ends normally" || fail "flat/VR: exit $rc"
 expect "flat/VR: a flat start's dock waits up to 20 s" "$fv" "tools: screen theater 4242 20"
 expect "flat/VR: before VR the frame goes back into the dashboard" "$fv" "tools: screen dashboard 4242"
-expect "flat/VR: then the client is told (a line split over two writes)" "$fv" "answer: MLXR_MODE_OK leave-flat"
+expect "flat/VR: then the client is told (a line split over two writes)" "$fv" "answer: MLXR_MODE_OK leave-flat 1"
+expect "flat/VR: each answer carries its switch's number (a late one can't answer the next)" "$fv" "answer2: MLXR_MODE_OK leave-flat 2"
 expect "flat/VR: after VR the dock tries again once" "$fv" "tools: screen theater 4242 15 --after-vr"
 order="$(grep -n 'screen dashboard\|answer:' "$t/fv.log" | head -2 | cut -d: -f2- | tr '\n' '|')"
-expect "flat/VR: the answer comes after the dock back" "$order" "tools: screen dashboard 4242|answer: MLXR_MODE_OK leave-flat|"
+expect "flat/VR: the answer comes after the dock back" "$order" "tools: screen dashboard 4242|answer: MLXR_MODE_OK leave-flat 1|"
 refute "flat/VR: a stream that ends in the theater opens no dashboard" "$fv" "ShowDashboard"
 # the control: a stream that ends in VR asks Steam for the flat window as before
 printf '#!/bin/bash\necho "MLXR_MODE vr"; echo MLXR_STREAMING; sleep 0.5; exit 0\n' > "$t/fv-client-vr.sh"; chmod +x "$t/fv-client-vr.sh"
