@@ -842,11 +842,19 @@ FV_LOG="$t/fv.log" MLXR_STEAM_CEF="$t/fv-tools.sh" MLXR_LAUNCHER_FLAT_CHECK=0 ML
 fv="$(cat "$t/fv.log")"
 refute "flat/VR: outside Game Mode Steam is not asked" "$fv" "tools:"
 expect "flat/VR: outside Game Mode the answer comes at once" "$fv" "answer: MLXR_MODE_OK leave-flat"
+# The app tile's Start in VR / Start in Flat: --start for the next stream only, and not with the flat window off
+out="$(MLXR_LAUNCHER_TEST_NEXT_START=flat MLXR_LAUNCHER_DRYRUN=1 MLXR_NATIVE_CLIENT= MLXR_LAUNCHER_SELFTEST="plan2:gaming-pc:Desktop" "$RUN" 2>"$t/stderr")"
+expect "flat/VR: Start in Flat gives the next stream --start flat" "$(echo "$out" | grep 'command 1:')" "--flat-vr --mode-stdin --start flat"
+refute "flat/VR: the stream after it starts as Start streams in says" "$(echo "$out" | grep 'command 2:')" "--start"
+out="$(MLXR_LAUNCHER_TEST_NEXT_START=vr MLXR_LAUNCHER_DRYRUN=1 MLXR_NATIVE_CLIENT= MLXR_LAUNCHER_SELFTEST="plan2:gaming-pc:Desktop" "$RUN" 2>"$t/stderr")"
+expect "flat/VR: Start in VR gives --start vr" "$(echo "$out" | grep 'command 1:')" "--start vr"
 # flatvr.ini's flat_window = 0: VR only, as 1.3.4
 printf 'start_mode = flat\nlast_mode = flat\nflat_window = 0\n' > "$MLXR_CONFIG_DIR/flatvr.ini"
 : > "$FAKE_LOG"
 MLXR_NATIVE_CLIENT="$fake" selftest "gaming-pc:Desktop" >"$t/stdout"
 refute "flat/VR: flat_window = 0 keeps the client VR only" "$(cat "$FAKE_LOG")" "--flat-vr"
+out="$(MLXR_LAUNCHER_TEST_NEXT_START=flat MLXR_LAUNCHER_DRYRUN=1 MLXR_NATIVE_CLIENT= MLXR_LAUNCHER_SELFTEST="plan2:gaming-pc:Desktop" "$RUN" 2>"$t/stderr")"
+refute "flat/VR: no --start with the flat window off" "$out" "--start"
 rm -f "$MLXR_CONFIG_DIR/flatvr.ini"
 # the app's id changed on the PC (the list here is old): its one app of that name, spaces aside, is started once
 appsnow() { # name=id ...
@@ -919,6 +927,16 @@ if [ -n "$SHOTS" ]; then
     # lane wave3-cards: the gamepad card's row steps Auto to On, the controls card's switch (on: not shown yet) turns off
     sed -n '/^\[vr\]/,/^\[/p' "$ini" | grep -q '^pad_card = on$' && ok "gamepad card row steps Auto to On and writes [vr] pad_card" || { fail "pad_card not written"; cat "$ini"; }
     sed -n '/^\[vr\]/,/^\[/p' "$ini" | grep -q '^first_run_shown = true$' && ok "controls card switch off writes [vr] first_run_shown = true" || { fail "first_run_shown not written"; cat "$ini"; }
+    # lane flatvr-140: the Flat window switch turns off: flatvr.ini (the client's file, not config.ini), the other keys kept
+    printf 'start_mode = flat\nlast_mode = flat\nflat_window = 1\n' > "$MLXR_CONFIG_DIR/flatvr.ini"
+    MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=flatWindowRow \
+        MLXR_LAUNCHER_SCREENSHOT="$t/settings-flat.png@3000" "$RUN" >"$t/ui-flat.out" 2>&1
+    grep -q "no clickable" "$t/ui-flat.out" && fail "click hook: $(grep 'no clickable' "$t/ui-flat.out")"
+    fvini="$(cat "$MLXR_CONFIG_DIR/flatvr.ini" 2>/dev/null)"
+    expect "Flat window switch off writes flatvr.ini flat_window = 0" "$fvini" "flat_window = 0"
+    expect "Flat window switch keeps Start streams in" "$fvini" "start_mode = flat"
+    grep -q "flat_window" "$ini" && fail "flat_window went into config.ini" || ok "config.ini has no flat_window"
+    rm -f "$MLXR_CONFIG_DIR/flatvr.ini"
     # lane wave1-failover: the path failover switch turns on, its loss length steps 3 s to 5 s
     grep -A8 '^\[stream\]' "$ini" | grep -q '^failover = on$' && ok "path failover switch writes [stream] failover = on" || { fail "failover not written"; cat "$ini"; }
     grep -A8 '^\[stream\]' "$ini" | grep -q '^failover_burst_ms = 5000$' && ok "loss length row steps 3 s to 5 s and writes [stream] failover_burst_ms" || { fail "failover_burst_ms not written"; cat "$ini"; }

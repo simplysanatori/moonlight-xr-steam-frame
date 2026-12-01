@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Moonlight XR Native <noreply@example.invalid>
+Date: Tue, 1 Dec 2026 15:49:47 -0500
+Subject: [PATCH] App tile menu: Start in VR and Start in Flat (hand-off mode)
+
+Moonlight XR Native (lane flatvr-140). Two items under Launch Game start this stream in VR or in the flat window (MlxrPrefs.startNextIn, the client's --start), whatever Start streams in says. Hidden while the Flat window setting is off.
+---
+ app/gui/AppView.qml | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/app/gui/AppView.qml b/app/gui/AppView.qml
+index ec66f5f..d484e76 100644
+--- a/app/gui/AppView.qml
++++ b/app/gui/AppView.qml
+@@ -316,6 +316,20 @@ CenteredGridView {
+                     text: model.running ? qsTr("Resume Game") : qsTr("Launch Game")
+                     onTriggered: launchOrResumeSelectedApp(true)
+                 }
++                // Moonlight XR Native (lane flatvr-140): this stream in VR or in the flat window, whatever Start
++                // streams in says (hidden while the Flat window setting is off)
++                NavigableMenuItem {
++                    parentMenu: appContextMenu
++                    text: qsTr("Start in VR")
++                    visible: SystemProperties.nativeVrHandoff && MlxrPrefs.flatWindowOn
++                    onTriggered: { MlxrPrefs.startNextIn("vr"); launchOrResumeSelectedApp(true) }
++                }
++                NavigableMenuItem {
++                    parentMenu: appContextMenu
++                    text: qsTr("Start in Flat")
++                    visible: SystemProperties.nativeVrHandoff && MlxrPrefs.flatWindowOn
++                    onTriggered: { MlxrPrefs.startNextIn("flat"); launchOrResumeSelectedApp(true) }
++                }
+                 NavigableMenuItem {
+                     parentMenu: appContextMenu
+                     text: qsTr("Quit Game")

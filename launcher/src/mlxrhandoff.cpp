@@ -289,13 +289,9 @@ bool flatVrWindowOn()
     return flatVrRead().value("flat_window", "1") != "0";
 }
 
-bool setFlatVrStartMode(const QString& mode)
+// The same text the client writes (ui/flatvr_mode.c flatvr_prefs_format)
+static bool flatVrWrite(const QString& mode, const QString& last, const QString& window)
 {
-    if (mode != "last" && mode != "vr" && mode != "flat") return false;
-    QMap<QString, QString> m = flatVrRead();
-    const QString last = m.value("last_mode") == "flat" ? "flat" : "vr";
-    const QString window = m.value("flat_window", "1") == "0" ? "0" : "1";
-    // The same text the client writes (ui/flatvr_mode.c flatvr_prefs_format)
     const QByteArray text = QString("# Moonlight XR for Frame: VR and the flat window (written by the headset and the flat window)\n"
                                     "# start_mode: last (Last Used), vr or flat. last_mode: where the last stream was. flat_window: 0\n"
                                     "# keeps every stream in VR, with no flat window.\n"
@@ -304,11 +300,40 @@ bool setFlatVrStartMode(const QString& mode)
     QDir().mkpath(nativeConfigDir());
     QSaveFile f(flatVrPath());
     if (!f.open(QIODevice::WriteOnly) || f.write(text) != text.size() || !f.commit()) {
-        qWarning().noquote() << "Start Streams In: could not write" << flatVrPath();
+        qWarning().noquote() << "flat/VR: could not write" << flatVrPath();
         return false;
     }
-    qInfo().noquote() << "Start Streams In:" << mode;
     return true;
+}
+
+bool setFlatVrStartMode(const QString& mode)
+{
+    if (mode != "last" && mode != "vr" && mode != "flat") return false;
+    QMap<QString, QString> m = flatVrRead();
+    if (!flatVrWrite(mode, m.value("last_mode") == "flat" ? "flat" : "vr", m.value("flat_window", "1") == "0" ? "0" : "1")) {
+        return false;
+    }
+    qInfo().noquote() << "Start streams in:" << mode;
+    return true;
+}
+
+bool setFlatVrWindow(bool on)
+{
+    QMap<QString, QString> m = flatVrRead();
+    if (!flatVrWrite(flatVrStartMode(), m.value("last_mode") == "flat" ? "flat" : "vr", on ? "1" : "0")) {
+        return false;
+    }
+    qInfo().noquote() << "Flat window:" << (on ? "on" : "off");
+    return true;
+}
+
+static QString s_nextStart;
+static QElapsedTimer s_nextStartSet;
+
+void setNextStart(const QString& mode)
+{
+    s_nextStart = mode == "vr" || mode == "flat" ? mode : QString();
+    s_nextStartSet.start();
 }
 
 Plan makePlan(const NvComputer& c, const NvApp& app, const StreamingPreferences& p)
@@ -457,7 +482,12 @@ Plan makePlan(const NvComputer& c, const NvApp& app, const StreamingPreferences&
     if (flatVrWindowOn() && qEnvironmentVariable("MLXR_LAUNCHER_FLAT_VR") != "0") {
         a << "--flat-vr" << "--mode-stdin";
         plan.flatVr = true;
+        // The app tile's Start in VR / Start in Flat, for this stream only
+        if (!s_nextStart.isEmpty() && s_nextStartSet.isValid() && s_nextStartSet.elapsed() < 120000) {
+            a << "--start" << s_nextStart;
+        }
     }
+    s_nextStart.clear();
     // Debugging and tests: extra flags for the client, e.g. "--seconds 30"
     const QString extra = qEnvironmentVariable("MLXR_LAUNCHER_EXTRA_ARGS");
     if (!extra.isEmpty()) {
@@ -1915,6 +1945,10 @@ static int selfTestPlan(const QString& spec)
     QTextStream out(stdout);
     MlxrProfiles* profiles = MlxrProfiles::get();
     out << "SELFTEST: before: " << profiles->dumpCurrent() << Qt::endl;
+    // Native (lane flatvr-140): the app tile's Start in VR / Start in Flat before this plan (MLXR_LAUNCHER_TEST_NEXT_START)
+    if (qEnvironmentVariableIsSet("MLXR_LAUNCHER_TEST_NEXT_START")) {
+        setNextStart(qEnvironmentVariable("MLXR_LAUNCHER_TEST_NEXT_START"));
+    }
     {
         const Plan plan = makePlan(*found, app, *StreamingPreferences::get());
         out << "SELFTEST: profile: " << (plan.profile ? plan.profile->profile : QString("none")) << Qt::endl;
@@ -1941,6 +1975,20 @@ static int selfTestPlan(const QString& spec)
 
 int selfTest(const QString& spec)
 {
+    // Native (lane flatvr-140): "plan2:<PC>:<app>": two plans in a row, their command lines (the tile's one-shot start)
+    if (spec.startsWith("plan2:")) {
+        NvApp app;
+        QString why;
+        NvComputer* found = loadComputer(spec.mid(6), &app, &why);
+        if (!found) _exit(20);
+        if (qEnvironmentVariableIsSet("MLXR_LAUNCHER_TEST_NEXT_START")) setNextStart(qEnvironmentVariable("MLXR_LAUNCHER_TEST_NEXT_START"));
+        for (int i = 1; i <= 2; i++) {
+            const Plan plan = makePlan(*found, app, *StreamingPreferences::get());
+            QTextStream(stdout) << "SELFTEST: command " << i << ": " << commandLine(plan) << Qt::endl;
+        }
+        fflush(stdout);
+        _exit(0);
+    }
     if (spec.startsWith("profileops:")) {
         return MlxrProfiles::selfTestOps(spec.mid(11));
     }

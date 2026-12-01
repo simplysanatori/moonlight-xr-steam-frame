@@ -515,7 +515,7 @@ Flickable {
     // Native (lane launcher-bundle, PLAN 6.4): the On start row
     // Native (lane flatvr-140): Start Streams In, from the client's flatvr.ini (PROPOSED text)
     readonly property var startInValues: ["last", "vr", "flat"]
-    readonly property var startInNames: [qsTr("Last Used"), qsTr("VR"), qsTr("Flat")]
+    readonly property var startInNames: [qsTr("Last used"), qsTr("VR"), qsTr("Flat")]
     function startInIndex() {
         return Math.max(0, startInValues.indexOf(MlxrPrefs.startStreamsIn))
     }
@@ -2269,10 +2269,19 @@ Flickable {
             onSwitched: function(on) { MlxrPrefs.clipboardSync = on }
         }
 
+        // Native (lane flatvr-140): flatvr.ini's flat_window. Off: every stream stays in VR, as 1.3.4
+        PrefSwitch {
+            objectName: "flatWindowRow"
+            title: qsTr("Flat window")
+            summary: qsTr("Lets a stream switch between VR and a flat window. Off: streams stay in VR.")
+            isOn: MlxrPrefs.flatWindowOn
+            onSwitched: function(on) { MlxrPrefs.flatWindowOn = on }
+        }
+
         // Native (lane flatvr-140): where a stream opens, VR or the flat window (Last Used by default)
         PrefRow {
             objectName: "startStreamsInRow"
-            title: qsTr("Start Streams In")
+            title: qsTr("Start streams in")
             visible: searchHit && MlxrPrefs.flatWindowOn
             valueText: settingsPage.startInNames[settingsPage.startInIndex()]
             summary: qsTr("Where a stream opens. You can switch between VR and Flat at any time.")

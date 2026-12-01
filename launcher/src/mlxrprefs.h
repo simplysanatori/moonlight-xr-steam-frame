@@ -183,7 +183,7 @@ class MlxrPrefs : public QObject
     // Native (lane flatvr-140): Start Streams In (last, vr, flat), kept in the client's flatvr.ini (not QSettings: the
     // headset's row writes the same file); takes effect at the next stream
     Q_PROPERTY(QString startStreamsIn READ startStreamsIn WRITE setStartStreamsIn NOTIFY changed)
-    Q_PROPERTY(bool flatWindowOn READ flatWindowOn CONSTANT)
+    Q_PROPERTY(bool flatWindowOn READ flatWindowOn WRITE setFlatWindowOn NOTIFY changed)
     Q_PROPERTY(QString onStartPc MEMBER onStartPc NOTIFY changed)
     Q_PROPERTY(QString onStartApp MEMBER onStartApp NOTIFY changed)
     Q_PROPERTY(QString lastPc READ lastPc NOTIFY changed)
@@ -350,6 +350,12 @@ public:
         if (mode != startStreamsIn() && MlxrHandoff::setFlatVrStartMode(mode)) emit changed();
     }
     bool flatWindowOn() const { return MlxrHandoff::flatVrWindowOn(); }
+    void setFlatWindowOn(bool on)
+    {
+        if (on != flatWindowOn() && MlxrHandoff::setFlatVrWindow(on)) emit changed();
+    }
+    // The app tile's Start in VR / Start in Flat (patch 0023): the next stream starts there
+    Q_INVOKABLE void startNextIn(const QString& mode) { MlxrHandoff::setNextStart(mode); }
 
 signals:
     void changed();
