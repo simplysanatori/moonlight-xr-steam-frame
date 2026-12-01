@@ -30,6 +30,8 @@ typedef struct XrVk {
 int xr_vk_create(XrInstance instance, XrSystemId system, const char* const* extraDeviceExts, uint32_t nExtra,
                  XrVk* vk);
 // Native (lane flat-vr): the same device made by the app, for a run with no runtime (desktop tests)
+// Native (lane flatvr-140): the window extensions on the next device made (MLXR_VK_WINDOW_EXTS=1 also asks)
+void xr_vk_want_window(int on);
 int xr_vk_create_local(const char* const* extraDeviceExts, uint32_t nExtra, XrVk* vk);
 // Native (lane flat-vr): a later XrInstance takes the device of the run (made through an earlier one,
 // which may be gone): asks for its graphics requirements, as a session needs, and checks it wants the

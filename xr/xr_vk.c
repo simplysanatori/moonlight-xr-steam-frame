@@ -11,13 +11,17 @@
 
 // Native (lane flat-vr): the window extensions, added when the driver lists them, so the one device of
 // the run can also present to an SDL window (X11: SDL picks xcb when libX11-xcb is there, else xlib).
-// Only with MLXR_VK_WINDOW_EXTS=1 (--flat-spike sets it): a VR run asks SteamVR for the same
-// extensions as before until the headset has shown it takes them.
+// Only in a run that can switch to the flat window (xr_vk_want_window, set from the Flat window setting at start)
+// or with MLXR_VK_WINDOW_EXTS=1 (--flat-spike sets it): a 1.3.4-style VR run asks SteamVR for the same extensions
+// as before.
 static const char* const kWindowInstanceExts[] = { "VK_KHR_surface", "VK_KHR_xlib_surface", "VK_KHR_xcb_surface" };
+
+static int g_wantWindow;
+void xr_vk_want_window(int on) { g_wantWindow = on; }
 
 static int windowExtsWanted(void) {
     const char* v = getenv("MLXR_VK_WINDOW_EXTS");
-    return v != NULL && v[0] == '1';
+    return g_wantWindow || (v != NULL && v[0] == '1');
 }
 
 static int listed(const VkExtensionProperties* props, uint32_t n, const char* name) {
@@ -204,7 +208,7 @@ static int create(XrInstance instance, XrSystemId system, const char* const* ext
         strncat(names, vk->instanceExts[i], sizeof(names) - strlen(names) - 1);
     }
     if (window) {
-        MLOG_I("vulkan: window extensions (MLXR_VK_WINDOW_EXTS=1): instance %s, device %s",
+        MLOG_I("vulkan: window extensions: instance %s, device %s",
                names[0] ? names : "none listed", vk->deviceSwapchain ? VK_KHR_SWAPCHAIN_EXTENSION_NAME : "no swapchain");
     }
     return 0;

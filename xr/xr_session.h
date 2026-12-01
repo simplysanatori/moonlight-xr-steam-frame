@@ -101,6 +101,26 @@ typedef struct XrAppConfig {
 // Returns 0 on a clean exit, 1 when there is no runtime or headset.
 int xr_app_run(const XrAppConfig* cfg);
 void xr_app_request_quit(void);
+// Native (lane flatvr-140): VR and the flat window in one run.
+// What a presenter run returns besides 0 (quit) and 1 (failed)
+#define XR_APP_SWITCH_FLAT 2
+#define XR_APP_SWITCH_VR 3
+// Any thread: end the running presenter for the other one (XR_APP_SWITCH_FLAT / _VR)
+void xr_app_request_switch(int to);
+int xr_app_switch_pending(void);
+void xr_app_switch_clear(void);
+// Before the first run: 1 lets the run switch (the device gets the window extensions and outlives a
+// presenter); a run that finds the device can't have them sets it back to 0. 0: a 1.3.4 run.
+void xr_app_set_flat_capable(int on);
+int xr_app_flat_capable(void);
+// The flat presenter: an SDL window on the device of the run, the stream's picture fitted in it. Returns
+// 0 quit, 1 failed (no window or device), XR_APP_SWITCH_VR.
+int xr_flat_run(const XrAppConfig* cfg);
+// Main thread, between presenters: answers a stop of the stream asked meanwhile (xr_app_release_video)
+void xr_core_service(void);
+// Main thread, once at the end: the device of the run and what is on it (a no-op when a 1.3.4 run's
+// presenter already tore everything down)
+void xr_core_shutdown(void);
 // Native (1.3.4): whether this process turned Valve's fdm_injection layer off when it made its OpenXR instance
 // (1 off, 0 on, -1 not made yet); *byEnvironment (may be NULL) 1 when the environment it started with had
 // DISABLE_VULKAN_FDM_INJECTION_LAYER set, which no setting overrides. The layer is read once, with the instance.

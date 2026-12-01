@@ -107,6 +107,21 @@ static void gpuByDeviceLine(char* buf, size_t size, double seconds) {
 static atomic_int g_quit;
 void xr_app_request_quit(void) { atomic_store(&g_quit, 1); }
 
+// Native (lane flatvr-140): a switch between VR and the flat window asked for (XR_APP_SWITCH_FLAT or
+// XR_APP_SWITCH_VR, 0 none); the presenter running ends and returns it. Any thread.
+static atomic_int g_switchTo;
+// 1 when this run may switch (the launcher passed --start, or MLXR_VK_WINDOW_EXTS=1): the device gets the window
+// extensions and lives across presenters. 0 is a 1.3.4 run: one VR session, everything torn down at its end.
+static int g_flatCapable;
+static int g_runs;              // presenter runs so far in this process (VR and flat)
+void xr_app_request_switch(int to) {
+    if (to == XR_APP_SWITCH_FLAT || to == XR_APP_SWITCH_VR) atomic_store(&g_switchTo, to);
+}
+int xr_app_switch_pending(void) { return atomic_load(&g_switchTo); }
+void xr_app_switch_clear(void) { atomic_store(&g_switchTo, 0); }
+void xr_app_set_flat_capable(int on) { g_flatCapable = on; }
+int xr_app_flat_capable(void) { return g_flatCapable; }
+
 #define VK_OK(call, what) ((call) == VK_SUCCESS ? 1 : (LOGE("%s failed", what), 0))
 
 // ---- cross thread requests ----------------------------------------------------
@@ -260,6 +275,20 @@ typedef struct Video {
     int drawnZoom[3];           // native (PLAN 4b.6): zoom percent and pan centre as last drawn
     uint64_t draws;
 } Video;
+
+// Native (lane flatvr-140): what outlives one presenter in a run that can switch (g_flatCapable): the Vulkan
+// device (made through the first XrInstance, or a throwaway one for a flat start), the shader passes, and the
+// picture's source side of Video (the decoder's imports and their views, the held frame, the timeline, the
+// software planes). A switch never drops the imports (video/vk_import.h: import churn can freeze the headset);
+// only the XR swapchains or the window's go. vd's XR swapchain fields are zero here between runs.
+typedef struct XrCore {
+    int made;
+    XrVk vk;
+    MlxrPasses* passes;
+    Video vd;
+    uint64_t importsMade, importsDropped; // importer resets, for the log (a switch must not add one)
+} XrCore;
+static XrCore g_core;
 
 static int makePlane(const XrVk* vk, Plane* p, int w, int h) {
     VkImageCreateInfo ci = { VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
@@ -448,6 +477,7 @@ static void hwLetGoHeld(Video* vd) {
 // Drops every import (GPU idle first). The frames go back to the decoder.
 static void hwDropImports(const XrVk* vk, Video* vd) {
     if (!vd->imp) return;
+    g_core.importsDropped++;
     vkDeviceWaitIdle(vk->device);
     hwLetGoHeld(vd);
     mlxr_vkimp_drain(vd->imp, 1000000000ull);
@@ -2466,12 +2496,62 @@ static void onSignal(int sig) {
     atomic_store(&g_quit, 1);
 }
 
+// ---- native (lane flatvr-140): the device of the run between presenters ------------------------------
+
+// A stop of the stream asked while no presenter runs (between two, or before the first): its frames and imports
+// let go here, so the decoder can close. Main thread, no presenter running.
+static void coreServiceRelease(void) {
+    pthread_mutex_lock(&g_reqLock);
+    int release = g_releaseAsked;
+    g_releaseAsked = 0;
+    unsigned serial = g_releaseSerial;
+    pthread_mutex_unlock(&g_reqLock);
+    if (!release) return;
+    if (g_core.made) {
+        vkDeviceWaitIdle(g_core.vk.device);
+        hwDestroy(&g_core.vk, &g_core.vd);
+        g_core.vd.swValid = 0;
+    }
+    LOGEV("video released (stream stopped) between presenters");
+    pthread_mutex_lock(&g_reqLock);
+    g_releaseDone = serial;
+    pthread_cond_broadcast(&g_reqDone);
+    pthread_mutex_unlock(&g_reqLock);
+}
+
+void xr_core_service(void) { coreServiceRelease(); }
+
+void xr_core_shutdown(void) {
+    if (g_core.made) {
+        vkDeviceWaitIdle(g_core.vk.device);
+        hwDestroy(&g_core.vk, &g_core.vd);
+    }
+    pthread_mutex_lock(&g_reqLock);
+    g_running = 0;
+    g_releaseAsked = 0;
+    g_releaseDone = g_releaseSerial;
+    pthread_cond_broadcast(&g_reqDone);
+    pthread_mutex_unlock(&g_reqLock);
+    if (!g_core.made) return;
+    freeSwPlanes(&g_core.vk, &g_core.vd);
+    if (g_core.passes) mlxr_passes_destroy(g_core.passes);
+    if (g_core.vd.timeline) vkDestroySemaphore(g_core.vk.device, g_core.vd.timeline, NULL);
+    LOGEV("flatvr: device of the run destroyed (importers made %llu, reset %llu)",
+          (unsigned long long)g_core.importsMade, (unsigned long long)g_core.importsDropped);
+    xr_vk_destroy(&g_core.vk);
+    memset(&g_core, 0, sizeof(g_core));
+}
+
 int xr_app_run(const XrAppConfig* cfg) {
     int rc = 1;
     signal(SIGINT, onSignal);
     signal(SIGTERM, onSignal);
-    atomic_store(&g_quit, 0);
-    atomic_store(&g_streaming, cfg->startStreaming);
+    // Native (lane flatvr-140): a later run (after the flat window) keeps a quit asked meanwhile and the stream's state
+    if (g_runs++ == 0) {
+        atomic_store(&g_quit, 0);
+        atomic_store(&g_streaming, cfg->startStreaming);
+    }
+    if (atomic_load(&g_switchTo) == XR_APP_SWITCH_VR) atomic_store(&g_switchTo, 0); // this is that switch
 
     XrCtx* ctx = calloc(1, sizeof(XrCtx));
     Host host;
@@ -2488,6 +2568,13 @@ int xr_app_run(const XrAppConfig* cfg) {
     memset(&vk, 0, sizeof(vk));
     Video vd;
     memset(&vd, 0, sizeof(vd));
+    // Native (lane flatvr-140): the device and the picture's source from the run before, when there was one
+    int coreReused = g_core.made;
+    if (coreReused) {
+        vk = g_core.vk;
+        vd = g_core.vd;
+        ctx->vk = &vk;
+    }
     // Native (lane frames-in-flight): a command buffer and fence for each frame that may be on the
     // GPU at once; fr is this frame's
     Frame slots[XR_FRAMES_MAX];
@@ -2516,7 +2603,30 @@ int xr_app_run(const XrAppConfig* cfg) {
     }
     uint32_t nImpExt = 0;
     const char* const* impExt = mlxr_vkimp_device_extensions(&nImpExt);
-    if (xr_vk_create(ctx->instance, ctx->systemId, impExt, nImpExt, &vk)) goto fail;
+    if (coreReused) {
+        // Native (lane flatvr-140): a new XrInstance per VR session (SteamVR routes the controllers only in an
+        // instance's first session), the device of the run
+        if (xr_vk_attach(ctx->instance, ctx->systemId, &vk)) goto fail;
+    }
+    else if (g_flatCapable) {
+        xr_vk_want_window(1);
+        if (xr_vk_create(ctx->instance, ctx->systemId, impExt, nImpExt, &vk)) {
+            // Never worse than 1.3.4: the device as before, and no flat window this run
+            LOGW("vulkan: no device with the window extensions; again without them (no switch to the flat window)");
+            xr_vk_want_window(0);
+            g_flatCapable = 0;
+            if (xr_vk_create(ctx->instance, ctx->systemId, impExt, nImpExt, &vk)) goto fail;
+        }
+        else if (!vk.deviceSwapchain) {
+            LOGW("vulkan: the device has no swapchain extension; no switch to the flat window this run");
+            g_flatCapable = 0;
+        }
+        if (g_flatCapable) {
+            g_core.made = 1; // kept from here on, whatever this run's end
+            g_core.vk = vk;
+        }
+    }
+    else if (xr_vk_create(ctx->instance, ctx->systemId, impExt, nImpExt, &vk)) goto fail;
     ctx->vk = &vk;
 
     XrGraphicsBindingVulkan2KHR gb = { XR_TYPE_GRAPHICS_BINDING_VULKAN2_KHR };
@@ -2588,15 +2698,15 @@ int xr_app_run(const XrAppConfig* cfg) {
     g_backdropPool = slots[0].pool;
     LOGEV("gpu144: frames in flight %d (MLXR_FRAMES_IN_FLIGHT=%s)", fif,
           getenv("MLXR_FRAMES_IN_FLIGHT") ? getenv("MLXR_FRAMES_IN_FLIGHT") : "unset");
-    {
+    if (!vd.timeline) {
         VkSemaphoreTypeCreateInfo st = { VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO };
         st.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
         VkSemaphoreCreateInfo sci2 = { VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
         sci2.pNext = &st;
         if (!VK_OK(vkCreateSemaphore(vk.device, &sci2, NULL, &vd.timeline), "timeline semaphore")) goto fail;
-        // M6: the depth stage thread waits on it for its readbacks
-        ctx->gpuTimeline = vd.timeline;
     }
+    // M6: the depth stage thread waits on it for its readbacks
+    ctx->gpuTimeline = vd.timeline;
 
     // The shader passes (both video kinds through the warp, as M2)
     MlxrPassesInfo pi;
@@ -2608,14 +2718,23 @@ int xr_app_run(const XrAppConfig* cfg) {
     // The room's atlas at a glancing angle (upstream's roomAnisotropy cap;
     // xr_vk enables samplerAnisotropy)
     pi.atlasAnisotropy = ROOM_ANISOTROPY_MAX;
-    if (mlxr_passes_create(&pi, &passes) != 0) {
+    int passesReused = coreReused && g_core.passes != NULL;
+    if (passesReused) {
+        passes = g_core.passes;
+    }
+    else if (mlxr_passes_create(&pi, &passes) != 0) {
         LOGE("shader passes unavailable");
         passes = NULL;
         goto fail;
     }
     ctx->passes = passes;
     xrWorldFindAssets(ctx);
-    {
+    if (coreReused) {
+        LOGEV("flatvr: VR on the device of the run (passes %s, imports kept: %s, held frame %s, importer resets so far "
+              "%llu)", passesReused ? "kept" : "new", vd.imp ? "yes" : "none", vd.heldValid ? "yes" : "no",
+              (unsigned long long)g_core.importsDropped);
+    }
+    if (!passesReused) {
         VkCommandBuffer cmd = frameBegin(ctx, fr);
         mlxr_passes_prepare(passes, cmd);
         vkEndCommandBuffer(cmd);
@@ -2681,8 +2800,11 @@ int xr_app_run(const XrAppConfig* cfg) {
     int decodeToJudge = 0;      // native (lane fif-sync): a new decoder whose first window is not judged yet
     while (!ctx->exitRequested) {
         mlxr_crash_heartbeat();   // native (lane sentry-reports, 1.4.0): a loop that stops here is a freeze
-        if ((atomic_load(&g_quit) || (cfg->seconds > 0 && nowNs() / 1e9 - start > cfg->seconds)) && !exitAsked) {
+        int switchAsked = atomic_load(&g_switchTo) == XR_APP_SWITCH_FLAT; // native (lane flatvr-140)
+        if ((atomic_load(&g_quit) || switchAsked || (cfg->seconds > 0 && nowNs() / 1e9 - start > cfg->seconds))
+                && !exitAsked) {
             exitAsked = 1;
+            if (switchAsked) LOGEV("flatvr: leaving VR for the flat window");
             if (ctx->sessionRunning) {
                 LOGEV("requesting session exit");
                 xrRequestExitSession(ctx->session);
@@ -2881,6 +3003,7 @@ int xr_app_run(const XrAppConfig* cfg) {
                 decodeToJudge = 1;
                 if (mlxr_vkimp_create(&ic, &vd.imp) == 0) {
                     vd.src = hv;
+                    g_core.importsMade++;
                     LOGEV("hardware video: importer ready");
                 }
                 else {
@@ -3345,34 +3468,43 @@ int xr_app_run(const XrAppConfig* cfg) {
         }
     }
     rc = 0;
+    // Native (lane flatvr-140): the session ended for a switch to the flat window (a quit asked meanwhile wins)
+    if (atomic_load(&g_switchTo) == XR_APP_SWITCH_FLAT && !atomic_load(&g_quit)) rc = XR_APP_SWITCH_FLAT;
     LOGEV("session ended after %llu frames", (unsigned long long)frames);
 
-fail:
+fail:;
+    // Native (lane flatvr-140): in a run that can switch, the device, the passes and the picture's source stay for
+    // the next presenter (xr_core_shutdown at the end of the process). Only this session's own things go.
+    int keepCore = g_core.made && vk.device == g_core.vk.device;
     if (vk.device) {
         vkDeviceWaitIdle(vk.device);
         // M6: the stage thread joined and the model stopped before anything
         // they read goes
         xrDepthDestroy(ctx);
         xrWorldDestroy(ctx);
-        hwDestroy(&vk, &vd);
+        if (!keepCore) hwDestroy(&vk, &vd);
     }
     // Native (lane decoder-recovery): a stop waiting in xr_app_release_video is answered only once the imports
-    // are gone (hwDestroy above), so the decoder cannot be closed under them
-    pthread_mutex_lock(&g_reqLock);
-    g_running = 0;
-    g_releaseDone = g_releaseSerial;
-    pthread_cond_broadcast(&g_reqDone);
-    pthread_mutex_unlock(&g_reqLock);
+    // are gone (hwDestroy above), so the decoder cannot be closed under them. Native (lane flatvr-140): with the
+    // imports kept, the loop stays "running" for such a stop: the next presenter, the switch in between
+    // (xr_core_service) or xr_core_shutdown answers it.
+    if (!keepCore) {
+        pthread_mutex_lock(&g_reqLock);
+        g_running = 0;
+        g_releaseDone = g_releaseSerial;
+        pthread_cond_broadcast(&g_reqDone);
+        pthread_mutex_unlock(&g_reqLock);
+    }
     if (vk.device) {
-        freeSwPlanes(&vk, &vd);
+        if (!keepCore) freeSwPlanes(&vk, &vd);
         freeVideoSwapchain(ctx, &vd);
         curveDestroy(ctx, &curve);
         superDestroy(ctx, &ss);
         xrPanelsDestroy(ctx);
         xrAtlasDestroy(ctx);
         if (ctx->passthroughSwapchain) xrDestroySwapchain(ctx->passthroughSwapchain);
-        if (passes) mlxr_passes_destroy(passes);
-        if (vd.timeline) vkDestroySemaphore(vk.device, vd.timeline, NULL);
+        if (!keepCore && passes) mlxr_passes_destroy(passes);
+        if (!keepCore && vd.timeline) vkDestroySemaphore(vk.device, vd.timeline, NULL);
         for (int i = 0; i < XR_FRAMES_MAX; i++) {
             if (slots[i].fence) vkDestroyFence(vk.device, slots[i].fence, NULL);
             if (slots[i].pool) vkDestroyCommandPool(vk.device, slots[i].pool, NULL);
@@ -3392,7 +3524,22 @@ fail:
     xrAuxButtonRelease(ctx, "the session ended");   // native (lane a11y-2)
     if (ctx->session) xrDestroySession(ctx->session);
     if (ctx->instance) xrDestroyInstance(ctx->instance);
-    xr_vk_destroy(&vk);
+    if (keepCore) {
+        // The picture's source side of Video, its XR swapchain fields cleared (freeVideoSwapchain above)
+        vd.swapchain = XR_NULL_HANDLE;
+        vd.count = 0;
+        memset(vd.images, 0, sizeof(vd.images));
+        memset(vd.views, 0, sizeof(vd.views));
+        vd.width = vd.height = vd.picW = 0;
+        vd.draws = 0;
+        g_core.vd = vd;
+        g_core.passes = passes;
+        LOGEV("flatvr: VR presenter down, device kept (imports %s, held frame %s)", vd.imp ? "kept" : "none",
+              vd.heldValid ? "kept" : "none");
+    }
+    else {
+        xr_vk_destroy(&vk);
+    }
     free(ctx);
     return rc;
 }
