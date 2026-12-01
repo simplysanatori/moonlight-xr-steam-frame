@@ -213,6 +213,38 @@ static void test_reports(void) {
 
 // ---- crash record round trip ------------------------------------------------------------------------
 
+// 1.4.0: a thread rewriting the marker as fast as it can while the main thread gets SIGTERM
+static void* marker_writer(void* arg) {
+    (void)arg;
+    for (int i = 0;; i++) mlxr_crash_note_vr(i & 1);
+    return NULL;
+}
+
+static void test_crash_quit_race(const char* cdir, const char* logp) {
+    int left = 0;
+    for (int round = 0; round < 300; round++) {
+        pid_t pid = fork();
+        if (pid == 0) {
+            mlxr_crash_start(cdir, "launcher", "9.9.9");
+            mlxr_crash_quit_signals();
+            pthread_t th;
+            pthread_create(&th, NULL, marker_writer, NULL);
+            struct timespec ts = { 0, (long)(round % 7) * 150000L };
+            nanosleep(&ts, NULL);
+            raise(SIGTERM);
+            _exit(0);
+        }
+        int st;
+        waitpid(pid, &st, 0);
+        if (mlxr_crash_take(cdir, "launcher", logp) != 0) {
+            left++;
+            mlxr_crash_pending_done(cdir, "launcher");
+        }
+    }
+    CHECK(left == 0);   // the marker never comes back after the quit signal removed it
+    if (left) fprintf(stderr, "quit race: %d of 300 runs left a marker\n", left);
+}
+
 static void test_crash_round_trip(void) {
     char base[700], cdir[800], logp[900];
     snprintf(base, sizeof base, "%s/crash", g_tmp);
@@ -261,6 +293,7 @@ static void test_crash_round_trip(void) {
     waitpid(pid, &st, 0);
     CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 7);
     CHECK(mlxr_crash_take(cdir, "launcher", logp) == 0);
+    test_crash_quit_race(cdir, logp);
     // SIGKILL is still a run that did not end cleanly
     pid = fork();
     if (pid == 0) {

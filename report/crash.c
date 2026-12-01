@@ -48,6 +48,11 @@ static char g_detail[256];
 static char g_boot_id[48];
 static struct sigaction g_old[NSIGS];
 static atomic_long g_handling_tid;   // the thread writing the record, 0 for none
+// 1.4.0: a quit signal and the marker's writer never cross: the writer says it is writing, then looks for the
+// signal; the handler says the signal came, then waits for a writer under way (a few ms) before it removes the
+// marker. One of the two always sees the other, so no marker comes back after the handler removed it.
+static atomic_int g_quit_sig;
+static atomic_long g_writer_tid;     // the thread in write_marker_locked, 0 for none
 static char g_altstack[64 * 1024];
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;   // the marker's fields and its file
 static atomic_llong g_heartbeat, g_alive;
@@ -92,9 +97,17 @@ static void mkdirs(const char* path) {
 // The caller holds g_lock
 static void write_marker_locked(void) {
     if (!g_started) return;
+    atomic_store(&g_writer_tid, (long)syscall(SYS_gettid));
+    if (atomic_load(&g_quit_sig)) {
+        atomic_store(&g_writer_tid, 0);
+        return;
+    }
     const char* tmp = g_marker_tmp;
     FILE* f = fopen(tmp, "w");
-    if (!f) return;
+    if (!f) {
+        atomic_store(&g_writer_tid, 0);
+        return;
+    }
     fprintf(f, "part=%s\npid=%d\nstarted=%lld\nversion=%s\nexe=%s\nbuild_id=%s\nboot_id=%s\nin_vr=%d\ncause=%s\ndetail=%s\n",
             g_part, (int)getpid(), g_started_at, g_version, g_exe, g_build_id, g_boot_id, g_in_vr, g_cause, g_detail);
     if (g_quitting) fprintf(f, "quitting=1\n");
@@ -109,6 +122,7 @@ static void write_marker_locked(void) {
     }
     fclose(f);
     rename(tmp, g_marker);
+    atomic_store(&g_writer_tid, 0);
 }
 
 static void write_marker(void) {
@@ -431,7 +445,16 @@ void mlxr_crash_start(const char* dir, const char* part, const char* version) {
 // first (async-signal-safe calls only), so SteamOS or Steam closing the app is not offered as a crash
 static void quit_handler(int sig) {
     int e = errno;
+    atomic_store(&g_quit_sig, 1);
     g_started = 0;   // the watchdog writes no marker after this
+    // a writer on another thread finishes first (one interrupted on this thread can't: it is under us)
+    long me = (long)syscall(SYS_gettid);
+    for (int i = 0; i < 500; i++) {
+        long w = atomic_load(&g_writer_tid);
+        if (w == 0 || w == me) break;
+        struct timespec ts = { 0, 1000000L };
+        nanosleep(&ts, NULL);
+    }
     unlink(g_marker_tmp);
     unlink(g_marker);
     unlink(g_crash);
