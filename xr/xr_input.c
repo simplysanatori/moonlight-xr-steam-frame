@@ -3836,6 +3836,11 @@ static void updateExitPrompt(XrCtx* ctx, InputFrame* f) {
                 f->out[IN_EXIT] = (float)EXIT_SLOT_DISCONNECT;
                 LOGI("disconnect confirmed from the prompt");
             }
+            else if (ctx->exitHoverZone == EXIT_ZONE_FLAT) {
+                // Native (lane flatvr-140): the stream goes on in the flat window
+                f->out[IN_EXIT] = (float)EXIT_SLOT_FLAT;
+                LOGI("switch to Flat from the prompt");
+            }
             ctx->exitConfirmOpen = 0;
             swallowTrigger(ctx, h);
         }

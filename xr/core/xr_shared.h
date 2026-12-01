@@ -215,6 +215,8 @@
 #define IN_EXIT     21
 #define EXIT_SLOT_QUIT 1
 #define EXIT_SLOT_DISCONNECT 2
+// Native (lane flatvr-140): the prompt's Switch to Flat (the stream goes on in the flat window)
+#define EXIT_SLOT_FLAT 3
 // How far the head has turned from the screen, radians, positive to the left.
 // 0 with the screen locked to the head. The virtual surround turns its
 // speakers by it. Written every frame, carried over when the head is lost.
@@ -982,6 +984,8 @@
 // Native: the middle button of the three-button prompt (Quit app, Disconnect,
 // Cancel) a stream gets
 #define EXIT_ZONE_DISCONNECT 3
+// Native (lane flatvr-140): Switch to Flat, the third of four in a run that can show the flat window
+#define EXIT_ZONE_FLAT 4
 #define EXIT_ART_COUNT   4
 // Where the two buttons sit on the sheet, as fractions of it
 #define EXIT_BTN_T 0.56f
@@ -997,6 +1001,16 @@
 #define EXIT3_DISC_R 0.65f
 #define EXIT3_CANCEL_L 0.67f
 #define EXIT3_CANCEL_R 0.97f
+// Native (lane flatvr-140): four in a row when the flat window can take the stream: Quit app, Disconnect, Switch to
+// Flat, Cancel
+#define EXIT4_QUIT_L 0.02f
+#define EXIT4_QUIT_R 0.245f
+#define EXIT4_DISC_L 0.265f
+#define EXIT4_DISC_R 0.49f
+#define EXIT4_FLAT_L 0.51f
+#define EXIT4_FLAT_R 0.735f
+#define EXIT4_CANCEL_L 0.755f
+#define EXIT4_CANCEL_R 0.98f
 
 // The hand lock hint, the sheet that says once a session how the triple pinch
 // locks the hands, the first time they point: its words over OK and "Don't

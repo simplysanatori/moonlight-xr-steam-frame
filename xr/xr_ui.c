@@ -656,6 +656,13 @@ int exitPromptZoneFor(float u, float v, int withDisconnect) {
     if (v < EXIT_BTN_T || v > EXIT_BTN_B) {
         return EXIT_ZONE_NONE;
     }
+    if (withDisconnect == 2) { // native (lane flatvr-140): with Switch to Flat
+        if (u >= EXIT4_QUIT_L && u <= EXIT4_QUIT_R) return EXIT_ZONE_EXIT;
+        if (u >= EXIT4_DISC_L && u <= EXIT4_DISC_R) return EXIT_ZONE_DISCONNECT;
+        if (u >= EXIT4_FLAT_L && u <= EXIT4_FLAT_R) return EXIT_ZONE_FLAT;
+        if (u >= EXIT4_CANCEL_L && u <= EXIT4_CANCEL_R) return EXIT_ZONE_CANCEL;
+        return EXIT_ZONE_NONE;
+    }
     if (withDisconnect) {
         if (u >= EXIT3_QUIT_L && u <= EXIT3_QUIT_R) {
             return EXIT_ZONE_EXIT;
@@ -680,7 +687,9 @@ int exitPromptZoneFor(float u, float v, int withDisconnect) {
 // Whether the exit prompt offers Disconnect: while a stream is up, not over
 // the launcher's lists, where leaving is quitting the app
 int exitPromptHasDisconnect(const XrCtx* ctx) {
-    return ctx->launcher == LAUNCHER_NONE;
+    // Native (lane flatvr-140): 2 adds Switch to Flat, in a run that can show the flat window
+    if (ctx->launcher != LAUNCHER_NONE) return 0;
+    return ctx->flatAvailable ? 2 : 1;
 }
 
 // Whether a row can do anything here. A dead row is drawn greyed, carries no

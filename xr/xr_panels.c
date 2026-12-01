@@ -907,7 +907,8 @@ static void updateExit(XrCtx* ctx, XrPanels* p, const UiView* base) {
     UiView v = *base;
     v.hover.kind = zone[0] == EXIT_ZONE_NONE ? UI_HIT_NONE : UI_HIT_BUTTON;
     v.hover.a = zone[0] == EXIT_ZONE_EXIT ? UI_BTN_EXIT_CONFIRM
-              : zone[0] == EXIT_ZONE_DISCONNECT ? UI_BTN_EXIT_DISCONNECT : UI_BTN_EXIT_CANCEL;
+              : zone[0] == EXIT_ZONE_DISCONNECT ? UI_BTN_EXIT_DISCONNECT
+              : zone[0] == EXIT_ZONE_FLAT ? UI_BTN_EXIT_FLAT : UI_BTN_EXIT_CANCEL;
     PanelJob j;
     jobPanel(&j, UI_PANEL_EXIT, &v);
     submit(ctx, p, &j);

@@ -15,9 +15,17 @@ void panel_exit(Dc* dc) {
     dc_text_center(dc, UI_WEIGHT_REGULAR, 34.0f, dc->nw * 0.5f, dc->nh * (three ? 0.22f : 0.30f), 0xFFFFFFFFu,
                    dc->v->exit_question ? dc->v->exit_question : ui_str(UIS_EXIT_QUESTION));
     typedef struct { float l, r; UiStr label; uint32_t colour; int btn; } ExitBtn;
-    ExitBtn B[3];
+    ExitBtn B[4];
     int n = 0;
-    if (three) {
+    if (three == 2) {
+        // Native (lane flatvr-140): Switch to Flat third, the stream going on in the flat window
+        B[n++] = (ExitBtn){ EXIT4_QUIT_L, EXIT4_QUIT_R, UIS_EXIT_QUIT_APP, 0xFFE05A5Au, UI_BTN_EXIT_CONFIRM };
+        B[n++] = (ExitBtn){ EXIT4_DISC_L, EXIT4_DISC_R, UIS_EXIT_DISCONNECT, 0xFFF0B040u, UI_BTN_EXIT_DISCONNECT };
+        B[n++] = (ExitBtn){ EXIT4_FLAT_L, EXIT4_FLAT_R, UIS_NATIVE_EXIT_SWITCH_FLAT, 0xFF5AA0E0u, UI_BTN_EXIT_FLAT };
+        B[n++] = (ExitBtn){ EXIT4_CANCEL_L, EXIT4_CANCEL_R, UIS_CANCEL, 0xEEFFFFFFu, UI_BTN_EXIT_CANCEL };
+        dc_text_fit_center(dc, UI_WEIGHT_REGULAR, 20.0f, dc->nw * 0.5f, dc->nh * 0.40f, dc->nw * 0.92f,
+                           0x99FFFFFFu, ui_str(UIS_EXIT_DISCONNECT_HINT));
+    } else if (three) {
         B[n++] = (ExitBtn){ EXIT3_QUIT_L, EXIT3_QUIT_R, UIS_EXIT_QUIT_APP, 0xFFE05A5Au, UI_BTN_EXIT_CONFIRM };
         B[n++] = (ExitBtn){ EXIT3_DISC_L, EXIT3_DISC_R, UIS_EXIT_DISCONNECT, 0xFFF0B040u, UI_BTN_EXIT_DISCONNECT };
         B[n++] = (ExitBtn){ EXIT3_CANCEL_L, EXIT3_CANCEL_R, UIS_CANCEL, 0xEEFFFFFFu, UI_BTN_EXIT_CANCEL };
@@ -31,7 +39,7 @@ void panel_exit(Dc* dc) {
         float x0 = B[i].l * dc->nw, x1 = B[i].r * dc->nw, y0 = EXIT_BTN_T * dc->nh, y1 = EXIT_BTN_B * dc->nh;
         int hot = dc_hover(dc, UI_HIT_BUTTON, B[i].btn, -1);
         // hovering fills it, which says which of them a press would land on
-        dc_button(dc, x0, y0, x1, y1, 16.0f, 3.0f, B[i].colour, ui_str(B[i].label), three ? 24.0f : 30.0f, hot);
+        dc_button(dc, x0, y0, x1, y1, 16.0f, 3.0f, B[i].colour, ui_str(B[i].label), three == 2 ? 20.0f : three ? 24.0f : 30.0f, hot);
         dc_hit_uv(dc, UI_HIT_BUTTON, B[i].btn, 0, B[i].l, EXIT_BTN_T, B[i].r, EXIT_BTN_B, 1);
     }
 }

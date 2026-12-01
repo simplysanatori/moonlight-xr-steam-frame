@@ -86,6 +86,7 @@ typedef enum {
     UI_BTN_EXIT_CONFIRM,     // exit prompt (EXIT_ZONE_EXIT)
     UI_BTN_EXIT_CANCEL,      // exit prompt (EXIT_ZONE_CANCEL)
     UI_BTN_EXIT_DISCONNECT,  // exit prompt during a stream (EXIT_ZONE_DISCONNECT)
+    UI_BTN_EXIT_FLAT,        // native (lane flatvr-140): its Switch to Flat (EXIT_ZONE_FLAT)
     UI_BTN_HINT_OK,          // hint (HINT_ZONE_OK)
     UI_BTN_HINT_NEVER,       // hint (HINT_ZONE_NEVER)
     UI_BTN_KOFI_CLOSE,       // Ko-fi sheet, "Not now" (KOFI_ZONE_CLOSE)

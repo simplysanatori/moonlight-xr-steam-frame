@@ -157,6 +157,7 @@ MAP = [
     ("vr_exit_quit_app", NATIVE),
     ("vr_exit_disconnect", NATIVE),
     ("vr_exit_disconnect_hint", NATIVE),
+    ("native_exit_switch_flat", NATIVE),
     ("cancel", "applist_menu_cancel"),
     ("ok", NATIVE),
     ("vr_hand_hint_title", SAME),

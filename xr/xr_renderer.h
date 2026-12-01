@@ -687,6 +687,7 @@ typedef struct XrCtx {
     // Native: no cylinder layers on SteamVR; set when the curved picture is
     // drawn through mlxr_pass_panel into a projection layer instead
     int cylinderSupported;
+    int flatAvailable;          // native (lane flatvr-140): this run can switch to the flat window
     float dotSizeSaid;
     int cylinderClampSaid;
     float barSaidWidth;

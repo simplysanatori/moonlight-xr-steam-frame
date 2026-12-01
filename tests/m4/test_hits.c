@@ -281,6 +281,33 @@ static void exitAndKeys(Scene* s) {
     c->launcher = LAUNCHER_APPS;
     CHECK(!exitPromptHasDisconnect(c));
     c->launcher = LAUNCHER_NONE;
+    // Native (lane flatvr-140): a run that can show the flat window gets four: Switch to Flat third
+    c->flatAvailable = 1;
+    CHECK(exitPromptHasDisconnect(c) == 2);
+    c->launcher = LAUNCHER_APPS;
+    CHECK(!exitPromptHasDisconnect(c));
+    c->launcher = LAUNCHER_NONE;
+    c->flatAvailable = 0;
+    CHECK(exitPromptHasDisconnect(c) == 1);
+    v.exit_disconnect = 2;
+    ui_cv_clear(&cv);
+    ui_hits_clear(&hits);
+    ui_draw_panel(UI_PANEL_EXIT, &cv, &v, &hits);
+    CHECK(hits.count == 4);
+    static const struct { float l, r; int zone, btn; } FOUR[4] = {
+        { EXIT4_QUIT_L, EXIT4_QUIT_R, EXIT_ZONE_EXIT, UI_BTN_EXIT_CONFIRM },
+        { EXIT4_DISC_L, EXIT4_DISC_R, EXIT_ZONE_DISCONNECT, UI_BTN_EXIT_DISCONNECT },
+        { EXIT4_FLAT_L, EXIT4_FLAT_R, EXIT_ZONE_FLAT, UI_BTN_EXIT_FLAT },
+        { EXIT4_CANCEL_L, EXIT4_CANCEL_R, EXIT_ZONE_CANCEL, UI_BTN_EXIT_CANCEL },
+    };
+    for (int b = 0; b < 4; b++) {
+        pu = (FOUR[b].l + FOUR[b].r) * 0.5f;
+        i = ui_hits_at(&hits, pu, pv);
+        CHECK(exitPromptZoneFor(pu, pv, 2) == FOUR[b].zone && i >= 0 && hits.hit[i].a == FOUR[b].btn);
+    }
+    CHECK(exitPromptZoneFor((EXIT4_DISC_R + EXIT4_FLAT_L) * 0.5f, pv, 2) == EXIT_ZONE_NONE);
+    CHECK(EXIT4_QUIT_R < EXIT4_DISC_L && EXIT4_DISC_R < EXIT4_FLAT_L && EXIT4_FLAT_R < EXIT4_CANCEL_L && EXIT4_CANCEL_R <= 1.0f);
+    v.exit_disconnect = 0;
     // every key of every sheet: the context's layout (handed over at
     // xrPanelsCreate) and kbKeyAt agree with the drawn keys
     c->kbOpen = 1;

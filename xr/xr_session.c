@@ -2048,6 +2048,9 @@ static void dispatchInput(Host* h, XrUiEvents* ev) {
     if ((int)in[IN_EXIT] == EXIT_SLOT_DISCONNECT) {
         ev->disconnectConfirmed = 1;
     }
+    else if ((int)in[IN_EXIT] == EXIT_SLOT_FLAT) {
+        xr_app_request_switch(XR_APP_SWITCH_FLAT); // native (lane flatvr-140)
+    }
     else if (in[IN_EXIT] != 0.0f) {
         ev->exitConfirmed = 1;
     }
@@ -2660,6 +2663,7 @@ int xr_app_run(const XrAppConfig* cfg) {
     // Native: the curve is the host's (mlxr_pass_panel into a projection
     // layer), so the Screen tab's Curve row is live
     ctx->cylinderSupported = 1;
+    ctx->flatAvailable = g_flatCapable; // native (lane flatvr-140): Switch to Flat on the exit prompt
     // M6: the depth model's engine (when the depth library is built in) and
     // where its model files are, both before the settings pick the 3D mode
 #ifdef MLXR_HAVE_DEPTH

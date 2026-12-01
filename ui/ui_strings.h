@@ -114,6 +114,7 @@
     X(EXIT_QUIT_APP, "vr_exit_quit_app", "Quit app") \
     X(EXIT_DISCONNECT, "vr_exit_disconnect", "Disconnect") \
     X(EXIT_DISCONNECT_HINT, "vr_exit_disconnect_hint", "Disconnect leaves the app running on the PC") \
+    X(NATIVE_EXIT_SWITCH_FLAT, "native_exit_switch_flat", "Switch to Flat") \
     X(CANCEL, "cancel", "Cancel") \
     X(OK, "ok", "OK") \
     X(HAND_HINT_TITLE, "vr_hand_hint_title", "Hand tracking is on.") \
