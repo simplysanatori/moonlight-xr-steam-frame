@@ -53,6 +53,10 @@ void mlxr_crash_thread_start(void);
 long mlxr_crash_slept_seconds(void);
 // A clean quit: the marker and any crash record go.
 void mlxr_crash_clean_exit(void);
+// 1.4.0: the run is quitting (its main loop ended cleanly) and only shutting down: a run killed from here on with no
+// crash record (a slow shutdown force-closed) is not offered at the next start; a fatal signal or the
+// out-of-memory killer still is.
+void mlxr_crash_quitting(void);
 // 1.4.0: SIGTERM, SIGINT and SIGHUP (unless ignored) end the process at once, as their default action does, but as
 // a clean quit (the marker goes first): SteamOS or Steam closing the flat window is not a crash. After
 // mlxr_crash_start. It replaces a handler set before (SDL's, which only asks the app to quit and comes and goes

@@ -272,6 +272,39 @@ static void test_crash_round_trip(void) {
     waitpid(pid, &st, 0);
     CHECK(mlxr_crash_take(cdir, "launcher", logp) == 1);
     mlxr_crash_pending_done(cdir, "launcher");
+    // 1.4.0: killed while only shutting down after a clean quit (mlxr_crash_quitting): no offer
+    pid = fork();
+    if (pid == 0) {
+        mlxr_crash_start(cdir, "vr", "9.9.9");
+        mlxr_crash_quitting();
+        raise(SIGKILL);
+        _exit(0);
+    }
+    waitpid(pid, &st, 0);
+    CHECK(mlxr_crash_take(cdir, "vr", logp) == 0);
+    // ... but a fatal signal while shutting down still is
+    pid = fork();
+    if (pid == 0) {
+        mlxr_crash_start(cdir, "vr", "9.9.9");
+        mlxr_crash_quitting();
+        raise(SIGABRT);
+        _exit(0);
+    }
+    waitpid(pid, &st, 0);
+    CHECK(mlxr_crash_take(cdir, "vr", logp) == 1);
+    mlxr_crash_pending_done(cdir, "vr");
+    // ... and so does the out-of-memory killer
+    pid = fork();
+    if (pid == 0) {
+        mlxr_crash_start(cdir, "vr", "9.9.9");
+        mlxr_crash_quitting();
+        raise(SIGKILL);
+        _exit(0);
+    }
+    waitpid(pid, &st, 0);
+    mlxr_crash_note_child_end(cdir, "vr", SIGKILL, 1);
+    CHECK(mlxr_crash_take(cdir, "vr", logp) == 1);
+    mlxr_crash_pending_done(cdir, "vr");
 
     // a fatal signal
     pid = fork();

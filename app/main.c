@@ -2627,6 +2627,9 @@ int main(int argc, char** argv) {
         if (next == MLXR_NEXT_VR) fvBetween(0);
     }
     if (g_fvCapable && rc == 0) unlink(g_fvMarker); // a clean quit
+    // Native (lane flatvr-140): from here on only shutting down (the device, the worker, the stream's stop): a
+    // force-close of a slow shutdown is not a crash to offer (a fatal signal still is)
+    if (rc == 0) mlxr_crash_quitting();
     // Native (lane flatvr-140): the imports let go and the device of the run and the flat window gone before the
     // stream stops below (the decoder must not close under imports; the window before the pad thread's SDL_Quit)
     evmouse_pin_hold(0);

@@ -41,6 +41,7 @@ static char g_exe[512];
 static char g_build_id[130];
 static long long g_started_at;
 static int g_in_vr;
+static int g_quitting;   // mlxr_crash_quitting
 static char g_settings[2048];
 static char g_cause[32];
 static char g_detail[256];
@@ -96,6 +97,7 @@ static void write_marker_locked(void) {
     if (!f) return;
     fprintf(f, "part=%s\npid=%d\nstarted=%lld\nversion=%s\nexe=%s\nbuild_id=%s\nboot_id=%s\nin_vr=%d\ncause=%s\ndetail=%s\n",
             g_part, (int)getpid(), g_started_at, g_version, g_exe, g_build_id, g_boot_id, g_in_vr, g_cause, g_detail);
+    if (g_quitting) fprintf(f, "quitting=1\n");
     fprintf(f, "alive=%lld\nheartbeat=%lld\nslept=%ld\nthermal_max=%d\n", (long long)atomic_load(&g_alive),
             (long long)atomic_load(&g_heartbeat), (long)atomic_load(&g_slept), atomic_load(&g_thermal_max));
     const char* s = g_settings;
@@ -119,6 +121,15 @@ void mlxr_crash_note_vr(int in_vr) {
     pthread_mutex_lock(&g_lock);
     if (g_in_vr != (in_vr != 0)) {
         g_in_vr = in_vr != 0;
+        write_marker_locked();
+    }
+    pthread_mutex_unlock(&g_lock);
+}
+
+void mlxr_crash_quitting(void) {
+    pthread_mutex_lock(&g_lock);
+    if (!g_quitting) {
+        g_quitting = 1;
         write_marker_locked();
     }
     pthread_mutex_unlock(&g_lock);
@@ -605,6 +616,16 @@ int mlxr_crash_take(const char* dir, const char* part, const char* log_path) {
         mlxr_crash_boot_id(now_boot, sizeof now_boot);
         if (was_boot[0] && now_boot[0] && strcmp(was_boot, now_boot) != 0 && !c) {
             // the headset powered off (or rebooted) under it: not a crash, no offer
+            free(m);
+            unlink(marker);
+            return access(pending, F_OK) == 0;
+        }
+        // 1.4.0: killed while it was only shutting down after a clean quit, with no crash record and no
+        // out-of-memory kill: not offered
+        char quitting[8], oom[8];
+        field(m, "quitting", quitting, sizeof quitting);
+        field(m, "oom_killed", oom, sizeof oom);
+        if (!strcmp(quitting, "1") && !c && strcmp(oom, "1") != 0) {
             free(m);
             unlink(marker);
             return access(pending, F_OK) == 0;
