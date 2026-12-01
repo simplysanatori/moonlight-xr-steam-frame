@@ -413,7 +413,8 @@ static void focusHook(void* user, int focused) {
     g_focused = focused;
     // Native (lane sentry-reports): VR is up; a crash from now on is offered in the headset, and one from
     // the last run may be offered now
-    if (focused) {
+    // Native (lane flatvr-140): the flat presenter says focused for the sound only; no headset is up to offer it
+    if (focused && !atomic_load(&g_fvFlat)) {
         mlxr_crash_note_vr(1);
         xrReportFocused();
 #ifdef MLXR_REPORT_TEST_HOOKS
@@ -2171,12 +2172,27 @@ static const char* fvNoticeText(MlxrFlatVrNotice n) {
     }
 }
 
+// Tests (MLXR_TEST_RELEASE_IN_GAP=1): a stop of the stream asked while the switch waits for the launcher, as the
+// decoder's stop asks it; how long it waited says whether the gap answered it
+static void* fvReleaseTestThread(void* arg) {
+    (void)arg;
+    int64_t t0 = monoMs();
+    xr_app_release_video();
+    MLOG_I("flatvr: test: a video release in the switch's gap answered in %lld ms", (long long)(monoMs() - t0));
+    return NULL;
+}
+
 // Between two presenters: the Steam side. Before VR the launcher moves the window's frame back into the dashboard
 // (Azahar for Frame's LeaveFlat, 5 s at the most, then VR anyway); a stop of the stream meanwhile is answered.
 static void fvBetween(int toFlat) {
     fvSay(toFlat ? "to-flat" : "to-vr");
     xr_core_service();
     if (toFlat || !g_args.modeStdin) return;
+    const char* rt = getenv("MLXR_TEST_RELEASE_IN_GAP");
+    if (rt && rt[0] == '1') {
+        pthread_t th;
+        if (pthread_create(&th, NULL, fvReleaseTestThread, NULL) == 0) pthread_detach(th);
+    }
     int64_t until = monoMs() + 5000;
     while (!atomic_load(&g_fvLeaveDone) && monoMs() < until && !atomic_load(&g_workerQuit)) {
         xr_core_service();

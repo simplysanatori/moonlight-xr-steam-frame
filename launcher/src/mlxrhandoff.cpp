@@ -1540,19 +1540,12 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
         }
         else if (m == "to-vr") {
             flatAsked = false;
-            if (flatDocked) {
-                screen({ "dashboard", appId }, [&](int) {
-                    flatDocked = false;
-                    answer("MLXR_MODE_OK leave-flat");
-                });
-            }
-            else {
-                if (screenHelper) {
-                    screenHelper->disconnect();
-                    screenHelper->kill(); // a move to the theater may still be under way
-                }
+            // Always back into the dashboard, as Azahar for Frame's LeaveFlat: a move to the theater still under way
+            // (stopped by screen()) may already have docked it. No overlay: exit 1, harmless. Not in Game Mode: at once.
+            screen({ "dashboard", appId }, [&](int) {
+                flatDocked = false;
                 answer("MLXR_MODE_OK leave-flat");
-            }
+            });
         }
         else if (m == "vr") {
             wasVr = true;

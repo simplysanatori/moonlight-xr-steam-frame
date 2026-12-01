@@ -830,6 +830,12 @@ expect "flat/VR: after VR the dock tries again once" "$fv" "tools: screen theate
 order="$(grep -n 'screen dashboard\|answer:' "$t/fv.log" | head -2 | cut -d: -f2- | tr '\n' '|')"
 expect "flat/VR: the answer comes after the dock back" "$order" "tools: screen dashboard 4242|answer: MLXR_MODE_OK leave-flat|"
 refute "flat/VR: a stream that ends in the theater opens no dashboard" "$fv" "ShowDashboard"
+# the control: a stream that ends in VR asks Steam for the flat window as before
+printf '#!/bin/bash\necho "MLXR_MODE vr"; echo MLXR_STREAMING; sleep 0.5; exit 0\n' > "$t/fv-client-vr.sh"; chmod +x "$t/fv-client-vr.sh"
+: > "$t/fv.log"
+FV_LOG="$t/fv.log" XDG_CURRENT_DESKTOP=gamescope SteamAppId=4242 MLXR_LAUNCHER_FADE_WINDOW=0 MLXR_LAUNCHER_FLAT_CHECK=0 \
+    MLXR_STEAM_CEF="$t/fv-tools.sh" MLXR_NATIVE_CLIENT="$t/fv-client-vr.sh" selftest "gaming-pc:Desktop" >"$t/stdout"
+expect "flat/VR: a stream that ends in VR still asks for the flat window" "$(cat "$t/fv.log")" "ShowDashboard"
 # Not in Game Mode: nothing asked of Steam, the answer at once
 : > "$t/fv.log"
 FV_LOG="$t/fv.log" MLXR_STEAM_CEF="$t/fv-tools.sh" MLXR_LAUNCHER_FLAT_CHECK=0 MLXR_NATIVE_CLIENT="$t/fv-client.sh" selftest "gaming-pc:Desktop" >"$t/stdout"
