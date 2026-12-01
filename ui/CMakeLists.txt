@@ -1,7 +1,7 @@
 # UI lane: text rendering, settings and the CPU panel rasterisers.
 # Owned by lane U (ui). GPLv3.
 add_library(mlxr_ui STATIC
-  canvas.c text.c ui_strings.c settings.c
+  canvas.c text.c ui_strings.c settings.c flatvr_mode.c
   icons.c panels_common.c panel_cog.c panel_keyboard.c panel_picker.c panel_bar.c
   panel_dialogs.c panel_misc.c panel_host.c panel_firstrun.c panel_padcard.c)
 target_include_directories(mlxr_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
