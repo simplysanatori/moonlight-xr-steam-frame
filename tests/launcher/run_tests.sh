@@ -802,8 +802,7 @@ expect "crash reported" "$(cat "$t/stdout")" "crashed"
 expect "flat/VR: the client may switch" "$(cat "$FAKE_LOG")" "--exit-to-caller --flat-vr --mode-stdin"
 cat >"$t/fv-client.sh" <<'FV'
 #!/bin/bash
-echo "MLXR_MODE vr"; echo "MLXR_STREAMING"
-echo "MLXR_MODE to-flat"; echo "MLXR_MODE flat"
+echo "MLXR_MODE flat"; echo "MLXR_STREAMING"   # a flat start
 sleep 0.5
 printf 'MLXR_MODE to-'; sleep 0.2; echo 'vr'   # a line in two writes
 if IFS= read -r -t 8 ans; then echo "answer: $ans" >> "$FV_LOG"; else echo "answer: none" >> "$FV_LOG"; fi
