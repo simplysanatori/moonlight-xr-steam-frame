@@ -394,6 +394,39 @@ static void filter(void) {
     stop();
 }
 
+// Native (for the flat window): evmouse_is_free says the mode, and evmouse_pin_hold pins the mouse at once
+// and keeps it pinned through the frame loop's allow and a full hold, until it is let go
+static void held(void) {
+    start();
+    CHECK(!evmouse_is_free());
+    toFree();
+    CHECK(evmouse_is_free());
+    key(BTN_LEFT, 1);
+    take();
+    evmouse_free_button(BUTTON_LEFT, 1);
+    nrec = 0;
+    evmouse_pin_hold(1);
+    CHECK(!evmouse_is_free() && hostDown == 0 && nrec == 1 && rec[0].a == BUTTON_LEFT && rec[0].b == 0);
+    key(BTN_LEFT, 0);
+    evmouse_free_allow(1);   // (the frame loop says it every frame)
+    key(BTN_MIDDLE, 1);
+    wait(4000);
+    CHECK(evmouse_switch_fraction() < 0.0f);
+    key(BTN_MIDDLE, 0);
+    CHECK(!evmouse_is_free() && !isFree());
+    // the middle button was the host's, as an ordinary one
+    int middles = 0;
+    for (int i = 0; i < nrec; i++) middles += rec[i].kind == 2 && rec[i].a == BUTTON_MIDDLE;
+    CHECK(middles == 2);
+    // let go: the hold switches again; the mode does not come back by itself
+    evmouse_pin_hold(0);
+    CHECK(!evmouse_is_free());
+    toFree();
+    CHECK(evmouse_is_free());
+    stop();
+    CHECK(!evmouse_is_free());
+}
+
 int main(void) {
     pure();
     pinned();
@@ -401,5 +434,6 @@ int main(void) {
     freeMode();
     letGo();
     filter();
+    held();
     return checksDone("mouse_free");
 }

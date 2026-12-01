@@ -39,6 +39,12 @@ void evmouse_free_points(int on);
 
 // Any thread: back to pinned (a stream starts)
 void evmouse_pin(void);
+// Any thread: whether the free pointer mode is on now
+int evmouse_is_free(void);
+// Any thread: on, the mouse is pinned at once (what free mode had down let go) and stays pinned, the hold
+// an ordinary middle button, whatever evmouse_free_allow says, until it is turned off again. For a part
+// of the app with no free pointer to show (the flat window); the mode is not switched back by itself.
+void evmouse_pin_hold(int on);
 // How far the ring of the hold that switches modes is, 0..1; -1 while there is none
 float evmouse_switch_fraction(void);
 

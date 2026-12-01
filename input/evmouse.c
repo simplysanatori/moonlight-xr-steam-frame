@@ -65,6 +65,7 @@ static struct {
     unsigned sent;       // buttons whose press the host has (bit per BUTTON_*)
     unsigned swallow;    // the middle button after a switch, until it is let go
     int free, allow;
+    int pinHeld;         // evmouse_pin_hold: pinned whatever allow says (the flat window)
     unsigned epoch;
     MouseSwitch sw;
     FreeEvent q[FREE_QUEUE];
@@ -186,7 +187,7 @@ static void noteFreeUse(void) {
 // the button is nobody's until it is let go, so neither mode is left with a press of the other's.
 static void switchTick(void) {
     pthread_mutex_lock(&g_lock);
-    int due = st.allow && atomic_load(&g.active) && mouseSwitchDue(&st.sw, switchNow());
+    int due = st.allow && !st.pinHeld && atomic_load(&g.active) && mouseSwitchDue(&st.sw, switchNow());
     int nowFree = 0;
     if (due) {
         letGo();
@@ -438,9 +439,10 @@ static void* run(void* arg) {
 void evmouse_init(const EvMouseSink* sink, void* user, const EvMouseCfg* cfg) {
     memset(&g, 0, sizeof(g));
     pthread_mutex_lock(&g_lock);
-    int allow = st.allow;
+    int allow = st.allow, pinHeld = st.pinHeld;
     memset(&st, 0, sizeof(st));
     st.allow = allow;
+    st.pinHeld = pinHeld;
     pthread_mutex_unlock(&g_lock);
     atomic_store(&g_mice, 0);
     atomic_store(&g_freePoints, 0);
@@ -492,6 +494,23 @@ void evmouse_pin(void) {
     pthread_mutex_lock(&g_lock);
     pin("the stream starts");
     mouseSwitchReset(&st.sw);
+    pthread_mutex_unlock(&g_lock);
+}
+
+int evmouse_is_free(void) {
+    pthread_mutex_lock(&g_lock);
+    int f = st.free;
+    pthread_mutex_unlock(&g_lock);
+    return f;
+}
+
+void evmouse_pin_hold(int on) {
+    pthread_mutex_lock(&g_lock);
+    st.pinHeld = on != 0;
+    if (on) {
+        st.sw.counting = 0;   // a hold under way is not that hold, even let go again
+        pin("held pinned");
+    }
     pthread_mutex_unlock(&g_lock);
 }
 
@@ -563,7 +582,7 @@ void evmouse_free_points(int on) { atomic_store(&g_freePoints, on != 0); }
 
 float evmouse_switch_fraction(void) {
     pthread_mutex_lock(&g_lock);
-    float fr = st.allow && atomic_load(&g.active) ? mouseSwitchFraction(&st.sw, switchNow()) : -1.0f;
+    float fr = st.allow && !st.pinHeld && atomic_load(&g.active) ? mouseSwitchFraction(&st.sw, switchNow()) : -1.0f;
     pthread_mutex_unlock(&g_lock);
     return fr;
 }
