@@ -2536,7 +2536,10 @@ static void coreServiceRelease(void) {
     pthread_mutex_unlock(&g_reqLock);
 }
 
-void xr_core_service(void) { coreServiceRelease(); }
+void xr_core_service(void) {
+    coreServiceRelease();
+    flatwin_pump_idle(); // native (lane flatvr-140): the gamepads' events between the presenters too
+}
 
 void xr_core_shutdown(void) {
     if (g_core.made) {
@@ -2836,6 +2839,10 @@ int xr_app_run(const XrAppConfig* cfg) {
     int decodeToJudge = 0;      // native (lane fif-sync): a new decoder whose first window is not judged yet
     while (!ctx->exitRequested) {
         mlxr_crash_heartbeat();   // native (lane sentry-reports, 1.4.0): a loop that stops here is a freeze
+        // Native (lane flatvr-140): once the flat window exists this thread pumps SDL's events (X11 wants the thread
+        // that started video), also in VR: else the pad thread, which only takes the controllers' events off the
+        // queue then, would see the physical gamepads freeze
+        flatwin_pump_idle();
         int switchAsked = atomic_load(&g_switchTo) == XR_APP_SWITCH_FLAT; // native (lane flatvr-140)
         if ((atomic_load(&g_quit) || switchAsked || (cfg->seconds > 0 && nowNs() / 1e9 - start > cfg->seconds))
                 && !exitAsked) {

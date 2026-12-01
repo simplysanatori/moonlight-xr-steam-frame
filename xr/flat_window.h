@@ -49,6 +49,9 @@ void flatwin_fade(int opaque);
 void flatwin_test_resize(int width, int height);
 // This frame's events (the window's, the mouse's); controller events stay for the pad thread
 void flatwin_pump(FlatWinEvents* ev);
+// Outside the flat presenter (VR, the switch between): SDL's events pumped on this thread while the window exists,
+// so the pad thread gets the controllers' events; the window's own are dropped (logged). Nothing without a window.
+void flatwin_pump_idle(void);
 int flatwin_has_focus(void);
 // The end of the run: faded to 0, the surface and the window destroyed. The device must still be there.
 void flatwin_destroy(const XrVk* vk);

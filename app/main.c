@@ -2166,6 +2166,14 @@ static void* fvTestThread(void* arg) {
     for (int i = 0; i < count && !atomic_load(&g_workerQuit); i++) {
         for (int t = 0; t < (int)(every * 10) && !atomic_load(&g_workerQuit); t++) usleep(100000);
         if (atomic_load(&g_workerQuit)) break;
+        if (getenv("MLXR_TEST_VPAD")) {
+            // A physical pad still reaches the pad thread in this presenter (MLXR_TEST_VPAD's virtual one)
+            int inFlat = atomic_load(&g_fvFlat);
+            int ms = gamepadsSdlTestProbe(1000);
+            if (ms >= 0) MLOG_I("flatvr: test: pad button seen in %s in %d ms", inFlat ? "Flat" : "VR", ms);
+            else MLOG_W("flatvr: test: pad button NOT seen in %s within 1 s%s", inFlat ? "Flat" : "VR",
+                        ms == -2 ? " (no virtual pad)" : "");
+        }
         int toFlat = !atomic_load(&g_fvFlat);
         MLOG_I("flatvr: test: switch %d to %s", i + 1, toFlat ? "Flat" : "VR");
         xr_app_request_switch(toFlat ? XR_APP_SWITCH_FLAT : XR_APP_SWITCH_VR);
@@ -2543,6 +2551,7 @@ int main(int argc, char** argv) {
         }
         g_fileHw = !g_args.swDecode;
         atomic_store(&g_streaming, 1);
+        if (getenv("MLXR_TEST_VPAD")) gamepadsStart(NULL, NULL); // tests: the pad thread with a virtual pad
         cfg.startStreaming = 1;
     }
     else {
@@ -2625,6 +2634,7 @@ int main(int argc, char** argv) {
     if (src) {
         file_source_stop(src);
         atomic_store(&g_streaming, 0);
+        gamepadsStop(); // started only for MLXR_TEST_VPAD
     }
     else {
         stopStream(&g_net, 1);

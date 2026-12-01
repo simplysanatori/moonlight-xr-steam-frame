@@ -15,6 +15,7 @@ static struct {
     VkSurfaceKHR surface;
     int shown;
     int videoInit;
+    unsigned long idlePumps;   // flatwin_pump_idle calls (the first one is logged)
     float opacity;
 } g;
 
@@ -239,6 +240,21 @@ void flatwin_pump(FlatWinEvents* ev) {
             break;
         }
     }
+}
+
+void flatwin_pump_idle(void) {
+    if (!g.videoInit) return;
+    SDL_PumpEvents();
+    g.idlePumps++;
+    SDL_Event e;
+    while (SDL_PeepEvents(&e, 1, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_JOYAXISMOTION - 1) > 0
+           || SDL_PeepEvents(&e, 1, SDL_GETEVENT, 0x700, SDL_LASTEVENT) > 0) {
+        if (e.type == SDL_WINDOWEVENT) {
+            const char* n = eventName(e.window.event);
+            if (n) MLOG_I("flat: window %s (not shown: dropped)", n);
+        }
+    }
+    if (g.idlePumps == 1) MLOG_I("flat: SDL events pumped outside the flat window (controllers keep working in VR)");
 }
 
 void flatwin_destroy(const XrVk* vk) {

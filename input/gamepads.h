@@ -424,5 +424,8 @@ void gpUseLimelightExtras(GpExtraSink* sink);
 // (the app goes on without physical pads). MLXR_GAMEPADS=0 turns it off.
 int gamepadsStart(void (*disconnect)(void*), void* user);
 void gamepadsStop(void);
+// Tests (MLXR_TEST_VPAD=1): the virtual pad's X pressed and let go; the ms until the pad thread had it, -1 not
+// within timeoutMs, -2 no virtual pad
+int gamepadsSdlTestProbe(int timeoutMs);
 
 #endif

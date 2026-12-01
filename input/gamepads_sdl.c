@@ -28,6 +28,8 @@ static struct {
     atomic_int windowPumps;  // native (lane flatvr-140): the flat window's loop pumps SDL's events
     atomic_int pumpAck;      // what the pad thread last saw of windowPumps
     atomic_uint buttons;     // the last changed pad's buttons
+    SDL_Joystick* testJoy;   // tests (MLXR_TEST_VPAD=1): a virtual pad
+    atomic_int testReady;
 } g;
 
 static void logHook(void* user, char level, const char* line) {
@@ -156,6 +158,25 @@ static void* run(void* arg) {
     SDL_GetVersion(&v);
     MLOG_I("gamepad: SDL %d.%d.%d game controllers ready", v.major, v.minor, v.patch);
     loadMappings();
+#if SDL_VERSION_ATLEAST(2, 24, 0)
+    {
+        // Tests (MLXR_TEST_VPAD=1): a virtual pad whose buttons gamepadsSdlTestPress sets, as a real pad's arrive
+        const char* vt = getenv("MLXR_TEST_VPAD");
+        if (vt && vt[0] == '1') {
+            SDL_VirtualJoystickDesc d;
+            SDL_zero(d);
+            d.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
+            d.type = SDL_JOYSTICK_TYPE_GAMECONTROLLER;
+            d.naxes = SDL_CONTROLLER_AXIS_MAX;
+            d.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
+            d.name = "MLXR test pad";
+            int idx = SDL_JoystickAttachVirtualEx(&d);
+            g.testJoy = idx >= 0 ? SDL_JoystickOpen(idx) : NULL;
+            MLOG_I("gamepad: test: virtual pad %s", g.testJoy ? "attached" : SDL_GetError());
+            atomic_store(&g.testReady, g.testJoy != NULL);
+        }
+    }
+#endif
 
     int dirty[GP_MAX * 4];
     struct timespec lastStats;
@@ -289,6 +310,35 @@ void gamepadsSdlWindowPumps(int on) {
 }
 
 unsigned gamepadsSdlButtons(void) { return atomic_load(&g.buttons); }
+
+int gamepadsSdlTestProbe(int timeoutMs) {
+#if SDL_VERSION_ATLEAST(2, 24, 0)
+    if (!atomic_load(&g.testReady)) return -2;
+    const unsigned bit = 1u << SDL_CONTROLLER_BUTTON_X;
+    struct timespec t0, t;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    SDL_JoystickSetVirtualButton(g.testJoy, SDL_CONTROLLER_BUTTON_X, 1);
+    int ms = -1;
+    for (int waited = 0; waited <= timeoutMs; waited += 2) {
+        if (atomic_load(&g.buttons) & bit) {
+            clock_gettime(CLOCK_MONOTONIC, &t);
+            ms = (int)((t.tv_sec - t0.tv_sec) * 1000 + (t.tv_nsec - t0.tv_nsec) / 1000000);
+            break;
+        }
+        struct timespec ts = { 0, 2000000L };
+        nanosleep(&ts, NULL);
+    }
+    SDL_JoystickSetVirtualButton(g.testJoy, SDL_CONTROLLER_BUTTON_X, 0);
+    for (int waited = 0; waited <= timeoutMs && (atomic_load(&g.buttons) & bit); waited += 2) {
+        struct timespec ts = { 0, 2000000L };
+        nanosleep(&ts, NULL);
+    }
+    return ms;
+#else
+    (void)timeoutMs;
+    return -2;
+#endif
+}
 
 void gamepadsStop(void) {
     if (!g.started) return;
