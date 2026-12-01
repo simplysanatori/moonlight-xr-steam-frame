@@ -115,6 +115,7 @@ static atomic_int g_switchTo;
 // extensions and lives across presenters. 0 is a 1.3.4 run: one VR session, everything torn down at its end.
 static int g_flatCapable;
 static int g_runs;              // presenter runs so far in this process (VR and flat)
+static int g_vrRuns;            // VR presenter runs so far (tests: MLXR_TEST_VR_SESSION_FAIL)
 void xr_app_request_switch(int to) {
     if (to == XR_APP_SWITCH_FLAT || to == XR_APP_SWITCH_VR) atomic_store(&g_switchTo, to);
 }
@@ -2569,6 +2570,7 @@ int xr_app_run(const XrAppConfig* cfg) {
         atomic_store(&g_streaming, cfg->startStreaming);
     }
     if (atomic_load(&g_switchTo) == XR_APP_SWITCH_VR) atomic_store(&g_switchTo, 0); // this is that switch
+    g_vrRuns++;
 
     XrCtx* ctx = calloc(1, sizeof(XrCtx));
     Host host;
@@ -2611,7 +2613,9 @@ int xr_app_run(const XrAppConfig* cfg) {
     memset(g_backdropSerial, 0, sizeof(g_backdropSerial));
     g_backdropPool = VK_NULL_HANDLE;
     g_timelineValue = &vd.value;
-    MlxrPasses* passes = NULL;
+    // Native (lane flatvr-140): the run's passes from the start, so a failure before they are taken below (a
+    // session that does not start) hands them back to the core instead of NULL
+    MlxrPasses* passes = coreReused ? g_core.passes : NULL;
 
     if (!initInstance(ctx, cfg->settings)) {
         if (ctx->instance) xrDestroyInstance(ctx->instance);
@@ -2654,6 +2658,16 @@ int xr_app_run(const XrAppConfig* cfg) {
     XrSessionCreateInfo sci = { XR_TYPE_SESSION_CREATE_INFO };
     sci.next = &gb;
     sci.systemId = ctx->systemId;
+    {
+        // Tests (MLXR_TEST_VR_SESSION_FAIL=N): the Nth VR presenter of the process fails here, as a runtime that
+        // refuses the session would
+        const char* tf = getenv("MLXR_TEST_VR_SESSION_FAIL");
+        if (tf && atoi(tf) == g_vrRuns) {
+            LOGE("test: xrCreateSession failure injected (VR presenter %d, device of the run %s)", g_vrRuns,
+                 coreReused ? "kept" : "new");
+            goto fail;
+        }
+    }
     if (!checkXr(xrCreateSession(ctx->instance, &sci, &ctx->session), "xrCreateSession")) goto fail;
     XrReferenceSpaceCreateInfo rsci = { XR_TYPE_REFERENCE_SPACE_CREATE_INFO };
     rsci.poseInReferenceSpace.orientation.w = 1;
@@ -3566,7 +3580,7 @@ fail:;
         vd.width = vd.height = vd.picW = 0;
         vd.draws = 0;
         g_core.vd = vd;
-        g_core.passes = passes;
+        if (passes) g_core.passes = passes;
         LOGEV("flatvr: VR presenter down, device kept (imports %s, held frame %s)", vd.imp ? "kept" : "none",
               vd.heldValid ? "kept" : "none");
     }

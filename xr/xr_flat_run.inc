@@ -435,6 +435,10 @@ int xr_flat_run(const XrAppConfig* cfg) {
         LOGE("flat: no Vulkan device with a window swapchain");
         return 1;
     }
+    if (!g_core.passes) {
+        LOGE("flat: the device of the run has no shader passes");
+        return 1;
+    }
     XrVk* vk = &g_core.vk;
     Video* vd = &g_core.vd;
     if (flatwin_open(vk) != 0) return 1;
