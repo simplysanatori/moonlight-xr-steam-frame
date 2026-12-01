@@ -903,7 +903,7 @@ static void test_other_panels_hits(void) {
     CHECK(ui_hits_find(&hits, UI_HIT_BUTTON, UI_BTN_EXIT_CONFIRM, -1) >= 0 && ui_hits_find(&hits, UI_HIT_BUTTON, UI_BTN_EXIT_CANCEL, -1) >= 0);
     CHECK(ui_hits_find(&hits, UI_HIT_BUTTON, UI_BTN_EXIT_DISCONNECT, -1) < 0);
     free(g.base);
-    // a stream's prompt: Quit app, Disconnect, Cancel, side by side inside the sheet
+    // a stream's prompt: Quit App, Disconnect, Cancel, side by side inside the sheet
     v.exit_disconnect = 1;
     draw(UI_PANEL_EXIT, &v, 1.0f, &g);
     check_hits_inside("exit with disconnect");
@@ -918,7 +918,7 @@ static void test_other_panels_hits(void) {
     }
     // the labels and the line about what Disconnect does are on the sheet
     CHECK(strstr(ui_str(UIS_EXIT_DISCONNECT_HINT), "running") != NULL);
-    CHECK(strcmp(ui_str(UIS_EXIT_QUIT_APP), "Quit app") == 0 && strcmp(ui_str(UIS_EXIT_DISCONNECT), "Disconnect") == 0);
+    CHECK(strcmp(ui_str(UIS_EXIT_QUIT_APP), "Quit App") == 0 && strcmp(ui_str(UIS_EXIT_DISCONNECT), "Disconnect") == 0);
     free(g.base);
     v.exit_disconnect = 0;
     draw(UI_PANEL_HINT, &v, 1.0f, &g);

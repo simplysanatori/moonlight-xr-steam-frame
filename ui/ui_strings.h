@@ -117,7 +117,7 @@
     /* exit prompt, hints, sheets */ \
     X(EXIT_QUESTION, "vr_exit_question", "Exit the stream?") \
     X(EXIT, "vr_exit", "Exit") \
-    X(EXIT_QUIT_APP, "vr_exit_quit_app", "Quit app") \
+    X(EXIT_QUIT_APP, "vr_exit_quit_app", "Quit App") \
     X(EXIT_DISCONNECT, "vr_exit_disconnect", "Disconnect") \
     X(EXIT_DISCONNECT_HINT, "vr_exit_disconnect_hint", "Disconnect leaves the app running on the PC") \
     X(NATIVE_EXIT_SWITCH_FLAT, "native_exit_switch_flat", "Switch to Flat") \

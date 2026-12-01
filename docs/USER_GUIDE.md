@@ -373,7 +373,7 @@ The bar sits under the screen and shows its buttons only while the ray is over i
 | Head aim | Only shown with Head locked on and outside a room. Your head moves the mouse. |
 | Bring here | In the same place as Head aim, shown when Head aim is not: with the screen in the room (Head locked off) and outside a room. A switch between the Screen tab's **Desk** preset and where the screen was before. Pressed anywhere but at Desk, it remembers where the screen is (place, height, direction, tilt, size and curve) and puts it at Desk, exactly as the Screen tab's Desk cell does: 1.2 m away and 1.6 m wide, in the direction it already sat. Pressed at Desk, it puts the screen back exactly where it was. With nothing remembered (the first press ever, at Desk) it goes to the **Cinema** preset, as the Cinema cell does. It never follows your head or where you look. If you move or resize the screen while it is at Desk so that it is no longer the Desk preset, the next press remembers that new place and goes to Desk. The remembered place is kept in `config.ini` (`[screen] back_*`), so it survives a restart. No toast: the screen moving is the sign. |
 | Gamepad / Pointer | Switches the controllers between pointer mode and gamepad mode. |
-| Exit | Asks "Exit the stream?" with three choices. **Quit app** quits the app on the PC and ends the stream. **Disconnect** ends the stream and leaves the app running on the PC (use **Resume Game** in the flat window to go back). **Cancel** closes the question. |
+| Exit | Asks "Exit the stream?" with three choices. **Quit App** quits the app on the PC and ends the stream. **Disconnect** ends the stream and leaves the app running on the PC (use **Resume Game** in the flat window to go back). **Cancel** closes the question. |
 | Environment | Opens the Rooms picker. |
 | Move pill | Grab it to move the screen. See [Moving and sizing the screen](#moving-and-sizing-the-screen). |
 | Cog | Opens the cog menu. |
@@ -930,7 +930,7 @@ The clipboard sync at the start and end of a stream (Smart clipboard sync on the
 
 | How | What happens on the PC |
 | --- | --- |
-| Bar, Exit, then Quit app | The app on the PC is quit. |
+| Bar, Exit, then Quit App | The app on the PC is quit. |
 | Bar, Exit, then Disconnect | The stream ends. The game keeps running on the PC. Use **Resume Game** in the flat window to go back. |
 | Start+Select+L1+R1 (gamepad mode, or a Bluetooth gamepad) | The stream ends. The game keeps running on the PC. Use **Resume Game** in the flat window to go back. |
 | Ctrl+Alt+Shift+Q on a Bluetooth keyboard | Same as Start+Select+L1+R1. |
@@ -951,7 +951,7 @@ It does not start the app a second time: if the app is no longer running on the 
 
 ### PCs that end the app when you disconnect
 
-Apollo and Vibepollo have a setting on each app, **Terminate on Pause**, that ends the app when the last client leaves. The PC does not tell the headset about it, so the headset finds out afterwards. It checks only after a disconnect it caused itself: a network switch, a dropped link, the headset-off and idle timers, and Disconnect (the bar, the chord, the keys). After a switch or a drop, the reconnect's resume tells it. After the timers and Disconnect, it asks the PC 15 seconds later while you stay in the headset's own PC and app lists, or looks when you start that app again before then. Quit app, an app that quit or crashed on the PC, and a check more than 2 minutes after the disconnect never count.
+Apollo and Vibepollo have a setting on each app, **Terminate on Pause**, that ends the app when the last client leaves. The PC does not tell the headset about it, so the headset finds out afterwards. It checks only after a disconnect it caused itself: a network switch, a dropped link, the headset-off and idle timers, and Disconnect (the bar, the chord, the keys). After a switch or a drop, the reconnect's resume tells it. After the timers and Disconnect, it asks the PC 15 seconds later while you stay in the headset's own PC and app lists, or looks when you start that app again before then. Quit App, an app that quit or crashed on the PC, and a check more than 2 minutes after the disconnect never count.
 
 A PC takes a few seconds to end the app, so the app counts as still running only when it still runs 15 seconds after the disconnect: the PC says so, or the stream that resumed it is still up then. After a dropped link the PC can still hold the lost connection, which keeps the app whatever the setting, so a resume after a drop only ever counts the app as ended.
 
