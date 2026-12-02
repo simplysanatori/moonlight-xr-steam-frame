@@ -13,7 +13,7 @@ Why native rather than the Lepton APK: Lepton gives Android apps no hardware dec
 In scope:
 
 - Pairing, PC list, app list and stream start (moonlight-common-c)
-- Hardware H.264/HEVC 8-bit decode via V4L2 M2M with zero-copy dma-buf import into Vulkan
+- Hardware H.264/HEVC/AV1 8-bit decode via V4L2 M2M with zero-copy dma-buf import into Vulkan
 - OpenXR session on SteamVR with the Steam Frame controller interaction profile
 - Virtual screen: flat or curved, world-locked or head-locked, 6DOF move bar, corner resize, recentre
 - Environments: passthrough, void, and the three rooms (Home Theater, Grand Cinema, Synthwave)
@@ -25,7 +25,7 @@ In scope:
 - Headset-off pause, performance stats overlay, file log and bug report
 - Install as a Steam library shortcut (non-Steam game) launched from the Frame's Game Mode
 
-Out of scope for v1: HDR and 10-bit (the Frame's kernel decodes only 8-bit H.264/HEVC), AV1, YUV 4:4:4, the Android 2D settings screens (replaced by a minimal native launcher UI), Check for updates and the report collector, and the nineteen translations (English first, strings table kept separate so they can return).
+Out of scope for v1: HDR and 10-bit (the Frame's kernel decodes only 8-bit), YUV 4:4:4, the Android 2D settings screens (replaced by a minimal native launcher UI), Check for updates and the report collector, and the nineteen translations (English first, strings table kept separate so they can return).
 
 ## Target platform facts (as of 10 Oct 2026)
 
@@ -41,7 +41,7 @@ The Frame is an ordinary Arm64 Arch-based Linux box with SteamVR as its OpenXR r
 | OpenXR extensions seen inside Lepton | `XR_VALVE_frame_controller_interaction` present; `XR_KHR_composition_layer_cylinder`, `XR_KHR_composition_layer_color_scale_bias`, `XR_FB_composition_layer_settings` absent; 16 swapchains per session; passthrough composites only behind a projection layer. *Verify* each on the native runtime with `xrinfo` or a probe, since the Lepton runtime may be a subset | [STEAM\_FRAME.md](https://raw.githubusercontent.com/simplysanatori/moonlight-xr-lepton/steam-frame/STEAM_FRAME.md) |
 | Controllers | `/interaction_profiles/valve/frame_controller`; grips are `squeeze/value`; a binding path the profile lacks must not abort suggestBindings | [STEAM\_FRAME.md](https://raw.githubusercontent.com/simplysanatori/moonlight-xr-lepton/steam-frame/STEAM_FRAME.md), [OpenCE #85](https://github.com/OpenCommunityEdition/OpenCE/pull/85) |
 | Eye tracking | `XR_EXT_eye_gaze_interaction` supported by Valve | [Steamworks](https://partner.steamgames.com/doc/steamhardware/steamframe) |
-| Video decode | Qualcomm Iris V4L2 M2M at `/dev/video-dec0` (iris driver, firmware `vpu33_4v.mbn`); H.264 and HEVC 8-bit only; no 10-bit, AV1, VA-API or Vulkan Video; about 2 ms per 1080p frame | [parsec-on-frame](https://github.com/SaberMage/parsec-on-frame), [WiVRn #1130](https://github.com/WiVRn/WiVRn/pull/1130) |
+| Video decode | Qualcomm Iris V4L2 M2M at `/dev/video-dec0` (iris driver, firmware `vpu33_4v.mbn`); H.264, HEVC and AV1 8-bit; no 10-bit, VA-API or Vulkan Video; about 2 ms per 1080p frame | [parsec-on-frame](https://github.com/SaberMage/parsec-on-frame), [WiVRn #1130](https://github.com/WiVRn/WiVRn/pull/1130) |
 | Iris quirk 1 | No `V4L2_FMT_FLAG_DYN_RESOLUTION`; CAPTURE format stays 384×256 until `V4L2_EVENT_SOURCE_CHANGE` fires | [SteamOS #2869](https://github.com/ValveSoftware/SteamOS/issues/2869) |
 | Iris quirk 2 | Importing and freeing dma-bufs every frame can hit a NULL deref in `msm_gem_import()` that freezes the headset (upstream fix e6863b085606 not in 6.18); cache imports per buffer | [SteamOS #2882](https://github.com/ValveSoftware/SteamOS/issues/2882) |
 | Iris quirk 3 | VP9 second session crashes the firmware; do not use VP9 | [SteamOS #2865](https://github.com/ValveSoftware/SteamOS/issues/2865) |
@@ -115,7 +115,7 @@ Every feature in the Steam Frame fork's README, with how the native app delivers
 | --- | --- | --- |
 | PC list, pairing, app list, launch/resume, Open Desktop automatically | `backend/` in C over libcurl + OpenSSL, client cert stored under `~/.config/moonlight-xr/`; `seed-from-moonlight-qt.sh` imports moonlight-qt's pairing | New |
 | Stream in VR (immersive OpenXR session) | `xr_session.c` on `XR_KHR_vulkan_enable2`; the runtime's first view config `XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO` | Rewrite |
-| Hardware decode (H.264/HEVC 8-bit) | V4L2 M2M via FFmpeg, DRM\_PRIME out, cached dma-buf import | New |
+| Hardware decode (H.264/HEVC/AV1 8-bit) | V4L2 M2M via FFmpeg, DRM\_PRIME out, cached dma-buf import | New |
 | Default 2560×1440 at the display rate; the frame-rate list offers every rate the headset reports | `xr_rate.c` + `XR_FB_display_refresh_rate`; request the stream rate or its lowest whole multiple, floor 72 | Port |
 | Flat or curved screen, distance, width, height, tilt, rotate, curve, size | `xr_layout.c`; curve via a tessellated quad in a projection layer (no cylinder layer extension on this runtime) | Port + Rewrite |
 | Head-locked vs world-locked | reference space `VIEW` vs `LOCAL`/`STAGE`; layer pose per `xr_layout.c` | Port |

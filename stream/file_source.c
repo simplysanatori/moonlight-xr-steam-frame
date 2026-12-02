@@ -39,9 +39,10 @@ static void* run(void* arg) {
             return NULL;
         }
         AVStream* st = fmt->streams[vi];
-        int hevc = st->codecpar->codec_id == AV_CODEC_ID_HEVC;
+        int av1 = st->codecpar->codec_id == AV_CODEC_ID_AV1;
+        int hevc = !av1 && st->codecpar->codec_id == AV_CODEC_ID_HEVC;
         // Annex B, as moonlight-common-c delivers it.
-        const AVBitStreamFilter* f = av_bsf_get_by_name(hevc ? "hevc_mp4toannexb" : "h264_mp4toannexb");
+        const AVBitStreamFilter* f = av_bsf_get_by_name(av1 ? "av1_mp4toannexb" : hevc ? "hevc_mp4toannexb" : "h264_mp4toannexb");
         AVBSFContext* bsf = NULL;
         av_bsf_alloc(f, &bsf);
         avcodec_parameters_copy(bsf->par_in, st->codecpar);
@@ -49,16 +50,16 @@ static void* run(void* arg) {
         av_bsf_init(bsf);
         SwDecoder* dec = NULL;
         if (s->hw && !s->hv) {
-            s->hv = hw_video_open(hevc ? MLXR_CODEC_HEVC : MLXR_CODEC_H264, (uint32_t)st->codecpar->width,
+            s->hv = hw_video_open(av1 ? MLXR_CODEC_AV1 : hevc ? MLXR_CODEC_HEVC : MLXR_CODEC_H264, (uint32_t)st->codecpar->width,
                                   (uint32_t)st->codecpar->height, NULL);
             if (s->hv) hw_video_set_current(s->hv);
             else s->hw = 0;
         }
-        if (!s->hw) dec = sw_decoder_open(hevc ? SWDEC_HEVC : SWDEC_H264, s->out);
+        if (!s->hw) dec = sw_decoder_open(av1 ? SWDEC_AV1 : hevc ? SWDEC_HEVC : SWDEC_H264, s->out);
         double fps = av_q2d(st->avg_frame_rate);
         if (fps <= 1) fps = 60;
         long periodNs = (long)(1e9 / fps);
-        MLOG_I("file source %s: %s %dx%d at %.2f fps", s->path, hevc ? "HEVC" : "H.264", st->codecpar->width,
+        MLOG_I("file source %s: %s %dx%d at %.2f fps", s->path, av1 ? "AV1" : hevc ? "HEVC" : "H.264", st->codecpar->width,
                st->codecpar->height, fps);
         struct timespec next;
         clock_gettime(CLOCK_MONOTONIC, &next);

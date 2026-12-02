@@ -8,7 +8,7 @@
 
 typedef struct SwDecoder SwDecoder;
 
-enum { SWDEC_H264 = 1, SWDEC_HEVC = 2 };
+enum { SWDEC_H264 = 1, SWDEC_HEVC = 2, SWDEC_AV1 = 3 };
 
 SwDecoder* sw_decoder_open(int codec, FrameSlot* out);
 // One Annex-B access unit. Returns 0, or -1 when the decoder needs an IDR.

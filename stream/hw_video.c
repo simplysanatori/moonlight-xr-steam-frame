@@ -253,7 +253,7 @@ HwVideo* hw_video_open(mlxr_codec codec, uint32_t width, uint32_t height, void (
         free(v);
         return NULL;
     }
-    MLOG_I("video: hardware %s decoder open (%ux%u)", codec == MLXR_CODEC_HEVC ? "HEVC" : "H.264", width, height);
+    MLOG_I("video: hardware %s decoder open (%ux%u)", codec == MLXR_CODEC_HEVC ? "HEVC" : codec == MLXR_CODEC_AV1 ? "AV1" : "H.264", width, height);
     return v;
 }
 

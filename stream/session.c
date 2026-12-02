@@ -286,13 +286,14 @@ void stream_latency_line(char* buf, int len) {
 static int drSetup(int videoFormat, int width, int height, int redrawRate, void* ctx, int flags) {
     (void)ctx;
     (void)flags;
-    int hevc = (videoFormat & VIDEO_FORMAT_MASK_H265) != 0;
-    MLOG_I("video setup: %s %dx%d at %d fps, %s decode", hevc ? "HEVC" : "H.264", width, height, redrawRate,
+    int av1 = (videoFormat & VIDEO_FORMAT_MASK_AV1) != 0;
+    int hevc = !av1 && (videoFormat & VIDEO_FORMAT_MASK_H265) != 0;
+    MLOG_I("video setup: %s %dx%d at %d fps, %s decode", av1 ? "AV1" : hevc ? "HEVC" : "H.264", width, height, redrawRate,
            g_useHw ? "hardware" : "software");
     if (g_useHw) {
         // Native (lane wave1-burst): the decoder's IDR requests (errors, damaged pictures) go through
         // the same cap as the RFI watchdog's
-        g_hw = hw_video_open(hevc ? MLXR_CODEC_HEVC : MLXR_CODEC_H264, (uint32_t)width, (uint32_t)height,
+        g_hw = hw_video_open(av1 ? MLXR_CODEC_AV1 : hevc ? MLXR_CODEC_HEVC : MLXR_CODEC_H264, (uint32_t)width, (uint32_t)height,
                              requestIdrCapped);
         if (g_hw) {
             hw_video_set_idr_on_corrupt(g_hw, g_rfi);
@@ -303,7 +304,7 @@ static int drSetup(int videoFormat, int width, int height, int redrawRate, void*
         }
         MLOG_W("hardware decoder unavailable; falling back to software");
     }
-    g_dec = sw_decoder_open(hevc ? SWDEC_HEVC : SWDEC_H264, g_video);
+    g_dec = sw_decoder_open(av1 ? SWDEC_AV1 : hevc ? SWDEC_HEVC : SWDEC_H264, g_video);
     return g_dec ? 0 : -1;
 }
 

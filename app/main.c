@@ -2,7 +2,7 @@
 //
 //   moonlight-xr                                     the PC list, then the app list, in the headset
 //   moonlight-xr --host NAME|ADDR [--app NAME|ID]    straight into that app (Desktop by default)
-//                [--mode WxHxFPS] [--bitrate KBPS] [--h264] [--wake] [--sw-decode] [--seconds N]
+//                [--mode WxHxFPS] [--bitrate KBPS] [--h264|--hevc] [--wake] [--sw-decode] [--seconds N]
 //   moonlight-xr --file clip.mp4 [--seconds N] [--sw-decode]   local test video, no host
 //
 // Hand-off from the flat launcher (launcher/, a patched moonlight-qt) adds:
@@ -178,7 +178,7 @@ static struct {
     const char* app;
     const char* mode;
     const char* network;
-    int bitrate, h264Only, wake, swDecode;
+    int bitrate, h264Only, hevcOnly, wake, swDecode;
     int exitToCaller, packetSize, audio; // audio: 0 stereo (default), 1 5.1, 2 7.1
     double seconds;
     // Native (lane artemis-settings): the flat launcher's Artemis-style settings
@@ -1466,7 +1466,11 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
         g_job.cfg.streamingRemotely = STREAM_CFG_LOCAL;
     }
     int h264Only = g_args.h264Only || g_settings.codec == 3;
-    g_job.cfg.supportedVideoFormats = VIDEO_FORMAT_H264 | (h264Only ? 0 : VIDEO_FORMAT_H265);
+    int hevcOnly = g_args.hevcOnly || g_settings.codec == 2;
+    // Native (lane av1): AV1 (8-bit main) is offered whenever the codec is not forced to HEVC or H.264,
+    // so the host's default choice is AV1; auto and AV1 both offer it, HEVC and H.264 do not
+    int av1Offer = !h264Only && !hevcOnly;
+    g_job.cfg.supportedVideoFormats = VIDEO_FORMAT_H264 | (h264Only ? 0 : VIDEO_FORMAT_H265) | (av1Offer ? VIDEO_FORMAT_AV1_MAIN8 : 0);
     // Native (lane artemis-settings): a custom (Apollo) rate stays under the same cap
     g_job.cfg.clientRefreshRateX100 = lp.fps_x1000 > 0 ? lp.fps_x1000 / 10 : mlxr_launch_fps(&lp) * 100;
     g_job.cfg.colorSpace = COLORSPACE_REC_709;
@@ -1482,7 +1486,7 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
     stream_set_hw_decode(!g_args.swDecode);
     n->streamPc = pc;
     n->streamApp = appId;
-    MLOG_I("stream: %dx%d %d fps, %d kbps, %s", w, h, fps, g_job.cfg.bitrate, h264Only ? "H.264" : "H.264/HEVC");
+    MLOG_I("stream: %dx%d %d fps, %d kbps, %s", w, h, fps, g_job.cfg.bitrate, h264Only ? "H.264" : av1Offer ? "H.264/HEVC/AV1" : "H.264/HEVC");
     // Native (lane aspect-ratio): what the lists grey out, said in the log when a Custom size or --mode asks for it
     int sizeLimit = settings_resolution_limit(w, h, h264Only);
     if (sizeLimit == SETTINGS_SIZE_H264_WIDTH)
@@ -2081,6 +2085,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--bitrate") && i + 1 < argc) g_args.bitrate = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--seconds") && i + 1 < argc) g_args.seconds = atof(argv[++i]);
         else if (!strcmp(argv[i], "--h264")) g_args.h264Only = 1;
+        else if (!strcmp(argv[i], "--hevc")) g_args.hevcOnly = 1;
         else if (!strcmp(argv[i], "--wake")) g_args.wake = 1;
         else if (!strcmp(argv[i], "--sw-decode")) g_args.swDecode = 1;
         else if (!strcmp(argv[i], "--exit-to-caller")) g_args.exitToCaller = 1;
@@ -2151,7 +2156,7 @@ int main(int argc, char** argv) {
         else {
             fprintf(stderr,
                     "usage: %s                      PC list and app list in the headset\n"
-                    "       %s --host NAME|ADDR [--app NAME|ID] [--mode WxHxFPS] [--bitrate KBPS] [--h264] [--wake] "
+                    "       %s --host NAME|ADDR [--app NAME|ID] [--mode WxHxFPS] [--bitrate KBPS] [--h264|--hevc] [--wake] "
                     "[--sw-decode] [--seconds N]\n"
                     "                  [--exit-to-caller] [--packet-size BYTES] [--audio stereo|51|71]\n"
                     "                  [--virtual-display] [--scale-factor PCT] [--refresh-rate HZ] [--no-sops] [--local-audio]\n"
