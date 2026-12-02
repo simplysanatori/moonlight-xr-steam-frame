@@ -401,9 +401,11 @@ Plan makePlan(const NvComputer& c, const NvApp& app, const StreamingPreferences&
         }
         a << "--bitrate" << QString::number(qMin(p.bitrateKbps, kMaxBitrateKbps));
     }
-    // The native client streams H.264 or HEVC; AV1 and "auto" leave its own choice (HEVC, H.264 fallback)
+    // The native client streams AV1, HEVC or H.264; AV1 and "auto" leave its own choice (AV1, HEVC, H.264 fallback)
     if (p.videoCodecConfig == StreamingPreferences::VCC_FORCE_H264) {
         a << "--h264";
+    } else if (p.videoCodecConfig == StreamingPreferences::VCC_FORCE_HEVC) {
+        a << "--hevc";
     }
     if (p.videoDecoderSelection == StreamingPreferences::VDS_FORCE_SOFTWARE) {
         a << "--sw-decode";

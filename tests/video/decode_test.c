@@ -7,13 +7,13 @@
 // the Free Software Foundation. It is distributed WITHOUT ANY WARRANTY; see
 // LICENSE.txt for the full license text.
 //
-// Reads an Annex-B .h264/.hevc file, splits it into access units, feeds them
+// Reads an Annex-B .h264/.hevc/.av1 file, splits it into access units, feeds them
 // to the Iris decoder at a target rate (or lockstep), imports each CAPTURE
 // buffer into Vulkan once, converts every frame NV12 -> RGBA in a compute pass
 // and prints decode latency, import counts and errors.
 //
 //   mlxr-decode-test FILE [options]
-//     --codec h264|hevc      default from the file extension
+//     --codec h264|hevc|av1  default from the file extension
 //     --fps N                pacing (default 60); 0 = lockstep (submit, wait for
 //                            the frame, submit the next: proves 1 AU in -> 1 out)
 //     --loops N              play the file N times (default 1)
@@ -110,7 +110,7 @@ static size_t find_start(const uint8_t *b, size_t n, size_t pos, size_t *sc_len)
 
 // Splits at picture boundaries: an AU starts at a parameter set / SEI / AUD
 // after a VCL NAL, or at a VCL NAL whose first-slice flag is set after a VCL.
-static int split_aus(stream_t *s, bool hevc)
+static int split_aus(stream_t *s, mlxr_codec codec)
 {
 	size_t cap = 1024, sc;
 	s->aus = malloc(cap * sizeof(au_t));
@@ -126,7 +126,13 @@ static int split_aus(stream_t *s, bool hevc)
 			break;
 		uint8_t h0 = s->data[hdr];
 		bool vcl, first_slice = false, starts_au = false;
-		if (hevc) {
+		if (codec == MLXR_CODEC_AV1) {
+			// AV1 NAL header: type = (h0 >> 1) & 0x3f; 1 = Sequence Header, 2 = Temporal Delimiter,
+			// 3 = Frame Header, 4 = Tile Group. The Frame Header is mandatory in every frame.
+			int type = (h0 >> 1) & 0x3f;
+			vcl = type >= 3 && type <= 4;
+			starts_au = type == 3;
+		} else if (codec == MLXR_CODEC_HEVC) {
 			int type = (h0 >> 1) & 0x3f;
 			vcl = type < 32;
 			if (vcl && hdr + 2 < s->size)
@@ -688,7 +694,7 @@ int main(int argc, char **argv)
 #define ARG() (i + 1 < argc ? argv[++i] : (usage(), ""))
 		if (!strcmp(a, "--codec")) {
 			const char *c = ARG();
-			o.codec = !strcmp(c, "h264") ? MLXR_CODEC_H264 : MLXR_CODEC_HEVC;
+			o.codec = !strcmp(c, "h264") ? MLXR_CODEC_H264 : !strcmp(c, "av1") ? MLXR_CODEC_AV1 : MLXR_CODEC_HEVC;
 		} else if (!strcmp(a, "--fps")) o.fps = atof(ARG());
 		else if (!strcmp(a, "--loops")) o.loops = atoi(ARG());
 		else if (!strcmp(a, "--duration")) o.duration = atof(ARG());
@@ -721,7 +727,8 @@ int main(int argc, char **argv)
 		usage();
 	if ((int)o.codec < 0) {
 		const char *ext = strrchr(o.path, '.');
-		o.codec = ext && (!strcmp(ext, ".h264") || !strcmp(ext, ".264")) ? MLXR_CODEC_H264 : MLXR_CODEC_HEVC;
+		o.codec = ext && !strcmp(ext, ".av1") ? MLXR_CODEC_AV1
+				: ext && (!strcmp(ext, ".h264") || !strcmp(ext, ".264")) ? MLXR_CODEC_H264 : MLXR_CODEC_HEVC;
 	}
 
 	// Map the stream and split it into access units.
@@ -734,7 +741,7 @@ int main(int argc, char **argv)
 	stream_t s = { .size = (size_t)sb.st_size };
 	s.data = mmap(NULL, s.size, PROT_READ, MAP_PRIVATE, sfd, 0);
 	close(sfd);
-	if (s.data == MAP_FAILED || split_aus(&s, o.codec == MLXR_CODEC_HEVC)) {
+	if (s.data == MAP_FAILED || split_aus(&s, o.codec)) {
 		fprintf(stderr, "%s: no access units\n", o.path);
 		return 2;
 	}
@@ -743,7 +750,7 @@ int main(int argc, char **argv)
 		if (s.aus[i].size > max_au)
 			max_au = s.aus[i].size;
 	printf("%s: %s, %u access units, %.1f MB, largest AU %u bytes; %s\n", o.path,
-	       o.codec == MLXR_CODEC_H264 ? "H.264" : "HEVC", s.n_aus, s.size / 1e6, max_au,
+	       o.codec == MLXR_CODEC_H264 ? "H.264" : o.codec == MLXR_CODEC_AV1 ? "AV1" : "HEVC", s.n_aus, s.size / 1e6, max_au,
 	       o.fps > 0 ? "paced" : "lockstep");
 
 	vk_init(&vk, false);

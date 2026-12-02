@@ -111,8 +111,9 @@ cmp -s "$t/Moonlight.conf" "$t/Moonlight.conf.orig" && ok "source config unmodif
 grep -q 'gaming-pc' "$CONF" && grep -q '6E1F0C2A' "$CONF" && ok "seeded PC list is in the launcher config" || fail "hosts not copied"
 grep -q '^width=2560' "$CONF" && grep -q '^fps=90' "$CONF" && grep -q '^bitrate=98000' "$CONF" && ok "stream settings set for the headset" || fail "VR defaults not applied"
 grep -q '^certificate=' "$CONF" && ok "identity copied" || fail "identity not copied"
-expect "1440p90 98 Mbps, HEVC (no --h264)" "$out" "--host $HOSTID --app 881448767 --mode 2560x1440x90 --bitrate 98000 --fps match --network auto --exit-to-caller"
+expect "1440p90 98 Mbps, auto (no --h264, no --hevc)" "$out" "--host $HOSTID --app 881448767 --mode 2560x1440x90 --bitrate 98000 --fps match --network auto --exit-to-caller"
 refute "no h264 flag by default" "$out" "--h264"
+refute "no hevc flag by default" "$out" "--hevc"
 case "$out" in *moonlight-xr\ --host*) ok "program is moonlight-xr";; *) fail "program";; esac
 
 # --- 2. the pairing the native client gets
@@ -163,6 +164,7 @@ out="$(dry "gaming-pc:Desktop")"; expect "saved 500 Mbps at 4K" "$out" "--mode 3
 setconf width=2560 height=1440 fps=90 bitrate=80000 videocfg=1
 setconf videocfg=2
 out="$(dry "gaming-pc:Desktop")"; refute "forced HEVC: no --h264" "$out" "--h264"
+expect "forced HEVC: --hevc" "$out" "--hevc"
 # the headset shows 144 Hz at most (lane refresh; was 90): a higher FPS setting (flat Moonlight on
 # a 165 or 360 Hz screen) is clamped; the VR client caps it again at the rate SteamVR reports
 setconf width=2560 height=1440 fps=165 bitrate=80000 videocfg=0

@@ -27,7 +27,7 @@ static double nowMs(void) {
 }
 
 SwDecoder* sw_decoder_open(int codec, FrameSlot* out) {
-    const AVCodec* c = avcodec_find_decoder(codec == SWDEC_HEVC ? AV_CODEC_ID_HEVC : AV_CODEC_ID_H264);
+    const AVCodec* c = avcodec_find_decoder(codec == SWDEC_HEVC ? AV_CODEC_ID_HEVC : codec == SWDEC_AV1 ? AV_CODEC_ID_AV1 : AV_CODEC_ID_H264);
     if (!c) {
         MLOG_E("no software decoder for codec %d", codec);
         return NULL;

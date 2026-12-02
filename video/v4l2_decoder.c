@@ -149,7 +149,7 @@ void mlxr_vdec_config_defaults(mlxr_vdec_config *cfg)
 {
 	memset(cfg, 0, sizeof(*cfg));
 	cfg->device = "/dev/video-dec0";
-	cfg->codec = MLXR_CODEC_HEVC;
+	cfg->codec = MLXR_CODEC_AV1;
 	cfg->width_hint = 1920;
 	cfg->height_hint = 1080;
 	cfg->capture_buffers = 12;
@@ -915,7 +915,7 @@ int mlxr_vdec_open(const mlxr_vdec_config *cfg, mlxr_vdec **out)
 		d->cfg.capture_buffers = MAX_CAP;
 	if (d->cfg.output_buffers > MAX_OUT)
 		d->cfg.output_buffers = MAX_OUT;
-	d->out_fourcc = cfg->codec == MLXR_CODEC_H264 ? V4L2_PIX_FMT_H264 : V4L2_PIX_FMT_HEVC;
+	d->out_fourcc = cfg->codec == MLXR_CODEC_H264 ? V4L2_PIX_FMT_H264 : cfg->codec == MLXR_CODEC_AV1 ? V4L2_PIX_FMT_AV1 : V4L2_PIX_FMT_HEVC;
 	pthread_mutex_init(&d->out_mtx, NULL);
 	pthread_mutex_init(&d->cap_mtx, NULL);
 	pthread_mutex_init(&d->pts_mtx, NULL);

@@ -56,7 +56,7 @@
 extern "C" {
 #endif
 
-typedef enum { MLXR_CODEC_H264 = 0, MLXR_CODEC_HEVC = 1 } mlxr_codec;
+typedef enum { MLXR_CODEC_H264 = 0, MLXR_CODEC_HEVC = 1, MLXR_CODEC_AV1 = 2 } mlxr_codec;
 
 typedef enum {
 	MLXR_VDEC_OK = 0,
