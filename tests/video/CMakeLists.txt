@@ -42,6 +42,6 @@ add_executable(test_codec_probe test_codec_probe.c)
 target_link_libraries(test_codec_probe PRIVATE mlxr_video)
 add_test(NAME video_codec_probe COMMAND test_codec_probe)
 
-# AV1 files have no start codes to split at: the tool says so and exits 2 (needs no decoder).
-add_test(NAME video_av1_not_supported COMMAND mlxr-decode-test ${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt --codec av1)
-set_tests_properties(video_av1_not_supported PROPERTIES PASS_REGULAR_EXPRESSION "AV1 is not supported by this tool")
+# AV1: the OBU splitter finds one access unit (temporal unit) per frame of a 10 frame 64x64 clip (no decoder needed).
+add_test(NAME video_av1_split COMMAND mlxr-decode-test ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/av1_64x64_10f.obu --split-only)
+set_tests_properties(video_av1_split PROPERTIES PASS_REGULAR_EXPRESSION "AV1, 10 access units")

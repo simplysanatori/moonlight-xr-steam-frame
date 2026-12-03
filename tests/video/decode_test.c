@@ -7,13 +7,13 @@
 // the Free Software Foundation. It is distributed WITHOUT ANY WARRANTY; see
 // LICENSE.txt for the full license text.
 //
-// Reads an Annex-B .h264/.hevc file, splits it into access units, feeds them
+// Reads an Annex-B .h264/.hevc file or an AV1 OBU stream (.obu/.av1), splits it into access units, feeds them
 // to the Iris decoder at a target rate (or lockstep), imports each CAPTURE
 // buffer into Vulkan once, converts every frame NV12 -> RGBA in a compute pass
 // and prints decode latency, import counts and errors.
 //
 //   mlxr-decode-test FILE [options]
-//     --codec h264|hevc       default from the file extension
+//     --codec h264|hevc|av1  default from the file extension
 //     --fps N                pacing (default 60); 0 = lockstep (submit, wait for
 //                            the frame, submit the next: proves 1 AU in -> 1 out)
 //     --loops N              play the file N times (default 1)
@@ -155,6 +155,49 @@ static int split_aus(stream_t *s, mlxr_codec codec)
 		sc = next_sc;
 	}
 	if (seen_vcl && au_start < s->size) {
+		if (s->n_aus == cap)
+			s->aus = realloc(s->aus, (cap + 1) * sizeof(au_t));
+		s->aus[s->n_aus++] = (au_t){ (uint32_t)au_start, (uint32_t)(s->size - au_start) };
+	}
+	return s->n_aus ? 0 : -1;
+}
+
+// AV1 (low-overhead OBU format, as in .obu / .av1 files and what the host sends): no start codes. Each OBU is a
+// header byte (type in bits 6..3, extension flag bit 2, has_size bit 1), an optional extension byte and a LEB128
+// size; a temporal unit (one access unit) starts at each Temporal Delimiter (type 2).
+static int split_aus_av1(stream_t *s)
+{
+	size_t cap = 1024, pos = 0, au_start = 0;
+	s->aus = malloc(cap * sizeof(au_t));
+	s->n_aus = 0;
+	while (pos < s->size) {
+		uint8_t h = s->data[pos];
+		int type = (h >> 3) & 0xf;
+		size_t p = pos + 1 + ((h & 4) ? 1 : 0);
+		if (!(h & 2) || p >= s->size)
+			return -1; // no size field: cannot step to the next OBU
+		uint64_t len = 0;
+		int shift = 0;
+		for (int i = 0; i < 8 && p < s->size; i++) {
+			uint8_t b = s->data[p++];
+			len |= (uint64_t)(b & 0x7f) << shift;
+			shift += 7;
+			if (!(b & 0x80))
+				break;
+		}
+		if (len > s->size - p)
+			return -1;
+		if (type == 2 && pos > au_start) {
+			if (s->n_aus == cap) {
+				cap *= 2;
+				s->aus = realloc(s->aus, cap * sizeof(au_t));
+			}
+			s->aus[s->n_aus++] = (au_t){ (uint32_t)au_start, (uint32_t)(pos - au_start) };
+			au_start = pos;
+		}
+		pos = p + (size_t)len;
+	}
+	if (au_start < s->size) {
 		if (s->n_aus == cap)
 			s->aus = realloc(s->aus, (cap + 1) * sizeof(au_t));
 		s->aus[s->n_aus++] = (au_t){ (uint32_t)au_start, (uint32_t)(s->size - au_start) };
@@ -594,6 +637,7 @@ typedef struct {
 	const char *check_ref;
 	long check_frame;
 	long expect_frames;
+	bool split_only; // print the access unit count and stop, no decoder or GPU
 	long expect_source_changes;
 	double max_p99;
 	double trace_slow;
@@ -689,7 +733,8 @@ int main(int argc, char **argv)
 		if (!strcmp(a, "--codec")) {
 			const char *c = ARG();
 			o.codec = !strcmp(c, "h264") ? MLXR_CODEC_H264 : !strcmp(c, "av1") ? MLXR_CODEC_AV1 : MLXR_CODEC_HEVC;
-		} else if (!strcmp(a, "--fps")) o.fps = atof(ARG());
+		} else if (!strcmp(a, "--split-only")) o.split_only = true;
+		else if (!strcmp(a, "--fps")) o.fps = atof(ARG());
 		else if (!strcmp(a, "--loops")) o.loops = atoi(ARG());
 		else if (!strcmp(a, "--duration")) o.duration = atof(ARG());
 		else if (!strcmp(a, "--dump-every")) o.dump_every = atoi(ARG());
@@ -721,7 +766,7 @@ int main(int argc, char **argv)
 		usage();
 	if ((int)o.codec < 0) {
 		const char *ext = strrchr(o.path, '.');
-		o.codec = ext && !strcmp(ext, ".av1") ? MLXR_CODEC_AV1
+		o.codec = ext && (!strcmp(ext, ".av1") || !strcmp(ext, ".obu")) ? MLXR_CODEC_AV1
 				: ext && (!strcmp(ext, ".h264") || !strcmp(ext, ".264")) ? MLXR_CODEC_H264 : MLXR_CODEC_HEVC;
 	}
 
@@ -735,12 +780,7 @@ int main(int argc, char **argv)
 	stream_t s = { .size = (size_t)sb.st_size };
 	s.data = mmap(NULL, s.size, PROT_READ, MAP_PRIVATE, sfd, 0);
 	close(sfd);
-	if (o.codec == MLXR_CODEC_AV1) {
-		// AV1 files are OBU streams with no start codes, which the splitter below relies on
-		fprintf(stderr, "%s: AV1 is not supported by this tool (its files have no Annex B start codes to split at)\n", o.path);
-		return 2;
-	}
-	if (s.data == MAP_FAILED || split_aus(&s, o.codec)) {
+	if (s.data == MAP_FAILED || (o.codec == MLXR_CODEC_AV1 ? split_aus_av1(&s) : split_aus(&s, o.codec))) {
 		fprintf(stderr, "%s: no access units\n", o.path);
 		return 2;
 	}
@@ -752,6 +792,8 @@ int main(int argc, char **argv)
 	       o.codec == MLXR_CODEC_H264 ? "H.264" : o.codec == MLXR_CODEC_AV1 ? "AV1" : "HEVC", s.n_aus, s.size / 1e6, max_au,
 	       o.fps > 0 ? "paced" : "lockstep");
 
+	if (o.split_only)
+		return 0;
 	vk_init(&vk, false);
 
 	mlxr_vdec_config dc;

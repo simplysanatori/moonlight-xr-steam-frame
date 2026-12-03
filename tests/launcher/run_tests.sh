@@ -150,10 +150,12 @@ setconf width=1920 height=1080 fps=60 bitrate=20000 videocfg=0
 out="$(dry "gaming-pc:Desktop")"; echo "1080p60 auto:  $out"
 expect "1080p60" "$out" "--mode 1920x1080x60 --bitrate 20000"
 refute "auto codec: no --h264" "$out" "--h264"
+refute "auto codec: no --hevc" "$out" "--hevc"
 setconf width=2560 height=1440 fps=90 bitrate=80000 videocfg=1
 out="$(dry "gaming-pc:Desktop")"; echo "1440p90 H.264: $out"
 expect "1440p90" "$out" "--mode 2560x1440x90 --bitrate 80000"
 expect "forced H.264" "$out" "--h264"
+refute "forced H.264: no --hevc" "$out" "--hevc"
 # lane wave4b-abr: a saved 400 Mbps (the Video bitrate row now goes to 500) reaches the client unchanged, whatever the resolution
 setconf width=2560 height=1440 fps=90 bitrate=400000 videocfg=0
 out="$(dry "gaming-pc:Desktop")"; expect "saved 400 Mbps at 1440p90" "$out" "--mode 2560x1440x90 --bitrate 400000"
@@ -183,6 +185,7 @@ expect "72 fps setting stays 72" "$out" "--mode 2560x1440x72"
 setconf width=2560 height=1440 fps=90 bitrate=80000 videocfg=0
 setconf videocfg=4
 out="$(dry "gaming-pc:Desktop")"; refute "AV1 choice: not passed" "$out" "--h264"
+refute "AV1 choice: no --hevc" "$out" "--hevc"
 setconf videocfg=0 videodec=2 audiocfg=1 packetsize=1024
 out="$(dry "gaming-pc:Desktop")"; echo "sw/5.1/pkt:    $out"
 expect "software decode" "$out" "--sw-decode"; expect "5.1" "$out" "--audio 51"; expect "packet size" "$out" "--packet-size 1024"
