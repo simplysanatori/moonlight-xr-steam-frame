@@ -840,6 +840,19 @@ expect "flat/VR: after VR the dock tries again once" "$fv" "tools: screen theate
 order="$(grep -n 'screen dashboard\|answer:' "$t/fv.log" | head -2 | cut -d: -f2- | tr '\n' '|')"
 expect "flat/VR: the answer comes after the dock back" "$order" "tools: screen dashboard 4242|answer: MLXR_MODE_OK leave-flat 1|"
 refute "flat/VR: a stream that ends in the theater opens no dashboard" "$fv" "ShowDashboard"
+refute "flat window: Steam's game resolution is left alone by default (MLXR_FLAT_SET_RES unset)" "$fv" "SetAppResolutionOverride"
+# 1.4.0 (flat window): MLXR_FLAT_SET_RES=1 sets Steam's game resolution for the app to the stream's size before the
+# client starts and back to 1920x1080 after it
+: > "$t/fv.log"
+FV_LOG="$t/fv.log" XDG_CURRENT_DESKTOP=gamescope SteamAppId=4242 MLXR_LAUNCHER_FADE_WINDOW=0 MLXR_LAUNCHER_FLAT_CHECK=0 MLXR_FLAT_SET_RES=1 \
+    MLXR_STEAM_CEF="$t/fv-tools.sh" MLXR_NATIVE_CLIENT="$t/fv-client.sh" selftest "gaming-pc:Desktop" >"$t/stdout"; rc=$?
+fv="$(cat "$t/fv.log")"
+[ $rc = 0 ] && ok "flat window: MLXR_FLAT_SET_RES=1 run ends normally" || fail "flat window: MLXR_FLAT_SET_RES=1 exit $rc"
+res="$(grep 'SetAppResolutionOverride' "$t/fv.log" | tr '\n' '|')"
+expect "flat window: MLXR_FLAT_SET_RES=1 sets the stream's size first, then 1920x1080 after the stream" "$res" \
+    "tools: cef SteamClient.Apps.SetAppResolutionOverride(4242,'2560x1440')|tools: cef SteamClient.Apps.SetAppResolutionOverride(4242,'1920x1080')|"
+first="$(grep -n 'SetAppResolutionOverride\|screen theater' "$t/fv.log" | head -1)"
+expect "flat window: the size is set before the client's first dock" "$first" "2560x1440"
 # A dock still under way when the switch back comes: that helper and its child (vrcmd) are killed, not left behind
 cat >"$t/fv-tools-slow.sh" <<'FV'
 #!/bin/bash

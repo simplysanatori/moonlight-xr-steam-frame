@@ -17,6 +17,7 @@ static struct {
     int videoInit;
     unsigned long idlePumps;   // flatwin_pump_idle calls (the first one is logged)
     float opacity;
+    int fullscreen;            // made fullscreen-desktop (MLXR_FLAT_FULLSCREEN=0: a window at the stream's size)
 } g;
 
 int flatwin_is_open(void) { return g.window != NULL && g.surface != VK_NULL_HANDLE; }
@@ -36,7 +37,7 @@ static const char* eventName(Uint8 e) {
     }
 }
 
-int flatwin_open(const XrVk* vk) {
+int flatwin_open(const XrVk* vk, int streamW, int streamH) {
     if (flatwin_is_open()) return 0;
     if (!vk->deviceSwapchain || !xr_vk_has_instance_ext(vk, "VK_KHR_surface")) {
         MLOG_E("flat: the device has no window extensions");
@@ -45,6 +46,8 @@ int flatwin_open(const XrVk* vk) {
     if (!g.videoInit) {
         // gamescope's Xwayland: the launcher strips SDL_VIDEODRIVER for the client, and X11 is what was tested
         setenv("SDL_VIDEODRIVER", "x11", 1);
+        // The theater's focus comes and goes with SteamVR's dashboard: a fullscreen window must stay up through it
+        SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
         // From here on this thread pumps SDL's events; the pad thread only takes the controllers' from the queue
         gamepadsSdlWindowPumps(1);
         if (SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
@@ -56,15 +59,28 @@ int flatwin_open(const XrVk* vk) {
         MLOG_I("flat: SDL video driver %s", SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "none");
     }
     if (!g.window) {
-        g.window = SDL_CreateWindow("Moonlight XR for Frame", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 720,
-                                    SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE);
+        // The whole of gamescope's X screen (its root is the size Steam's game resolution gives the app): gamescope
+        // makes the swapchain the window's size, so a smaller window is a smaller picture scaled up in the theater.
+        // MLXR_FLAT_FULLSCREEN=0 (tests, the headset probe): a plain window at the stream's size instead.
+        SDL_DisplayMode dm;
+        memset(&dm, 0, sizeof(dm));
+        int haveDesktop = SDL_GetDesktopDisplayMode(0, &dm) == 0 && dm.w > 0 && dm.h > 0;
+        const char* fs = getenv("MLXR_FLAT_FULLSCREEN");
+        g.fullscreen = !(fs && fs[0] == '0');
+        int w, h;
+        flatwin_start_size(g.fullscreen, haveDesktop ? dm.w : 0, haveDesktop ? dm.h : 0, streamW, streamH, &w, &h);
+        Uint32 flags = SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE;
+        if (g.fullscreen) flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+        g.window = SDL_CreateWindow("Moonlight XR for Frame", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, flags);
         if (!g.window) {
             MLOG_E("flat: SDL_CreateWindow failed: %s", SDL_GetError());
             return -1;
         }
         SDL_SetWindowOpacity(g.window, 0.0f);
         g.opacity = 0.0f;
-        MLOG_I("flat: window made (hidden, opacity 0)");
+        MLOG_I("flat: window made (hidden, opacity 0): %dx%d, %s; desktop %s%dx%d at %d Hz; stream %dx%d", w, h,
+               g.fullscreen ? "fullscreen on the desktop" : "a plain window (MLXR_FLAT_FULLSCREEN=0)",
+               haveDesktop ? "" : "unknown, ", dm.w, dm.h, dm.refresh_rate, streamW, streamH);
     }
     unsigned int n = 0;
     const char* names[16];
@@ -177,16 +193,57 @@ int flatwin_swapchain(const XrVk* vk, FlatWin* w) {
     w->extent = ext;
     w->stale = 0;
     w->made++;
-    SDL_DisplayMode dm;
+    SDL_DisplayMode dm, desk;
+    memset(&dm, 0, sizeof(dm));
+    memset(&desk, 0, sizeof(desk));
     int di = SDL_GetWindowDisplayIndex(g.window);
     w->refreshHz = di >= 0 && SDL_GetCurrentDisplayMode(di, &dm) == 0 && dm.refresh_rate > 0 ? dm.refresh_rate : 60;
-    MLOG_I("flat: window swapchain %ux%u, %u images, format %d, FIFO at %d Hz (made %llu)", ext.width, ext.height,
-           w->count, (int)fmt.format, w->refreshHz, (unsigned long long)w->made);
+    SDL_GetDesktopDisplayMode(di >= 0 ? di : 0, &desk);
+    SDL_Rect bounds = { 0, 0, 0, 0 };
+    SDL_GetDisplayBounds(di >= 0 ? di : 0, &bounds);
+    int ww = 0, wh = 0;
+    SDL_GetWindowSize(g.window, &ww, &wh);
+    // The desktop (the X root: gamescope's own size for this app) next to the window and the swapchain, for the
+    // headset's question of what decides the theater screen's shape
+    MLOG_I("flat: window swapchain %ux%u, %u images, format %d, FIFO at %d Hz (made %llu); window %dx%d (drawable "
+           "%dx%d, %s), desktop %dx%d at %d Hz, display %d bounds %dx%d at %d,%d", ext.width, ext.height,
+           w->count, (int)fmt.format, w->refreshHz, (unsigned long long)w->made, ww, wh, pw, ph,
+           (SDL_GetWindowFlags(g.window) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP ? "fullscreen"
+                                                                                                    : "windowed",
+           desk.w, desk.h, desk.refresh_rate, di, bounds.w, bounds.h, bounds.x, bounds.y);
     return 0;
 }
 
 void flatwin_test_resize(int width, int height) {
-    if (g.window && width > 0 && height > 0) SDL_SetWindowSize(g.window, width, height);
+    if (!g.window || width <= 0 || height <= 0) return;
+    // A fullscreen window keeps the desktop's size whatever it is asked: it leaves fullscreen first
+    if (SDL_GetWindowFlags(g.window) & SDL_WINDOW_FULLSCREEN) {
+        int r = SDL_SetWindowFullscreen(g.window, 0);
+        MLOG_I("flat: test resize: fullscreen off first%s%s", r ? ": " : "", r ? SDL_GetError() : "");
+    }
+    SDL_SetWindowSize(g.window, width, height);
+    int ww = 0, wh = 0;
+    SDL_GetWindowSize(g.window, &ww, &wh);
+    MLOG_I("flat: test resize: asked %dx%d, the window says %dx%d", width, height, ww, wh);
+}
+
+void flatwin_start_size(int fullscreen, int desktopW, int desktopH, int streamW, int streamH, int* w, int* h) {
+    if (fullscreen && desktopW > 0 && desktopH > 0) {
+        *w = desktopW;
+        *h = desktopH;
+    }
+    else if (!fullscreen && streamW > 0 && streamH > 0) {
+        *w = streamW;
+        *h = streamH;
+    }
+    else if (desktopW > 0 && desktopH > 0) {
+        *w = desktopW;
+        *h = desktopH;
+    }
+    else {
+        *w = 1280;
+        *h = 720;
+    }
 }
 
 void flatwin_fade(int opaque) {

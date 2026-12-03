@@ -74,6 +74,10 @@ std::string mainShortcutJs(const std::string& name, const std::string& oldname, 
 std::string namedShortcutJs(const std::string& name, const std::string& exe, const std::string& dir,
                             const std::string& opts);
 std::string setIconJs(const std::string& appid, const std::string& iconPath);
+// cef --resolution APPID [WxH|Default]: Steam's game resolution for an app (gamescope's size for it). WxH: digits,
+// 320..16384 by 200..16384. The JS sets it when size is not empty, then reads back what Steam keeps.
+bool validResolution(const std::string& s);
+std::string resolutionJs(const std::string& appid, const std::string& size);
 // kind: 0 portrait, 1 hero, 2 logo, 3 wide. mime: "png" or "jpeg". Throws on a bad appid or kind.
 std::string customArtworkJs(const std::string& appid, const std::string& base64, const std::string& mime,
                             const std::string& kind);

@@ -44,6 +44,11 @@ const char* const kUsage =
     "                                             dashboard is closed\n"
     "       mlxr-frame-tools cef --look APPID     the same question answered once, nothing asked or moved: exit 0 shown,\n"
     "                                             10 no frame for it, 11 not shown, 12 cannot tell\n"
+    "       mlxr-frame-tools cef --resolution APPID [WxH|Default]\n"
+    "                                             Steam's game resolution for the app (Properties > Game Resolution):\n"
+    "                                             with WxH, SteamClient.Apps.SetAppResolutionOverride first; then what\n"
+    "                                             Steam keeps (appDetailsStore's strResolutionOverride; SteamClient.Apps\n"
+    "                                             has no getter) and its calls named *Resolution*, as JSON\n"
     "STEAM_CEF_PORT changes the port (default 8080), MLXR_VRCMD the vrcmd of --show and --look.\n";
 
 // The call the flat launcher brings its window back with after a stream
@@ -372,6 +377,36 @@ Json probe(int prt) {
 
 bool validAppId(const std::string& s) {
     return !s.empty() && s.size() <= 10 && std::all_of(s.begin(), s.end(), [](char c) { return c >= '0' && c <= '9'; });
+}
+
+bool validResolution(const std::string& s) {
+    size_t x = s.find('x');
+    if (x == std::string::npos || x == 0 || x + 1 >= s.size() || s.size() > 11) return false;
+    for (size_t i = 0; i < s.size(); i++)
+        if (i != x && (s[i] < '0' || s[i] > '9')) return false;
+    long w = std::strtol(s.substr(0, x).c_str(), nullptr, 10), h = std::strtol(s.substr(x + 1).c_str(), nullptr, 10);
+    return w >= 320 && w <= 16384 && h >= 200 && h <= 16384;
+}
+
+std::string resolutionJs(const std::string& appid, const std::string& size) {
+    if (!validAppId(appid)) throw CefError("bad appid " + appid);
+    if (!size.empty() && size != "Default" && !validResolution(size)) throw CefError("bad size " + size);
+    // SteamClient.Apps has the setter only (Steam's own Properties page calls it); what Steam keeps is read back from
+    // its app details store (strResolutionOverride), the same field that page shows. The SteamClient.Apps calls with
+    // Resolution in their name are listed too, in case a later Steam adds a getter.
+    std::string set = size.empty() ? std::string()
+                                   : "  try { r.set = await SteamClient.Apps.SetAppResolutionOverride(id, " + jsonString(size) +
+                                         ") ?? null; r.asked = " + jsonString(size) + "; } catch (e) { r.setError = String(e); }\n"
+                                         "  await new Promise(k => setTimeout(k, 500));\n";
+    return "(async()=>{\n"
+           "  const id = " + appid + ", r = {appid: id};\n" + set +
+           "  r.calls = Object.keys(SteamClient.Apps).filter(k => /resolution/i.test(k));\n"
+           "  const st = window.appDetailsStore;\n"
+           "  const d = st && st.GetAppDetails ? st.GetAppDetails(id) : null;\n"
+           "  r.readBack = d ? 'appDetailsStore.GetAppDetails(appid).strResolutionOverride' : 'none (no appDetailsStore or no details for the app)';\n"
+           "  r.override = d ? (d.strResolutionOverride ?? null) : null;\n"
+           "  return r;\n"
+           "})()";
 }
 
 std::string mainShortcutJs(const std::string& name, const std::string& oldname, const std::string& exe,
@@ -844,6 +879,15 @@ int runCefCli(const std::vector<std::string>& args) {
                 if (args[2].empty() || *end) { std::fprintf(stderr, "bad SECONDS %s\n", args[2].c_str()); return kExitUsage; }
             }
             return show(args[1], seconds);
+        }
+        if (cmd == "--resolution") {
+            if ((args.size() != 2 && args.size() != 3) || !validAppId(args[1])
+                || (args.size() == 3 && args[2] != "Default" && !validResolution(args[2]))) {
+                std::fputs(kUsage, stderr);
+                return kExitUsage;
+            }
+            std::printf("%s\n", evaluate(resolutionJs(args[1], args.size() == 3 ? args[2] : std::string())).dump().c_str());
+            return 0;
         }
         if (cmd.compare(0, 2, "--") == 0 || args.size() != 1) { std::fputs(kUsage, stderr); return kExitUsage; }
         std::string expr = cmd;

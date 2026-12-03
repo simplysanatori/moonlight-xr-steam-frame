@@ -474,7 +474,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
     }
     XrVk* vk = &g_core.vk;
     Video* vd = &g_core.vd;
-    if (flatwin_open(vk) != 0) return 1;
+    if (flatwin_open(vk, cfg->videoWidth, cfg->videoHeight) != 0) return 1;
 
     int rc = 1;
     uint64_t frames = 0;
@@ -523,7 +523,8 @@ int xr_flat_run(const XrAppConfig* cfg) {
     int64_t start = flatNowMs(), lastStats = start;
     uint64_t presents = 0, newPictures = 0;
     int shown = 0, faded = 0, exitAsked = 0;
-    // Tests: MLXR_TEST_FLAT_RESIZE=WxH,WxH,... resizes the window every 2 s once the picture shows
+    // Tests and the headset probe: MLXR_TEST_FLAT_RESIZE=WxH,WxH,... resizes the window every 2 s once the picture
+    // shows (a fullscreen window leaves fullscreen first; MLXR_FLAT_FULLSCREEN=0 starts it as a plain window)
     const char* resizeTest = getenv("MLXR_TEST_FLAT_RESIZE");
     // Tests: MLXR_TEST_FLAT_ACQUIRE_TIMEOUTS=N: N acquires (from the 30th frame) time out, 0.1 s each
     int acquireTimeouts = getenv("MLXR_TEST_FLAT_ACQUIRE_TIMEOUTS") ? atoi(getenv("MLXR_TEST_FLAT_ACQUIRE_TIMEOUTS")) : 0;

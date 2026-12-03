@@ -36,8 +36,12 @@ typedef struct FlatWin {
     int refreshHz;           // the display's, for the pacer (60 when SDL can't say)
 } FlatWin;
 
-// The window (made once, hidden at opacity 0) and its surface. 0 ok.
-int flatwin_open(const XrVk* vk);
+// The window (made once, hidden at opacity 0) and its surface. 0 ok. Fullscreen on the desktop (gamescope's X
+// screen) unless MLXR_FLAT_FULLSCREEN=0, which makes a plain window at the stream's size (streamW x streamH).
+int flatwin_open(const XrVk* vk, int streamW, int streamH);
+// The size the window is made at: the desktop's when fullscreen (or when there's no stream size), the stream's for a
+// plain window, 1280x720 when nothing is known
+void flatwin_start_size(int fullscreen, int desktopW, int desktopH, int streamW, int streamH, int* w, int* h);
 int flatwin_is_open(void);
 // The swapchain at the window's size (again after a resize). 0 ok, 1 not now (minimised), -1 failed.
 int flatwin_swapchain(const XrVk* vk, FlatWin* w);
@@ -45,7 +49,8 @@ int flatwin_swapchain(const XrVk* vk, FlatWin* w);
 void flatwin_drop_swapchain(const XrVk* vk, FlatWin* w);
 // Shows it (the first time) and sets its opacity: 1 opaque (flat), 0 see-through (VR, still mapped)
 void flatwin_fade(int opaque);
-// Tests only (MLXR_TEST_FLAT_RESIZE): the window to this size, as a theater or desktop resize does
+// Tests and the headset probe (MLXR_TEST_FLAT_RESIZE): the window to this size, as a theater or desktop resize does
+// (a fullscreen window leaves fullscreen first)
 void flatwin_test_resize(int width, int height);
 // This frame's events (the window's, the mouse's); controller events stay for the pad thread
 void flatwin_pump(FlatWinEvents* ev);

@@ -823,6 +823,50 @@ static QString steamCefHelper()
     return inGameMode() && idOk && id != 0 && QFileInfo::exists(cef) ? cef : QString();
 }
 
+// Native (1.4.0, flat window): MLXR_FLAT_SET_RES=1, off by default until the headset probe says Steam takes any size.
+// Steam's game resolution for this app (the size gamescope gives the app's X screen, which the client's flat window
+// fills) is set to the stream's size before the client starts, and back to 1920x1080 (what install.sh sets, the size
+// this launcher's own window wants) after it. Its own short process, waited for (5 s at the most): not one of the
+// flat screen requests that a new stream cancels.
+static void flatStreamResolution(const QStringList& arguments, bool flatVr, bool restore)
+{
+    if (!flatVr || qEnvironmentVariable("MLXR_FLAT_SET_RES") != "1") {
+        return;
+    }
+    const QString tools = steamCefHelper();
+    if (tools.isEmpty()) {
+        qInfo() << "Flat window: Steam's game resolution not set (MLXR_FLAT_SET_RES=1, but not Game Mode or no SteamAppId)";
+        return;
+    }
+    QString size = "1920x1080";
+    if (!restore) {
+        const int i = arguments.indexOf("--mode");
+        const QStringList m = i >= 0 ? arguments.value(i + 1).split('x') : QStringList();
+        if (m.size() < 2 || m[0].toInt() <= 0 || m[1].toInt() <= 0) {
+            qInfo() << "Flat window: Steam's game resolution not set (no --mode for the stream's size)";
+            return;
+        }
+        size = QString("%1x%2").arg(m[0].toInt()).arg(m[1].toInt());
+    }
+    const QString appId = qEnvironmentVariable("SteamAppId").trimmed();
+    QProcess p;
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.remove("LD_LIBRARY_PATH");
+    env.remove("LD_PRELOAD");
+    p.setProcessEnvironment(env);
+    p.setProcessChannelMode(QProcess::MergedChannels);
+    p.start(tools, { "cef", QString("SteamClient.Apps.SetAppResolutionOverride(%1,'%2')").arg(appId, size) });
+    const bool done = p.waitForFinished(5000);
+    if (!done) {
+        p.kill();
+        p.waitForFinished(1000);
+    }
+    qInfo().noquote() << QString("Flat window: Steam's game resolution for %1 %2 %3 (MLXR_FLAT_SET_RES=1): %4 %5")
+                             .arg(appId, restore ? "back to" : "set to", size,
+                                  !done ? "no answer in 5 s" : p.exitCode() == 0 ? "done" : "failed",
+                                  QString::fromUtf8(p.readAll()).trimmed());
+}
+
 // Requests for the flat screen belong to one return from a stream: a stream that starts ends them,
 // so nothing opens the dashboard over it. s_flatReturn counts those ends; s_flatHelpers still run.
 static int s_flatReturn = 0;
@@ -1625,9 +1669,11 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
     QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, &loop, &QEventLoop::quit);
 
     qInfo().noquote() << "Starting the VR client:" << cmd;
+    flatStreamResolution(plan.arguments, plan.flatVr, false);
     const long oomBefore = MlxrReport::oomKills();   // lane sentry-reports: was it the out-of-memory killer?
     proc.start();
     if (!proc.waitForStarted(10000)) {
+        flatStreamResolution(plan.arguments, plan.flatVr, true);
         r.startFailed = true;
         r.exitCode = 127;
         r.message = QObject::tr("The VR client could not be started (%1): %2").arg(plan.program, proc.errorString());
@@ -1664,6 +1710,7 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
         screenHelper->kill();
     }
     tail += proc.readAll();
+    flatStreamResolution(plan.arguments, plan.flatVr, true);
     int crashSignal = 0;
     if (proc.exitStatus() == QProcess::CrashExit) {
         crashSignal = proc.exitCode();   // Qt gives the signal that ended it

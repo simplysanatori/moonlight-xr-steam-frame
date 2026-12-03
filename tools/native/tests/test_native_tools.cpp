@@ -896,6 +896,38 @@ static void testScreen() {
     CHECK(runTool(env, "screen theater abc").code == 2 && runTool(env, "screen sideways 123").code == 2, "screen: usage");
 }
 
+// cef --resolution: Steam's game resolution for the app, set and read back (the flat window's headset probe)
+static void testResolution() {
+    CHECK(cef::validResolution("3440x1440") && cef::validResolution("1920x1080") && cef::validResolution("16384x16384"),
+          "--resolution: sizes");
+    CHECK(!cef::validResolution("") && !cef::validResolution("x1080") && !cef::validResolution("1920x") &&
+              !cef::validResolution("1920*1080") && !cef::validResolution("19a0x1080") && !cef::validResolution("100x100") &&
+              !cef::validResolution("20000x1080") && !cef::validResolution("1920x1080'") && !cef::validResolution("1920x1080x60"),
+          "--resolution: bad sizes refused");
+    std::string js = cef::resolutionJs("4242", "3440x1440");
+    CHECK(has(js, "SteamClient.Apps.SetAppResolutionOverride(id, \"3440x1440\")") && has(js, "const id = 4242,"),
+          "--resolution: the setter with the size as a JSON string");
+    CHECK(has(js, "appDetailsStore") && has(js, "strResolutionOverride") && has(js, "/resolution/i"),
+          "--resolution: read back from the app details, the Resolution calls listed");
+    CHECK(!has(cef::resolutionJs("4242", ""), "SetAppResolutionOverride"), "--resolution without a size only reads");
+    bool bad = false;
+    try { cef::resolutionJs("42a", "1920x1080"); } catch (const cef::CefError&) { bad = true; }
+    CHECK(bad, "--resolution: a bad appid throws");
+    FakeCef srv;
+    srv.answer = [](const std::string& e) {
+        return has(e, "SetAppResolutionOverride") ? std::string("{\"appid\": 4242, \"set\": null, \"override\": \"3440x1440\"}")
+                                                  : std::string("{\"appid\": 4242, \"override\": \"1920x1080\"}");
+    };
+    Run r = runTool("STEAM_CEF_PORT=" + std::to_string(srv.port), "cef --resolution 4242 3440x1440");
+    CHECK(r.code == 0 && has(r.out, "\"override\": \"3440x1440\""), "--resolution APPID WxH: set, then read back");
+    r = runTool("STEAM_CEF_PORT=" + std::to_string(srv.port), "cef --resolution 4242");
+    CHECK(r.code == 0 && has(r.out, "\"override\": \"1920x1080\""), "--resolution APPID: read only");
+    CHECK(srv.expressions.size() == 2 && has(srv.expressions[0], "SetAppResolutionOverride") &&
+              !has(srv.expressions[1], "SetAppResolutionOverride"), "--resolution: one call each, the read with no set");
+    r = runTool("STEAM_CEF_PORT=" + std::to_string(srv.port), "cef --resolution 4242 big");
+    CHECK(r.code == cef::kExitUsage && srv.expressions.size() == 2, "--resolution: a bad size is a usage error, nothing sent");
+}
+
 int main(int argc, char** argv) {
     if (argc < 4) {
         std::fprintf(stderr, "usage: %s MLXR_FRAME_TOOLS FAKE_OPENVR_LIB BRANDING_DIR\n", argv[0]);
@@ -912,6 +944,7 @@ int main(int argc, char** argv) {
     testVdfAndConf();
     testCefKeepAlive();
     testCefClient();
+    testResolution();
     testShow();
     testDockIcon();
     testSeed();
