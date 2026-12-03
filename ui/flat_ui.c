@@ -67,3 +67,10 @@ size_t flatui_text_clean(const char* in, char* out, size_t cap) {
 }
 
 int flatui_window_keys_wanted(int ungrabbedKeyboards) { return ungrabbedKeyboards <= 0; }
+
+int flatui_cursor_shown(int menuOpen, int x, int y, int fx, int fy, int fw, int fh) {
+    if (menuOpen) return 1;
+    if (x < 0 || y < 0) return 1;
+    int over = x >= fx && y >= fy && x < fx + fw && y < fy + fh;
+    return !over;
+}

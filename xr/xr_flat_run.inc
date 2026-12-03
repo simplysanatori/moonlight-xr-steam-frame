@@ -12,6 +12,7 @@
 #include "../input/gamepads.h"
 #include "../input/gamepads_sdl.h"
 #include "../ui/canvas.h"
+#include "../ui/flat_ui.h"
 #include "../ui/text.h"
 #include "flat_window.h"
 #include "xr_pad_bridge.h"
@@ -611,6 +612,9 @@ int xr_flat_run(const XrAppConfig* cfg) {
         int pw = vd->heldValid ? (int)vd->held.width : vd->swValid ? vd->planeW : cfg->videoWidth;
         int ph = vd->heldValid ? (int)vd->held.height : vd->swValid ? vd->planeH : cfg->videoHeight;
         VkRect2D fit = flatFit(w.extent, pw, ph);
+        // The window's pointer: hidden over the picture (the PC draws its own), shown over the bars and the menu
+        flatwin_cursor(flatui_cursor_shown(u.menuOpen, lastX, lastY, fit.offset.x, fit.offset.y, (int)fit.extent.width,
+                                           (int)fit.extent.height));
         int switched = 0;
         if (u.menuOpen) {
             int row = lastX >= 0 ? flatMenuRowAt(&u, lastX, lastY) : -1;

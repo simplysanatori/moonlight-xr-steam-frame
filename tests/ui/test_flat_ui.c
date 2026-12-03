@@ -62,9 +62,21 @@ static void testPhysicalKeyboardGuard(void) {
     CHECK(flatui_window_keys_wanted(1) == 0 && flatui_window_keys_wanted(2) == 0);
 }
 
+static void testCursor(void) {
+    // A 1920x1080 window, a 21:9 picture letterboxed in it (0,138 1920x804)
+    CHECK(flatui_cursor_shown(0, 960, 540, 0, 138, 1920, 804) == 0);   // over the picture: the PC draws its own
+    CHECK(flatui_cursor_shown(0, 0, 138, 0, 138, 1920, 804) == 0);     // its first pixel
+    CHECK(flatui_cursor_shown(0, 1919, 941, 0, 138, 1920, 804) == 0);  // its last
+    CHECK(flatui_cursor_shown(0, 960, 137, 0, 138, 1920, 804) == 1);   // the bar above
+    CHECK(flatui_cursor_shown(0, 960, 942, 0, 138, 1920, 804) == 1);   // the bar below
+    CHECK(flatui_cursor_shown(1, 960, 540, 0, 138, 1920, 804) == 1);   // the Quick Menu open: shown
+    CHECK(flatui_cursor_shown(0, -1, -1, 0, 138, 1920, 804) == 1);     // not over the window yet
+}
+
 int main(void) {
     testKeys();
     testText();
     testPhysicalKeyboardGuard();
+    testCursor();
     return checksDone("ui_flat_ui");
 }

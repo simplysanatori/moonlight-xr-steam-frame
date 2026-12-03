@@ -22,3 +22,9 @@ size_t flatui_text_clean(const char* in, char* out, size_t cap);
 // The window's keys and text go to the PC unless a physical keyboard is forwarded without its grab (its keys then
 // reach the window as well as the PC through evdev: the window's would be sent twice)
 int flatui_window_keys_wanted(int ungrabbedKeyboards);
+
+// ---- the pointer ----------------------------------------------------------------------------------------------
+// Whether the window shows its own pointer at window pixel (x, y) (-1: not over the window): never over the picture
+// (fx, fy, fw, fh), where the PC draws its own, unless the Quick Menu is open; over the letterbox bars and the menu it
+// shows
+int flatui_cursor_shown(int menuOpen, int x, int y, int fx, int fy, int fw, int fh);

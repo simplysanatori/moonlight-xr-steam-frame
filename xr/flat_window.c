@@ -31,7 +31,8 @@ static struct {
     float opacity;
     int fullscreen;            // made fullscreen-desktop (MLXR_FLAT_FULLSCREEN=0: a window at the stream's size)
     int keyLog;                // MLXR_FLAT_KEYLOG=1
-} g;
+    int cursor;                // 1 shown, 0 hidden, -1 not set yet
+} g = { .cursor = -1 };
 
 int flatwin_is_open(void) { return g.window != NULL && g.surface != VK_NULL_HANDLE; }
 
@@ -283,6 +284,14 @@ void flatwin_fade(int opaque) {
            r ? SDL_GetError() : "");
 }
 
+void flatwin_cursor(int shown) {
+    shown = shown ? 1 : 0;
+    if (!g.window || shown == g.cursor) return;
+    SDL_ShowCursor(shown ? SDL_ENABLE : SDL_DISABLE);
+    if (g.cursor < 0) MLOG_I("flat: the window's pointer hides over the picture (the PC draws its own)");
+    g.cursor = shown;
+}
+
 int flatwin_has_focus(void) { return g.window && (SDL_GetWindowFlags(g.window) & SDL_WINDOW_INPUT_FOCUS) != 0; }
 
 void flatwin_pump(FlatWinEvents* ev) {
@@ -402,4 +411,5 @@ void flatwin_destroy(const XrVk* vk) {
     }
     g.videoInit = 0;
     g.shown = 0;
+    g.cursor = -1;
 }
