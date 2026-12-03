@@ -84,6 +84,19 @@ private:
     int fd_ = -1;
 };
 
+// Walks the chunks of `body`; true once the terminating 0-size chunk's line is there.
+bool chunkedComplete(const std::string& body) {
+    size_t at = 0;
+    while (true) {
+        size_t eol = body.find("\r\n", at);
+        if (eol == std::string::npos) return false;
+        size_t size = std::strtoul(body.substr(at, eol - at).c_str(), nullptr, 16);
+        if (size == 0) return true;
+        if (eol + 2 + size + 2 > body.size()) return false;
+        at = eol + 2 + size + 2;
+    }
+}
+
 std::string dechunk(const std::string& body) {
     std::string out;
     size_t at = 0;
@@ -102,21 +115,39 @@ std::string httpGet(int port, const std::string& path) {
     Socket s;
     s.connect("127.0.0.1", port, 5);
     s.sendAll("GET " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\nConnection: close\r\n\r\n");
+    // Steam's DevTools server keeps the connection open after its answer even with "Connection: close", so the
+    // answer ends where its Content-Length or its last chunk says; only without either does it end at the close.
     std::string all;
+    size_t split = std::string::npos;
+    bool chunked = false;
+    long long length = -1;
     while (true) {
+        if (split == std::string::npos) {
+            split = all.find("\r\n\r\n");
+            if (split != std::string::npos) {
+                std::string head = all.substr(0, split);
+                std::transform(head.begin(), head.end(), head.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+                chunked = head.find("transfer-encoding: chunked") != std::string::npos;
+                size_t cl = head.find("content-length:");
+                if (!chunked && cl != std::string::npos) length = std::strtoll(head.c_str() + cl + 15, nullptr, 10);
+            }
+        }
+        if (split != std::string::npos) {
+            if (length >= 0 && all.size() - (split + 4) >= (size_t)length) break;
+            if (chunked && chunkedComplete(all.substr(split + 4))) break;
+        }
         std::string c = s.recvSome();
         if (c.empty()) break;
         all += c;
         if (all.size() > (16u << 20)) break;
     }
-    size_t split = all.find("\r\n\r\n");
+    if (split == std::string::npos) split = all.find("\r\n\r\n");
     if (split == std::string::npos || all.compare(0, 5, "HTTP/") != 0)
         throw CefUnreachable("no HTTP answer");
     if (all.substr(0, all.find("\r\n")).find(" 200") == std::string::npos) throw CefUnreachable("HTTP error");
-    std::string head = all.substr(0, split);
-    std::transform(head.begin(), head.end(), head.begin(), [](unsigned char c) { return (char)std::tolower(c); });
     std::string body = all.substr(split + 4);
-    if (head.find("transfer-encoding: chunked") != std::string::npos) body = dechunk(body);
+    if (chunked) body = dechunk(body);
+    else if (length >= 0 && body.size() > (size_t)length) body.resize((size_t)length);
     return body;
 }
 

@@ -3,6 +3,7 @@
 // Everything runs under a temporary HOME; nothing outside it is touched.
 #include <arpa/inet.h>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -82,6 +83,9 @@ public:
     }
     ~FakeCef() { stop_ = true; shutdown(fd_, SHUT_RDWR); close(fd_); th_.join(); }
     int port = 0;
+    // how /json is answered: Content-Length (default), chunked, or neither (ends at the close); keepOpen holds the
+    // connection after the answer until the client closes it, as Steam's DevTools server does
+    bool chunked = false, noLength = false, keepOpen = false;
     std::vector<std::string> expressions;
     Answer answer = [](const std::string&) { return std::string("null"); };
 
@@ -111,8 +115,24 @@ private:
             if (head.compare(0, 9, "GET /json") == 0) {
                 std::string body = "[{\"title\": \"Other\", \"webSocketDebuggerUrl\": \"ws://127.0.0.1:1/x\"}, {\"title\": \"" + title_ +
                                    "\", \"type\": \"page\", \"webSocketDebuggerUrl\": \"ws://127.0.0.1:" + std::to_string(port) + "/devtools/page/SHARED\"}]";
-                std::string resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+                std::string resp;
+                if (chunked) {
+                    size_t half = body.size() / 2;
+                    auto hex = [](size_t n) { char b[16]; snprintf(b, sizeof b, "%zx", n); return std::string(b); };
+                    resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n" + hex(half) + "\r\n" + body.substr(0, half) +
+                           "\r\n" + hex(body.size() - half) + "\r\n" + body.substr(half) + "\r\n0\r\n\r\n";
+                } else if (noLength) {
+                    resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n" + body;
+                } else {
+                    resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+                }
                 send(c, resp.data(), resp.size(), MSG_NOSIGNAL);
+                if (keepOpen) {
+                    timeval tv{12, 0};
+                    setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+                    char tmp[256];
+                    while (recv(c, tmp, sizeof tmp, 0) > 0) {}
+                }
             } else if (head.find("Upgrade: websocket") != std::string::npos) {
                 std::string resp = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: x\r\n\r\n";
                 send(c, resp.data(), resp.size(), MSG_NOSIGNAL);
@@ -262,6 +282,27 @@ static void testVdfAndConf() {
     CHECK_EQ(cef::desktopPcFromConf("[other]\nlast_pc=x\n"), "", "last_pc only counts in [mlxr]");
     // the Steam game id of a shortcut: appid << 32 | 0x02000000 (what the .desktop file runs)
     CHECK(dockicon::desktopText(big).find("Exec=steam steam://rungameid/11858804844917686272\n") != std::string::npos, "game id formula in the .desktop file");
+}
+
+// Steam's DevTools server does not close the connection after its answer: the client must stop at the
+// Content-Length or at the last chunk, not wait for the close (which came after 5 s as "timed out")
+static void testCefKeepAlive() {
+    struct Mode { const char* what; bool chunked, keepOpen; };
+    const Mode modes[] = {{"Content-Length, closed after", false, false}, {"Content-Length, held open", false, true},
+                          {"chunked, closed after", true, false}, {"chunked, held open", true, true}};
+    for (const Mode& m : modes) {
+        FakeCef srv;
+        srv.chunked = m.chunked;
+        srv.keepOpen = m.keepOpen;
+        auto t0 = std::chrono::steady_clock::now();
+        bool ok = false;
+        try { ok = cef::evaluate("1", srv.port).dump() == "null"; } catch (const std::exception& e) { std::fprintf(stderr, "  %s: %s\n", m.what, e.what()); }
+        double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        CHECK(ok && secs < 3.0, m.what);
+    }
+    FakeCef nolen;
+    nolen.noLength = true;
+    CHECK(cef::evaluate("1", nolen.port).dump() == "null", "no length and no chunks: read to the close");
 }
 
 static void testCefClient() {
@@ -869,6 +910,7 @@ int main(int argc, char** argv) {
     testWebsocket();
     testJs();
     testVdfAndConf();
+    testCefKeepAlive();
     testCefClient();
     testShow();
     testDockIcon();
