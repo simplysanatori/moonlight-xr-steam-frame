@@ -2111,6 +2111,12 @@ static void* worker(void* arg) {
 // (the bar's Exit ends it). Called by the pad bridge outside its lock.
 static void padDisconnectHook(void* user) {
     (void)user;
+    // Native (1.4.0): in the flat window the chord opens the Quick Menu (Disconnect chosen; the chord again
+    // disconnects): the flat loop sees it on the pad itself, the host has had the pad at rest
+    if (atomic_load(&g_fvFlat)) {
+        MLOG_I("disconnect chord in the flat window: it opens the Quick Menu there");
+        return;
+    }
     pthread_mutex_lock(&g_lock);
     MLOG_I("disconnect chord in %s: leaving the stream, the host's session stays", launcher_state_name(g_launch.state));
     launcher_disconnect(&g_launch);
@@ -2223,6 +2229,32 @@ static void* fvTestThread(void* arg) {
         int toFlat = !atomic_load(&g_fvFlat);
         MLOG_I("flatvr: test: switch %d to %s", i + 1, toFlat ? "Flat" : "VR");
         xr_app_request_switch(toFlat ? XR_APP_SWITCH_FLAT : XR_APP_SWITCH_VR);
+    }
+    return NULL;
+}
+
+// Tests (MLXR_TEST_PAD="SECONDS:ACTION,..." with MLXR_TEST_VPAD): the virtual pad pressed at those times from the start
+// (each held 250 ms): chord (Start+Select+L1+R1), a, b, up, down
+static void* padScriptThread(void* arg) {
+    (void)arg;
+    char script[256];
+    snprintf(script, sizeof(script), "%s", getenv("MLXR_TEST_PAD"));
+    int64_t t0 = monoMs();
+    for (char* save = NULL, *tok = strtok_r(script, ",", &save); tok && !atomic_load(&g_workerQuit);
+         tok = strtok_r(NULL, ",", &save)) {
+        double at = 0;
+        char what[16] = "";
+        if (sscanf(tok, "%lf:%15s", &at, what) != 2) continue;
+        unsigned b = !strcmp(what, "chord") ? FLATUI_CHORD
+                   : !strcmp(what, "a")     ? 1u << FLATUI_BTN_A
+                   : !strcmp(what, "b")     ? 1u << FLATUI_BTN_B
+                   : !strcmp(what, "up")    ? 1u << FLATUI_BTN_UP
+                   : !strcmp(what, "down")  ? 1u << FLATUI_BTN_DOWN : 0;
+        while (monoMs() - t0 < (int64_t)(at * 1000) && !atomic_load(&g_workerQuit)) usleep(20000);
+        MLOG_I("test: pad %s at %.1f s (%s)", what, (monoMs() - t0) / 1000.0, atomic_load(&g_fvFlat) ? "Flat" : "VR");
+        gamepadsSdlTestHold(b);
+        usleep(250000);
+        gamepadsSdlTestHold(0);
     }
     return NULL;
 }
@@ -2635,6 +2667,10 @@ int main(int argc, char** argv) {
     if (g_args.modeStdin) {
         pthread_t st;
         if (pthread_create(&st, NULL, fvStdinThread, NULL) == 0) pthread_detach(st);
+    }
+    if (getenv("MLXR_TEST_PAD") && getenv("MLXR_TEST_VPAD")) {
+        pthread_t pt;
+        if (pthread_create(&pt, NULL, padScriptThread, NULL) == 0) pthread_detach(pt);
     }
     if (g_fvCapable && getenv("MLXR_TEST_SWITCH")) {
         pthread_t tt;

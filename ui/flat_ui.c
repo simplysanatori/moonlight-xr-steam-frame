@@ -83,3 +83,135 @@ int64_t flatui_pace_next(int64_t last, int64_t now, int hz) {
     if (now - next >= period) return now; // a whole refresh or more behind: the missed ones are skipped
     return next;
 }
+
+// ---- the Quick Menu ---------------------------------------------------------------------------------------------
+
+#define STICK_ON 16000
+#define STICK_OFF 8000
+#define STICK_FIRST_MS 400
+#define STICK_REPEAT_MS 150
+
+void flatui_menu_init(FlatUiMenu* m, int pcKeyRows) {
+    memset(m, 0, sizeof(*m));
+    m->pcKeyRows = pcKeyRows > 0 ? pcKeyRows : 1;
+    m->pressed = -1;
+}
+
+int flatui_menu_rows(const FlatUiMenu* m) { return m->page == FLATUI_PCKEYS ? m->pcKeyRows : FLATUI_ROWS; }
+
+void flatui_menu_set_page(FlatUiMenu* m, int page, int sel, unsigned buttons) {
+    m->page = page;
+    int rows = flatui_menu_rows(m);
+    m->sel = page == FLATUI_QUICK && sel >= 0 && sel < rows ? sel : 0;
+    m->padWas = buttons;
+    m->pressed = -1;
+    m->stickDir = 0;
+}
+
+static FlatUiAct move(FlatUiMenu* m, int d) {
+    int rows = flatui_menu_rows(m);
+    m->sel = (m->sel + d + rows) % rows;
+    return FLATUI_ACT_REDRAW;
+}
+
+static FlatUiAct back(FlatUiMenu* m) {
+    if (m->page == FLATUI_PCKEYS) {
+        flatui_menu_set_page(m, FLATUI_QUICK, FLATUI_ROW_PCKEYS, m->padWas);
+        return FLATUI_ACT_REDRAW;
+    }
+    return FLATUI_ACT_CLOSE;
+}
+
+FlatUiAct flatui_menu_pad(FlatUiMenu* m, unsigned b, int leftY, int64_t nowMs, int* row) {
+    unsigned down = b & ~m->padWas, up = m->padWas & ~b;
+    m->padWas = b;
+    // Moonlight's chord: exactly the four (an extra button is not it), armed again once all four are let go
+    if (m->chordHeld && !(b & FLATUI_CHORD)) m->chordHeld = 0;
+    if (!m->chordHeld && b == FLATUI_CHORD) {
+        m->chordHeld = 1;
+        m->pressed = -1;
+        if (m->page == FLATUI_CLOSED) {
+            flatui_menu_set_page(m, FLATUI_QUICK, FLATUI_ROW_DISCONNECT, b);
+            return FLATUI_ACT_OPENED;
+        }
+        return FLATUI_ACT_DISCONNECT_NOW;
+    }
+    if (m->page == FLATUI_CLOSED) return FLATUI_ACT_NONE;
+    // A and B act as they come up (the press began in the menu)
+    if (down & (1u << FLATUI_BTN_A)) m->pressed = FLATUI_BTN_A;
+    else if (down & (1u << FLATUI_BTN_B)) m->pressed = FLATUI_BTN_B;
+    if (m->pressed >= 0 && (up & (1u << m->pressed))) {
+        int which = m->pressed;
+        m->pressed = -1;
+        if (which == FLATUI_BTN_B) return back(m);
+        *row = m->sel;
+        return FLATUI_ACT_CHOOSE;
+    }
+    if (down & (1u << FLATUI_BTN_UP)) return move(m, -1);
+    if (down & (1u << FLATUI_BTN_DOWN)) return move(m, 1);
+    // The left stick: a step as it leaves the middle, then again while held
+    int dir = leftY <= -STICK_ON ? -1 : leftY >= STICK_ON ? 1 : 0;
+    if (dir == 0 && m->stickDir != 0 && (leftY > -STICK_OFF && leftY < STICK_OFF)) m->stickDir = 0;
+    if (dir != 0 && dir != m->stickDir) {
+        m->stickDir = dir;
+        m->stickNextMs = nowMs + STICK_FIRST_MS;
+        return move(m, dir);
+    }
+    if (dir != 0 && dir == m->stickDir && nowMs >= m->stickNextMs) {
+        m->stickNextMs = nowMs + STICK_REPEAT_MS;
+        return move(m, dir);
+    }
+    return FLATUI_ACT_NONE;
+}
+
+FlatUiAct flatui_menu_key(FlatUiMenu* m, int vk, int* row) {
+    if (m->page == FLATUI_CLOSED) return FLATUI_ACT_NONE;
+    switch (vk) {
+    case 0x26: return move(m, -1);   // Up
+    case 0x28: return move(m, 1);    // Down
+    case 0x09: return move(m, 1);    // Tab
+    case 0x1B: return back(m);       // Esc
+    case 0x08: return back(m);       // Backspace
+    case 0x0D:                       // Enter
+        *row = m->sel;
+        return FLATUI_ACT_CHOOSE;
+    default:
+        return FLATUI_ACT_NONE;
+    }
+}
+
+void flatui_menu_layout(int winW, int winH, int rows, FlatUiMenuLayout* l) {
+    memset(l, 0, sizeof(*l));
+    if (rows < 1) rows = 1;
+    float s = (float)winH / 720.0f;
+    if (s > 2.5f) s = 2.5f;
+    if (s < 0.4f) s = 0.4f;
+    // Too tall or too wide for the window: smaller
+    float h = (88.0f + 64.0f * (float)rows + 16.0f) * s, w = 560.0f * s;
+    if (h > 0.92f * (float)winH) s *= 0.92f * (float)winH / h;
+    w = 560.0f * s;
+    if (w > 0.9f * (float)winW) s *= 0.9f * (float)winW / w;
+    l->scale = s;
+    l->titleH = (int)(88.0f * s + 0.5f);
+    l->rowH = (int)(64.0f * s + 0.5f);
+    l->pad = (int)(16.0f * s + 0.5f);
+    l->rows = rows;
+    l->w = (int)(560.0f * s + 0.5f);
+    l->h = l->titleH + l->rowH * rows + l->pad;
+    l->x = (winW - l->w) / 2;
+    l->y = (winH - l->h) / 2;
+    if (l->x < 0) l->x = 0;
+    if (l->y < 0) l->y = 0;
+}
+
+int flatui_menu_inside(const FlatUiMenuLayout* l, int x, int y) {
+    return x >= l->x && y >= l->y && x < l->x + l->w && y < l->y + l->h;
+}
+
+int flatui_menu_row_at(const FlatUiMenuLayout* l, int x, int y) {
+    if (!flatui_menu_inside(l, x, y) || l->rowH <= 0) return -1;
+    int ry = y - l->y - l->titleH;
+    if (ry < 0) return -1;
+    int r = ry / l->rowH;
+    return r < l->rows ? r : -1;
+}

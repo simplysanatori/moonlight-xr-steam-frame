@@ -20,6 +20,12 @@ _Static_assert(SDLK_KP_ENTER == (88 | (1 << 30)) && SDLK_HOME == (74 | (1 << 30)
                    && SDLK_F1 == (58 | (1 << 30)) && SDLK_F12 == (69 | (1 << 30)) && SDLK_F13 == (104 | (1 << 30))
                    && SDLK_F24 == (115 | (1 << 30)),
                "SDL's keycodes for the keys that type nothing");
+_Static_assert(SDL_CONTROLLER_BUTTON_A == FLATUI_BTN_A && SDL_CONTROLLER_BUTTON_B == FLATUI_BTN_B
+                   && SDL_CONTROLLER_BUTTON_BACK == FLATUI_BTN_BACK && SDL_CONTROLLER_BUTTON_START == FLATUI_BTN_START
+                   && SDL_CONTROLLER_BUTTON_LEFTSHOULDER == FLATUI_BTN_LB
+                   && SDL_CONTROLLER_BUTTON_RIGHTSHOULDER == FLATUI_BTN_RB && SDL_CONTROLLER_BUTTON_DPAD_UP == FLATUI_BTN_UP
+                   && SDL_CONTROLLER_BUTTON_DPAD_DOWN == FLATUI_BTN_DOWN,
+               "ui/flat_ui.h's pad buttons are SDL's");
 _Static_assert(KMOD_SHIFT == 0x0003 && KMOD_CTRL == 0x00C0 && KMOD_ALT == 0x0300 && KMOD_GUI == 0x0C00, "SDL's KMOD_ bits");
 
 static struct {

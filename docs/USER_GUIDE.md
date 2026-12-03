@@ -939,24 +939,29 @@ A stream can show in VR or in a flat window, and switch between them while it ru
 | To | Do |
 | --- | --- |
 | Go to Flat | Bar, Exit, then **Switch to Flat**. |
-| Go to VR | In the flat window, open the **Quick Menu**, then **Switch to VR**. |
+| Go to VR | In the flat window, open the **Quick Menu** (Start+Select+L1+R1), then **Switch to VR**. |
 
-The flat window is the stream only: no rooms, 3D or glow. In Game Mode SteamVR shows it in Steam's theater. You can resize it there (or on a desktop): the picture keeps its shape, with black bars where the window's shape differs.
+The flat window is the stream only: no rooms, 3D or glow, and nothing drawn over the picture until you open the Quick Menu. In Game Mode SteamVR shows it in Steam's theater, filling the screen Steam gives the app (its **Game Resolution**, 1920x1080 as the installer sets it); a picture of another shape gets black bars. You can resize it on a desktop: the picture keeps its shape.
 
 ### The Quick Menu
 
-Open it with the **Menu** button at the top right, which shows for 3 seconds after the mouse moves, or on a controller: tap Start, then press it again at once and hold it for more than 0.75 seconds (as in Artemis). D-pad up and down move through it, A chooses, B goes back. While it is open the controller does not reach the PC.
+Press **Start+Select+L1+R1** on a controller: Moonlight's disconnect chord opens the menu in Flat, with **Disconnect** chosen, and the chord again while it is open disconnects at once. In VR the chord still disconnects at once. The PC sees the controller at rest while you hold the chord. In the menu the D-pad or the left stick moves, A chooses and B goes back, each as you let go of it. The keyboard's Up, Down, Enter and Esc and the mouse work too. While it is open the picture dims and the controller and keys do not reach the PC.
 
 | Row | Does |
 | --- | --- |
 | Switch to VR | The stream goes back into the headset. |
 | PC Keys | A page of keys to send to the PC: Esc, Win, Alt+Enter, Alt+F4, Alt+Tab, Win+D, Win+G, F11, Ctrl+Shift+Esc. **Back** returns. |
-| Show Keyboard | Asks Steam for its keyboard. |
 | Disconnect | Ends the stream and leaves the app running on the PC. |
 | Quit App | Quits the app on the PC and ends the stream. |
 | Cancel | Closes the menu. |
 
-In Flat the mouse is always the PC's: the pointer over the picture is the PC's pointer, and a mouse's middle button is an ordinary click (no free pointer, whatever **Mouse switching** says). Controllers go to the PC through Steam Input.
+### Mouse, controllers and keyboard in Flat
+
+The mouse is always the PC's: the laser pointer over the picture is the PC's pointer (the window hides its own pointer there, as the PC draws one), and a mouse's middle button is an ordinary click (no free pointer, whatever **Mouse switching** says).
+
+Hold the grip to make the Frame controllers a gamepad (SteamVR's own gamepad mode): it goes to the PC as an Xbox controller, as a Bluetooth gamepad does, with **Flip face buttons** as set. Let go of the grip and they are the laser pointer again. In VR the controllers are the headset's own, as before.
+
+SteamVR's keyboard types into the stream: characters go to the PC as text, and Enter, Backspace, Tab, Esc, the arrows, Home, End, Page Up, Page Down, Delete and the F keys as keys. A Bluetooth or USB keyboard works as in VR.
 
 ### Where a stream opens
 
@@ -973,7 +978,7 @@ With **Last used**, if a stream in Flat did not end properly, the next one start
 | Bar, Exit, then Quit App | The app on the PC is quit. |
 | Bar, Exit, then Disconnect | The stream ends. The game keeps running on the PC. Use **Resume Game** in the flat window to go back. |
 | Quick Menu, then Quit App or Disconnect (a stream in Flat) | As Bar, Exit, then Quit App or Disconnect. |
-| Start+Select+L1+R1 (gamepad mode, or a Bluetooth gamepad) | The stream ends. The game keeps running on the PC. Use **Resume Game** in the flat window to go back. |
+| Start+Select+L1+R1 (gamepad mode, or a Bluetooth gamepad) | In VR: the stream ends. The game keeps running on the PC. Use **Resume Game** in the flat window to go back. In Flat it opens the Quick Menu with Disconnect chosen; press it again to disconnect. |
 | Ctrl+Alt+Shift+Q on a Bluetooth keyboard | Same as Start+Select+L1+R1. |
 | The PC ends the stream | The flat window comes back. |
 | The network drops | The headset keeps the room and the screen where they were and tries the same app again, twice (after 2 seconds, then 5 seconds later). The flat window comes back if both tries fail. |

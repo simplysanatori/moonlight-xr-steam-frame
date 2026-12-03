@@ -34,3 +34,61 @@ int flatui_cursor_shown(int menuOpen, int x, int y, int fx, int fy, int fw, int 
 // wait for one): the deadline of the next frame, absolute (CLOCK_MONOTONIC ns), from the last one's. The first frame
 // and one late by a whole refresh or more start the cadence again at now; one late by less goes at once and keeps it.
 int64_t flatui_pace_next(int64_t lastDeadlineNs, int64_t nowNs, int hz);
+
+// ---- the Quick Menu -----------------------------------------------------------------------------------------------
+// A card over the dimmed picture: Switch to VR, PC Keys, Disconnect, Quit App, Cancel; PC Keys has its own page. The
+// controller opens it with Moonlight's own Start+Select+L1+R1 (Disconnect chosen), and the chord again while it is
+// open disconnects at once; in it the D-pad or the left stick moves, A chooses and B goes back (each on its release,
+// so the PC never gets the press); the keys Up, Down, Enter and Esc and the mouse do the same.
+enum { FLATUI_ROW_VR = 0, FLATUI_ROW_PCKEYS, FLATUI_ROW_DISCONNECT, FLATUI_ROW_QUIT, FLATUI_ROW_CANCEL, FLATUI_ROWS };
+enum { FLATUI_CLOSED = 0, FLATUI_QUICK = 1, FLATUI_PCKEYS = 2 };
+// SDL_GameControllerButton's numbers (flat_window.c checks them against SDL's), as bits of the pad's buttons
+enum {
+    FLATUI_BTN_A = 0, FLATUI_BTN_B = 1, FLATUI_BTN_BACK = 4, FLATUI_BTN_START = 6, FLATUI_BTN_LB = 9, FLATUI_BTN_RB = 10,
+    FLATUI_BTN_UP = 11, FLATUI_BTN_DOWN = 12,
+};
+#define FLATUI_CHORD ((1u << FLATUI_BTN_START) | (1u << FLATUI_BTN_BACK) | (1u << FLATUI_BTN_LB) | (1u << FLATUI_BTN_RB))
+
+typedef struct FlatUiMenu {
+    int page;            // FLATUI_CLOSED, _QUICK or _PCKEYS
+    int sel;             // the highlighted row of the page
+    int pcKeyRows;       // rows on the PC Keys page (its last one is Back)
+    unsigned padWas;     // the pad's buttons last seen
+    int chordHeld;       // the chord is held since it last acted (let go of all four to arm it again)
+    int pressed;         // A or B went down in the menu (FLATUI_BTN_), acted on as it comes up; -1 none
+    int stickDir;        // the left stick held up (-1) or down (1), 0 neither
+    int64_t stickNextMs; // when a held stick moves again
+} FlatUiMenu;
+
+typedef enum FlatUiAct {
+    FLATUI_ACT_NONE = 0,
+    FLATUI_ACT_OPENED,         // the chord opened the Quick Menu (Disconnect chosen)
+    FLATUI_ACT_REDRAW,         // the selection or the page changed
+    FLATUI_ACT_CLOSE,          // B or Esc on the Quick Menu: closed with nothing chosen
+    FLATUI_ACT_CHOOSE,         // the row (*row) chosen: the caller acts on it (and closes or changes the page)
+    FLATUI_ACT_DISCONNECT_NOW, // the chord again while the menu is open
+} FlatUiAct;
+
+void flatui_menu_init(FlatUiMenu* m, int pcKeyRows);
+int flatui_menu_rows(const FlatUiMenu* m);
+// Opens a page (the Quick Menu with sel as its row, or PC Keys at its first row), or closes it (FLATUI_CLOSED).
+// buttons: the pad's buttons now, which do nothing until they change
+void flatui_menu_set_page(FlatUiMenu* m, int page, int sel, unsigned buttons);
+// The pad, every frame (buttons: SDL_CONTROLLER_BUTTON_ bits, leftY: SDL's left stick y, down positive). *row gets
+// the row of FLATUI_ACT_CHOOSE.
+FlatUiAct flatui_menu_pad(FlatUiMenu* m, unsigned buttons, int leftY, int64_t nowMs, int* row);
+// A key that types nothing (Windows virtual key) going down while the menu is open
+FlatUiAct flatui_menu_key(FlatUiMenu* m, int vk, int* row);
+
+// Where the card and its rows are in a window of w x h: drawn at the window's own pixel size (crisp at any size),
+// scaled with its height (720 px is 1), smaller when the window is too small for it
+typedef struct FlatUiMenuLayout {
+    float scale;
+    int x, y, w, h;       // the card, window pixels
+    int titleH, rowH, pad;
+    int rows;
+} FlatUiMenuLayout;
+void flatui_menu_layout(int winW, int winH, int rows, FlatUiMenuLayout* out);
+// The row at a window point, -1 none (outside the card or on its title)
+int flatui_menu_row_at(const FlatUiMenuLayout* l, int x, int y);
+int flatui_menu_inside(const FlatUiMenuLayout* l, int x, int y);

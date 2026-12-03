@@ -439,5 +439,7 @@ void gamepadsStop(void);
 // Tests (MLXR_TEST_VPAD=1): the virtual pad's X pressed and let go; the ms until the pad thread had it, -1 not
 // within timeoutMs, -2 no virtual pad
 int gamepadsSdlTestProbe(int timeoutMs);
+// Tests (MLXR_TEST_VPAD): holds exactly these SDL_CONTROLLER_BUTTON_* bits on the virtual pad (0 lets go of all)
+void gamepadsSdlTestHold(unsigned buttons);
 
 #endif
