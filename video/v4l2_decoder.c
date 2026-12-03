@@ -149,7 +149,7 @@ static const char *fourcc_str(uint32_t f, char buf[5])
 	return buf;
 }
 
-static uint32_t codec_fourcc(mlxr_codec codec)
+uint32_t mlxr_vdec_codec_fourcc(mlxr_codec codec)
 {
 	return codec == MLXR_CODEC_H264 ? V4L2_PIX_FMT_H264 : codec == MLXR_CODEC_AV1 ? V4L2_PIX_FMT_AV1 : V4L2_PIX_FMT_HEVC;
 }
@@ -157,7 +157,7 @@ static uint32_t codec_fourcc(mlxr_codec codec)
 bool mlxr_vdec_codec_listed(const uint32_t *fourccs, int n, mlxr_codec codec)
 {
 	for (int i = 0; fourccs && i < n; i++)
-		if (fourccs[i] == codec_fourcc(codec))
+		if (fourccs[i] == mlxr_vdec_codec_fourcc(codec))
 			return true;
 	return false;
 }
@@ -976,7 +976,7 @@ int mlxr_vdec_open(const mlxr_vdec_config *cfg, mlxr_vdec **out)
 		d->cfg.capture_buffers = MAX_CAP;
 	if (d->cfg.output_buffers > MAX_OUT)
 		d->cfg.output_buffers = MAX_OUT;
-	d->out_fourcc = codec_fourcc(cfg->codec);
+	d->out_fourcc = mlxr_vdec_codec_fourcc(cfg->codec);
 	pthread_mutex_init(&d->out_mtx, NULL);
 	pthread_mutex_init(&d->cap_mtx, NULL);
 	pthread_mutex_init(&d->pts_mtx, NULL);

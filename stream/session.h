@@ -33,6 +33,12 @@ void stream_stop(void);
 // Native (lane flat-input): where the bitrate in the next stream_start's configuration came from, for its "starting
 // stream" log line ("the flat launcher's Video bitrate (--bitrate)"); NULL or "" leaves it out
 void stream_set_bitrate_source(const char* why);
+// Native (lane av1): the video formats a stream offers. settingsCodec is the [stream] codec (0 auto, 1 AV1, 2 HEVC,
+// 3 H.264); the --h264 / --hevc flags force the same. H.264 is always in; HEVC unless H.264 is forced; AV1 only when
+// nothing is forced, software decoding is off and the headset's decoder lists AV1 (the bundled FFmpeg cannot decode it).
+int stream_offer_formats(int settingsCodec, int argH264, int argHevc, int swDecode, int hwHasAv1);
+// The decoder (an mlxr_codec value, video/v4l2_decoder.h) for the videoFormat the host negotiated.
+int stream_codec_for_format(int videoFormat);
 // Hardware (V4L2) decode on by default; off = FFmpeg software decode.
 void stream_set_hw_decode(int on);
 // Closes the hardware decoder; call after xr_app_run returned and after stream_stop.

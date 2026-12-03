@@ -140,6 +140,8 @@ bool mlxr_vdec_supports(mlxr_codec codec);
 // The decision parts, without a device: is the codec's fourcc in a format list; and whether AV1 goes
 // into the formats a stream offers (not when HEVC or H.264 is forced, not with software decoding, not
 // when the decoder lacks it).
+// The V4L2 OUTPUT pixel format (fourcc) the decoder takes for the codec.
+uint32_t mlxr_vdec_codec_fourcc(mlxr_codec codec);
 bool mlxr_vdec_codec_listed(const uint32_t *fourccs, int n, mlxr_codec codec);
 bool mlxr_vdec_offer_av1(bool h264_only, bool hevc_only, bool sw_decode, bool hw_has_av1);
 

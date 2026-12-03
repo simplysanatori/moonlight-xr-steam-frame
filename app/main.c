@@ -1519,10 +1519,10 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
     // Native (lane av1): AV1 (8-bit main) is offered when the codec is not forced to HEVC or H.264, software
     // decoding is off (the bundled FFmpeg has no AV1 decoder) and the headset's decoder lists AV1 (SteamOS 0.5.10+)
     int hwAv1 = !g_args.swDecode && mlxr_vdec_supports(MLXR_CODEC_AV1);
-    int av1Offer = mlxr_vdec_offer_av1(h264Only, hevcOnly, g_args.swDecode, hwAv1);
+    g_job.cfg.supportedVideoFormats = stream_offer_formats(g_settings.codec, g_args.h264Only, g_args.hevcOnly, g_args.swDecode, hwAv1);
+    int av1Offer = (g_job.cfg.supportedVideoFormats & VIDEO_FORMAT_MASK_AV1) != 0;
     if (!h264Only && !hevcOnly && !av1Offer)
         MLOG_I("stream: AV1 not offered (%s)", g_args.swDecode ? "software decoding" : "the headset's decoder has no AV1");
-    g_job.cfg.supportedVideoFormats = VIDEO_FORMAT_H264 | (h264Only ? 0 : VIDEO_FORMAT_H265) | (av1Offer ? VIDEO_FORMAT_AV1_MAIN8 : 0);
     // Native (lane artemis-settings): a custom (Apollo) rate stays under the same cap
     g_job.cfg.clientRefreshRateX100 = lp.fps_x1000 > 0 ? lp.fps_x1000 / 10 : mlxr_launch_fps(&lp) * 100;
     g_job.cfg.colorSpace = COLORSPACE_REC_709;

@@ -27,6 +27,7 @@
 #include "cadence.h"
 #include "xr_hud.h"
 #include "hw_video.h"
+#include "v4l2_decoder.h"
 #include "rfi_watch.h"
 #include "log_throttle.h"
 #include "reconnect.h"
@@ -283,17 +284,31 @@ void stream_latency_line(char* buf, int len) {
 
 // ---- video callbacks (decoder thread of moonlight-common-c)
 
+int stream_offer_formats(int settingsCodec, int argH264, int argHevc, int swDecode, int hwHasAv1) {
+    int h264Only = argH264 || settingsCodec == 3;
+    int hevcOnly = argHevc || settingsCodec == 2;
+    int av1 = mlxr_vdec_offer_av1(h264Only, hevcOnly, swDecode, hwHasAv1);
+    return VIDEO_FORMAT_H264 | (h264Only ? 0 : VIDEO_FORMAT_H265) | (av1 ? VIDEO_FORMAT_AV1_MAIN8 : 0);
+}
+
+int stream_codec_for_format(int videoFormat) {
+    if (videoFormat & VIDEO_FORMAT_MASK_AV1) return MLXR_CODEC_AV1;
+    if (videoFormat & VIDEO_FORMAT_MASK_H265) return MLXR_CODEC_HEVC;
+    return MLXR_CODEC_H264;
+}
+
 static int drSetup(int videoFormat, int width, int height, int redrawRate, void* ctx, int flags) {
     (void)ctx;
     (void)flags;
-    int av1 = (videoFormat & VIDEO_FORMAT_MASK_AV1) != 0;
-    int hevc = !av1 && (videoFormat & VIDEO_FORMAT_MASK_H265) != 0;
+    int codec = stream_codec_for_format(videoFormat);
+    int av1 = codec == MLXR_CODEC_AV1;
+    int hevc = codec == MLXR_CODEC_HEVC;
     MLOG_I("video setup: %s %dx%d at %d fps, %s decode", av1 ? "AV1" : hevc ? "HEVC" : "H.264", width, height, redrawRate,
            g_useHw ? "hardware" : "software");
     if (g_useHw) {
         // Native (lane wave1-burst): the decoder's IDR requests (errors, damaged pictures) go through
         // the same cap as the RFI watchdog's
-        g_hw = hw_video_open(av1 ? MLXR_CODEC_AV1 : hevc ? MLXR_CODEC_HEVC : MLXR_CODEC_H264, (uint32_t)width, (uint32_t)height,
+        g_hw = hw_video_open((mlxr_codec)codec, (uint32_t)width, (uint32_t)height,
                              requestIdrCapped);
         if (g_hw) {
             hw_video_set_idr_on_corrupt(g_hw, g_rfi);
