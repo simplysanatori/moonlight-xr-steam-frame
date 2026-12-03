@@ -217,3 +217,29 @@ int flatui_menu_row_at(const FlatUiMenuLayout* l, int x, int y) {
     int r = ry / l->rowH;
     return r < l->rows ? r : -1;
 }
+
+int flatui_mode_value(long out[4], int serverId, int width, int height) {
+    if (serverId < 0 || width < 320 || height < 320 || width > 16384 || height > 16384) return 0;
+    out[0] = serverId;
+    out[1] = width;
+    out[2] = height;
+    out[3] = 1;
+    return 1;
+}
+
+void flatui_mode_restore_value(long out[4], int serverId, int havePrev, const long prev[4]) {
+    if (havePrev && prev) {
+        for (int i = 0; i < 4; i++) out[i] = prev[i];
+        return;
+    }
+    out[0] = serverId < 0 ? 0 : serverId;
+    out[1] = 1920;
+    out[2] = 1080;
+    out[3] = 0;
+}
+
+int flatui_mode_control_display(const int* ids, int n) {
+    for (int i = 0; i < n; i++)
+        if (ids[i] == 0) return i;
+    return -1;
+}

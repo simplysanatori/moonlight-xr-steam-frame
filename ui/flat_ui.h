@@ -93,3 +93,16 @@ void flatui_menu_layout(int winW, int winH, int rows, FlatUiMenuLayout* out);
 // The row at a window point, -1 none (outside the card or on its title)
 int flatui_menu_row_at(const FlatUiMenuLayout* l, int x, int y);
 int flatui_menu_inside(const FlatUiMenuLayout* l, int x, int y);
+
+// ---- gamescope's mode for the flat window -------------------------------------------------------------------
+// gamescope runs Steam's Xwayland (server 0, its display :0) and the games' (this app's, server 1): the games' X
+// screen, which the fullscreen flat window fills, is the app's Steam Game Resolution unless the root property
+// GAMESCOPE_XWAYLAND_MODE_CONTROL on server 0's root says otherwise: CARDINAL[4] = { server id, width, height, 1 }.
+// The headset (2026-12-03): set on :0, server 1 took the size within 3 s, live; { 1, 1920, 1080, 0 } restored it.
+// The value for the stream's size; 0 when the size can't be a mode (each side 320..16384, the server id >= 0)
+int flatui_mode_value(long out[4], int serverId, int width, int height);
+// The value that puts it back: what was there before (havePrev), else { server id, 1920, 1080, 0 }
+void flatui_mode_restore_value(long out[4], int serverId, int havePrev, const long prev[4]);
+// Of the X displays tried, the one that is gamescope's server 0 (ids[i] its GAMESCOPE_XWAYLAND_SERVER_ID, -1 none):
+// its index, -1 when none is
+int flatui_mode_control_display(const int* ids, int n);

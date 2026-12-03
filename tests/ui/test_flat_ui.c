@@ -201,6 +201,29 @@ static void testMenuLayout(void) {
     CHECK(flatui_menu_inside(&l, l.x, l.y) && !flatui_menu_inside(&l, l.x + l.w, l.y));
 }
 
+static void testModeControl(void) {
+    long v[4] = { 9, 9, 9, 9 };
+    // The stream's size on the games' server, with the flag the headset test set
+    CHECK(flatui_mode_value(v, 1, 3440, 1440) == 1 && v[0] == 1 && v[1] == 3440 && v[2] == 1440 && v[3] == 1);
+    CHECK(flatui_mode_value(v, 1, 2560, 1440) == 1 && v[1] == 2560 && v[2] == 1440);
+    // Sizes that can't be a mode, a server not known: nothing set
+    CHECK(flatui_mode_value(v, 1, 0, 1440) == 0 && flatui_mode_value(v, 1, 3440, 100) == 0);
+    CHECK(flatui_mode_value(v, 1, 20000, 1440) == 0 && flatui_mode_value(v, -1, 1920, 1080) == 0);
+    // Back: what was there, else 1920x1080 without the flag (the headset's "1,1920,1080,0")
+    long prev[4] = { 1, 2560, 1600, 1 };
+    flatui_mode_restore_value(v, 1, 1, prev);
+    CHECK(v[0] == 1 && v[1] == 2560 && v[2] == 1600 && v[3] == 1);
+    flatui_mode_restore_value(v, 1, 0, NULL);
+    CHECK(v[0] == 1 && v[1] == 1920 && v[2] == 1080 && v[3] == 0);
+    flatui_mode_restore_value(v, -1, 0, NULL);
+    CHECK(v[0] == 0);
+    // Server 0's display among those tried
+    int ids[3] = { 1, 0, -1 };
+    CHECK(flatui_mode_control_display(ids, 3) == 1);
+    int none[2] = { 1, -1 };
+    CHECK(flatui_mode_control_display(none, 2) == -1 && flatui_mode_control_display(ids, 0) == -1);
+}
+
 int main(void) {
     testKeys();
     testText();
@@ -210,5 +233,6 @@ int main(void) {
     testMenuChord();
     testMenuNavigation();
     testMenuLayout();
+    testModeControl();
     return checksDone("ui_flat_ui");
 }

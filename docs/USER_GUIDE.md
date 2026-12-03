@@ -941,7 +941,7 @@ A stream can show in VR or in a flat window, and switch between them while it ru
 | Go to Flat | Bar, Exit, then **Switch to Flat**. |
 | Go to VR | In the flat window, open the **Quick Menu** (Start+Select+L1+R1), then **Switch to VR**. |
 
-The flat window is the stream only: no rooms, 3D or glow, and nothing drawn over the picture until you open the Quick Menu. In Game Mode SteamVR shows it in Steam's theater, filling the screen Steam gives the app (its **Game Resolution**, 1920x1080 as the installer sets it); a picture of another shape gets black bars. You can resize it on a desktop: the picture keeps its shape.
+The flat window is the stream only: no rooms, 3D or glow, and nothing drawn over the picture until you open the Quick Menu. In Game Mode SteamVR shows it in Steam's theater, and the screen gamescope gives the app is set to the stream's size while the stream is in Flat (1920x1080 again afterwards), so the picture is drawn pixel for pixel. You can resize it on a desktop: the picture keeps its shape.
 
 ### The Quick Menu
 

@@ -18,6 +18,7 @@
 #include "../ui/canvas.h"
 #include "../ui/flat_ui.h"
 #include "../ui/text.h"
+#include "flat_mode.h"
 #include "flat_window.h"
 #include "xr_pad_bridge.h"
 
@@ -459,6 +460,8 @@ int xr_flat_run(const XrAppConfig* cfg) {
         gamepadsSetFlipFaceButtons(cfg->settings->flip_face_buttons);
     }
     gamepadsSdlFlatWindow(1);
+    // gamescope's X screen for this app (which the fullscreen window fills) to the stream's size, live
+    flatmode_set(cfg->videoWidth, cfg->videoHeight);
 
     int rc = 1;
     uint64_t frames = 0;
@@ -598,6 +601,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
         int pw = vd->heldValid ? (int)vd->held.width : vd->swValid ? vd->planeW : cfg->videoWidth;
         int ph = vd->heldValid ? (int)vd->held.height : vd->swValid ? vd->planeH : cfg->videoHeight;
         VkRect2D fit = flatFit(w.extent, pw, ph);
+        flatmode_set(pw, ph); // the picture's size changed (the stream's own, once frames come): gamescope's follows
         // The window's pointer: hidden over the picture (the PC draws its own), shown over the bars and the menu
         flatwin_cursor(flatui_cursor_shown(u.menu.page != FLATUI_CLOSED, lastX, lastY, fit.offset.x, fit.offset.y,
                                            (int)fit.extent.width, (int)fit.extent.height));
@@ -965,6 +969,7 @@ done:
     if (u.menu.page != FLATUI_CLOSED) flatSetMenu(&u, FLATUI_CLOSED, 0, "(leaving the flat window)");
     flatKeysRelease(&u);
     gamepadsSdlFlatWindow(0); // VR has the Frame's controllers: their pad leaves the PC at rest first
+    flatmode_restore();       // gamescope's X screen back to what it was (the launcher's window wants 1920x1080)
     vkDeviceWaitIdle(vk->device);
     if (vd->imp) mlxr_vkimp_poll(vd->imp);
     flatwin_drop_swapchain(vk, &w);
