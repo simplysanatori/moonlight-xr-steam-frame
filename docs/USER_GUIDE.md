@@ -362,7 +362,7 @@ The same question gives the app's UUID on Apollo. The flat window passes it to t
 | --- | --- | --- |
 | Stats | on, off | off. Same as Stats in the headset's Picture tab. In `config.ini`, `stats = hud` or `stats = lite` turns them on in that style (see Stats styles below). |
 | Stats style | Full, Compact, Minimal | Full. In `config.ini`: `[display] stats_style`. |
-| Change codec settings | Automatic (Recommended), Prefer HEVC, Prefer H.264 | Automatic: AV1 when the PC has it, else HEVC, else H.264. The Frame decodes AV1, HEVC and H.264 8-bit. Prefer H.264 is greyed while the Video resolution is wider than 4096. |
+| Change codec settings | Automatic (Recommended), Prefer HEVC, Prefer H.264 | Automatic: AV1 when both the PC and the headset have it, else HEVC, else H.264. The headset has AV1 on SteamOS 0.5.10 or later; on older versions it streams HEVC or H.264. Force software decoding streams HEVC or H.264. Prefer H.264 is greyed while the Video resolution is wider than 4096. |
 | Force full range video (experimental) | on, off | off. Hardware decoding only. |
 | Force software decoding | on, off | off. Slow; for troubleshooting. |
 

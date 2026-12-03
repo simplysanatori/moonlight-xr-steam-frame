@@ -457,7 +457,7 @@ Flickable {
 
     readonly property var audioNames: [qsTr("Stereo"), qsTr("5.1 surround sound"), qsTr("7.1 surround sound")]
 
-    // Artemis video_format without AV1 (the Frame decodes AV1, HEVC and H.264 8-bit; patch 0005 drops the AV1 entry from the stock list)
+    // Artemis video_format without AV1 (the Frame decodes HEVC and H.264 8-bit, and AV1 on SteamOS 0.5.10 or later; patch 0005 drops the AV1 entry from the stock list)
     readonly property var codecEntries: [
         { text: qsTr("Automatic (Recommended)"), val: StreamingPreferences.VCC_AUTO, reason: "" },
         { text: qsTr("Prefer HEVC"), val: StreamingPreferences.VCC_FORCE_HEVC, reason: "" },
@@ -469,7 +469,7 @@ Flickable {
         var v = StreamingPreferences.videoCodecConfig
         if (v === StreamingPreferences.VCC_FORCE_H264) return 2
         if (v === StreamingPreferences.VCC_FORCE_HEVC || v === StreamingPreferences.VCC_FORCE_HEVC_HDR_DEPRECATED) return 1
-        return 0 // auto; a saved AV1 choice streams as auto (AV1, HEVC, H.264)
+        return 0 // auto; a saved AV1 choice streams as auto (AV1 if the headset has it, HEVC, H.264)
     }
 
     readonly property var languages: [
@@ -2585,7 +2585,7 @@ Flickable {
             objectName: "codecRow"
             title: qsTr("Change codec settings")
             valueText: settingsPage.codecEntries[settingsPage.codecIndex()].text
-            summary: qsTr("AV1 needs less bitrate than HEVC for the same picture. Automatic uses AV1 when the PC has it, else HEVC, else H.264.")
+            summary: qsTr("AV1 needs less bitrate than HEVC for the same picture. Automatic uses AV1 when the PC and the headset have it, else HEVC, else H.264.")
             onClicked: listDialog.show(title, settingsPage.codecEntries, settingsPage.codecIndex(), function(i) {
                 StreamingPreferences.videoCodecConfig = settingsPage.codecEntries[i].val
             })
