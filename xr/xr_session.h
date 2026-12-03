@@ -88,6 +88,10 @@ typedef struct XrAppHooks {
     // Native (lane flatvr-140): the Picture tab's Start streams in (0 Last used, 1 VR, 2 Flat) or Flat window changed;
     // the hook writes flatvr.ini. Frame loop. May be NULL.
     void (*flatVrPrefs)(void* user, int start, int window);
+    // Native (1.4.0): the flat window's keys that type nothing (a Windows virtual key going down 1 or up 0, with
+    // Moonlight's MODIFIER_ bits) and its text (UTF-8), SteamVR's keyboard among them. The flat loop. May be NULL.
+    void (*flatKey)(void* user, int vk, int down, int mods);
+    void (*flatText)(void* user, const char* utf8);
 } XrAppHooks;
 
 typedef struct XrAppConfig {

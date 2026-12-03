@@ -12,6 +12,16 @@
 
 #define FLATWIN_IMAGES 8
 
+// The window's keys that type nothing and its text, in the order they came (SteamVR's keyboard through gamescope's
+// input method: characters arrive as text, ui/flat_ui.h)
+#define FLATWIN_INPUTS 64
+typedef struct FlatWinInput {
+    int vk;                  // a key: its Windows virtual key (flatui_key_vk); 0: text
+    int down;                // 1 down, 0 up
+    int mods;                // Moonlight's MODIFIER_ bits held with it
+    char text[48];           // text: UTF-8, control characters out
+} FlatWinInput;
+
 typedef struct FlatWinEvents {
     int closeAsked;          // the window's close button, or SDL_QUIT
     int resized;
@@ -21,6 +31,8 @@ typedef struct FlatWinEvents {
     int buttonDown[4];       // left, middle, right (1..3) went down this frame
     int buttonUp[4];
     int wheel;               // notches, positive up
+    int nInputs;
+    FlatWinInput inputs[FLATWIN_INPUTS];
 } FlatWinEvents;
 
 typedef struct FlatWin {
@@ -52,7 +64,8 @@ void flatwin_fade(int opaque);
 // Tests and the headset probe (MLXR_TEST_FLAT_RESIZE): the window to this size, as a theater or desktop resize does
 // (a fullscreen window leaves fullscreen first)
 void flatwin_test_resize(int width, int height);
-// This frame's events (the window's, the mouse's); controller events stay for the pad thread
+// This frame's events (the window's, the mouse's, the keys' and text's); controller events stay for the pad thread.
+// MLXR_FLAT_KEYLOG=1 logs every key and text event as SDL gives it (the headset's keyboard test)
 void flatwin_pump(FlatWinEvents* ev);
 // Outside the flat presenter (VR, the switch between): SDL's events pumped on this thread while the window exists,
 // so the pad thread gets the controllers' events; the window's own are dropped (logged). Nothing without a window.

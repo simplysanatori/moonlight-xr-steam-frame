@@ -3,13 +3,11 @@
 //
 // The stream's picture fitted in the window (letterboxed: the window can be any shape, the picture keeps its own),
 // the toasts, a Menu button that shows while the pointer moves, and the Quick Menu modelled on Artemis's
-// (ClassicOldSong/moonlight-android GameMenu.java): Switch to VR, PC Keys, Show Keyboard, Disconnect, Quit App,
-// Cancel. It opens like Artemis's from a controller: tap Start, then press it again at once and hold it (Artemis
+// (ClassicOldSong/moonlight-android GameMenu.java): Switch to VR, PC Keys, Disconnect, Quit App, Cancel. SteamVR's
+// own keyboard types into the window (its keys and text go to the PC), so the menu has no keyboard of its own. It opens like Artemis's from a controller: tap Start, then press it again at once and hold it (Artemis
 // ControllerHandler.java: QUICK_MENU_FIRST_STAGE_MS 200, START_DOWN_TIME_MOUSE_MODE_MS 750). No rooms, 3D or glow.
 
 #include <SDL.h>
-#include <fcntl.h>
-#include <sys/wait.h>
 
 #include "../input/gamepads.h"
 #include "../input/gamepads_sdl.h"
@@ -33,14 +31,13 @@
 typedef enum FlatItem {
     FLAT_ITEM_VR = 0,
     FLAT_ITEM_PCKEYS,
-    FLAT_ITEM_KEYBOARD,
     FLAT_ITEM_DISCONNECT,
     FLAT_ITEM_QUIT,
     FLAT_ITEM_CANCEL,
     FLAT_ITEMS
 } FlatItem;
 static const char* const kFlatItems[FLAT_ITEMS] = {
-    "Switch to VR", "PC Keys", "Show Keyboard", "Disconnect", "Quit App", "Cancel",
+    "Switch to VR", "PC Keys", "Disconnect", "Quit App", "Cancel",
 };
 
 // The PC Keys page: Artemis's "Send special keys" (GameMenu.java showSpecialKeysMenu), as Windows virtual keys
@@ -82,7 +79,22 @@ typedef struct FlatUi {
     int64_t startUpMs, startDownMs;
     int quickPending;
     unsigned padWas;
+    // The window's keys held on the PC (Windows virtual keys), let go when the menu opens and when Flat ends
+    uint8_t keyHeld[32];
+    const XrAppConfig* cfg;
 } FlatUi;
+
+static void flatKeySend(FlatUi* u, int vk, int down, int mods) {
+    vk &= 0xff;
+    if (down) u->keyHeld[vk / 8] |= (uint8_t)(1u << (vk % 8));
+    else u->keyHeld[vk / 8] &= (uint8_t)~(1u << (vk % 8));
+    if (u->cfg && u->cfg->hooks.flatKey) u->cfg->hooks.flatKey(u->cfg->hooks.user, vk, down, mods);
+}
+
+static void flatKeysRelease(FlatUi* u) {
+    for (int vk = 0; vk < 256; vk++)
+        if (u->keyHeld[vk / 8] & (1u << (vk % 8))) flatKeySend(u, vk, 0, 0);
+}
 
 static int64_t flatNowMs(void) { return nowNs() / 1000000; }
 
@@ -196,40 +208,17 @@ static int flatInRegion(const FlatRegion* r, int x, int y) {
 
 static void flatSetMenu(FlatUi* u, int open, const char* why) {
     if (open == u->menuOpen) return;
-    // While it is open the controller drives the menu, not the PC (as Artemis's dialog takes it)
-    if (open && !u->menuOpen) gamepadsSetActive(0);
+    // While it is open the controller and the keys drive the menu, not the PC (as Artemis's dialog takes it)
+    if (open && !u->menuOpen) {
+        gamepadsSetActive(0);
+        flatKeysRelease(u);
+    }
     if (!open && u->menuOpen && atomic_load(&g_streaming)) gamepadsSetActive(1);
     u->menuOpen = open;
     u->sel = 0;
     u->hover = -1;
     u->r[2].dirty = 1;
     LOGEV("flat: %s %s", open == 2 ? "PC Keys" : open ? "Quick Menu opened" : "Quick Menu closed", why);
-}
-
-static void flatShowKeyboard(void) {
-    // Steam's own keyboard (the theater has no keyboard of the app's): steam://open/keyboard through Steam. Twice
-    // forked, as the Ko-fi page is (xr_kofi.c): the middle one is reaped here at once and steam, init's child, leaves
-    // no zombie; SIGCHLD stays as it was. Its output goes nowhere: this process's stdout is the launcher's
-    // MLXR_MODE channel, which must close when this process ends.
-    pid_t first = fork();
-    if (first == 0) {
-        pid_t second = fork();
-        if (second != 0) _exit(second < 0 ? 1 : 0);
-        setsid();
-        int null = open("/dev/null", O_RDWR);
-        if (null >= 0) {
-            dup2(null, 0);
-            dup2(null, 1);
-            dup2(null, 2);
-            if (null > 2) close(null);
-        }
-        unsetenv("LD_PRELOAD");
-        execlp("steam", "steam", "steam://open/keyboard", (char*)NULL);
-        _exit(127);
-    }
-    int status = 0;
-    int ok = first > 0 && waitpid(first, &status, 0) == first && WIFEXITED(status) && WEXITSTATUS(status) == 0;
-    LOGEV("flat: Show Keyboard: asked Steam for its keyboard (%s)", ok ? "started" : "could not start steam");
 }
 
 // A row chosen. Returns XR_APP_SWITCH_VR when the switch was asked.
@@ -256,10 +245,6 @@ static int flatChoose(FlatUi* u, const XrAppConfig* cfg, int row, XrUiEvents* ev
         return XR_APP_SWITCH_VR;
     case FLAT_ITEM_PCKEYS:
         flatSetMenu(u, 2, "");
-        return 0;
-    case FLAT_ITEM_KEYBOARD:
-        flatSetMenu(u, 0, "(Show Keyboard)");
-        flatShowKeyboard();
         return 0;
     case FLAT_ITEM_DISCONNECT:
         flatSetMenu(u, 0, "(Disconnect)");
@@ -493,6 +478,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
     FlatUi u;
     memset(&u, 0, sizeof(u));
     u.hover = -1;
+    u.cfg = cfg;
     u.font = ui_font_default();
     VkCommandPool pool = VK_NULL_HANDLE;
     VkCommandBuffer cmd = VK_NULL_HANDLE;
@@ -653,6 +639,13 @@ int xr_flat_run(const XrAppConfig* cfg) {
                 if (we.buttonUp[bn] && cfg->hooks.button) cfg->hooks.button(cfg->hooks.user, bn, 0);
             }
             if (we.wheel && cfg->hooks.scroll) cfg->hooks.scroll(cfg->hooks.user, we.wheel * 120);
+        }
+        // The keys that type nothing and the text (SteamVR's keyboard through gamescope, ui/flat_ui.h), in order; not
+        // to the PC while the menu is open
+        for (int k = 0; k < we.nInputs && !u.menuOpen; k++) {
+            const FlatWinInput* in = &we.inputs[k];
+            if (in->vk) flatKeySend(&u, in->vk, in->down, in->mods);
+            else if (cfg->hooks.flatText) cfg->hooks.flatText(cfg->hooks.user, in->text);
         }
         if (!switched && flatPad(&u, cfg, &ev, now) == XR_APP_SWITCH_VR) switched = 1;
         if (switched) continue; // the loop's top takes it
@@ -959,6 +952,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
 
 done:
     if (u.menuOpen) flatSetMenu(&u, 0, "(leaving the flat window)");
+    flatKeysRelease(&u);
     gamepadsSdlFlatWindow(0); // VR has the Frame's controllers: their pad leaves the PC at rest first
     vkDeviceWaitIdle(vk->device);
     if (vd->imp) mlxr_vkimp_poll(vd->imp);

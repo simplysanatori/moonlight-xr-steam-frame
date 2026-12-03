@@ -79,6 +79,7 @@ typedef struct {
 static struct {
     pthread_t thread;
     atomic_int stop, active;
+    atomic_int ungrabbed;      // keyboards forwarded without their grab (their keys reach other apps too)
     EvKbdSend send;
     void* user;
     Dev devs[MAX_DEVS];
@@ -173,8 +174,12 @@ static void* run(void* arg) {
             last = now;
         }
         int active = atomic_load(&g.active);
-        for (int i = 0; i < g.n; i++)
+        int ungrabbed = 0;
+        for (int i = 0; i < g.n; i++) {
             if (g.devs[i].grabbed != -1 || !active) setGrab(&g.devs[i], active);
+            ungrabbed += active && g.devs[i].grabbed == -1;
+        }
+        atomic_store(&g.ungrabbed, ungrabbed);
         if (wasActive && !active) releaseAll();
         wasActive = active;
 
@@ -242,6 +247,7 @@ int evkbd_start(EvKbdSend send, void* user) {
 }
 
 void evkbd_set_active(int active) { atomic_store(&g.active, active ? 1 : 0); }
+int evkbd_ungrabbed(void) { return atomic_load(&g.ungrabbed); }
 
 void evkbd_stop(void) {
     atomic_store(&g.stop, 1);

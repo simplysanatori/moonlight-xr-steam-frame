@@ -90,6 +90,7 @@
 #include "../xr/xr_stream_prefs.h"
 #include "flat_spike.h"
 #include "../ui/flatvr_mode.h"
+#include "../ui/flat_ui.h"
 #include "launcher.h"
 #include "../xr/xr_report.h"
 #include "collect.h"
@@ -506,6 +507,38 @@ static void vrkbKey(void* user, short keyCode, char action, char modifiers) {
 static void vrkbText(void* user, const char* utf8) {
     (void)user;
     if (stream_running()) LiSendUtf8TextEvent(utf8, (unsigned)strlen(utf8));
+}
+
+// Native (1.4.0): the flat window's keys that type nothing and its text: SteamVR's keyboard through gamescope's input
+// method (characters as text, ui/flat_ui.h). Gated as the physical keyboard is; not at all while a physical keyboard
+// is forwarded without its grab (its keys reach the window too, and would go twice).
+static int flatKeysOn(void) {
+    static atomic_int warned;
+    if (!flatui_window_keys_wanted(evkbd_ungrabbed())) {
+        if (!atomic_exchange(&warned, 1))
+            MLOG_W("flat: the window's keys are not sent: a physical keyboard could not be grabbed, so its keys reach "
+                   "the window as well as the PC");
+        return 0;
+    }
+    atomic_store(&warned, 0);
+    return atomic_load(&g_streaming) && g_focused && !atomic_load(&g_doffed) && stream_running();
+}
+
+static void flatKeyHook(void* user, int vk, int down, int mods) {
+    (void)user;
+    if (down && !flatKeysOn()) return; // a key up always goes: nothing stays held on the PC
+    if (!down && !stream_running()) return;
+    presenceNoteActivity();
+    char m = (char)(mods & (MODIFIER_SHIFT | MODIFIER_CTRL | MODIFIER_ALT | MODIFIER_META));
+    if (vkExtended(vk & 0xff)) m |= MODIFIER_EXTENDED;
+    LiSendKeyboardEvent((short)(0x8000 | (vk & 0xff)), down ? KEY_ACTION_DOWN : KEY_ACTION_UP, m);
+}
+
+static void flatTextHook(void* user, const char* utf8) {
+    (void)user;
+    if (!utf8 || !*utf8 || !flatKeysOn()) return;
+    presenceNoteActivity();
+    LiSendUtf8TextEvent(utf8, (unsigned)strlen(utf8));
 }
 
 static void keyHook(void* user, int code, int mods) {
@@ -2556,6 +2589,8 @@ int main(int argc, char** argv) {
     cfg.hooks.hostAction = hostActionHook;   // Native (lane wave4-apollo)
     cfg.hooks.presenterShown = presenterShownHook; // native (lane flatvr-140)
     cfg.hooks.flatVrPrefs = flatVrPrefsHook;
+    cfg.hooks.flatKey = flatKeyHook;   // native (1.4.0)
+    cfg.hooks.flatText = flatTextHook;
 
     FileSource* src = NULL;
     if (g_args.file) {

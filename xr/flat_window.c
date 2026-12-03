@@ -8,7 +8,19 @@
 #include <string.h>
 
 #include "../input/gamepads_sdl.h"
+#include "../ui/flat_ui.h"
 #include "mlxr_log.h"
+
+// ui/flat_ui.c's key table is in SDL2's keycode numbers
+_Static_assert(SDLK_RETURN == '\r' && SDLK_BACKSPACE == '\b' && SDLK_TAB == '\t' && SDLK_ESCAPE == 27 && SDLK_DELETE == 127,
+               "SDL's keycodes for the keys that type nothing");
+_Static_assert(SDLK_KP_ENTER == (88 | (1 << 30)) && SDLK_HOME == (74 | (1 << 30)) && SDLK_PAGEUP == (75 | (1 << 30))
+                   && SDLK_END == (77 | (1 << 30)) && SDLK_PAGEDOWN == (78 | (1 << 30)) && SDLK_RIGHT == (79 | (1 << 30))
+                   && SDLK_LEFT == (80 | (1 << 30)) && SDLK_DOWN == (81 | (1 << 30)) && SDLK_UP == (82 | (1 << 30))
+                   && SDLK_F1 == (58 | (1 << 30)) && SDLK_F12 == (69 | (1 << 30)) && SDLK_F13 == (104 | (1 << 30))
+                   && SDLK_F24 == (115 | (1 << 30)),
+               "SDL's keycodes for the keys that type nothing");
+_Static_assert(KMOD_SHIFT == 0x0003 && KMOD_CTRL == 0x00C0 && KMOD_ALT == 0x0300 && KMOD_GUI == 0x0C00, "SDL's KMOD_ bits");
 
 static struct {
     SDL_Window* window;
@@ -18,6 +30,7 @@ static struct {
     unsigned long idlePumps;   // flatwin_pump_idle calls (the first one is logged)
     float opacity;
     int fullscreen;            // made fullscreen-desktop (MLXR_FLAT_FULLSCREEN=0: a window at the stream's size)
+    int keyLog;                // MLXR_FLAT_KEYLOG=1
 } g;
 
 int flatwin_is_open(void) { return g.window != NULL && g.surface != VK_NULL_HANDLE; }
@@ -81,6 +94,14 @@ int flatwin_open(const XrVk* vk, int streamW, int streamH) {
         MLOG_I("flat: window made (hidden, opacity 0): %dx%d, %s; desktop %s%dx%d at %d Hz; stream %dx%d", w, h,
                g.fullscreen ? "fullscreen on the desktop" : "a plain window (MLXR_FLAT_FULLSCREEN=0)",
                haveDesktop ? "" : "unknown, ", dm.w, dm.h, dm.refresh_rate, streamW, streamH);
+    }
+    // Text as typed (SteamVR's keyboard comes through gamescope's input method): SDL 2 starts it with the video, SDL 3
+    // (sdl2-compat) doesn't
+    SDL_StartTextInput();
+    {
+        const char* kl = getenv("MLXR_FLAT_KEYLOG");
+        g.keyLog = kl && kl[0] == '1';
+        if (g.keyLog) MLOG_I("flat: key log on (MLXR_FLAT_KEYLOG=1): every key and text event is logged, typed text included");
     }
     unsigned int n = 0;
     const char* names[16];
@@ -302,6 +323,45 @@ void flatwin_pump(FlatWinEvents* ev) {
             break;
         case SDL_MOUSEWHEEL:
             ev->wheel += e.wheel.y;
+            break;
+        case SDL_KEYDOWN:
+        case SDL_KEYUP: {
+            int vk = flatui_key_vk((int32_t)e.key.keysym.sym);
+            if (g.keyLog)
+                MLOG_I("flat: key %s scancode %d keycode 0x%x mods 0x%x%s: %s", e.type == SDL_KEYDOWN ? "down" : "up",
+                       (int)e.key.keysym.scancode, (unsigned)e.key.keysym.sym, (unsigned)e.key.keysym.mod,
+                       e.key.repeat ? " (repeat)" : "", vk ? "sent as a key" : e.key.repeat ? "dropped" : "not a key (its text is sent)");
+            // The PC repeats a held key itself, as with the physical keyboard
+            if (vk && !e.key.repeat && ev->nInputs < FLATWIN_INPUTS) {
+                FlatWinInput* in = &ev->inputs[ev->nInputs++];
+                memset(in, 0, sizeof(*in));
+                in->vk = vk;
+                in->down = e.type == SDL_KEYDOWN;
+                in->mods = flatui_key_mods(e.key.keysym.mod);
+            }
+            break;
+        }
+        case SDL_TEXTINPUT: {
+            char clean[sizeof(e.text.text) + 1];
+            size_t n = flatui_text_clean(e.text.text, clean, sizeof(clean));
+            if (g.keyLog) {
+                char hex[3 * sizeof(e.text.text) + 1];
+                size_t h = 0;
+                for (const unsigned char* p = (const unsigned char*)e.text.text; *p && h + 4 < sizeof(hex); p++)
+                    h += (size_t)snprintf(hex + h, sizeof(hex) - h, "%02x ", *p);
+                hex[h] = 0;
+                MLOG_I("flat: text \"%s\" (%s)%s", clean, hex, n ? "" : ": nothing to send");
+            }
+            if (n && ev->nInputs < FLATWIN_INPUTS) {
+                FlatWinInput* in = &ev->inputs[ev->nInputs++];
+                memset(in, 0, sizeof(*in));
+                snprintf(in->text, sizeof(in->text), "%s", clean);
+            }
+            break;
+        }
+        case SDL_TEXTEDITING:
+            if (g.keyLog) MLOG_I("flat: text being composed \"%s\" (start %d, length %d): not sent", e.edit.text,
+                                 e.edit.start, e.edit.length);
             break;
         default:
             break;
