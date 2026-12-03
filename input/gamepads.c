@@ -155,6 +155,26 @@ int gpIgnoreReason(const GpInfo* info, const char* ignoreList) {
     return 0;
 }
 
+int gpIsFrameVirtualPad(const GpInfo* info) {
+    return gpIsSteamVirtualGamepad(info->vendor, info->product) && containsNoCase(info->name, "frame");
+}
+
+int gpIgnoreReasonIn(const GpInfo* info, const char* ignoreList, int flatWindow) {
+    int r = gpIgnoreReason(info, ignoreList);
+    if (r == 1 && flatWindow && gpIsFrameVirtualPad(info)) {
+        GpInfo other = *info;
+        snprintf(other.name, sizeof(other.name), "%s", "pad"); // the ignore list's rule alone
+        return gpIgnoreReason(&other, ignoreList);
+    }
+    return r;
+}
+
+void gpFrameVirtualPadPrepare(GpInfo* info) {
+    info->type = LI_CTYPE_XBOX;
+    info->mirror = 0;
+    info->alone = 1;
+}
+
 const char* gpIgnoreReasonText(int reason) {
     switch (reason) {
     case 1: return "SteamVR's own Frame controller (read by SteamVR, not for the host)";
@@ -457,10 +477,10 @@ int gpAdd(Gamepads* g, int id, const GpInfo* info) {
         }
     }
     // Steam Input's virtual copy and the pad it copies are one pad to the host,
-    // whichever SDL lists first
-    for (int i = 0; i < GP_MAX; i++) {
+    // whichever SDL lists first (a pad of its own, the Frame's in the flat window, is neither)
+    for (int i = 0; i < GP_MAX && !info->alone; i++) {
         GpSlot* o = &g->slot[i];
-        if (!o->used || o->hasMirror) continue;
+        if (!o->used || o->hasMirror || o->info.alone) continue;
         if (info->mirror && !o->virtualOnly) {
             o->src[1] = (GpSource){ id, {0} };
             o->hasMirror = 1;
@@ -529,7 +549,8 @@ static void push(Gamepads* g, GpSlot* s, void (**fire)(void*), void** fireUser, 
     const PadOutPacket* pk = &s->cur;
     if (!live(g) || !s->announced) return;
     int64_t now = nowNs(g);
-    if (!tick && inUse(pk)) noteInput(g, s, now);
+    // The Frame's own pad (flat window) is not a physical pad in use: VR's gamepad mode and its arbitration ignore it
+    if (!tick && inUse(pk) && !s->info.alone) noteInput(g, s, now);
     PadMouseIn padIn = { pk->buttonFlags, pk->leftStickX, pk->leftStickY, pk->rightStickX, pk->rightStickY };
     padMouseConfigure(&s->pm, atomic_load(&gPmChord), atomic_load(&gPmScroll));
     int wasMouse = s->pm.on;

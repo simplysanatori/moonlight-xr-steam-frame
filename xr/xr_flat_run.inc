@@ -11,10 +11,12 @@
 #include <fcntl.h>
 #include <sys/wait.h>
 
+#include "../input/gamepads.h"
 #include "../input/gamepads_sdl.h"
 #include "../ui/canvas.h"
 #include "../ui/text.h"
 #include "flat_window.h"
+#include "xr_pad_bridge.h"
 
 #define FLAT_TOAST_MS 4000
 #define FLAT_BUTTON_MS 3000
@@ -475,6 +477,14 @@ int xr_flat_run(const XrAppConfig* cfg) {
     XrVk* vk = &g_core.vk;
     Video* vd = &g_core.vd;
     if (flatwin_open(vk, cfg->videoWidth, cfg->videoHeight) != 0) return 1;
+    // Steam Input's pad of the Frame's controllers (the theater's grip mode) goes to the PC here, as a physical pad.
+    // Flip face buttons as in VR: the setting, for that pad and gamepad mode's alike (a flat start never ran VR's
+    // settings, so its "pad output ready" line said off whatever the setting was)
+    if (cfg->settings) {
+        xrPadBridgeSetFlip(cfg->settings->flip_face_buttons);
+        gamepadsSetFlipFaceButtons(cfg->settings->flip_face_buttons);
+    }
+    gamepadsSdlFlatWindow(1);
 
     int rc = 1;
     uint64_t frames = 0;
@@ -949,6 +959,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
 
 done:
     if (u.menuOpen) flatSetMenu(&u, 0, "(leaving the flat window)");
+    gamepadsSdlFlatWindow(0); // VR has the Frame's controllers: their pad leaves the PC at rest first
     vkDeviceWaitIdle(vk->device);
     if (vd->imp) mlxr_vkimp_poll(vd->imp);
     flatwin_drop_swapchain(vk, &w);

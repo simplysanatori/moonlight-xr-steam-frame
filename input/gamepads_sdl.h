@@ -34,5 +34,13 @@ void gamepadsSdlWindowPumps(int on);
 // The buttons held on the pad that changed last (SDL_CONTROLLER_BUTTON_* bits), for the flat window's own hold
 // and its menu; 0 with no pad. Any thread.
 unsigned gamepadsSdlButtons(void);
+// And its left stick's y, SDL's units (-32768 up .. 32767 down); 0 with no pad. Any thread.
+int gamepadsSdlLeftY(void);
+// Native (1.4.0, flat window): 1 while the flat window shows: Steam Input's pad of the Frame's own controllers goes to
+// the PC as an Xbox pad (opened now if it is there); 0 (VR): it leaves the PC at rest and is closed. Returns once the
+// pad thread has done it (1 s at the most). A no-op without the pad thread.
+void gamepadsSdlFlatWindow(int on);
+// Tests (MLXR_TEST_VPAD): holds exactly these SDL_CONTROLLER_BUTTON_* bits on the virtual pad (0 lets go of all)
+void gamepadsSdlTestHold(unsigned buttons);
 
 #endif

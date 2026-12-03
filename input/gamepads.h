@@ -51,6 +51,10 @@ typedef struct {
     // of a pad that SDL may also show directly. It is not a second pad: it
     // feeds the pad it copies (see gpAdd).
     int mirror;
+    // Native (1.4.0, flat window): a pad of its own, never merged with another device and never counted as a
+    // physical pad in use (pad arbitration, the pad card): Steam Input's pad of the Frame's own controllers, which
+    // the flat window passes to the PC (gpFrameVirtualPadPrepare)
+    int alone;
 } GpInfo;
 
 // How rumble, sensors and the LED reach a pad, by the id its source gave it
@@ -349,6 +353,14 @@ void gpClassify(GpInfo* info, GpSdlKind kind);
 // by commas or spaces; NULL for none)
 int gpIgnoreReason(const GpInfo* info, const char* ignoreList);
 const char* gpIgnoreReasonText(int reason);
+// Native (1.4.0, flat window): Steam Input's virtual pad of the Frame's own controllers ("Steam Frame Controllers",
+// 28de:11ff), which SteamVR's theater makes while the grip mode is on. 1 when info is that pad.
+int gpIsFrameVirtualPad(const GpInfo* info);
+// gpIgnoreReason, with the flat window up (flatWindow 1): there the Frame's virtual pad is for the PC (only
+// MLXR_GAMEPAD_IGNORE still keeps it out); in VR OpenXR has the controllers and it stays out
+int gpIgnoreReasonIn(const GpInfo* info, const char* ignoreList, int flatWindow);
+// That pad as the PC gets it: an Xbox pad of its own (not a Steam Input copy merged into another pad)
+void gpFrameVirtualPadPrepare(GpInfo* info);
 
 // ---- the one instance the app uses ----------------------------------------
 // Everything below is a no-op until gamepadsInit() has run (no SDL, no pads).

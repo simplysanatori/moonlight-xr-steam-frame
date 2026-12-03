@@ -1447,6 +1447,69 @@ static void testGlyphs(void) {
     gpDestroy(&g);
 }
 
+// Native (1.4.0, flat window): Steam Input's pad of the Frame's own controllers. Ignored in VR, for the PC in the
+// flat window as an Xbox pad of its own: never merged with a real pad or its Steam copy, and its use never retires
+// gamepad mode's pad or counts as a physical pad in use
+static void testFramePad(void) {
+    GpInfo f = xbox("Steam Frame Controllers", "");
+    f.vendor = 0x28de;
+    f.product = 0x11ff;
+    f.type = LI_CTYPE_UNKNOWN;
+    f.mirror = 1; // as gpClassify says of any 28de:11ff
+    snprintf(f.guid, sizeof(f.guid), "030079f6de280000ff11000001000000");
+    CHECK(gpIsFrameVirtualPad(&f));
+    CHECK(gpIgnoreReasonIn(&f, NULL, 0) == 1);                 // VR: SteamVR's
+    CHECK(gpIgnoreReasonIn(&f, NULL, 1) == 0);                 // the flat window: the PC's
+    CHECK(gpIgnoreReasonIn(&f, "030079f6de280000ff11000001000000", 1) == 2); // MLXR_GAMEPAD_IGNORE still wins
+    CHECK(gpIgnoreReasonIn(&f, "030000005e040000ea02000000000000", 1) == 0);
+    GpInfo other = f;
+    other.product = 0x1302;                                    // a Frame-named Valve device that is not that pad
+    CHECK(!gpIsFrameVirtualPad(&other) && gpIgnoreReasonIn(&other, NULL, 1) == 1);
+    GpInfo steamCopy = xbox("Steam Virtual Gamepad", "");
+    steamCopy.vendor = 0x28de;
+    steamCopy.product = 0x11ff;
+    steamCopy.mirror = 1;
+    CHECK(!gpIsFrameVirtualPad(&steamCopy) && gpIgnoreReasonIn(&steamCopy, NULL, 1) == 0);
+    gpFrameVirtualPadPrepare(&f);
+    CHECK(f.type == LI_CTYPE_XBOX && f.mirror == 0 && f.alone == 1);
+
+    // A real pad, the Frame's pad, then the real pad's Steam copy: two pads on the host, the copy in the real one
+    Gamepads g;
+    padMouseSetup(&g);
+    GpInfo real = xbox("Real", "");
+    gpStreamStart(&g);
+    gpSetActive(&g, 1);
+    CHECK(gpClaimFramePad(&g) == 0);   // gamepad mode's pad (kept by VR) holds #0
+    CHECK(gpAdd(&g, 1, &real) == 1);
+    CHECK(gpAdd(&g, 2, &f) == 2);      // its own number, not merged into the real pad
+    CHECK(gpAdd(&g, 3, &steamCopy) == 1);
+    int arrivals = 0, xboxType = 0;
+    for (int i = 0; i < eventCount; i++)
+        if (events[i].kind == 1) {
+            arrivals++;
+            xboxType += events[i].number == 2 && events[i].type == LI_CTYPE_XBOX;
+        }
+    CHECK(arrivals == 2 && xboxType == 1);
+    // Its buttons reach the PC, and its use is not a physical pad's
+    int n = eventCount;
+    PadOutPacket p = pkt(A_FLAG, 0, 0);
+    gpState(&g, 2, &p);
+    CHECK(eventCount == n + 1 && events[n].number == 2 && events[n].pk.buttonFlags == A_FLAG);
+    CHECK(!gpPhysicalActive(&g) && gpFramePadAllowed(&g, 1) == 1);
+    // The flat window ends: the pad leaves the PC at rest, with the mask that no longer has it
+    p = pkt(A_FLAG | X_FLAG, 0, 0);
+    gpState(&g, 2, &p);
+    n = eventCount;
+    gpRemove(&g, 2);
+    CHECK(eventCount == n + 1 && events[n].kind == 2 && events[n].number == 2 && events[n].pk.buttonFlags == 0
+          && (events[n].mask & (1 << 2)) == 0);
+    // A real pad's use still retires gamepad mode's pad, as before
+    p = pkt(B_FLAG, 0, 0);
+    gpState(&g, 1, &p);
+    CHECK(gpPhysicalActive(&g) && gpFramePadAllowed(&g, 1) == 0);
+    gpDestroy(&g);
+}
+
 int main(void) {
     testStickOptions();
     testArrivalAndState();
@@ -1467,6 +1530,7 @@ int main(void) {
     testPadMouseTwoPads();
     testFlipPhysical();
     testArbitration();
+    testFramePad();
     testLiveState();
     testGlyphs();
     testThreads();

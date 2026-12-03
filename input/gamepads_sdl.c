@@ -28,8 +28,15 @@ static struct {
     atomic_int windowPumps;  // native (lane flatvr-140): the flat window's loop pumps SDL's events
     atomic_int pumpAck;      // what the pad thread last saw of windowPumps
     atomic_uint buttons;     // the last changed pad's buttons
+    atomic_int leftY;        // and its left stick's y (SDL's units, down positive)
     SDL_Joystick* testJoy;   // tests (MLXR_TEST_VPAD=1): a virtual pad
     atomic_int testReady;
+    // Native (1.4.0, flat window): the Frame's own virtual pad is for the PC while the flat window shows
+    atomic_int flatWant;     // what the flat presenter asked (gamepadsSdlFlatWindow)
+    atomic_int flatAck;      // what the pad thread has done of it
+    int flat;                // the pad thread's own copy
+    SDL_JoystickID framePads[4];
+    int nFramePads;
 } g;
 
 static void logHook(void* user, char level, const char* line) {
@@ -88,9 +95,10 @@ _Static_assert(SDL_JOYSTICK_POWER_UNKNOWN == -1 && SDL_JOYSTICK_POWER_EMPTY == 0
                "gpBatteryFromPowerLevel assumes SDL's power level numbers");
 
 // Pads that are not for the host: the Frame's own controllers (SteamVR reads
-// those), and anything in MLXR_GAMEPAD_IGNORE (comma separated GUIDs)
+// those; native 1.4.0: in the flat window Steam Input's pad of them is), and
+// anything in MLXR_GAMEPAD_IGNORE (comma separated GUIDs)
 static int ignored(const GpInfo* info) {
-    return gpIgnoreReason(info, getenv("MLXR_GAMEPAD_IGNORE")) != 0;
+    return gpIgnoreReasonIn(info, getenv("MLXR_GAMEPAD_IGNORE"), g.flat) != 0;
 }
 
 // ---- state ---------------------------------------------------------------------------
@@ -102,6 +110,7 @@ static void sendState(SDL_JoystickID id) {
     for (int i = 0; i < SDL_CONTROLLER_BUTTON_MAX && i < 32; i++)
         if (SDL_GameControllerGetButton(c, (SDL_GameControllerButton)i)) b |= 1u << i;
     atomic_store(&g.buttons, b);
+    atomic_store(&g.leftY, (int)SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY));
     PadOutPacket pk;
     gpSdlReadPacket(c, &pk);
     gpState(gamepadsGlobal(), id, &pk);
@@ -128,11 +137,19 @@ static void deviceAdded(int index) {
         SDL_GameControllerClose(c);
         return;
     }
+    int framePad = gpIsFrameVirtualPad(&info);
+    if (framePad) {
+        // The flat window: SteamVR's theater makes the Frame's controllers this pad while the grip mode is on
+        gpFrameVirtualPadPrepare(&info);
+        MLOG_I("gamepad: %s (guid %s) is the Frame's controllers as Steam Input's pad: to the PC as an Xbox pad "
+               "while the flat window shows", info.name, info.guid);
+    }
     int n = gpAdd(gamepadsGlobal(), id, &info);
     if (n < 0) {
         SDL_GameControllerClose(c);
         return;
     }
+    if (framePad && g.nFramePads < (int)(sizeof(g.framePads) / sizeof(g.framePads[0]))) g.framePads[g.nFramePads++] = id;
     SDL_GameControllerSetPlayerIndex(c, n); // the Xbox 360 ring, a DualSense's player LEDs
     sendState(id);
     // A level the pad already knows; the host hears it with the arrival
@@ -141,10 +158,44 @@ static void deviceAdded(int index) {
 }
 
 static void deviceRemoved(SDL_JoystickID id) {
+    for (int i = 0; i < g.nFramePads; i++)
+        if (g.framePads[i] == id) g.framePads[i--] = g.framePads[--g.nFramePads];
     // Before the close: rumble holds gamepads.c's lock while it uses the handle
     gpRemove(gamepadsGlobal(), id);
     SDL_GameController* c = SDL_GameControllerFromInstanceID(id);
     if (c) SDL_GameControllerClose(c);
+}
+
+static int containsFrame(const char* name) {
+    for (const char* p = name; p && *p; p++)
+        if (!strncasecmp(p, "frame", 5)) return 1;
+    return 0;
+}
+
+// Native (1.4.0, flat window), pad thread: the pad-of-the-Frame rule changed. Whether a pad is for the host is
+// decided as it arrives, so the Frame's virtual pad (there all along, ignored in VR) is opened now for the flat
+// window, and in VR goes off the PC again (a last packet at rest with the mask that no longer has it) and is closed.
+static void applyFlat(int flat) {
+    g.flat = flat;
+    if (flat) {
+        int n = SDL_NumJoysticks();
+        for (int i = 0; i < n; i++) {
+            if (!SDL_IsGameController(i) || SDL_JoystickGetDeviceVendor(i) != 0x28de
+                || SDL_JoystickGetDeviceProduct(i) != 0x11ff)
+                continue;
+            if (SDL_GameControllerFromInstanceID(SDL_JoystickGetDeviceInstanceID(i))) continue; // open already
+            const char* name = SDL_GameControllerNameForIndex(i);
+            if (!containsFrame(name) && !containsFrame(SDL_JoystickNameForIndex(i))) continue;
+            deviceAdded(i);
+        }
+    }
+    else {
+        while (g.nFramePads > 0) {
+            SDL_JoystickID id = g.framePads[g.nFramePads - 1];
+            MLOG_I("gamepad: the Frame's pad leaves the PC (VR has the controllers)");
+            deviceRemoved(id);
+        }
+    }
 }
 
 static void* run(void* arg) {
@@ -160,16 +211,22 @@ static void* run(void* arg) {
     loadMappings();
 #if SDL_VERSION_ATLEAST(2, 24, 0)
     {
-        // Tests (MLXR_TEST_VPAD=1): a virtual pad whose buttons gamepadsSdlTestPress sets, as a real pad's arrive
+        // Tests (MLXR_TEST_VPAD=1): a virtual pad whose buttons gamepadsSdlTestPress sets, as a real pad's arrive.
+        // MLXR_TEST_VPAD=frame: the same as Steam Input's pad of the Frame's controllers (28de:11ff, its name)
         const char* vt = getenv("MLXR_TEST_VPAD");
-        if (vt && vt[0] == '1') {
+        int frameVariant = vt && !strcmp(vt, "frame");
+        if (vt && (vt[0] == '1' || frameVariant)) {
             SDL_VirtualJoystickDesc d;
             SDL_zero(d);
             d.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
             d.type = SDL_JOYSTICK_TYPE_GAMECONTROLLER;
             d.naxes = SDL_CONTROLLER_AXIS_MAX;
             d.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
-            d.name = "MLXR test pad";
+            d.name = frameVariant ? "Steam Frame Controllers" : "MLXR test pad";
+            if (frameVariant) {
+                d.vendor_id = 0x28de;
+                d.product_id = 0x11ff;
+            }
             int idx = SDL_JoystickAttachVirtualEx(&d);
             g.testJoy = idx >= 0 ? SDL_JoystickOpen(idx) : NULL;
             MLOG_I("gamepad: test: virtual pad %s", g.testJoy ? "attached" : SDL_GetError());
@@ -185,6 +242,9 @@ static void* run(void* arg) {
     SDL_Event ev;
     while (!atomic_load(&g.stop)) {
         int nd = 0;
+        int flatWant = atomic_load(&g.flatWant);
+        if (flatWant != g.flat) applyFlat(flatWant);
+        atomic_store(&g.flatAck, flatWant);
         // A pad that is a mouse (or a Start being held to make it one) is stepped about every
         // PADMOUSE_TICK_MS: a stick held still sends no event, and the chord's second runs on the clock
         int ticking = gamepadsWantsTick();
@@ -310,6 +370,31 @@ void gamepadsSdlWindowPumps(int on) {
 }
 
 unsigned gamepadsSdlButtons(void) { return atomic_load(&g.buttons); }
+int gamepadsSdlLeftY(void) { return atomic_load(&g.leftY); }
+
+void gamepadsSdlFlatWindow(int on) {
+    on = on ? 1 : 0;
+    atomic_store(&g.flatWant, on);
+    if (!g.started) return;
+    // Synchronous, as the pump hand-over: the Frame's pad is off the PC before VR has the controllers
+    int i = 0;
+    for (; i < 200 && atomic_load(&g.flatAck) != on; i++) {
+        struct timespec ts = { 0, 5000000L };
+        nanosleep(&ts, NULL);
+    }
+    MLOG_I("gamepad: the Frame's own pad %s%s", on ? "is for the PC (flat window)" : "is SteamVR's again (VR)",
+           atomic_load(&g.flatAck) == on ? "" : " (the pad thread has not answered in 1 s)");
+}
+
+void gamepadsSdlTestHold(unsigned buttons) {
+#if SDL_VERSION_ATLEAST(2, 24, 0)
+    if (!atomic_load(&g.testReady)) return;
+    for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX && b < 32; b++)
+        SDL_JoystickSetVirtualButton(g.testJoy, b, (buttons >> b) & 1);
+#else
+    (void)buttons;
+#endif
+}
 
 int gamepadsSdlTestProbe(int timeoutMs) {
 #if SDL_VERSION_ATLEAST(2, 24, 0)
