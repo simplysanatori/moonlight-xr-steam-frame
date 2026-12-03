@@ -28,3 +28,9 @@ int flatui_window_keys_wanted(int ungrabbedKeyboards);
 // (fx, fy, fw, fh), where the PC draws its own, unless the Quick Menu is open; over the letterbox bars and the menu it
 // shows
 int flatui_cursor_shown(int menuOpen, int x, int y, int fx, int fy, int fw, int fh);
+
+// ---- pacing ---------------------------------------------------------------------------------------------------
+// The flat loop draws once per refresh of the window's display (gamescope's WSI overrides FIFO, so a present doesn't
+// wait for one): the deadline of the next frame, absolute (CLOCK_MONOTONIC ns), from the last one's. The first frame
+// and one late by a whole refresh or more start the cadence again at now; one late by less goes at once and keeps it.
+int64_t flatui_pace_next(int64_t lastDeadlineNs, int64_t nowNs, int hz);

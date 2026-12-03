@@ -74,3 +74,12 @@ int flatui_cursor_shown(int menuOpen, int x, int y, int fx, int fy, int fw, int 
     int over = x >= fx && y >= fy && x < fx + fw && y < fy + fh;
     return !over;
 }
+
+int64_t flatui_pace_next(int64_t last, int64_t now, int hz) {
+    if (hz <= 0) hz = 60;
+    int64_t period = 1000000000LL / hz;
+    if (last <= 0) return now;
+    int64_t next = last + period;
+    if (now - next >= period) return now; // a whole refresh or more behind: the missed ones are skipped
+    return next;
+}

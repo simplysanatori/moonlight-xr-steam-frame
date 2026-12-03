@@ -73,10 +73,34 @@ static void testCursor(void) {
     CHECK(flatui_cursor_shown(0, -1, -1, 0, 138, 1920, 804) == 1);     // not over the window yet
 }
 
+static void testPace(void) {
+    const int64_t P90 = 1000000000LL / 90;
+    CHECK(flatui_pace_next(0, 5000, 90) == 5000);                   // the first frame: at once
+    CHECK(flatui_pace_next(1000, 1000, 90) == 1000 + P90);          // then one refresh later
+    CHECK(flatui_pace_next(1000, 1000 + P90 / 2, 90) == 1000 + P90); // early: wait for it
+    int64_t late = 1000 + P90 + P90 / 2;                            // half a refresh late: at once, on the cadence
+    CHECK(flatui_pace_next(1000, late, 90) == 1000 + P90);
+    int64_t behind = 1000 + 3 * P90;                                // two refreshes behind: start again at now
+    CHECK(flatui_pace_next(1000, behind, 90) == behind);
+    CHECK(flatui_pace_next(1000, 1000, 0) == 1000 + 1000000000LL / 60); // no rate known: 60 Hz
+    // A loop whose own work takes 1/135 s (the 135 presents a second on a 90 Hz panel of 2026-12-03) draws 90 a second
+    int64_t t = 0, dl = 0;
+    int frames = 0;
+    while (t < 1000000000LL) {
+        int64_t next = flatui_pace_next(dl, t, 90);
+        if (next > t) t = next; // the sleep to the deadline
+        dl = next;
+        frames++;
+        t += 1000000000LL / 135;
+    }
+    CHECK(frames >= 89 && frames <= 91);
+}
+
 int main(void) {
     testKeys();
     testText();
     testPhysicalKeyboardGuard();
     testCursor();
+    testPace();
     return checksDone("ui_flat_ui");
 }

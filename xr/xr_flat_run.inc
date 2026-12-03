@@ -8,6 +8,8 @@
 // ControllerHandler.java: QUICK_MENU_FIRST_STAGE_MS 200, START_DOWN_TIME_MOUSE_MODE_MS 750). No rooms, 3D or glow.
 
 #include <SDL.h>
+#include <errno.h>
+#include <time.h>
 
 #include "../input/gamepads.h"
 #include "../input/gamepads_sdl.h"
@@ -530,6 +532,8 @@ int xr_flat_run(const XrAppConfig* cfg) {
     int64_t resizeAt = 0;
     int forceRedraw = vd->heldValid || vd->swValid; // the frame held across the switch, before a new one comes
     int lastX = -1, lastY = -1;
+    int64_t paceDeadline = 0;
+    int rateSaid = 0;
     LOGEV("flat: presenter up (window %ux%u, held frame %s, importer resets so far %llu)", w.extent.width,
           w.extent.height, vd->heldValid ? "yes" : vd->swValid ? "software" : "none",
           (unsigned long long)g_core.importsDropped);
@@ -670,11 +674,26 @@ int xr_flat_run(const XrAppConfig* cfg) {
             }
             flatLayout(&u, w.extent);
             forceRedraw = 1;
+            if (!rateSaid && cfg->fps > w.refreshHz + 1) {
+                // A stream started in VR at a higher rate keeps it: a running stream can't be asked for fewer frames
+                // without starting it again, which can end the app on the PC (rateRematch never restarts either)
+                rateSaid = 1;
+                LOGEV("flat: the stream runs at up to %d fps, the window refreshes at %d Hz: the newest picture is shown "
+                      "each refresh and the rest dropped (the stream's rate stays: starting the stream again matches it)",
+                      cfg->fps, w.refreshHz);
+            }
             {
                 VkRect2D f = flatFit(w.extent, pw, ph);
                 LOGEV("flat: window %ux%u, picture %dx%d at %d,%d %ux%u", w.extent.width, w.extent.height, pw, ph,
                       f.offset.x, f.offset.y, f.extent.width, f.extent.height);
             }
+        }
+        // Once per refresh (gamescope's WSI overrides FIFO, so a present doesn't wait for one): the pacer below then
+        // sees one call a refresh and the newest picture is taken after the wait
+        {
+            paceDeadline = flatui_pace_next(paceDeadline, nowNs(), w.refreshHz);
+            struct timespec dl = { (time_t)(paceDeadline / 1000000000LL), (long)(paceDeadline % 1000000000LL) };
+            while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &dl, NULL) == EINTR) {}
         }
         vkWaitForFences(vk->device, 1, &fence, VK_TRUE, UINT64_MAX);
         if (vd->imp) mlxr_vkimp_poll(vd->imp);
