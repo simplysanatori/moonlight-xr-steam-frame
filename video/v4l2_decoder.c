@@ -27,6 +27,10 @@
 #include <linux/videodev2.h>
 #include <libdrm/drm_fourcc.h>
 
+#ifndef V4L2_PIX_FMT_AV1
+#define V4L2_PIX_FMT_AV1 v4l2_fourcc('A', 'V', '0', '1')
+#endif
+
 #define OUT_TYPE V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE
 #define CAP_TYPE V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE
 #define MAX_OUT 16
@@ -143,6 +147,63 @@ static const char *fourcc_str(uint32_t f, char buf[5])
 	memcpy(buf, &f, 4);
 	buf[4] = 0;
 	return buf;
+}
+
+static uint32_t codec_fourcc(mlxr_codec codec)
+{
+	return codec == MLXR_CODEC_H264 ? V4L2_PIX_FMT_H264 : codec == MLXR_CODEC_AV1 ? V4L2_PIX_FMT_AV1 : V4L2_PIX_FMT_HEVC;
+}
+
+bool mlxr_vdec_codec_listed(const uint32_t *fourccs, int n, mlxr_codec codec)
+{
+	for (int i = 0; fourccs && i < n; i++)
+		if (fourccs[i] == codec_fourcc(codec))
+			return true;
+	return false;
+}
+
+bool mlxr_vdec_offer_av1(bool h264_only, bool hevc_only, bool sw_decode, bool hw_has_av1)
+{
+	return !h264_only && !hevc_only && !sw_decode && hw_has_av1;
+}
+
+// 1 = listed, 0 = not listed, -1 = the device could not be asked (not cached)
+static int probe_codec(const char *device, mlxr_codec codec)
+{
+	int fd = open(device, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+	uint32_t found[16];
+	int n = 0;
+	for (uint32_t i = 0; n < 16; i++) {
+		struct v4l2_fmtdesc f = { 0 };
+		f.index = i;
+		f.type = OUT_TYPE;
+		if (ioctl(fd, VIDIOC_ENUM_FMT, &f) < 0)
+			break;
+		found[n++] = f.pixelformat;
+	}
+	close(fd);
+	return mlxr_vdec_codec_listed(found, n, codec);
+}
+
+bool mlxr_vdec_supports(mlxr_codec codec)
+{
+	static int cache[3] = { -1, -1, -1 };
+	static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
+	if ((int)codec < 0 || (int)codec > 2)
+		return false;
+	pthread_mutex_lock(&mtx);
+	int r = cache[codec];
+	if (r < 0) {
+		r = probe_codec("/dev/video-dec0", codec);
+		if (r >= 0)
+			cache[codec] = r;
+		vlog("decoder probe: %s %s", codec == MLXR_CODEC_AV1 ? "AV1" : codec == MLXR_CODEC_HEVC ? "HEVC" : "H.264",
+		     r < 0 ? "unknown (decoder device not available)" : r ? "available" : "not available");
+	}
+	pthread_mutex_unlock(&mtx);
+	return r > 0;
 }
 
 void mlxr_vdec_config_defaults(mlxr_vdec_config *cfg)
@@ -915,7 +976,7 @@ int mlxr_vdec_open(const mlxr_vdec_config *cfg, mlxr_vdec **out)
 		d->cfg.capture_buffers = MAX_CAP;
 	if (d->cfg.output_buffers > MAX_OUT)
 		d->cfg.output_buffers = MAX_OUT;
-	d->out_fourcc = cfg->codec == MLXR_CODEC_H264 ? V4L2_PIX_FMT_H264 : cfg->codec == MLXR_CODEC_AV1 ? V4L2_PIX_FMT_AV1 : V4L2_PIX_FMT_HEVC;
+	d->out_fourcc = codec_fourcc(cfg->codec);
 	pthread_mutex_init(&d->out_mtx, NULL);
 	pthread_mutex_init(&d->cap_mtx, NULL);
 	pthread_mutex_init(&d->pts_mtx, NULL);

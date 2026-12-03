@@ -134,6 +134,15 @@ typedef struct {
 
 typedef struct mlxr_vdec mlxr_vdec;
 
+// True when the decoder device lists the codec on its OUTPUT queue (VIDIOC_ENUM_FMT). Asked once per
+// codec and cached; false when the device cannot be opened (older SteamOS has no AV1).
+bool mlxr_vdec_supports(mlxr_codec codec);
+// The decision parts, without a device: is the codec's fourcc in a format list; and whether AV1 goes
+// into the formats a stream offers (not when HEVC or H.264 is forced, not with software decoding, not
+// when the decoder lacks it).
+bool mlxr_vdec_codec_listed(const uint32_t *fourccs, int n, mlxr_codec codec);
+bool mlxr_vdec_offer_av1(bool h264_only, bool hevc_only, bool sw_decode, bool hw_has_av1);
+
 void mlxr_vdec_config_defaults(mlxr_vdec_config *cfg);
 int mlxr_vdec_open(const mlxr_vdec_config *cfg, mlxr_vdec **out);
 int mlxr_vdec_submit(mlxr_vdec *d, const void *au, uint32_t size, int64_t pts);

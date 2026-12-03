@@ -36,3 +36,8 @@ video_test(video_reset_hevc ${VSAMPLES}/t1080_hevc.hevc --fps 0 --reset-after 59
 # Experimental Q08C (UBWC) CAPTURE imported with DRM_FORMAT_MOD_QCOM_COMPRESSED.
 video_test(video_q08c_hevc_1080 ${VSAMPLES}/t1080_hevc.hevc --fps 120 --q08c --expect-frames 120
   --check-ref ${VSAMPLES}/ref_t1080_hevc_f30.ppm --check-frame 30)
+
+# Which codecs a stream offers: the probe's decision logic, no device or fixtures.
+add_executable(test_codec_probe test_codec_probe.c)
+target_link_libraries(test_codec_probe PRIVATE mlxr_video)
+add_test(NAME video_codec_probe COMMAND test_codec_probe)
