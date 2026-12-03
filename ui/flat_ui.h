@@ -74,9 +74,10 @@ int flatui_menu_rows(const FlatUiMenu* m);
 // Opens a page (the Quick Menu with sel as its row, or PC Keys at its first row), or closes it (FLATUI_CLOSED).
 // buttons: the pad's buttons now, which do nothing until they change
 void flatui_menu_set_page(FlatUiMenu* m, int page, int sel, unsigned buttons);
-// The pad, every frame (buttons: SDL_CONTROLLER_BUTTON_ bits, leftY: SDL's left stick y, down positive). *row gets
-// the row of FLATUI_ACT_CHOOSE.
-FlatUiAct flatui_menu_pad(FlatUiMenu* m, unsigned buttons, int leftY, int64_t nowMs, int* row);
+// The pad, every frame (buttons: SDL_CONTROLLER_BUTTON_ bits held now; presses: those that went down since the last
+// frame, a tap already let go included; leftY: SDL's left stick y, down positive). *row gets the row of
+// FLATUI_ACT_CHOOSE.
+FlatUiAct flatui_menu_pad(FlatUiMenu* m, unsigned buttons, unsigned presses, int leftY, int64_t nowMs, int* row);
 // A key that types nothing (Windows virtual key) going down while the menu is open
 FlatUiAct flatui_menu_key(FlatUiMenu* m, int vk, int* row);
 

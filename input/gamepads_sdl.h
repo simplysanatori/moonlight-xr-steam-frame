@@ -36,6 +36,9 @@ void gamepadsSdlWindowPumps(int on);
 unsigned gamepadsSdlButtons(void);
 // And its left stick's y, SDL's units (-32768 up .. 32767 down); 0 with no pad. Any thread.
 int gamepadsSdlLeftY(void);
+// The buttons that went down since the last call (SDL_CONTROLLER_BUTTON_* bits), a tap that came and went between two
+// looks at gamepadsSdlButtons included; cleared by the call. Any thread (one reader).
+unsigned gamepadsSdlTakePresses(void);
 // Native (1.4.0, flat window): 1 while the flat window shows: Steam Input's pad of the Frame's own controllers goes to
 // the PC as an Xbox pad (opened now if it is there); 0 (VR): it leaves the PC at rest and is closed. Returns once the
 // pad thread has done it (1 s at the most). A no-op without the pad thread.

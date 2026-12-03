@@ -300,7 +300,7 @@ static int flatMenuAct(FlatUi* u, const XrAppConfig* cfg, XrUiEvents* ev, FlatUi
 // left stick moves, A chooses, B goes back
 static int flatPad(FlatUi* u, const XrAppConfig* cfg, XrUiEvents* ev, int64_t now) {
     int row = -1;
-    FlatUiAct act = flatui_menu_pad(&u->menu, gamepadsSdlButtons(), gamepadsSdlLeftY(), now, &row);
+    FlatUiAct act = flatui_menu_pad(&u->menu, gamepadsSdlButtons(), gamepadsSdlTakePresses(), gamepadsSdlLeftY(), now, &row);
     return flatMenuAct(u, cfg, ev, act, row, "(B)");
 }
 

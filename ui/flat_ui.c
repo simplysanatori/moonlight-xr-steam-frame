@@ -122,8 +122,10 @@ static FlatUiAct back(FlatUiMenu* m) {
     return FLATUI_ACT_CLOSE;
 }
 
-FlatUiAct flatui_menu_pad(FlatUiMenu* m, unsigned b, int leftY, int64_t nowMs, int* row) {
-    unsigned down = b & ~m->padWas, up = m->padWas & ~b;
+FlatUiAct flatui_menu_pad(FlatUiMenu* m, unsigned b, unsigned presses, int leftY, int64_t nowMs, int* row) {
+    // A tap between two frames went down and came up already: both
+    unsigned tapped = presses & ~b & ~m->padWas;
+    unsigned down = (b & ~m->padWas) | tapped, up = (m->padWas & ~b) | tapped;
     m->padWas = b;
     // Moonlight's chord: exactly the four (an extra button is not it), armed again once all four are let go
     if (m->chordHeld && !(b & FLATUI_CHORD)) m->chordHeld = 0;

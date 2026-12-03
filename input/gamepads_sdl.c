@@ -29,6 +29,7 @@ static struct {
     atomic_int pumpAck;      // what the pad thread last saw of windowPumps
     atomic_uint buttons;     // the last changed pad's buttons
     atomic_int leftY;        // and its left stick's y (SDL's units, down positive)
+    atomic_uint presses;     // buttons that went down since gamepadsSdlTakePresses (a tap within one pump counts)
     SDL_Joystick* testJoy;   // tests (MLXR_TEST_VPAD=1): a virtual pad
     atomic_int testReady;
     // Native (1.4.0, flat window): the Frame's own virtual pad is for the PC while the flat window shows
@@ -274,6 +275,8 @@ static void* run(void* arg) {
             case SDL_CONTROLLERAXISMOTION:
             case SDL_CONTROLLERBUTTONDOWN:
             case SDL_CONTROLLERBUTTONUP: {
+                if (ev.type == SDL_CONTROLLERBUTTONDOWN && ev.cbutton.button < 32)
+                    atomic_fetch_or(&g.presses, 1u << ev.cbutton.button);
                 int id = ev.type == SDL_CONTROLLERAXISMOTION ? ev.caxis.which : ev.cbutton.which;
                 int seen = 0;
                 for (int i = 0; i < nd; i++) seen |= dirty[i] == id;
@@ -371,6 +374,7 @@ void gamepadsSdlWindowPumps(int on) {
 
 unsigned gamepadsSdlButtons(void) { return atomic_load(&g.buttons); }
 int gamepadsSdlLeftY(void) { return atomic_load(&g.leftY); }
+unsigned gamepadsSdlTakePresses(void) { return atomic_exchange(&g.presses, 0u); }
 
 void gamepadsSdlFlatWindow(int on) {
     on = on ? 1 : 0;
