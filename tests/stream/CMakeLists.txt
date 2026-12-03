@@ -49,3 +49,14 @@ add_test(NAME stream_failover COMMAND test_failover)
 add_executable(test_host_app test_host_app.c)
 target_link_libraries(test_host_app PRIVATE mlxr_stream)
 add_test(NAME stream_host_app COMMAND test_host_app)
+# Lane av1: the formats a stream offers (the whole codec x flag x decoder matrix) and the decoder a format opens
+add_executable(test_av1_offer test_av1_offer.c)
+target_link_libraries(test_av1_offer PRIVATE mlxr_stream mlxr_xr)
+target_include_directories(test_av1_offer PRIVATE ${CMAKE_SOURCE_DIR}/stream)
+add_test(NAME stream_av1_offer COMMAND test_av1_offer)
+# Lane av1: an AV1 file in the file source ends cleanly (no crash from a missing filter) where no decoder exists
+add_executable(test_file_source_av1 test_file_source_av1.c)
+target_link_libraries(test_file_source_av1 PRIVATE mlxr_stream mlxr_xr)
+target_include_directories(test_file_source_av1 PRIVATE ${CMAKE_SOURCE_DIR}/stream)
+add_test(NAME stream_file_source_av1 COMMAND test_file_source_av1 ${CMAKE_SOURCE_DIR}/tests/video/fixtures/av1_64x64_10f.mp4
+  ${CMAKE_SOURCE_DIR}/tests/video/fixtures/h264_64x64_10f.mp4)
