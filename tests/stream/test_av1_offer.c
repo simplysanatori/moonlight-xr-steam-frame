@@ -3,6 +3,10 @@
 #include <linux/videodev2.h>
 #include <stdio.h>
 
+#ifndef V4L2_PIX_FMT_AV1 // older kernel headers (the arm64 sysroot's); the fourcc is 'AV01'
+#define V4L2_PIX_FMT_AV1 v4l2_fourcc('A', 'V', '0', '1')
+#endif
+
 #include "session.h"
 #include "v4l2_decoder.h"
 
