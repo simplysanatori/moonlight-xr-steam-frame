@@ -2285,7 +2285,7 @@ static void reportSettings(char* buf, size_t cap) {
     snprintf(buf, cap,
              "Resolution: %dx%d\nFrame rate: %d fps\nRefresh rate: %s\nBitrate: %d kbps\nCodec: %s%s\nGlow: %s\n"
              "Environment: %s\nPassthrough: %s\n3D: %s%s%s\n",
-             w, h, fps, hz, g_args.bitrate > 0 ? g_args.bitrate : g_settings.bitrate_kbps, CODEC[codec], g_args.h264Only ? " (H.264 asked)" : "",
+             w, h, fps, hz, g_args.bitrate > 0 ? g_args.bitrate : g_settings.bitrate_kbps, CODEC[codec], g_args.h264Only ? " (H.264 asked)" : g_args.hevcOnly ? " (HEVC asked)" : "",
              g_settings.glow ? "On" : "Off", ENV[env], g_settings.passthrough ? "On" : "Off", g_settings.stereo ? "On" : "Off",
              g_settings.stereo ? ", " : "", g_settings.stereo ? SRC[src] : "");
 }
