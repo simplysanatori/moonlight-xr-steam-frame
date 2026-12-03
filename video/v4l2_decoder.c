@@ -149,7 +149,7 @@ void mlxr_vdec_config_defaults(mlxr_vdec_config *cfg)
 {
 	memset(cfg, 0, sizeof(*cfg));
 	cfg->device = "/dev/video-dec0";
-	cfg->codec = MLXR_CODEC_AV1;
+	cfg->codec = MLXR_CODEC_HEVC;
 	cfg->width_hint = 1920;
 	cfg->height_hint = 1080;
 	cfg->capture_buffers = 12;
