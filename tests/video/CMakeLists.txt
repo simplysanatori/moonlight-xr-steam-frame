@@ -41,3 +41,7 @@ video_test(video_q08c_hevc_1080 ${VSAMPLES}/t1080_hevc.hevc --fps 120 --q08c --e
 add_executable(test_codec_probe test_codec_probe.c)
 target_link_libraries(test_codec_probe PRIVATE mlxr_video)
 add_test(NAME video_codec_probe COMMAND test_codec_probe)
+
+# AV1 files have no start codes to split at: the tool says so and exits 2 (needs no decoder).
+add_test(NAME video_av1_not_supported COMMAND mlxr-decode-test ${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt --codec av1)
+set_tests_properties(video_av1_not_supported PROPERTIES PASS_REGULAR_EXPRESSION "AV1 is not supported by this tool")
