@@ -41,10 +41,16 @@ static void* run(void* arg) {
         AVStream* st = fmt->streams[vi];
         int av1 = st->codecpar->codec_id == AV_CODEC_ID_AV1;
         int hevc = !av1 && st->codecpar->codec_id == AV_CODEC_ID_HEVC;
-        // Annex B, as moonlight-common-c delivers it.
-        const AVBitStreamFilter* f = av_bsf_get_by_name(av1 ? "av1_mp4toannexb" : hevc ? "hevc_mp4toannexb" : "h264_mp4toannexb");
+        // Annex B, as moonlight-common-c delivers it. AV1 has no Annex B conversion in FFmpeg: its samples
+        // are already temporal units of OBUs, so they pass through the "null" filter unchanged.
+        const char* bsfName = av1 ? "null" : hevc ? "hevc_mp4toannexb" : "h264_mp4toannexb";
+        const AVBitStreamFilter* f = av_bsf_get_by_name(bsfName);
         AVBSFContext* bsf = NULL;
-        av_bsf_alloc(f, &bsf);
+        if (!f || av_bsf_alloc(f, &bsf) < 0) {
+            MLOG_E("file source %s: no bitstream filter %s", s->path, bsfName);
+            avformat_close_input(&fmt);
+            return NULL;
+        }
         avcodec_parameters_copy(bsf->par_in, st->codecpar);
         bsf->time_base_in = st->time_base;
         av_bsf_init(bsf);
@@ -56,6 +62,13 @@ static void* run(void* arg) {
             else s->hw = 0;
         }
         if (!s->hw) dec = sw_decoder_open(av1 ? SWDEC_AV1 : hevc ? SWDEC_HEVC : SWDEC_H264, s->out);
+        if (!s->hv && !dec) {
+            // no hardware decoder and no software one for this codec (AV1 has none in the bundled FFmpeg)
+            MLOG_E("file source %s: no decoder for this video", s->path);
+            av_bsf_free(&bsf);
+            avformat_close_input(&fmt);
+            return NULL;
+        }
         double fps = av_q2d(st->avg_frame_rate);
         if (fps <= 1) fps = 60;
         long periodNs = (long)(1e9 / fps);
