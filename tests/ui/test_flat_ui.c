@@ -411,10 +411,13 @@ static void testPictureValues(void) {
     CHECK(flatui_pic_mark(FLATUI_PIC_HDR_WHITE) < 0.0f && flatui_pic_mark(FLATUI_PIC_SHARPEN) < 0.0f);
     s.hdr_white = HDR_WHITE_AUTO;
     CHECK(flatui_pic_place(&s, FLATUI_PIC_HDR_WHITE) == 0.0f);
-    float at[8];
-    CHECK(flatui_pic_notches(FLATUI_PIC_HDR_WHITE, at, 8) == 7 && at[0] > 0.0f && at[6] < 1.0f);
-    CHECK(flatui_pic_notches(FLATUI_PIC_HDR_BLACK, at, 8) == 8); // 11 ticks, the array's 8
-    CHECK(flatui_pic_notches(FLATUI_PIC_BRIGHTNESS, at, 8) == 0);
+    float at[12];
+    CHECK(flatui_pic_notches(FLATUI_PIC_HDR_WHITE, at, 12) == 7 && at[0] > 0.0f && at[6] < 1.0f);
+    CHECK(flatui_pic_notches(FLATUI_PIC_HDR_BLACK, at, 12) == 11 && fabsf(at[0]) < 1e-4f
+          && fabsf(at[5] - 0.5f) < 1e-4f && fabsf(at[10] - 1.0f) < 1e-4f);
+    CHECK(flatui_pic_notches(FLATUI_PIC_HDR_SATURATION, at, 12) == 7 && fabsf(at[0]) < 1e-4f
+          && fabsf(at[6] - 1.0f) < 1e-4f);
+    CHECK(flatui_pic_notches(FLATUI_PIC_BRIGHTNESS, at, 12) == 0);
     // Reset: the grade's four, nothing else
     s.picture_brightness = 10;
     s.picture_saturation = 150;

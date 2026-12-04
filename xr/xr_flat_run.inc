@@ -312,7 +312,7 @@ static void flatMenuView(const FlatUi* u, UiFlatMenu* v) {
                                          COG_PICTURE_ROW_HDR_SATURATION };
         const Settings* s = u->cfg ? u->cfg->settings : NULL;
         v->title = ui_str(UIS_TAB_PICTURE);
-        v->seeThrough = 1;
+        v->seeThrough = u->menuI.view != VK_NULL_HANDLE;
         float x0, x1;
         flatui_menu_track_span(&u->ml, &x0, &x1);
         v->trackX0 = x0;
@@ -328,7 +328,7 @@ static void flatMenuView(const FlatUi* u, UiFlatMenu* v) {
                 v->hasTrack[i] = 1;
                 v->track[i] = flatui_pic_place(s, id);
                 v->mark[i] = flatui_pic_mark(id);
-                v->notches[i] = flatui_pic_notches(id, v->notch[i], 8);
+                v->notches[i] = flatui_pic_notches(id, v->notch[i], UI_FLAT_MENU_NOTCHES);
                 if (id <= FLATUI_PIC_SATURATION) ui_picture_value_text(id, settings_picture_value(s, id), vals[i], sizeof vals[i]);
                 else ui_hdr_value_text(s, HDR_ROWS[id - FLATUI_PIC_HDR_WHITE], vals[i], sizeof vals[i]);
                 v->value[i] = vals[i];
@@ -406,11 +406,15 @@ static void flatMenuPlace(FlatUi* u) {
     else
         flatui_menu_layout((int)u->ext.width, (int)u->ext.height, flatui_menu_rows(&u->menu), &u->ml);
     FlatRegion* m = &u->r[FLAT_R_MENU];
+    int nw = u->ml.w, nh = u->ml.h;
+    if (u->ml.x + nw > (int)u->ext.width || u->ml.y + nh > (int)u->ext.height) nw = nh = 0; // a window too small
+    int wantBlend = u->menu.page == FLATUI_PICTURE && u->menuI.view != VK_NULL_HANDLE;
+    // Wait for the worker before showing a card whose size or blend mode changed (avoids one frame of stale stride/blend)
+    if (m->w != nw || m->h != nh || m->blend != wantBlend) m->valid = 0;
     m->x = u->ml.x;
     m->y = u->ml.y;
-    m->w = u->ml.w;
-    m->h = u->ml.h;
-    if (m->x + m->w > (int)u->ext.width || m->y + m->h > (int)u->ext.height) m->w = m->h = 0; // a window too small
+    m->w = nw;
+    m->h = nh;
     m->dirty = 1;
 }
 

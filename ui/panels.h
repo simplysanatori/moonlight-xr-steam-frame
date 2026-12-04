@@ -320,6 +320,7 @@ enum {
     UI_FLAT_ICON_SEND, UI_FLAT_ICON_PICTURE
 };
 #define UI_FLAT_MENU_ROWS 16
+#define UI_FLAT_MENU_NOTCHES 12
 typedef struct {
     const char* title;
     int rows;
@@ -337,7 +338,7 @@ typedef struct {
     int hasTrack[UI_FLAT_MENU_ROWS];
     float track[UI_FLAT_MENU_ROWS];
     float mark[UI_FLAT_MENU_ROWS];
-    float notch[UI_FLAT_MENU_ROWS][8];
+    float notch[UI_FLAT_MENU_ROWS][UI_FLAT_MENU_NOTCHES];
     int notches[UI_FLAT_MENU_ROWS];
     float trackX0, trackX1;
     int seeThrough;

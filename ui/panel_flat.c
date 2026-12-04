@@ -162,7 +162,7 @@ void ui_draw_flat_menu(UiCanvas* cv, const UiFlatMenu* m) {
             float cy = (y0 + y1) * 0.5f, tx0 = m->trackX0, tx1 = m->trackX1, lw = s < 1.0f ? 2.0f : 3.0f * s;
             uint32_t line = m->dim[i] ? 0x33FFFFFFu : 0x66FFFFFFu;
             dc_line(&dc, tx0, cy, tx1, cy, lw, line);
-            int nn = m->notches[i] < 8 ? m->notches[i] : 8;
+            int nn = m->notches[i] < UI_FLAT_MENU_NOTCHES ? m->notches[i] : UI_FLAT_MENU_NOTCHES;
             for (int k = 0; k < nn; k++) {
                 float nx = tx0 + (tx1 - tx0) * m->notch[i][k];
                 dc_line(&dc, nx, cy - 7.0f * s, nx, cy + 7.0f * s, lw * 0.7f, 0x99FFFFFFu);

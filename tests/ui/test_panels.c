@@ -1882,7 +1882,7 @@ static void test_flat_picture_card(void) {
                     m.hasTrack[r] = 1;
                     m.track[r] = id == 0 ? 0.75f : id == 5 ? 0.0f : 0.25f;   // brightness +25, HDR brightness Auto
                     m.mark[r] = flatui_pic_mark(id);
-                    m.notches[r] = flatui_pic_notches(id, m.notch[r], 8);
+                    m.notches[r] = flatui_pic_notches(id, m.notch[r], UI_FLAT_MENU_NOTCHES);
                     m.value[r] = id == 5 ? "Auto" : "+25";
                 }
                 else if (id == 4) m.value[r] = "Normal";
@@ -1917,6 +1917,13 @@ static void test_flat_picture_card(void) {
                         const uint8_t* k = px + ((size_t)(cy - (int)(9 * l.scale)) * (size_t)g.w + (size_t)mx) * 4;
                         const uint8_t* off = px + ((size_t)(cy - (int)(9 * l.scale)) * (size_t)g.w + (size_t)(mx + (int)(30 * l.scale))) * 4;
                         CHECK(k[0] > off[0] + 0x40);
+                    }
+                    if (hdr && r == FLATUI_PIC_HDR_BLACK) {
+                        // All 11 notches (-50..+50 every 10), including +40 at index 9 (well clear of thumb at 0.25)
+                        CHECK(m.notches[r] == 11);
+                        int nx = (int)(m.trackX0 + (m.trackX1 - m.trackX0) * m.notch[r][9] + 0.5f);
+                        const uint8_t* n = px + ((size_t)(cy - (int)(5 * l.scale)) * (size_t)g.w + (size_t)nx) * 4;
+                        CHECK(n[0] > sh[0] + 0x20);
                     }
                 }
                 else if (r != m.sel) {
