@@ -364,7 +364,8 @@ static void flatDrawKeyboard(FlatUi* u) {
     ui_cv_init(&cv, r->px, r->w, r->h);
     ui_cv_clear(&cv);
     UiView v;
-    ui_view_init(&v, u->cfg ? u->cfg->settings : NULL);
+    memset(&v, 0, sizeof(v)); // the keyboard reads only its own fields
+    v.settings = u->cfg ? u->cfg->settings : NULL;
     v.kb_layout = KB_LAYOUT_FULL;
     v.kb_map = flatKbMap(u);
     v.kb_oneshot = u->kb.oneshot;

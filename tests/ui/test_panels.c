@@ -1,11 +1,14 @@
 // Panels: every panel and tab renders inside its buffer (guard bytes, and ASan in the _asan build), hit
 // regions are inside the panel and agree with xr_layout, every settings row is present.
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "check.h"
+#include "flat_ui.h"
 #include "panels.h"
+#include "xr_kbfull.h"
 #include "xr_layout.h"
 #include "xr_padmouse.h"
 #include "text.h"
@@ -1763,6 +1766,77 @@ static void test_host_pc_page(void) {
     free(g.base);
 }
 
+// Native (1.4.0): the flat window's overlays (ui/panel_flat.c) inside their buffers at every window size they get:
+// the Quick Menu's card at its layout's sizes, the keyboard as wide as a window, the stats box with long lines
+static void test_flat_overlays(void) {
+    static const int SIZES[][2] = { { 1920, 1080 }, { 1440, 1080 }, { 1920, 804 }, { 3440, 1440 }, { 3840, 2160 },
+                                    { 486, 1080 }, { 640, 360 }, { 200, 120 } };
+    for (size_t i = 0; i < sizeof(SIZES) / sizeof(SIZES[0]); i++) {
+        int W = SIZES[i][0], H = SIZES[i][1];
+        for (int rows = 2; rows <= 15; rows += 13) {
+            FlatUiMenuLayout l;
+            flatui_menu_layout(W, H, rows, &l);
+            UiFlatMenu m;
+            memset(&m, 0, sizeof(m));
+            m.title = "Quick Menu";
+            m.rows = rows;
+            for (int r = 0; r < rows; r++) {
+                m.label[r] = r % 2 ? "A row with a label long enough to be cut short at the card's edge" : "Stats";
+                m.icon[r] = 1 + r % 10;
+                m.value[r] = r == 0 ? "Compact" : NULL;
+                m.dim[r] = r == 1;
+            }
+            m.sel = 0;
+            m.hover = 1;
+            m.scale = l.scale;
+            m.titleH = l.titleH;
+            m.rowH = l.rowH;
+            Guarded g = guarded(l.w, l.h);
+            UiCanvas cv;
+            ui_cv_init(&cv, g.px, g.w, g.h);
+            ui_draw_flat_menu(&cv, &m);
+            CHECK(guard_ok(&g) && premultiplied_ok(&g) && ink_pixels(&g) > 0);
+            // the corners left undrawn (the copy leaves them out), at any card big enough to round (a 200x120
+            // window's fifteen rows are a tenth of the size)
+            if (l.scale >= 0.25f) CHECK(g.px[3] == 0 && g.px[(size_t)(g.w - 1) * 4 + 3] == 0);
+            free(g.base);
+        }
+        FlatUiKbLayout kl;
+        flatui_kb_layout(W, H, &kl);
+        for (int map = 0; map < KB_MAP_COUNT; map++) {
+            UiView v;
+            memset(&v, 0, sizeof(v));
+            v.kb_map = map;
+            v.kb_hide_key = 1;
+            v.kb_oneshot = 0x01;
+            v.kb_locked = 0x02;
+            v.kb_caps = 1;
+            v.kb_compose = map == 1;
+            snprintf(v.kb_compose_text, sizeof(v.kb_compose_text), "%s", "typed for the PC");
+            v.hover.kind = UI_HIT_KEY;
+            v.hover.a = 40;
+            Guarded g = guarded(kl.w, kl.h);
+            UiCanvas cv;
+            ui_cv_init(&cv, g.px, g.w, g.h);
+            ui_draw_flat_keyboard(&cv, &v);
+            CHECK(guard_ok(&g) && premultiplied_ok(&g) && ink_pixels(&g) > 0);
+            free(g.base);
+        }
+        Guarded g = guarded((int)(0.6f * W), (int)(0.6f * H));
+        UiCanvas cv;
+        ui_cv_init(&cv, g.px, g.w, g.h);
+        int bw = 0, bh = 0;
+        char text[1024];
+        snprintf(text, sizeof(text), "Display 90 Hz, 90 fps\nVideo 3440x1440, 60 fps\n%s\n\n%s", "Decoded 1234, dropped 5, decode 3.1 ms and a clause far too long for the box it is in, which is cut",
+                 "Audio: 2ch, 40 ms buffered");
+        ui_draw_flat_stats(&cv, text, (float)H / 720.0f, &bw, &bh);
+        CHECK(guard_ok(&g) && premultiplied_ok(&g) && bw > 0 && bh > 0 && bw <= g.w && bh <= g.h);
+        ui_draw_flat_stats(&cv, "", 1.0f, &bw, &bh);
+        CHECK(bw == 0 && bh == 0);
+        free(g.base);
+    }
+}
+
 int main(void) {
     ui_panels_set_assets_dir(MLXR_ASSETS_DIR);
     test_cards();
@@ -1780,6 +1854,7 @@ int main(void) {
     test_atlas();
     test_access_tab();
     test_eyecal_row();
+    test_flat_overlays();
     ui_panels_shutdown();
     return checksDone(
 #ifdef UI_ASAN
