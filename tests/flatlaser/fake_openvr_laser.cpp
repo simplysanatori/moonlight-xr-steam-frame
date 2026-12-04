@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "openvr.h"
 
@@ -58,6 +59,14 @@ const VROverlayHandle_t kPanel = 7;
 HmdMatrix34_t g_pose[3];
 bool g_valid[3] = { true, true, true };
 bool g_trigger[3];
+bool g_aButton[3];            // native (lane flatbtn): A (k_EButton_A) held, in the legacy state
+// button events to hand out (type, device, button)
+uint32_t g_btnEv[8][3];
+int g_btnEvN = 0;
+// FAKE_LASER_A="FROM-TO,..." (ms after VR_Init): the right hand's A held then (mock runs)
+long g_aSpans[8][2];
+int g_aSpanN = 0;
+struct timespec g_initAt;
 
 const float kPanelZ = -2.0f, kPanelX = 0.0f, kPanelY = 1.5f, kPanelW = 2.0f;
 const float kTipPitch = -40.0f * 3.14159265f / 180.0f, kTipAhead = 0.05f;
@@ -111,11 +120,29 @@ bool sysControllerState(void*, TrackedDeviceIndex_t dev, VRControllerState_t* st
     if (size != sizeof(VRControllerState_t) || dev > 2) return false;
     memset(st, 0, sizeof(*st));
     if (g_trigger[dev]) st->ulButtonPressed = ButtonMaskFromId(k_EButton_SteamVR_Trigger);
+    bool aHeld = g_aButton[dev];
+    if (dev == 2 && g_aSpanN) {
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        long ms = (long)(ts.tv_sec - g_initAt.tv_sec) * 1000 + (ts.tv_nsec - g_initAt.tv_nsec) / 1000000;
+        for (int i = 0; i < g_aSpanN; i++)
+            if (ms >= g_aSpans[i][0] && ms < g_aSpans[i][1]) aHeld = true;
+    }
+    if (aHeld) st->ulButtonPressed |= ButtonMaskFromId(k_EButton_A);
+    if (aHeld) st->ulButtonTouched |= ButtonMaskFromId(k_EButton_A);
     return true;
 }
 
 bool sysPollEvent(void*, VREvent_t* e, uint32_t size) {
     g_polls++;
+    if (g_btnEvN > 0 && size == sizeof(VREvent_t)) {
+        memset(e, 0, sizeof(*e));
+        e->eventType = g_btnEv[0][0];
+        e->trackedDeviceIndex = g_btnEv[0][1];
+        e->data.controller.button = g_btnEv[0][2];
+        memmove(g_btnEv[0], g_btnEv[1], sizeof(g_btnEv[0]) * (size_t)(--g_btnEvN));
+        return true;
+    }
     if (!g_quitPending || size != sizeof(VREvent_t)) return false;
     g_quitPending = 0;
     memset(e, 0, sizeof(*e));
@@ -233,6 +260,19 @@ __attribute__((visibility("default"))) uint32_t VR_InitInternal2(EVRInitError* e
     // Native (lane flat-click): SteamVR's laser over the panel from the start (mock runs)
     const char* hv = getenv("FAKE_LASER_HOVER");
     if (hv && hv[0] == '1') g_hover = 1;
+    const char* as = getenv("FAKE_LASER_A");
+    clock_gettime(CLOCK_MONOTONIC, &g_initAt);
+    g_aSpanN = 0;
+    for (const char* p = as; p && *p && g_aSpanN < 8;) {
+        long a = 0, b = 0;
+        if (sscanf(p, "%ld-%ld", &a, &b) == 2) {
+            g_aSpans[g_aSpanN][0] = a;
+            g_aSpans[g_aSpanN][1] = b;
+            g_aSpanN++;
+        }
+        p = strchr(p, ',');
+        if (p) p++;
+    }
     const char* sc = getenv("FAKE_LASER_SCALE");
     if (sc && *sc) sscanf(sc, "%fx%f", &g_scaleW, &g_scaleH);
     g_up = true;
@@ -280,6 +320,17 @@ __attribute__((visibility("default"))) void fake_laser_trigger(int dev, int on) 
     if (dev >= 0 && dev <= 2) g_trigger[dev] = on != 0;
 }
 __attribute__((visibility("default"))) void fake_laser_primary(uint32_t dev) { g_primary = dev; }
+// Native (lane flatbtn): A held in the legacy state; a button event queued (200 press, 201 unpress)
+__attribute__((visibility("default"))) void fake_laser_a(int dev, int on) {
+    if (dev >= 0 && dev <= 2) g_aButton[dev] = on != 0;
+}
+__attribute__((visibility("default"))) void fake_laser_button_event(uint32_t type, uint32_t dev, uint32_t button) {
+    if (g_btnEvN >= 8) return;
+    g_btnEv[g_btnEvN][0] = type;
+    g_btnEv[g_btnEvN][1] = dev;
+    g_btnEv[g_btnEvN][2] = button;
+    g_btnEvN++;
+}
 __attribute__((visibility("default"))) void fake_laser_deny(int on) { g_deny = on; }
 __attribute__((visibility("default"))) void fake_laser_no_tip(int on) { g_noTip = on; }
 __attribute__((visibility("default"))) void fake_laser_hover(int on) { g_hover = on; }

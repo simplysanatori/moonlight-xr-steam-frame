@@ -53,8 +53,19 @@ int flvr_rays(uint64_t handle, FlvrRay* out, int max, uint32_t* primary, int* ho
 // with no pose read: the laser thread's idle turns ask it for the pad's keyboard button (xr/flat_padkb.h)
 int flvr_hover(uint64_t handle);
 // SteamVR's events for this client drained (a client that never reads them lets its queue fill); *quit when SteamVR
-// asks its apps to quit (the caller then leaves). The count read.
-int flvr_pump_events(int* quit);
+// asks its apps to quit (the caller then leaves). The count read. Native (lane flatbtn): the controller button events
+// among them (VREvent_ButtonPress / _ButtonUnpress / _ButtonTouch / _ButtonUntouch) copied to btn, up to btnMax
+// (*btnN; btn may be NULL): whether SteamVR sends them to a background app at all is for the logs to show.
+typedef struct FlvrButtonEvent {
+    uint32_t type;      // 200 press, 201 unpress, 202 touch, 203 untouch (EVREventType)
+    uint32_t device;
+    uint32_t button;    // EVRButtonId
+} FlvrButtonEvent;
+int flvr_pump_events(int* quit, FlvrButtonEvent* btn, int btnMax, int* btnN);
+// Native (lane flatbtn): the right hand controller's legacy state (IVRSystem::GetControllerState: one call; the
+// device index is the one flvr_rays last found, else asked at most once a second). 1 read (*device, *pressed,
+// *touched: ulButtonPressed / ulButtonTouched); 0 no right hand or not read.
+int flvr_right_buttons(uint32_t* device, uint64_t* pressed, uint64_t* touched);
 
 #ifdef __cplusplus
 }

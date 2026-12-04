@@ -59,10 +59,13 @@ static struct {
     // Native (1.4.0, lane flat-laser): gamescope's pointer as SDL gave it (before the correction), the buttons held,
     // and how many touch and button events were logged (what SDL makes of gamescope's laser, for the headset)
     int rawX, rawY;
-    unsigned held;
+    unsigned held;           // bits 1..3 gamescope's mouse buttons; native (lane flatbtn): bit 4 the window's own left (A)
+    FlatWinButtonSource btnSrc;
+    void* btnSrcUser;
+    int lastX, lastY;        // the pointer's last place given out (-1 none yet): where the window's own button goes
     unsigned fingersLogged, buttonsLogged;
     int lonelyFingerSaid;
-} g = { .cursor = -1, .kbFocus = -1, .rawX = -1, .rawY = -1 };
+} g = { .cursor = -1, .kbFocus = -1, .rawX = -1, .rawY = -1, .lastX = -1, .lastY = -1 };
 
 int flatwin_is_open(void) { return g.window != NULL && g.surface != VK_NULL_HANDLE; }
 
@@ -447,6 +450,12 @@ static int64_t pumpNowMs(void) {
     return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
+void flatwin_set_button_source(FlatWinButtonSource fn, void* user) {
+    g.btnSrc = fn;
+    g.btnSrcUser = user;
+    if (!fn) g.held &= ~(1u << 4);
+}
+
 void flatwin_pump(FlatWinEvents* ev) {
     memset(ev, 0, sizeof(*ev));
     ev->focus = -1;
@@ -561,6 +570,20 @@ void flatwin_pump(FlatWinEvents* ev) {
         g.lonelyFingerSaid = 1;
         MLOG_I("flat: a touch came down with no mouse button from SDL (SDL's touch mouse events off?): no click");
     }
+    // Native (lane flatbtn): the window's own left button (the right controller's A), as gamescope's would come
+    if (g.btnSrc) {
+        int r = g.btnSrc(g.btnSrcUser, (g.held & 2u) != 0);
+        if (r & 1) {
+            ev->buttonDown[1] = 1;
+            g.held |= 1u << 4;
+            activity = buttonEvent = 1;
+        }
+        if (r & 2) {
+            if (!(g.held & 2u)) ev->buttonUp[1] = 1; // gamescope's left held since: its own release lets go
+            g.held &= ~(1u << 4);
+            activity = buttonEvent = 1;
+        }
+    }
     // Native (1.4.0, lane flat-laser): the client's own laser, where it meets gamescope's panel, in place of
     // gamescope's pointer (flat_laser.h; MLXR_FLAT_LASER=0: off)
     if (g.window && ww > 0 && wh > 0) {
@@ -582,6 +605,15 @@ void flatwin_pump(FlatWinEvents* ev) {
             ev->y = ly;
             ev->mouseMoved = 1;
         }
+    }
+    // Native (lane flatbtn): the window's own button with no pointer news this pump: at the pointer's last place
+    if (ev->x < 0 && (ev->buttonDown[1] || ev->buttonUp[1]) && g.lastX >= 0) {
+        ev->x = g.lastX;
+        ev->y = g.lastY;
+    }
+    if (ev->x >= 0) {
+        g.lastX = ev->x;
+        g.lastY = ev->y;
     }
 }
 
@@ -659,5 +691,6 @@ void flatwin_destroy(const XrVk* vk) {
     g.cursor = -1;
     g.kbFocus = -1;
     g.rawX = g.rawY = -1;
+    g.lastX = g.lastY = -1;
     g.held = 0;
 }

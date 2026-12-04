@@ -29,6 +29,11 @@
 #define LASER_IDLE_MS 250           // not wanted: events drained, the panel looked for, no rays
 #define LASER_WANT_MS 150           // a want from the presenter lasts this long
 #define LASER_STALE_MS 100          // rays older than this are not used
+#define LASER_A_HOVER_MS 400        // native (lane flatbtn): A is read while SteamVR said its laser was over the panel this recently
+#define LASER_A_BIT_DEFAULT 7       // k_EButton_A
+#define LASER_TRIGGER_BIT 33        // k_EButton_SteamVR_Trigger
+#define LASER_BUTTON_BITS_LOGGED 30 // the right controller's bits: each change logged, then every 50th
+#define LASER_BUTTON_EVENTS_LOGGED 20
 
 // The OpenVR side, the laser thread's alone (or the caller's with MLXR_FLAT_LASER_SYNC=1)
 static struct {
@@ -45,6 +50,14 @@ static struct {
     int sameTicks;
     FlvrRay last[LASER_RAYS];
     int lastN;
+    // native (lane flatbtn): the right controller's buttons (A as the left mouse button)
+    FlvrButtonEvent btnEv[16];
+    int btnEvN;
+    uint64_t lastPressed, lastTouched;
+    int bitsRead;                   // read at least once
+    unsigned bitChanges, eventsLogged;
+    int polledDown, evtDown, aDown;
+    uint32_t rightDev;
 } V;
 
 // Between the two, under S.lock
@@ -70,6 +83,10 @@ static struct {
     uint32_t primary;
     int hover;
     int64_t hoverTrueMs;            // native (lane flat-click): SteamVR last said its laser is over the panel (0 never)
+    // native (lane flatbtn): the right controller's A as SteamVR's legacy state (and events) give it
+    int aDown, aTrigger;
+    unsigned aPresses;              // A's presses seen (a press and release between two reads counts too)
+    unsigned buttonReads;
     // counts for the stats line (taken by flatlaser_take_stats)
     unsigned ticks, rayReads, intersections, events;
     int64_t worstMs;                // the longest tick's OpenVR calls
@@ -84,6 +101,7 @@ static int64_t monoMs(void) {
 static struct {
     int envRead;
     int disabled, vDown, allowPose, checkOn, sync;
+    int aBit;                       // native (lane flatbtn): A's bit in ulButtonPressed (MLXR_FLAT_A_CLICK), -1 off
     int started;                    // the thread started (or sync's first tick) this Flat
     unsigned seenSeq;
     int fitSaid;
@@ -118,6 +136,16 @@ static void readEnv(void) {
     L.checkOn = !(e && strcmp(e, "0") == 0);
     e = getenv("MLXR_FLAT_LASER_SYNC");
     L.sync = e && strcmp(e, "1") == 0;
+    // Native (lane flatbtn): MLXR_FLAT_A_CLICK=off (or 0): A isn't read; a number 1..63: the bit that is A
+    e = getenv("MLXR_FLAT_A_CLICK");
+    L.aBit = LASER_A_BIT_DEFAULT;
+    if (e && *e) {
+        char* end = NULL;
+        long b = strtol(e, &end, 10);
+        if (strcmp(e, "off") == 0 || strcmp(e, "0") == 0) L.aBit = -1;
+        else if (end && !*end && b >= 1 && b <= 63) L.aBit = (int)b;
+        else MLOG_W("flat laser: MLXR_FLAT_A_CLICK=%s not understood (off, or a bit 1..63): A is bit %d", e, L.aBit);
+    }
     if (L.disabled) MLOG_I("flat laser: off (MLXR_FLAT_LASER=0): gamescope's pointer, corrected, as before");
 }
 
@@ -148,6 +176,9 @@ static void resetFlat(void) {
     S.seq = 0;
     S.atMs = 0;
     S.hoverTrueMs = 0;
+    S.aDown = S.aTrigger = 0;
+    S.aPresses = 0;
+    S.buttonReads = 0;
     S.n = 0;
     S.ticks = S.rayReads = S.intersections = S.events = 0;
     S.worstMs = 0;
@@ -243,7 +274,7 @@ static int laserTickSide(int64_t now) {
     }
     if (!flvr_up()) return 0;
     int quit = 0;
-    int ev = flvr_pump_events(&quit);
+    int ev = flvr_pump_events(&quit, V.btnEv, (int)(sizeof(V.btnEv) / sizeof(V.btnEv[0])), &V.btnEvN);
     if (quit) {
         flvr_shutdown();
         MLOG_I("flat laser: SteamVR asked its apps to quit: left it (gamescope's pointer, corrected, from now on)");
@@ -297,6 +328,76 @@ static int laserTickRays(int64_t now) {
     return changed;
 }
 
+// Native (lane flatbtn): the right controller's A from SteamVR (in laser mode SteamVR keeps it from Steam Input's pad,
+// so it never reaches SDL): its legacy state, one GetControllerState a turn and only while SteamVR said its laser was
+// over the panel lately (or A is held), and its button events if SteamVR sends a background app any. Every change of
+// the bits is logged (what the Frame's driver reports). 1 while A is held.
+static int laserTickButtons(int64_t now) {
+    if (L.aBit < 0 || !flvr_up() || !V.handle) {
+        V.btnEvN = 0;
+        return 0;
+    }
+    int counted = 0;
+    for (int i = 0; i < V.btnEvN; i++) {
+        const FlvrButtonEvent* b = &V.btnEv[i];
+        if (V.eventsLogged < LASER_BUTTON_EVENTS_LOGGED) {
+            V.eventsLogged++;
+            MLOG_I("flat A: SteamVR event: button %s, device %u button %u%s%s", b->type == 200 ? "press" : b->type == 201 ? "unpress"
+                   : b->type == 202 ? "touch" : "untouch", b->device, b->button, (int)b->button == L.aBit ? " (A)" : "",
+                   V.eventsLogged == LASER_BUTTON_EVENTS_LOGGED ? "; no more logged" : "");
+        }
+        if ((int)b->button != L.aBit || (V.rightDev != 0xFFFFFFFFu && V.rightDev && b->device != V.rightDev)) continue;
+        if (b->type == 200) {
+            if (!V.evtDown && !V.aDown && !counted) {
+                counted = 1;
+                pthread_mutex_lock(&S.lock);
+                S.aPresses++; // a press and its release in one drain still counts
+                pthread_mutex_unlock(&S.lock);
+            }
+            V.evtDown = 1;
+        }
+        else if (b->type == 201) V.evtDown = 0;
+    }
+    V.btnEvN = 0;
+    pthread_mutex_lock(&S.lock);
+    int hoverLately = S.hoverTrueMs && now - S.hoverTrueMs <= LASER_A_HOVER_MS;
+    pthread_mutex_unlock(&S.lock);
+    int trig = 0;
+    if (hoverLately || V.aDown) {
+        uint32_t dev = 0;
+        uint64_t pressed = 0, touched = 0;
+        if (flvr_right_buttons(&dev, &pressed, &touched)) {
+            V.rightDev = dev;
+            if (!V.bitsRead || pressed != V.lastPressed || touched != V.lastTouched) {
+                V.bitChanges++;
+                if (V.bitChanges <= LASER_BUTTON_BITS_LOGGED || V.bitChanges % 50 == 0)
+                    MLOG_I("flat A: right controller %u: pressed 0x%llx, touched 0x%llx (A is bit %d: %s; trigger bit 33: %s)%s",
+                           dev, (unsigned long long)pressed, (unsigned long long)touched, L.aBit,
+                           (pressed >> L.aBit) & 1 ? "down" : "up", (pressed >> LASER_TRIGGER_BIT) & 1 ? "down" : "up",
+                           V.bitChanges == LASER_BUTTON_BITS_LOGGED ? "; from now on every 50th change" : "");
+                V.bitsRead = 1;
+                V.lastPressed = pressed;
+                V.lastTouched = touched;
+            }
+            V.polledDown = (int)((pressed >> L.aBit) & 1);
+            trig = (int)((pressed >> LASER_TRIGGER_BIT) & 1);
+            pthread_mutex_lock(&S.lock);
+            S.buttonReads++;
+            pthread_mutex_unlock(&S.lock);
+        }
+        else V.polledDown = 0;
+    }
+    else V.polledDown = 0; // the laser off the window: A is the PC's (or SteamVR's)
+    int down = V.polledDown || V.evtDown;
+    pthread_mutex_lock(&S.lock);
+    if (down && !V.aDown && !counted) S.aPresses++; // a press the events didn't count already
+    S.aDown = down;
+    S.aTrigger = trig;
+    pthread_mutex_unlock(&S.lock);
+    V.aDown = down;
+    return down;
+}
+
 static void* laserThread(void* arg) {
     (void)arg;
     pthread_setname_np(pthread_self(), "flat-laser");
@@ -329,6 +430,13 @@ static void* laserThread(void* arg) {
                 S.hoverTrueMs = t0;
                 pthread_mutex_unlock(&S.lock);
             }
+        }
+        // Native (lane flatbtn): A (one read a turn at most); held, the next turns read the rays (its release on time,
+        // and the laser followed for a drag)
+        if (up && laserTickButtons(t0)) {
+            hoverUntil = t0 + LASER_WANT_MS;
+            if (period > LASER_TICK_MS) period = LASER_TICK_MS;
+            want = 1;
         }
         int64_t spent = monoMs() - t0;
         pthread_mutex_lock(&S.lock);
@@ -544,7 +652,19 @@ void flatlaser_take_stats(FlatLaserStats* st) {
     st->events = S.events;
     st->worstMs = S.worstMs;
     st->joined = S.state;
+    st->buttonReads = S.buttonReads;
+    S.buttonReads = 0;
     S.ticks = S.rayReads = S.intersections = S.events = 0;
     S.worstMs = 0;
     pthread_mutex_unlock(&S.lock);
+}
+
+int flatlaser_a_state(int* down, unsigned* presses, int* trigger) {
+    pthread_mutex_lock(&S.lock);
+    int on = L.envRead && !L.disabled && L.aBit >= 0 && S.state > 0 && S.handle;
+    *down = on && S.aDown;
+    *presses = S.aPresses;
+    *trigger = on && S.aTrigger;
+    pthread_mutex_unlock(&S.lock);
+    return on;
 }

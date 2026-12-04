@@ -594,6 +594,8 @@ void flatui_stats_set(int choice, int* on, int* style) {
 
 int flatui_stats_step(int choice, int dir) { return ((choice + dir) % 4 + 4) % 4; }
 
+int flatui_stats_toggle(int on, int style) { return on ? 0 : flatui_stats_choice(1, style); }
+
 // ---- Native (lane qmpic): the Picture page's values ------------------------------------------------------------------
 
 int flatui_pic_is_track(int id) {
