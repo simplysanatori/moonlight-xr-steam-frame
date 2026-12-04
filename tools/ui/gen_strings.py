@@ -100,6 +100,8 @@ MAP = [
     ("native_start_flat", NATIVE),
     ("native_row_flat_window", NATIVE),
     ("native_row_cpu_cores", NATIVE),  # native (1.4.0): the Picture tab's Use all CPU cores row
+    ("native_row_ten_bit", NATIVE),  # native (lane hdr10): the Picture tab's 10-bit video row
+    ("native_ten_bit_hdr", NATIVE),  # and its HDR cell
     ("native_scroll_speed", NATIVE),
     ("native_stats_full", NATIVE),
     ("native_stats_compact", NATIVE),

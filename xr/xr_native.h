@@ -71,6 +71,8 @@
 // Native (1.4.0): the Picture tab's Use all CPU cores row, its cell (0 Off, 1 On), [display] cpu_all_cores; the
 // hook (XrAppHooks.cpuCores) applies it to the process's threads at once
 #define SETTING_CPU_CORES 56
+// Native (lane hdr10): the Picture tab's 10-bit video row, its cell (0 Off, 1 On, 2 HDR), [stream] ten_bit and hdr
+#define SETTING_TEN_BIT 57
 // Not upstream's: the knob's name for xr_display.c's log lines
 #define PROP_REFRESH "the refresh knob"
 

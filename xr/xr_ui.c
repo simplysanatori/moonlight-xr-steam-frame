@@ -1102,6 +1102,7 @@ int cogOptionValue(XrCtx* ctx, int option, int headLocked) {
     if (option == COG_OPTION_START_IN) return ctx->flatvrStart;   // native (lane flatvr-140)
     if (option == COG_OPTION_FLAT_WINDOW) return ctx->flatvrWindow ? 1 : 0;
     if (option == COG_OPTION_CPU_CORES) return ctx->cpuAllCores ? 1 : 0;   // native (1.4.0)
+    if (option == COG_OPTION_TEN_BIT) return ctx->tenBitCell;   // native (lane hdr10)
     return -1;
 }
 
@@ -1133,6 +1134,12 @@ int cogApplyOption(XrCtx* ctx, int option, int cell) {
         else ctx->flatvrWindow = cell != 0;
         LOGEV("%s %d from the panel", option == COG_OPTION_START_IN ? "start streams in" : "flat window", cell);
         return option == COG_OPTION_START_IN ? SETTING_FLATVR_START : SETTING_FLAT_WINDOW;
+    }
+    if (option == COG_OPTION_TEN_BIT) {
+        // Native (lane hdr10): stored now, used from the app's next start (the GPU device) and stream
+        ctx->tenBitCell = cell < 0 ? 0 : cell > 2 ? 2 : cell;
+        LOGEV("10-bit video %s from the panel", cell == 2 ? "hdr" : cell ? "on" : "off");
+        return SETTING_TEN_BIT;
     }
     if (option == COG_OPTION_CPU_CORES) {
         // Native (1.4.0): at once, the session's hook (app/main.c) moves the process's threads

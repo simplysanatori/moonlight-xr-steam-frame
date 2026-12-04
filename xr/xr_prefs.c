@@ -335,6 +335,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     ctx->flatvrStart = s->flatvr_start;   // native (lane flatvr-140)
     ctx->flatvrWindow = s->flatvr_window;
     ctx->cpuAllCores = s->cpu_all_cores != 0;   // native (1.4.0)
+    ctx->tenBitCell = s->hdr ? 2 : s->ten_bit ? 1 : 0;   // native (lane hdr10)
     if (!ctx->foveatedStartKnown) {
         ctx->foveatedStartOn = s->foveated == FOVEATED_AUTO ? FOVEATED_AUTO_IS_ON : s->foveated == FOVEATED_ON;
         ctx->foveatedStartKnown = 1;
@@ -466,6 +467,8 @@ void xrSettingsFromCtx(XrCtx* ctx, Settings* s) {
     s->flatvr_start = ctx->flatvrStart;   // native (lane flatvr-140): flatvr.ini's, not config.ini's
     s->flatvr_window = ctx->flatvrWindow;
     s->cpu_all_cores = ctx->cpuAllCores;   // native (1.4.0)
+    s->ten_bit = ctx->tenBitCell != 0;   // native (lane hdr10): HDR is 10-bit too
+    s->hdr = ctx->tenBitCell == 2;
     xrZoomToSettings(ctx, s);
     s->bg_dim = ctx->bgDim;
     s->screen_light = ctx->roomLightOn;
@@ -631,6 +634,10 @@ int xrStoreSetting(XrCtx* ctx, Settings* s, int setting, int value) {
     case SETTING_FLATVR_START: s->flatvr_start = value >= 0 && value <= 2 ? value : 0; break;   // native (lane flatvr-140)
     case SETTING_FLAT_WINDOW: s->flatvr_window = value != 0; break;
     case SETTING_CPU_CORES: s->cpu_all_cores = value != 0; break;   // native (1.4.0)
+    case SETTING_TEN_BIT:   // native (lane hdr10): Off, On, HDR (HDR is 10-bit too)
+        s->ten_bit = value != 0;
+        s->hdr = value == 2;
+        break;
     case SETTING_FOVEATED:   // native (1.3.4): the row's cell, a choice made: 0 off, 1 on (auto is never chosen)
         s->foveated = value != 0 ? FOVEATED_ON : FOVEATED_OFF;
         break;

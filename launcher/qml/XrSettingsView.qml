@@ -2600,6 +2600,19 @@ Flickable {
             })
         }
 
+        // Native (lane hdr10): 10-bit video and HDR, read by the headset when Moonlight XR starts (PROPOSED text)
+        VrSwitch {
+            key: "stream.ten_bit"
+            title: qsTr("10-bit video")
+            tip: qsTr("Less banding in dark scenes. The PC needs HEVC Main10 or AV1 10-bit. Takes effect the next time Moonlight XR starts.")
+        }
+
+        VrSwitch {
+            key: "stream.hdr"
+            title: qsTr("HDR")
+            tip: qsTr("Asks the PC for HDR and fits it to the headset's screen. Uses 10-bit video. Takes effect the next time Moonlight XR starts.")
+        }
+
         PrefSwitch {
             objectName: "fullRangeRow"
             title: qsTr("Force full range video (experimental)")

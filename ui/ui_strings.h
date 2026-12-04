@@ -71,6 +71,9 @@
     X(ROW_FLAT_WINDOW, "native_row_flat_window", "Flat window") \
     /* native (1.4.0): the Picture tab's Use all CPU cores row (PROPOSED text) */ \
     X(ROW_CPU_CORES, "native_row_cpu_cores", "Use all CPU cores") \
+    /* native (lane hdr10): the Picture tab's 10-bit video row and its HDR cell (PROPOSED text) */ \
+    X(ROW_TEN_BIT, "native_row_ten_bit", "10-bit video") \
+    X(TEN_BIT_HDR, "native_ten_bit_hdr", "HDR") \
     X(STATS_FULL, "native_stats_full", "Full") \
     X(STATS_COMPACT, "native_stats_compact", "Compact") \
     X(STATS_MINIMAL, "native_stats_minimal", "Minimal") \

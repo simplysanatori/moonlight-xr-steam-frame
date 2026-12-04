@@ -1587,6 +1587,7 @@ int settings_option_cell(const Settings* s, const SessionToggles* t, int option)
     case COG_OPTION_START_IN: return clamp_int(s->flatvr_start, 0, 2);   // native (lane flatvr-140)
     case COG_OPTION_FLAT_WINDOW: return s->flatvr_window != 0;
     case COG_OPTION_CPU_CORES: return s->cpu_all_cores != 0;   // native (1.4.0): Off, On
+    case COG_OPTION_TEN_BIT: return s->hdr ? 2 : s->ten_bit ? 1 : 0;   // native (lane hdr10): Off, On, HDR
     default: return -1;
     }
 }

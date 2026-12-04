@@ -839,6 +839,39 @@ static void cpuCoresRow(void) {
     scene_free(sc);
 }
 
+// Native (lane hdr10): the Picture tab's 10-bit video row (Off, On, HDR): applied, stored as [stream] ten_bit and hdr,
+// and read back; HDR is 10-bit too
+static void tenBitRow(void) {
+    Scene* sc = scene_new();
+    XrCtx* c = sc->ctx;
+    Settings s;
+    settings_defaults(&s);
+    xrApplySettings(c, &s);
+    int tab = -1, row = -1;
+    CHECK(cogOptionRow(COG_OPTION_TEN_BIT, &tab, &row) && tab == COG_TAB_PICTURE && row == COG_PICTURE_ROW_TEN_BIT);
+    CHECK(cogOptionCells(COG_OPTION_TEN_BIT) == 3);
+    CHECK(c->tenBitCell == 0 && cogOptionValue(c, COG_OPTION_TEN_BIT, 0) == 0);
+    float out[IN_SLOTS];
+    for (int k = 0; k < 3; k++) {
+        int cell = 2 - k; // each a change from the one before (HDR, On, Off)
+        memset(out, 0, sizeof(out));
+        out[IN_SETTING] = -1;
+        scene_press_option(c, COG_OPTION_TEN_BIT, cell, out);
+        CHECK((int)out[IN_SETTING] == SETTING_TEN_BIT && (int)out[IN_SETTING_VALUE] == cell);
+        CHECK(xrStoreSetting(c, &s, (int)out[IN_SETTING], (int)out[IN_SETTING_VALUE]) == 1);
+        CHECK(s.ten_bit == (cell != 0) && s.hdr == (cell == 2) && c->tenBitCell == cell);
+        CHECK(settings_option_cell(&s, &(SessionToggles){ 0 }, COG_OPTION_TEN_BIT) == cell);
+        Settings back;
+        settings_defaults(&back);
+        xrSettingsFromCtx(c, &back);
+        CHECK(back.ten_bit == (cell != 0) && back.hdr == (cell == 2));
+        c->tenBitCell = (cell + 1) % 3;
+        xrApplySettings(c, &back);
+        CHECK(c->tenBitCell == cell);
+    }
+    scene_free(sc);
+}
+
 // The Picture tab's Notices row (All / Important / Off): applied to the
 // board, stored, round-tripped, and what it silences (the Hz toast, #42)
 static void noticesRow(void) {
@@ -1300,6 +1333,7 @@ int main(void) {
     clickSteadyRow();
     mouseSwitchRow();
     cpuCoresRow();
+    tenBitRow();
     controllerModelRow();
     cogTabKept();
     restingBeam();

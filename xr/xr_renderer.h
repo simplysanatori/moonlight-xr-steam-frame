@@ -870,6 +870,8 @@ typedef struct XrCtx {
     // CPU already (app/main.c, xr_app_set_cpu_all_already), which hides the row
     int cpuAllCores;
     int cpuAllAlready;
+    // Native (lane hdr10): [stream] ten_bit and hdr as the Picture tab's 10-bit video row has them (0 Off, 1 On, 2 HDR)
+    int tenBitCell;
     // Native (1.3.4): whether Foveated rendering was on as this stream's settings were first read, once
     // known (foveatedStartKnown), so a change back to it says nothing about the next stream
     int foveatedStartOn;
