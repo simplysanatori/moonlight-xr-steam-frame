@@ -62,7 +62,7 @@ set_property(SOURCE xr_panels.c APPEND PROPERTY COMPILE_DEFINITIONS MLXR_VERSION
 
 # Native (1.4.0, lane flat-laser): the window's laser worked out by the client. flat_laser.c: the rules (no OpenVR,
 # no SDL); flat_laser_vr.cpp: SteamVR's libopenvr_api loaded at run time; flat_laser_run.c: the two for flat_window.c
-add_library(mlxr_flatlaser STATIC flat_laser.c)
+add_library(mlxr_flatlaser STATIC flat_laser.c flat_click.c)
 target_include_directories(mlxr_flatlaser PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mlxr_flatlaser PUBLIC m)
 add_library(mlxr_flatlaser_vr STATIC flat_laser_vr.cpp)

@@ -24,6 +24,7 @@
 #include "../ui/panels.h"
 #include "../ui/text.h"
 #include "flat_mode.h"
+#include "flat_click.h"
 #include "flat_laser.h"
 #include "flat_window.h"
 #include "xr_pad_bridge.h"
@@ -140,6 +141,11 @@ typedef struct FlatUi {
     MlxrSlowConn slow;
     int refreshHz;
     int picW, picH;             // the picture's size now (config.ini's screen widths are written at it)
+    // Native (1.4.0, lane flat-click): the click assist for the PC's mouse (xr/flat_click.h; MLXR_FLAT_CLICK_ASSIST=0
+    // off), and how many presses it has logged
+    FlatClick click;
+    int clickAssist;
+    unsigned clickLogged;
 } FlatUi;
 
 static void flatKeySend(FlatUi* u, int vk, int down, int mods) {
@@ -1093,6 +1099,55 @@ static int flatMenuAct(FlatUi* u, const XrAppConfig* cfg, XrUiEvents* ev, FlatUi
 
 // The controller: Start+Select+L1+R1 opens the Quick Menu (and disconnects while it is open); in it the D-pad or the
 // left stick moves, A chooses, B goes back; on the keyboard they move between keys, press one and hide it
+// Native (1.4.0, lane flat-click): the click assist's switch and numbers from the environment (the defaults otherwise):
+// MLXR_FLAT_CLICK_ASSIST=0 off; MLXR_FLAT_CLICK_SNAP, _DEAD, _LATE (per mille of the window's width), _HOLD and
+// _DOUBLE (ms) for trying other numbers on the headset
+static void flatClickInit(FlatUi* u) {
+    const char* e = getenv("MLXR_FLAT_CLICK_ASSIST");
+    u->clickAssist = !(e && e[0] == '0');
+    memset(&u->click, 0, sizeof(u->click));
+    flatclick_defaults(&u->click.p);
+    struct {
+        const char* name;
+        int* v;
+    } knobs[] = { { "MLXR_FLAT_CLICK_SNAP", &u->click.p.snapPermille }, { "MLXR_FLAT_CLICK_DEAD", &u->click.p.deadPermille },
+                  { "MLXR_FLAT_CLICK_LATE", &u->click.p.latePermille }, { "MLXR_FLAT_CLICK_HOLD", &u->click.p.holdMs },
+                  { "MLXR_FLAT_CLICK_DOUBLE", &u->click.p.doubleMs } };
+    for (size_t i = 0; i < sizeof(knobs) / sizeof(knobs[0]); i++) {
+        const char* k = getenv(knobs[i].name);
+        if (k && *k && atoi(k) >= 0) *knobs[i].v = atoi(k);
+    }
+    flatclick_reset(&u->click);
+    const FlatClickParams* p = &u->click.p;
+    if (!u->clickAssist) LOGEV("flat: click assist off (MLXR_FLAT_CLICK_ASSIST=0)");
+    else
+        LOGEV("flat: click assist on: a press within %d ms and %d.%d %% of the window's width of the last one goes out "
+              "on it; a held button's pointer stays until the laser goes %d.%d %% (first %d ms), then %d.%d %%",
+              p->doubleMs, p->snapPermille / 10, p->snapPermille % 10, p->deadPermille / 10, p->deadPermille % 10,
+              p->holdMs, p->latePermille / 10, p->latePermille % 10);
+}
+
+#define FLAT_CLICK_LOGGED 12
+
+// The PC's mouse: the place to send it this pump (the click assist's), the first presses and releases logged
+static void flatClickStep(FlatUi* u, int64_t now, int winW, const FlatWinEvents* we, int* x, int* y) {
+    *x = we->x;
+    *y = we->y;
+    if (!u->clickAssist) return;
+    int r = flatclick_step(&u->click, now, winW, we->x, we->y, we->buttonDown, we->buttonUp, x, y);
+    if (!(r & (FLATCLICK_PRESS | FLATCLICK_RELEASE)) || u->clickLogged >= FLAT_CLICK_LOGGED) return;
+    u->clickLogged++;
+    const FlatClickPress* lp = &u->click.last;
+    if (r & FLATCLICK_PRESS)
+        LOGEV("flat: click assist: press %u at %d,%d: %s (%lld ms after the last press, %d px from it, %d px from the "
+              "laser at its release)%s", u->click.presses, *x, *y, flatclick_why(lp->why), (long long)lp->sinceMs,
+              lp->toPress, lp->toRelease, u->clickLogged == FLAT_CLICK_LOGGED ? "; no more logged" : "");
+    if (r & FLATCLICK_RELEASE)
+        LOGEV("flat: click assist: release after %lld ms, the laser went %d px from the press: %s%s",
+              (long long)lp->heldMs, lp->travel, lp->dragged ? "a drag" : "a click (released at the press's place)",
+              u->clickLogged == FLAT_CLICK_LOGGED ? "; no more logged" : "");
+}
+
 static int flatPad(FlatUi* u, const XrAppConfig* cfg, XrUiEvents* ev, int64_t now) {
     int row = -1;
     unsigned buttons = gamepadsSdlButtons();
@@ -1392,6 +1447,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
     u.hostSeen = ~0u;
     u.refreshHz = 60;
     kbfInit(&u.kb);
+    flatClickInit(&u);
     if (cfg->settings) kbfSetHoldMs(&u.kb, cfg->settings->keyboard_hold_ms); // the headset's hold time for a lock
     mlxr_slow_init(&u.slow);
     VkCommandPool pool = VK_NULL_HANDLE;
@@ -1553,6 +1609,8 @@ int xr_flat_run(const XrAppConfig* cfg) {
         flatwin_cursor(flatui_cursor_shown(listOpen || kbPointer, lastX, lastY, fit.offset.x, fit.offset.y,
                                            (int)fit.extent.width, (int)fit.extent.height));
         int switched = 0;
+        // The click assist is for the PC's mouse only: the keyboard and the Quick Menu forget it
+        if ((kbPointer || listOpen) && u.clickAssist && (u.click.presses || u.click.pinned)) flatclick_reset(&u.click);
         if (kbPointer) {
             // Native (1.4.0): the keyboard: the key under the pointer has the focus, a click presses it (down with
             // the button, up with its release, wherever that is)
@@ -1589,11 +1647,15 @@ int xr_flat_run(const XrAppConfig* cfg) {
             }
         }
         else {
-            // The pointer over the picture is the PC's mouse (the theater's laser comes as X11 pointer events)
-            if (we.x >= 0 && we.x >= fit.offset.x && we.y >= fit.offset.y && we.x < fit.offset.x + (int)fit.extent.width
-                && we.y < fit.offset.y + (int)fit.extent.height && cfg->hooks.pointer && pw > 0 && ph > 0) {
-                int px = (int)((int64_t)(we.x - fit.offset.x) * pw / fit.extent.width);
-                int py = (int)((int64_t)(we.y - fit.offset.y) * ph / fit.extent.height);
+            // The pointer over the picture is the PC's mouse (the theater's laser comes as X11 pointer events), at the
+            // click assist's place (the press's while a button is held still, a double click's second press on the
+            // first), sent before the buttons
+            int ax = -1, ay = -1;
+            flatClickStep(&u, tEv / 1000000, (int)w.extent.width, &we, &ax, &ay); // the pump's time
+            if (ax >= 0 && ax >= fit.offset.x && ay >= fit.offset.y && ax < fit.offset.x + (int)fit.extent.width
+                && ay < fit.offset.y + (int)fit.extent.height && cfg->hooks.pointer && pw > 0 && ph > 0) {
+                int px = (int)((int64_t)(ax - fit.offset.x) * pw / fit.extent.width);
+                int py = (int)((int64_t)(ay - fit.offset.y) * ph / fit.extent.height);
                 cfg->hooks.pointer(cfg->hooks.user, px, py, pw, ph);
             }
             for (int bn = 1; bn <= 3; bn++) {
