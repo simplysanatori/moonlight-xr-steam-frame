@@ -529,19 +529,70 @@ static int flatKeysOn(void) {
     return atomic_load(&g_streaming) && g_focused && !atomic_load(&g_doffed) && stream_running();
 }
 
+// Why the window's keys don't go to the PC now (NULL: they go), for the log
+static const char* flatKeysOffWhy(void) {
+    if (!flatui_window_keys_wanted(evkbd_ungrabbed())) return "a physical keyboard is not grabbed";
+    if (!stream_running()) return "no stream";
+    if (!atomic_load(&g_streaming)) return "not streaming";
+    if (!g_focused) return "the app has no focus";
+    if (atomic_load(&g_doffed)) return "the headset is off";
+    return NULL;
+}
+
+// Native (1.4.0, lane fullkb): a window key as the PC's key events (flatui_key_plan: Ctrl, Alt and Win held as keys,
+// Shift and a modifier not held pressed around the key), from the flat thread only. Dev build: every planned event
+// is logged, also one not sent (with why), so a mock run without a stream shows what the PC would get.
+static FlatUiKeys g_flatKeys;
+
 static void flatKeyHook(void* user, int vk, int down, int mods) {
     (void)user;
-    if (down && !flatKeysOn()) return; // a key up always goes: nothing stays held on the PC
-    if (!down && !stream_running()) return;
-    presenceNoteActivity();
-    char m = (char)(mods & (MODIFIER_SHIFT | MODIFIER_CTRL | MODIFIER_ALT | MODIFIER_META));
-    if (vkExtended(vk & 0xff)) m |= MODIFIER_EXTENDED;
-    LiSendKeyboardEvent((short)(0x8000 | (vk & 0xff)), down ? KEY_ACTION_DOWN : KEY_ACTION_UP, m);
+    const char* off = flatKeysOn() ? NULL : flatKeysOffWhy();
+    // a key up always goes when there is a stream: nothing stays held on the PC
+    int send = down ? off == NULL : stream_running();
+    // MLXR_TEST_FLAT_KEYS=1 (tests): planned as if sent, so a run without a stream logs what the PC would get
+    static int dryRun = -1;
+    if (dryRun < 0) {
+        const char* t = getenv("MLXR_TEST_FLAT_KEYS");
+        dryRun = t && t[0] == '1';
+    }
+    int planned = send || dryRun;
+    FlatUiKeys scratch;
+    FlatUiKeys* k = &g_flatKeys;
+    if (!planned && down) {   // a press not sent is planned on a copy; a release always lets go here
+        scratch = g_flatKeys;
+        k = &scratch;
+    }
+    FlatUiKeyOut out[FLATUI_KEY_OUT];
+    int n = flatui_key_plan(k, vk, down, mods, out);
+    char line[256];
+    size_t len = 0;
+    line[0] = 0;
+    for (int i = 0; i < n && len + 40 < sizeof(line); i++) {
+        char name[16];
+        len += (size_t)snprintf(line + len, sizeof(line) - len, "%s%s %s (mods 0x%x)", i ? ", " : "",
+                                flatui_vk_name(out[i].vk, name, sizeof(name)), out[i].down ? "down" : "up",
+                                (unsigned)(out[i].mods | (vkExtended(out[i].vk & 0xff) ? MODIFIER_EXTENDED : 0)));
+    }
+    if (n == 0) MLOG_I("flat keys to the PC: nothing (Shift rides on the keys)");
+    else MLOG_I("flat keys to the PC: %s%s%s%s", line, send ? "" : dryRun ? " (test, not sent: " : " (not sent: ",
+                send ? "" : off ? off : "no stream", send ? "" : ")");
+    if (!send) return;
+    if (down) presenceNoteActivity();
+    for (int i = 0; i < n; i++) {
+        char m = (char)(out[i].mods & (MODIFIER_SHIFT | MODIFIER_CTRL | MODIFIER_ALT | MODIFIER_META));
+        if (vkExtended(out[i].vk & 0xff)) m |= MODIFIER_EXTENDED;
+        LiSendKeyboardEvent((short)(0x8000 | (out[i].vk & 0xff)), out[i].down ? KEY_ACTION_DOWN : KEY_ACTION_UP, m);
+    }
 }
 
 static void flatTextHook(void* user, const char* utf8) {
     (void)user;
-    if (!utf8 || !*utf8 || !flatKeysOn()) return;
+    if (!utf8 || !*utf8) return;
+    if (!flatKeysOn()) {
+        const char* off = flatKeysOffWhy();
+        MLOG_I("flat keys to the PC: text of %zu bytes not sent (%s)", strlen(utf8), off ? off : "no stream");
+        return;
+    }
     presenceNoteActivity();
     // Native (1.4.0): plain characters as key presses (Windows' sign-in screen and many games ignore text); only
     // what no US key types goes as text, in runs

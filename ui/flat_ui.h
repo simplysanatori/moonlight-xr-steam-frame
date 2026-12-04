@@ -23,6 +23,42 @@ size_t flatui_text_clean(const char* in, char* out, size_t cap);
 // reach the window as well as the PC through evdev: the window's would be sent twice)
 int flatui_window_keys_wanted(int ungrabbedKeyboards);
 
+// Native (1.4.0, lane fullkb): Ctrl, Alt, Win and the shortcuts. A keyboard that types through libei (Full Keyboard)
+// sends Ctrl, Alt and Super as keys of their own and a shortcut as a real chord (Ctrl down, C, Ctrl up): no text comes
+// for it (SDL makes none for a control character), so a printing key goes to the PC as a key while Ctrl, Alt or Win is
+// held, by its place on a US keyboard (its SDL scancode). Shift is never a key of its own here: gamescope's input
+// method presses it for every capital it types, and the text path presses its own; a key that types nothing (an
+// arrow, Tab) takes it along with it (flatui_key_plan).
+// The Windows virtual key for an SDL scancode (SDL_Scancode values, SDL_scancode.h; the US place), 0 for none
+int flatui_scancode_vk(int sdlScancode);
+// How a window key goes to the PC
+enum {
+    FLATUI_KEY_TEXT = 0,   // a printing key with no Ctrl, Alt or Win: its text event carries it (nothing from the key)
+    FLATUI_KEY_SEND,       // a key that types nothing (Enter, Esc, Tab, the arrows, Insert, Menu, F1-F24...)
+    FLATUI_KEY_SHORTCUT,   // a printing key with Ctrl, Alt or Win held: as a key (the text SDL may add is dropped)
+    FLATUI_KEY_MODIFIER,   // Ctrl, Alt or Win (left or right): a key of its own
+    FLATUI_KEY_SHIFT,      // Shift: not sent alone; rides on the keys it is held with
+    FLATUI_KEY_NONE,       // Caps Lock, Num Lock, a key with no Windows key: nothing
+};
+// The route of a key event (scancode and keycode as SDL gave them, SDL's KMOD_ bits) and its virtual key (*vk; 0 for
+// TEXT and NONE)
+int flatui_key_route(int sdlScancode, int32_t sdlKeycode, int sdlMods, int* vk);
+// A short English name of a virtual key for the log ("Left Ctrl", "C", "F5", "Left"); "0x.." for the rest. buf of 16.
+const char* flatui_vk_name(int vk, char* buf, size_t cap);
+
+// The key events one window key makes on the PC, in order. Ctrl, Alt and Win go as the keys they are and are held
+// until their own release; a key whose modifier bits (Moonlight's) name one that is not held (Shift always; Ctrl,
+// Alt or Win after a lost focus let go of it) has the left one pressed before it and let go after its release, also
+// when that release comes from a release of everything (mods 0). Shift keys make nothing.
+#define FLATUI_KEY_OUT 8
+typedef struct FlatUiKeyOut { int vk, down, mods; } FlatUiKeyOut;
+typedef struct FlatUiKeys {
+    uint8_t wrap[256];     // per virtual key: the modifier bits pressed for it, let go with its release
+    uint8_t held[256];     // the modifier keys (Ctrl, Alt, Win) down on the PC
+} FlatUiKeys;
+void flatui_keys_init(FlatUiKeys* k);
+int flatui_key_plan(FlatUiKeys* k, int vk, int down, int mods, FlatUiKeyOut out[FLATUI_KEY_OUT]);
+
 // ---- the pointer ----------------------------------------------------------------------------------------------
 // Whether the window shows its own pointer at window pixel (x, y) (-1: not over the window): never over the picture
 // (fx, fy, fw, fh), where the PC draws its own, unless the Quick Menu is open; over the letterbox bars and the menu it

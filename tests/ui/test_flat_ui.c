@@ -622,6 +622,132 @@ static void testTiming(void) {
     CHECK(strlen(small) < sizeof small);
 }
 
+// Native (1.4.0, lane fullkb): Full Keyboard's Ctrl, Alt, Win and shortcuts through the window
+static void testKeyRoute(void) {
+    int vk;
+    // Ctrl, Alt and Win (left and right) are keys of their own; Shift rides on the keys
+    CHECK(flatui_key_route(224, SK(224), 0x0040, &vk) == FLATUI_KEY_MODIFIER && vk == 0xA2);
+    CHECK(flatui_key_route(228, SK(228), 0x0080, &vk) == FLATUI_KEY_MODIFIER && vk == 0xA3);
+    CHECK(flatui_key_route(226, SK(226), 0x0100, &vk) == FLATUI_KEY_MODIFIER && vk == 0xA4);
+    CHECK(flatui_key_route(230, SK(230), 0x0200, &vk) == FLATUI_KEY_MODIFIER && vk == 0xA5);
+    CHECK(flatui_key_route(227, SK(227), 0x0400, &vk) == FLATUI_KEY_MODIFIER && vk == 0x5B);
+    CHECK(flatui_key_route(231, SK(231), 0x0800, &vk) == FLATUI_KEY_MODIFIER && vk == 0x5C);
+    CHECK(flatui_key_route(225, SK(225), 0x0001, &vk) == FLATUI_KEY_SHIFT && vk == 0xA0);
+    CHECK(flatui_key_route(229, SK(229), 0x0002, &vk) == FLATUI_KEY_SHIFT && vk == 0xA1);
+    // A printing key alone, or with Shift (gamescope's capitals): its text carries it
+    CHECK(flatui_key_route(6, 'c', 0, &vk) == FLATUI_KEY_TEXT && vk == 0);
+    CHECK(flatui_key_route(6, 'c', 0x0001, &vk) == FLATUI_KEY_TEXT && vk == 0);
+    CHECK(flatui_key_route(44, ' ', 0x1000, &vk) == FLATUI_KEY_TEXT);   // Num Lock on changes nothing
+    // ... with Ctrl, Alt or Win held: a shortcut key, by its US place
+    CHECK(flatui_key_route(6, 'c', 0x0040, &vk) == FLATUI_KEY_SHORTCUT && vk == 'C');      // Ctrl+C
+    CHECK(flatui_key_route(25, 'v', 0x0080, &vk) == FLATUI_KEY_SHORTCUT && vk == 'V');     // Right Ctrl+V
+    CHECK(flatui_key_route(9, 'f', 0x0100, &vk) == FLATUI_KEY_SHORTCUT && vk == 'F');      // Alt+F
+    CHECK(flatui_key_route(7, 'd', 0x0400, &vk) == FLATUI_KEY_SHORTCUT && vk == 'D');      // Win+D
+    CHECK(flatui_key_route(29, 'z', 0x0041, &vk) == FLATUI_KEY_SHORTCUT && vk == 'Z');     // Ctrl+Shift+Z
+    CHECK(flatui_key_route(30, '1', 0x0040, &vk) == FLATUI_KEY_SHORTCUT && vk == '1');
+    CHECK(flatui_key_route(39, '0', 0x0040, &vk) == FLATUI_KEY_SHORTCUT && vk == '0');
+    CHECK(flatui_key_route(44, ' ', 0x0100, &vk) == FLATUI_KEY_SHORTCUT && vk == 0x20);    // Alt+Space
+    CHECK(flatui_key_route(46, '=', 0x0040, &vk) == FLATUI_KEY_SHORTCUT && vk == 0xBB);    // Ctrl+=
+    CHECK(flatui_key_route(45, '-', 0x0040, &vk) == FLATUI_KEY_SHORTCUT && vk == 0xBD);
+    CHECK(flatui_key_route(56, '/', 0x0040, &vk) == FLATUI_KEY_SHORTCUT && vk == 0xBF);
+    CHECK(flatui_key_route(53, '`', 0x0040, &vk) == FLATUI_KEY_SHORTCUT && vk == 0xC0);
+    CHECK(flatui_key_route(87, SK(87), 0x0040, &vk) == FLATUI_KEY_SHORTCUT && vk == 0x6B); // Ctrl+keypad +
+    // The scancode wins over a keycode a temporary keymap of gamescope's input method gave the key
+    CHECK(flatui_key_route(6, 0xE9, 0x0040, &vk) == FLATUI_KEY_SHORTCUT && vk == 'C');
+    // No scancode: an ASCII keycode still names its US key
+    CHECK(flatui_key_route(0, 'c', 0x0040, &vk) == FLATUI_KEY_SHORTCUT && vk == 'C');
+    CHECK(flatui_key_route(0, 'c', 0, &vk) == FLATUI_KEY_TEXT);
+    CHECK(flatui_key_route(0, 0xE9, 0, &vk) == FLATUI_KEY_TEXT);   // é made up by gamescope
+    CHECK(flatui_key_route(0, 0, 0x0040, &vk) == FLATUI_KEY_NONE);
+    // The keys that type nothing, by keycode as before, also with modifiers (Alt+Tab, Ctrl+Alt+Del, Shift+arrows)
+    CHECK(flatui_key_route(43, '\t', 0x0100, &vk) == FLATUI_KEY_SEND && vk == 0x09);
+    CHECK(flatui_key_route(76, 127, 0x0140, &vk) == FLATUI_KEY_SEND && vk == 0x2E);
+    CHECK(flatui_key_route(80, SK(80), 0x0001, &vk) == FLATUI_KEY_SEND && vk == 0x25);
+    CHECK(flatui_key_route(41, 27, 0x0041, &vk) == FLATUI_KEY_SEND && vk == 0x1B);        // Ctrl+Shift+Esc
+    CHECK(flatui_key_route(62, SK(62), 0x0100, &vk) == FLATUI_KEY_SEND && vk == 0x74);    // Alt+F5
+    CHECK(flatui_key_route(115, SK(115), 0, &vk) == FLATUI_KEY_SEND && vk == 0x87);       // F24
+    // ... and the ones that were missing: Insert, Menu, Print Screen, Pause
+    CHECK(flatui_key_route(73, SK(73), 0, &vk) == FLATUI_KEY_SEND && vk == 0x2D);
+    CHECK(flatui_key_route(101, SK(101), 0, &vk) == FLATUI_KEY_SEND && vk == 0x5D);
+    CHECK(flatui_key_route(70, SK(70), 0, &vk) == FLATUI_KEY_SEND && vk == 0x2C);
+    CHECK(flatui_key_route(72, SK(72), 0, &vk) == FLATUI_KEY_SEND && vk == 0x13);
+    // ... an arrow whose keycode a temporary keymap changed: by its scancode
+    CHECK(flatui_key_route(82, 0x1234, 0, &vk) == FLATUI_KEY_SEND && vk == 0x26);
+    // The locks: nothing (the PC's own stay as they are)
+    CHECK(flatui_key_route(57, SK(57), 0, &vk) == FLATUI_KEY_NONE && vk == 0);
+    CHECK(flatui_key_route(83, SK(83), 0, &vk) == FLATUI_KEY_NONE);
+    CHECK(flatui_key_route(71, SK(71), 0, &vk) == FLATUI_KEY_NONE);
+    // Every scancode's key
+    CHECK(flatui_scancode_vk(4) == 'A' && flatui_scancode_vk(29) == 'Z' && flatui_scancode_vk(38) == '9');
+    CHECK(flatui_scancode_vk(58) == 0x70 && flatui_scancode_vk(69) == 0x7B && flatui_scancode_vk(104) == 0x7C);
+    CHECK(flatui_scancode_vk(89) == 0x61 && flatui_scancode_vk(97) == 0x69 && flatui_scancode_vk(98) == 0x60);
+    CHECK(flatui_scancode_vk(100) == 0xE2 && flatui_scancode_vk(0) == 0 && flatui_scancode_vk(250) == 0);
+    char name[16];
+    CHECK(!strcmp(flatui_vk_name(0xA2, name, sizeof name), "Left Ctrl"));
+    CHECK(!strcmp(flatui_vk_name(0x5C, name, sizeof name), "Right Win"));
+    CHECK(!strcmp(flatui_vk_name('C', name, sizeof name), "C"));
+    CHECK(!strcmp(flatui_vk_name(0x7B, name, sizeof name), "F12"));
+    CHECK(!strcmp(flatui_vk_name(0x87, name, sizeof name), "F24"));
+    CHECK(!strcmp(flatui_vk_name(0x63, name, sizeof name), "Num 3"));
+    CHECK(!strcmp(flatui_vk_name(0xBD, name, sizeof name), "0xBD"));
+}
+
+static int outIs(const FlatUiKeyOut* o, int vk, int down, int mods) {
+    return o->vk == vk && o->down == down && o->mods == mods;
+}
+
+static void testKeyPlan(void) {
+    FlatUiKeys k;
+    FlatUiKeyOut o[FLATUI_KEY_OUT];
+    flatui_keys_init(&k);
+    // Full Keyboard's Ctrl+C: Ctrl down, C, Ctrl up, exactly as they came
+    CHECK(flatui_key_plan(&k, 0xA2, 1, 2, o) == 1 && outIs(&o[0], 0xA2, 1, 2));
+    CHECK(flatui_key_plan(&k, 'C', 1, 2, o) == 1 && outIs(&o[0], 'C', 1, 2));
+    CHECK(flatui_key_plan(&k, 'C', 0, 2, o) == 1 && outIs(&o[0], 'C', 0, 2));
+    CHECK(flatui_key_plan(&k, 0xA2, 0, 0, o) == 1 && outIs(&o[0], 0xA2, 0, 0));
+    // A held Ctrl alone (a game's crouch) and a lone Win tap go as they are
+    CHECK(flatui_key_plan(&k, 0xA3, 1, 2, o) == 1 && outIs(&o[0], 0xA3, 1, 2));
+    CHECK(flatui_key_plan(&k, 0xA3, 0, 0, o) == 1 && outIs(&o[0], 0xA3, 0, 0));
+    CHECK(flatui_key_plan(&k, 0x5B, 1, 8, o) == 1 && flatui_key_plan(&k, 0x5B, 0, 0, o) == 1);
+    // Alt+Tab with Alt held across two Tabs
+    CHECK(flatui_key_plan(&k, 0xA4, 1, 4, o) == 1);
+    CHECK(flatui_key_plan(&k, 0x09, 1, 4, o) == 1 && outIs(&o[0], 0x09, 1, 4));
+    CHECK(flatui_key_plan(&k, 0x09, 0, 4, o) == 1);
+    CHECK(flatui_key_plan(&k, 0x09, 1, 4, o) == 1 && flatui_key_plan(&k, 0x09, 0, 4, o) == 1);
+    CHECK(flatui_key_plan(&k, 0xA4, 0, 0, o) == 1 && outIs(&o[0], 0xA4, 0, 0));
+    // Ctrl+Alt+Del
+    flatui_key_plan(&k, 0xA2, 1, 2, o);
+    flatui_key_plan(&k, 0xA4, 1, 6, o);
+    CHECK(flatui_key_plan(&k, 0x2E, 1, 6, o) == 1 && outIs(&o[0], 0x2E, 1, 6));
+    CHECK(flatui_key_plan(&k, 0x2E, 0, 6, o) == 1);
+    flatui_key_plan(&k, 0xA4, 0, 2, o);
+    flatui_key_plan(&k, 0xA2, 0, 0, o);
+    // Shift is never a key of its own: Shift+Right (a selection) presses Left Shift around the arrow
+    CHECK(flatui_key_plan(&k, 0xA0, 1, 1, o) == 0);
+    CHECK(flatui_key_plan(&k, 0x27, 1, 1, o) == 2 && outIs(&o[0], 0xA0, 1, 1) && outIs(&o[1], 0x27, 1, 1));
+    CHECK(flatui_key_plan(&k, 0x27, 0, 1, o) == 2 && outIs(&o[0], 0x27, 0, 1) && outIs(&o[1], 0xA0, 0, 0));
+    CHECK(flatui_key_plan(&k, 0xA0, 0, 0, o) == 0);
+    // Ctrl+Shift+Esc: Ctrl held as a key, Shift pressed around Esc
+    flatui_key_plan(&k, 0xA2, 1, 2, o);
+    CHECK(flatui_key_plan(&k, 0x1B, 1, 3, o) == 2 && outIs(&o[0], 0xA0, 1, 3) && outIs(&o[1], 0x1B, 1, 3));
+    CHECK(flatui_key_plan(&k, 0x1B, 0, 3, o) == 2 && outIs(&o[0], 0x1B, 0, 3) && outIs(&o[1], 0xA0, 0, 2));
+    flatui_key_plan(&k, 0xA2, 0, 0, o);
+    // A Ctrl the PC doesn't hold (its press was not sent, or a lost focus let it go): pressed around the key
+    CHECK(flatui_key_plan(&k, 'S', 1, 2, o) == 2 && outIs(&o[0], 0xA2, 1, 2) && outIs(&o[1], 'S', 1, 2));
+    // ... and let go after its release, also from a release of everything (mods 0)
+    CHECK(flatui_key_plan(&k, 'S', 0, 0, o) == 2 && outIs(&o[0], 'S', 0, 2) && outIs(&o[1], 0xA2, 0, 0));
+    // Every modifier missing: Ctrl, Shift, Alt, Win down in that order, up in the reverse
+    CHECK(flatui_key_plan(&k, 0x70, 1, 15, o) == 5 && outIs(&o[0], 0xA2, 1, 2) && outIs(&o[1], 0xA0, 1, 3)
+          && outIs(&o[2], 0xA4, 1, 7) && outIs(&o[3], 0x5B, 1, 15) && outIs(&o[4], 0x70, 1, 15));
+    CHECK(flatui_key_plan(&k, 0x70, 0, 15, o) == 5 && outIs(&o[0], 0x70, 0, 15) && outIs(&o[1], 0x5B, 0, 7)
+          && outIs(&o[2], 0xA4, 0, 3) && outIs(&o[3], 0xA0, 0, 2) && outIs(&o[4], 0xA2, 0, 0));
+    // Nothing is left pressed for a key afterwards
+    CHECK(flatui_key_plan(&k, 0x70, 0, 0, o) == 1 && outIs(&o[0], 0x70, 0, 0));
+    // Plain keys: as they are
+    CHECK(flatui_key_plan(&k, 0x0D, 1, 0, o) == 1 && outIs(&o[0], 0x0D, 1, 0));
+    CHECK(flatui_key_plan(&k, 0x0D, 0, 0, o) == 1 && outIs(&o[0], 0x0D, 0, 0));
+}
+
 int main(void) {
     testKbRects();
     testTiming();
@@ -643,5 +769,7 @@ int main(void) {
     testCharKey();
     testModeFit();
     testPointerFix();
+    testKeyRoute();
+    testKeyPlan();
     return checksDone("ui_flat_ui");
 }

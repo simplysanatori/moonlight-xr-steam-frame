@@ -74,6 +74,186 @@ size_t flatui_text_clean(const char* in, char* out, size_t cap) {
 
 int flatui_window_keys_wanted(int ungrabbedKeyboards) { return ungrabbedKeyboards <= 0; }
 
+// ---- Native (1.4.0, lane fullkb): Ctrl, Alt, Win and the shortcuts (flat_ui.h) -----------------------------------
+
+int flatui_scancode_vk(int sc) {
+    if (sc >= 4 && sc <= 29) return 0x41 + (sc - 4);              // A..Z
+    if (sc >= 30 && sc <= 38) return 0x31 + (sc - 30);            // 1..9
+    if (sc >= 58 && sc <= 69) return 0x70 + (sc - 58);            // F1..F12
+    if (sc >= 89 && sc <= 97) return 0x61 + (sc - 89);            // keypad 1..9
+    if (sc >= 104 && sc <= 115) return 0x7C + (sc - 104);         // F13..F24
+    switch (sc) {
+    case 39: return 0x30;    // 0
+    case 40: return 0x0D;    // Return
+    case 41: return 0x1B;    // Escape
+    case 42: return 0x08;    // Backspace
+    case 43: return 0x09;    // Tab
+    case 44: return 0x20;    // Space
+    case 45: return 0xBD;    // -
+    case 46: return 0xBB;    // =
+    case 47: return 0xDB;    // [
+    case 48: return 0xDD;    // ]
+    case 49: return 0xDC;    // backslash
+    case 51: return 0xBA;    // ;
+    case 52: return 0xDE;    // '
+    case 53: return 0xC0;    // `
+    case 54: return 0xBC;    // ,
+    case 55: return 0xBE;    // .
+    case 56: return 0xBF;    // /
+    case 57: return 0x14;    // Caps Lock
+    case 70: return 0x2C;    // Print Screen
+    case 71: return 0x91;    // Scroll Lock
+    case 72: return 0x13;    // Pause
+    case 73: return 0x2D;    // Insert
+    case 74: return 0x24;    // Home
+    case 75: return 0x21;    // Page Up
+    case 76: return 0x2E;    // Delete
+    case 77: return 0x23;    // End
+    case 78: return 0x22;    // Page Down
+    case 79: return 0x27;    // Right
+    case 80: return 0x25;    // Left
+    case 81: return 0x28;    // Down
+    case 82: return 0x26;    // Up
+    case 83: return 0x90;    // Num Lock
+    case 84: return 0x6F;    // keypad /
+    case 85: return 0x6A;    // keypad *
+    case 86: return 0x6D;    // keypad -
+    case 87: return 0x6B;    // keypad +
+    case 88: return 0x0D;    // keypad Enter
+    case 98: return 0x60;    // keypad 0
+    case 99: return 0x6E;    // keypad .
+    case 100: return 0xE2;   // the ISO key beside Left Shift
+    case 101: return 0x5D;   // Menu (Application)
+    case 224: return 0xA2;   // Left Ctrl
+    case 225: return 0xA0;   // Left Shift
+    case 226: return 0xA4;   // Left Alt
+    case 227: return 0x5B;   // Left Win (Super)
+    case 228: return 0xA3;   // Right Ctrl
+    case 229: return 0xA1;   // Right Shift
+    case 230: return 0xA5;   // Right Alt
+    case 231: return 0x5C;   // Right Win
+    default: return 0;
+    }
+}
+
+// The scancodes of the keys that type a character (letters, digits, punctuation, Space, the keypad's)
+static int printingScancode(int sc) {
+    return (sc >= 4 && sc <= 39) || (sc >= 44 && sc <= 56) || (sc >= 84 && sc <= 87) || (sc >= 89 && sc <= 100);
+}
+
+int flatui_key_route(int sc, int32_t kc, int mods, int* vk) {
+    *vk = 0;
+    int v = flatui_key_vk(kc);   // the keys that type nothing, by their keycode (as before)
+    if (v) {
+        *vk = v;
+        return FLATUI_KEY_SEND;
+    }
+    if (sc == 225 || sc == 229) {
+        *vk = flatui_scancode_vk(sc);
+        return FLATUI_KEY_SHIFT;
+    }
+    if (sc >= 224 && sc <= 231) {
+        *vk = flatui_scancode_vk(sc);
+        return FLATUI_KEY_MODIFIER;
+    }
+    if (sc == 57 || sc == 71 || sc == 83) return FLATUI_KEY_NONE;   // the locks: the PC's stay as they are
+    v = flatui_scancode_vk(sc);
+    int chord = (mods & (0x00C0 | 0x0300 | 0x0C00)) != 0;           // KMOD_CTRL, KMOD_ALT, KMOD_GUI
+    if (v && printingScancode(sc)) {
+        if (!chord) return FLATUI_KEY_TEXT;
+        *vk = v;
+        return FLATUI_KEY_SHORTCUT;
+    }
+    if (v) {   // a key that types nothing whose keycode a keymap of gamescope's input method changed
+        *vk = v;
+        return FLATUI_KEY_SEND;
+    }
+    // No scancode: a plain ASCII keycode still names its US key
+    if (kc >= 0x20 && kc < 0x7F) {
+        int shift;
+        if (!chord) return FLATUI_KEY_TEXT;
+        if (flatui_char_key((unsigned char)kc, &v, &shift) && v) {
+            *vk = v;
+            return FLATUI_KEY_SHORTCUT;
+        }
+        return FLATUI_KEY_NONE;
+    }
+    return kc ? FLATUI_KEY_TEXT : FLATUI_KEY_NONE;
+}
+
+const char* flatui_vk_name(int vk, char* buf, size_t cap) {
+    static const struct { int vk; const char* name; } NAMES[] = {
+        { 0x08, "Backspace" }, { 0x09, "Tab" }, { 0x0D, "Enter" }, { 0x13, "Pause" }, { 0x14, "Caps Lock" },
+        { 0x1B, "Esc" }, { 0x20, "Space" }, { 0x21, "Page Up" }, { 0x22, "Page Down" }, { 0x23, "End" },
+        { 0x24, "Home" }, { 0x25, "Left" }, { 0x26, "Up" }, { 0x27, "Right" }, { 0x28, "Down" },
+        { 0x2C, "Print Screen" }, { 0x2D, "Insert" }, { 0x2E, "Delete" }, { 0x5B, "Left Win" },
+        { 0x5C, "Right Win" }, { 0x5D, "Menu" }, { 0x90, "Num Lock" }, { 0x91, "Scroll Lock" },
+        { 0xA0, "Left Shift" }, { 0xA1, "Right Shift" }, { 0xA2, "Left Ctrl" }, { 0xA3, "Right Ctrl" },
+        { 0xA4, "Left Alt" }, { 0xA5, "Right Alt" },
+    };
+    if (!buf || cap == 0) return "";
+    for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++)
+        if (NAMES[i].vk == vk) {
+            snprintf(buf, cap, "%s", NAMES[i].name);
+            return buf;
+        }
+    if ((vk >= 0x30 && vk <= 0x39) || (vk >= 0x41 && vk <= 0x5A)) snprintf(buf, cap, "%c", (char)vk);
+    else if (vk >= 0x60 && vk <= 0x69) snprintf(buf, cap, "Num %d", vk - 0x60);
+    else if (vk >= 0x70 && vk <= 0x87) snprintf(buf, cap, "F%d", vk - 0x6F);
+    else snprintf(buf, cap, "0x%02X", (unsigned)vk & 0xff);
+    return buf;
+}
+
+// The modifier families: Moonlight's bit, the left and the right key, in the order they go down (Ctrl, Shift, Alt,
+// Win, as the bindings press them)
+static const struct { int bit, left, right; } FAMILIES[] = {
+    { 0x02, 0xA2, 0xA3 }, { 0x01, 0xA0, 0xA1 }, { 0x04, 0xA4, 0xA5 }, { 0x08, 0x5B, 0x5C },
+};
+#define NFAMILIES ((int)(sizeof(FAMILIES) / sizeof(FAMILIES[0])))
+
+void flatui_keys_init(FlatUiKeys* k) { memset(k, 0, sizeof(*k)); }
+
+int flatui_key_plan(FlatUiKeys* k, int vk, int down, int mods, FlatUiKeyOut out[FLATUI_KEY_OUT]) {
+    int n = 0;
+    vk &= 0xff;
+    mods &= 0x0F;
+    if (vk == 0xA0 || vk == 0xA1) return 0;   // Shift: rides on the keys
+    int family = -1;
+    for (int f = 0; f < NFAMILIES; f++)
+        if (vk == FAMILIES[f].left || vk == FAMILIES[f].right) family = f;
+    if (family >= 0) {   // Ctrl, Alt, Win: themselves, held until their release
+        k->held[vk] = (uint8_t)(down ? 1 : 0);
+        out[n++] = (FlatUiKeyOut){ vk, down ? 1 : 0, mods };
+        return n;
+    }
+    int held = 0;
+    for (int f = 0; f < NFAMILIES; f++)
+        if (k->held[FAMILIES[f].left] || k->held[FAMILIES[f].right]) held |= FAMILIES[f].bit;
+    if (down) {
+        int have = held | k->wrap[vk];
+        int need = mods & ~have;
+        int acc = mods & have;
+        for (int f = 0; f < NFAMILIES; f++) {
+            if (!(need & FAMILIES[f].bit)) continue;
+            acc |= FAMILIES[f].bit;
+            out[n++] = (FlatUiKeyOut){ FAMILIES[f].left, 1, acc };
+        }
+        k->wrap[vk] = (uint8_t)(k->wrap[vk] | need);
+        out[n++] = (FlatUiKeyOut){ vk, 1, mods | k->wrap[vk] };
+        return n;
+    }
+    int w = k->wrap[vk];
+    int acc = mods | w;
+    out[n++] = (FlatUiKeyOut){ vk, 0, acc };
+    for (int f = NFAMILIES - 1; f >= 0; f--) {
+        if (!(w & FAMILIES[f].bit)) continue;
+        acc &= ~FAMILIES[f].bit;
+        out[n++] = (FlatUiKeyOut){ FAMILIES[f].left, 0, acc };
+    }
+    k->wrap[vk] = 0;
+    return n;
+}
+
 int flatui_cursor_shown(int menuOpen, int x, int y, int fx, int fy, int fw, int fh) {
     if (menuOpen) return 1;
     if (x < 0 || y < 0) return 1;

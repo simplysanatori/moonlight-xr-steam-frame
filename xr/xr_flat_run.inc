@@ -1741,6 +1741,9 @@ int xr_flat_run(const XrAppConfig* cfg) {
         }
         if (we.resized) w.stale = 1;
         if (we.focus >= 0) LOGEV("flat: window focus %s (sound and input stay on)", we.focus ? "gained" : "lost");
+        // Native (1.4.0, lane fullkb): no key release comes once the focus has gone, so a Ctrl or Alt held from the
+        // window (Full Keyboard's) would stay down on the PC: everything the window holds there is let go
+        if (we.focus == 0) flatKeysRelease(&u);
         if (we.x >= 0) {
             lastX = we.x;
             lastY = we.y;

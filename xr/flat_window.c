@@ -24,6 +24,13 @@ _Static_assert(SDLK_KP_ENTER == (88 | (1 << 30)) && SDLK_HOME == (74 | (1 << 30)
                    && SDLK_F1 == (58 | (1 << 30)) && SDLK_F12 == (69 | (1 << 30)) && SDLK_F13 == (104 | (1 << 30))
                    && SDLK_F24 == (115 | (1 << 30)),
                "SDL's keycodes for the keys that type nothing");
+_Static_assert(SDL_SCANCODE_A == 4 && SDL_SCANCODE_Z == 29 && SDL_SCANCODE_1 == 30 && SDL_SCANCODE_0 == 39
+                   && SDL_SCANCODE_RETURN == 40 && SDL_SCANCODE_SPACE == 44 && SDL_SCANCODE_SLASH == 56
+                   && SDL_SCANCODE_CAPSLOCK == 57 && SDL_SCANCODE_INSERT == 73 && SDL_SCANCODE_NUMLOCKCLEAR == 83
+                   && SDL_SCANCODE_KP_1 == 89 && SDL_SCANCODE_NONUSBACKSLASH == 100 && SDL_SCANCODE_APPLICATION == 101
+                   && SDL_SCANCODE_LCTRL == 224 && SDL_SCANCODE_LSHIFT == 225 && SDL_SCANCODE_LALT == 226
+                   && SDL_SCANCODE_LGUI == 227 && SDL_SCANCODE_RCTRL == 228 && SDL_SCANCODE_RGUI == 231,
+               "ui/flat_ui.c's scancode table is SDL's");
 _Static_assert(SDL_CONTROLLER_BUTTON_A == FLATUI_BTN_A && SDL_CONTROLLER_BUTTON_B == FLATUI_BTN_B
                    && SDL_CONTROLLER_BUTTON_BACK == FLATUI_BTN_BACK && SDL_CONTROLLER_BUTTON_START == FLATUI_BTN_START
                    && SDL_CONTROLLER_BUTTON_LEFTSHOULDER == FLATUI_BTN_LB
@@ -45,6 +52,7 @@ static struct {
     int kbFocus;               // what SDL_GetKeyboardFocus() said last: 1 this window, 0 none, 2 another, -1 not read
     unsigned long keymaps;     // SDL_KEYMAPCHANGED events while the window was open
     unsigned keys, texts;      // key and text events since flatwin_take_input_counts (counted, never their contents)
+    int dropShortcutText;      // the last event was a shortcut key's press: SDL's text for it is dropped (lane fullkb)
     // Native (1.4.0, lane flat-laser): gamescope's pointer as SDL gave it (before the correction), the buttons held,
     // and how many touch and button events were logged (what SDL makes of gamescope's laser, for the headset)
     int rawX, rawY;
@@ -54,6 +62,32 @@ static struct {
 } g = { .cursor = -1, .kbFocus = -1, .rawX = -1, .rawY = -1 };
 
 int flatwin_is_open(void) { return g.window != NULL && g.surface != VK_NULL_HANDLE; }
+
+// Native (1.4.0, lane fullkb; Dev build): every key event reaching the window, in one line: the key (a printing key
+// that goes as text is not named), the modifiers SDL says are held, and the path it takes. Repeats are not logged.
+// MLXR_FLAT_KEYLOG=1 adds the scancode, keycode and SDL's bits, and names every key.
+static void keyEventLog(const SDL_Event* e, int route, int vk, int mods) {
+    int down = e->type == SDL_KEYDOWN;
+    if (g.keyLog)
+        MLOG_I("flat: key %s scancode %d keycode 0x%x mods 0x%x%s: route %d vk 0x%02x", down ? "down" : "up",
+               (int)e->key.keysym.scancode, (unsigned)e->key.keysym.sym, (unsigned)e->key.keysym.mod,
+               e->key.repeat ? " (repeat)" : "", route, (unsigned)vk);
+    if (e->key.repeat) return;
+    char name[16], held[40];
+    snprintf(held, sizeof(held), "%s%s%s%s", mods & 2 ? "+Ctrl" : "", mods & 4 ? "+Alt" : "", mods & 8 ? "+Win" : "",
+             mods & 1 ? "+Shift" : "");
+    const char* path = route == FLATUI_KEY_SEND        ? "to the PC as a key"
+                       : route == FLATUI_KEY_SHORTCUT  ? "to the PC as a shortcut key"
+                       : route == FLATUI_KEY_MODIFIER  ? "to the PC as a modifier key"
+                       : route == FLATUI_KEY_SHIFT     ? "not sent alone (Shift rides on the keys)"
+                       : route == FLATUI_KEY_NONE      ? "not sent (no PC key)"
+                                                       : "not sent as a key (its text event carries it)";
+    if (route == FLATUI_KEY_TEXT)
+        MLOG_I("flat keys: a printing key %s, held %s: %s", down ? "down" : "up", held[0] ? held + 1 : "nothing", path);
+    else
+        MLOG_I("flat keys: %s %s, held %s: %s", vk ? flatui_vk_name(vk, name, sizeof(name)) : "a key",
+               down ? "down" : "up", held[0] ? held + 1 : "nothing", path);
+}
 
 static const char* eventName(Uint8 e) {
     switch (e) {
@@ -465,18 +499,20 @@ void flatwin_pump(FlatWinEvents* ev) {
         case SDL_KEYDOWN:
         case SDL_KEYUP: {
             g.keys++;
-            int vk = flatui_key_vk((int32_t)e.key.keysym.sym);
-            if (g.keyLog)
-                MLOG_I("flat: key %s scancode %d keycode 0x%x mods 0x%x%s: %s", e.type == SDL_KEYDOWN ? "down" : "up",
-                       (int)e.key.keysym.scancode, (unsigned)e.key.keysym.sym, (unsigned)e.key.keysym.mod,
-                       e.key.repeat ? " (repeat)" : "", vk ? "sent as a key" : e.key.repeat ? "dropped" : "not a key (its text is sent)");
+            // Native (1.4.0, lane fullkb): Ctrl, Alt and Win as keys, and a printing key held with one of them as a
+            // shortcut key (flatui_key_route); a text event SDL makes for a shortcut's key right after it is dropped
+            int vk = 0, down = e.type == SDL_KEYDOWN;
+            int route = flatui_key_route((int)e.key.keysym.scancode, (int32_t)e.key.keysym.sym, (int)e.key.keysym.mod, &vk);
+            int mods = flatui_key_mods(e.key.keysym.mod);
+            g.dropShortcutText = down && route == FLATUI_KEY_SHORTCUT && !e.key.repeat;
+            keyEventLog(&e, route, vk, mods);
             // The PC repeats a held key itself, as with the physical keyboard
-            if (vk && !e.key.repeat && ev->nInputs < FLATWIN_INPUTS) {
+            if (vk && route != FLATUI_KEY_SHIFT && !e.key.repeat && ev->nInputs < FLATWIN_INPUTS) {
                 FlatWinInput* in = &ev->inputs[ev->nInputs++];
                 memset(in, 0, sizeof(*in));
                 in->vk = vk;
-                in->down = e.type == SDL_KEYDOWN;
-                in->mods = flatui_key_mods(e.key.keysym.mod);
+                in->down = down;
+                in->mods = mods;
             }
             break;
         }
@@ -484,15 +520,23 @@ void flatwin_pump(FlatWinEvents* ev) {
             g.texts++;
             char clean[sizeof(e.text.text) + 1];
             size_t n = flatui_text_clean(e.text.text, clean, sizeof(clean));
+            int drop = g.dropShortcutText;
+            g.dropShortcutText = 0;
             if (g.keyLog) {
                 char hex[3 * sizeof(e.text.text) + 1];
                 size_t h = 0;
                 for (const unsigned char* p = (const unsigned char*)e.text.text; *p && h + 4 < sizeof(hex); p++)
                     h += (size_t)snprintf(hex + h, sizeof(hex) - h, "%02x ", *p);
                 hex[h] = 0;
-                MLOG_I("flat: text \"%s\" (%s)%s", clean, hex, n ? "" : ": nothing to send");
+                MLOG_I("flat: text \"%s\" (%s)%s", clean, hex,
+                       drop ? ": dropped (its key went as a shortcut)" : n ? "" : ": nothing to send");
             }
-            if (n && ev->nInputs < FLATWIN_INPUTS) {
+            else {
+                // Dev build (lane fullkb): every text event, its length only (never what was typed)
+                MLOG_I("flat keys: text event, %zu bytes: %s", n,
+                       drop ? "dropped (its key went as a shortcut)" : n ? "to the PC as text" : "nothing to send");
+            }
+            if (n && !drop && ev->nInputs < FLATWIN_INPUTS) {
                 FlatWinInput* in = &ev->inputs[ev->nInputs++];
                 memset(in, 0, sizeof(*in));
                 snprintf(in->text, sizeof(in->text), "%s", clean);
