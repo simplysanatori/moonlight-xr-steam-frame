@@ -71,6 +71,8 @@ void flatwin_pump(FlatWinEvents* ev);
 // so the pad thread gets the controllers' events; the window's own are dropped (logged). Nothing without a window.
 void flatwin_pump_idle(void);
 int flatwin_has_focus(void);
+// Key and text events since the last call (counts only; the stats line says them), cleared by the call
+void flatwin_take_input_counts(unsigned* keys, unsigned* texts);
 // The window's own pointer shown or hidden (SDL_ShowCursor, only when it changes)
 void flatwin_cursor(int shown);
 // The end of the run: faded to 0, the surface and the window destroyed. The device must still be there.

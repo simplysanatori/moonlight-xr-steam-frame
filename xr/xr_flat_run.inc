@@ -964,10 +964,13 @@ int xr_flat_run(const XrAppConfig* cfg) {
             cfg->hooks.presenterShown(cfg->hooks.user, 1);
         }
         if (now - lastStats >= 5000) {
-            LOGEV("flat: %.1f presents/s, %.1f new pictures/s, %ux%u window, picture %dx%d at %d,%d %ux%u",
+            unsigned keys, texts;
+            flatwin_take_input_counts(&keys, &texts);
+            LOGEV("flat: %.1f presents/s, %.1f new pictures/s, %ux%u window, picture %dx%d at %d,%d %ux%u; %u key and %u "
+                  "text events",
                   presents * 1000.0 / (double)(now - lastStats), newPictures * 1000.0 / (double)(now - lastStats),
                   w.extent.width, w.extent.height, pw, ph, fit.offset.x, fit.offset.y, fit.extent.width,
-                  fit.extent.height);
+                  fit.extent.height, keys, texts);
             presents = newPictures = 0;
             lastStats = now;
         }

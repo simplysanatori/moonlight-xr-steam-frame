@@ -38,7 +38,10 @@ static struct {
     int fullscreen;            // made fullscreen-desktop (MLXR_FLAT_FULLSCREEN=0: a window at the stream's size)
     int keyLog;                // MLXR_FLAT_KEYLOG=1
     int cursor;                // 1 shown, 0 hidden, -1 not set yet
-} g = { .cursor = -1 };
+    int kbFocus;               // what SDL_GetKeyboardFocus() said last: 1 this window, 0 none, 2 another, -1 not read
+    unsigned long keymaps;     // SDL_KEYMAPCHANGED events while the window was open
+    unsigned keys, texts;      // key and text events since flatwin_take_input_counts (counted, never their contents)
+} g = { .cursor = -1, .kbFocus = -1 };
 
 int flatwin_is_open(void) { return g.window != NULL && g.surface != VK_NULL_HANDLE; }
 
@@ -300,7 +303,31 @@ void flatwin_cursor(int shown) {
     g.cursor = shown;
 }
 
+void flatwin_take_input_counts(unsigned* keys, unsigned* texts) {
+    *keys = g.keys;
+    *texts = g.texts;
+    g.keys = g.texts = 0;
+}
+
 int flatwin_has_focus(void) { return g.window && (SDL_GetWindowFlags(g.window) & SDL_WINDOW_INPUT_FOCUS) != 0; }
+
+// Native (1.4.0, Dev 5): the keyboard's way into the window, for the headset's "the first key, then nothing". SDL's own
+// keyboard focus is read each pump and a change logged in one short line; on a gain, text input is asked for again (a
+// focus that went to another surface, SteamVR's keyboard overlay say, may have ended it).
+static void keyboardFocusCheck(const char* why) {
+    SDL_Window* k = SDL_GetKeyboardFocus();
+    int now = !k ? 0 : k == g.window ? 1 : 2;
+    if (now == g.kbFocus) return;
+    int was = g.kbFocus;
+    g.kbFocus = now;
+    if (now == 1 && was >= 0) {
+        SDL_StartTextInput();
+        MLOG_I("flat: keyboard focus: this window (%s; text input on again: %s)", why, SDL_IsTextInputActive() ? "yes" : "no");
+    }
+    else {
+        MLOG_I("flat: keyboard focus: %s (%s)", now == 1 ? "this window" : now == 0 ? "none" : "another window", why);
+    }
+}
 
 void flatwin_pump(FlatWinEvents* ev) {
     memset(ev, 0, sizeof(*ev));
@@ -322,8 +349,16 @@ void flatwin_pump(FlatWinEvents* ev) {
             if (e.window.event == SDL_WINDOWEVENT_CLOSE) ev->closeAsked = 1;
             if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) ev->focus = 1;
             if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) ev->focus = 0;
+            if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
+                keyboardFocusCheck(e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED ? "focus gained" : "focus lost");
             break;
         }
+        case SDL_KEYMAPCHANGED:
+            // gamescope's input method swaps the keymap for a character it can't type with the one it has
+            g.keymaps++;
+            if (g.keymaps <= 20 || g.keymaps % 100 == 0)
+                MLOG_I("flat: keymap changed (%lu so far)%s", g.keymaps, g.keymaps == 20 ? "; from now on every 100th" : "");
+            break;
         case SDL_MOUSEMOTION:
             ev->mouseMoved = 1;
             ev->x = e.motion.x;
@@ -343,6 +378,7 @@ void flatwin_pump(FlatWinEvents* ev) {
             break;
         case SDL_KEYDOWN:
         case SDL_KEYUP: {
+            g.keys++;
             int vk = flatui_key_vk((int32_t)e.key.keysym.sym);
             if (g.keyLog)
                 MLOG_I("flat: key %s scancode %d keycode 0x%x mods 0x%x%s: %s", e.type == SDL_KEYDOWN ? "down" : "up",
@@ -359,6 +395,7 @@ void flatwin_pump(FlatWinEvents* ev) {
             break;
         }
         case SDL_TEXTINPUT: {
+            g.texts++;
             char clean[sizeof(e.text.text) + 1];
             size_t n = flatui_text_clean(e.text.text, clean, sizeof(clean));
             if (g.keyLog) {
@@ -384,6 +421,7 @@ void flatwin_pump(FlatWinEvents* ev) {
             break;
         }
     }
+    keyboardFocusCheck("read after the events");
 }
 
 void flatwin_pump_idle(void) {
@@ -420,4 +458,5 @@ void flatwin_destroy(const XrVk* vk) {
     g.videoInit = 0;
     g.shown = 0;
     g.cursor = -1;
+    g.kbFocus = -1;
 }
