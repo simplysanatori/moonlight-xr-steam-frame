@@ -101,6 +101,9 @@ static const int ENV_IDS[] = { ENV_ID_NONE, ENV_ID_PASSTHROUGH, ENV_ID_VOID, ENV
                                ENV_ID_GRAND_CINEMA, ENV_ID_SYNTHWAVE };
 static const char* const DEPTH_NAMES[] = { "zipdepth", "off", "flat", "ramp", "blob",
                                            "eyetest", "shifttest" };
+// Legacy numeric depth_source indices before midas and zipdepth-int8 were dropped:
+// 0 zipdepth, 1 midas (-> zipdepth), 2 off, 3..7 test patterns, 8 zipdepth-int8 (-> zipdepth).
+static const int DEPTH_OLD_INDEX[] = { DEPTH_SOURCE_FULL, DEPTH_SOURCE_FULL, 1, 2, 3, 4, 5, 6, DEPTH_SOURCE_FULL };
 // STEREO_SOURCE_*
 static const char* const SOURCE3D_NAMES[] = { "depth", "sbs", "top-bottom" };
 _Static_assert(sizeof(SOURCE3D_NAMES) / sizeof(SOURCE3D_NAMES[0]) == STEREO_SOURCE_COUNT, "stereo_source names follow STEREO_SOURCE_");
@@ -790,6 +793,11 @@ static int apply_value(Settings* s, const SettingDesc* d, const char* v, Setting
                 // Native (lane fix-polish): the generic controller is gone, its name reads as the
                 // Frame's, and a number is the kind it was before
                 found = streq_ci(v, "generic") ? CONTROLLER_MODEL_FRAME : MODEL_OLD_INDEX[n];
+            } else if (strcmp(d->key, "depth_source") == 0 && (streq_ci(v, "midas") || streq_ci(v, "zipdepth-int8")
+                       || (end != v && !*end && n >= 0 && n < (long)(sizeof(DEPTH_OLD_INDEX) / sizeof(DEPTH_OLD_INDEX[0]))))) {
+                // Legacy depth_source names and indices: midas and zipdepth-int8 load as zipdepth,
+                // and numeric indices keep the meaning they had before midas was removed.
+                found = (streq_ci(v, "midas") || streq_ci(v, "zipdepth-int8")) ? DEPTH_SOURCE_FULL : DEPTH_OLD_INDEX[n];
             } else {
                 if (end == v || *end || n < 0 || n >= d->nnames) return 0;
                 found = (int)n;

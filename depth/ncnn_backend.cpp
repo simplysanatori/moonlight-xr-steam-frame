@@ -117,12 +117,29 @@ static int binPathFor(const char* param, char* out, size_t outLen) {
     if (n < slen || strcmp(param + n - slen, suffix) != 0) {
         return 0;
     }
-    if (n - slen + 5 >= outLen) {
+    if (n - slen + 10 > outLen) {
         return 0;
     }
     memcpy(out, param, n - slen);
     memcpy(out + n - slen, ".ncnn.bin", 10);
     return 1;
+}
+
+static void mkdirParents(const char* path) {
+    char tmp[512];
+    size_t len = strlen(path);
+    if (len == 0 || len >= sizeof tmp) {
+        return;
+    }
+    memcpy(tmp, path, len + 1);
+    for (char* p = tmp + 1; *p; p++) {
+        if (*p == '/') {
+            *p = 0;
+            mkdir(tmp, 0755);
+            *p = '/';
+        }
+    }
+    mkdir(tmp, 0755);
 }
 
 // Where the GPU pipeline cache lives: ~/Games/MoonlightXRNative/
@@ -136,7 +153,7 @@ static void cachePathFor(const char* param, char* out, size_t outLen) {
     }
     char dir[512];
     snprintf(dir, sizeof dir, "%s/Games/MoonlightXRNative/depth-kernels", home);
-    mkdir(dir, 0755);
+    mkdirParents(dir);
     if (access(dir, F_OK) != 0) {
         return;
     }
@@ -193,87 +210,94 @@ MlxrDepthModel* mlxr_depth_model_load(const char* path, const MlxrDepthModelOpti
         goto bad;
     }
 
-    // The GPU first when asked for: ncnn's Vulkan backend on the Frame's
-    // Adreno. ncnn sanitises the fp16 flags against the driver's features
-    // and drops the GPU itself when there is no usable device, so this
-    // asks rather than demands.
-    if (flags & MLXR_DEPTH_GPU) {
-        ncnn::create_gpu_instance();
-        if (ncnn::get_gpu_count() > 0) {
-            m->net.opt.use_vulkan_compute = 1;
-            // The pipeline cache: the shaders the first run compiles, saved
-            // for the next start
-            cachePathFor(path, m->cachePath, sizeof m->cachePath);
-            if (m->cachePath[0] != 0) {
-                ncnn::VulkanDevice* dev =
-                    ncnn::get_gpu_device(ncnn::get_default_gpu_index());
-                if (dev != NULL && dev->is_valid()) {
-                    m->cache = new (std::nothrow) ncnn::PipelineCache(dev);
-                    if (m->cache != NULL) {
-                        m->cache->load_cache(m->cachePath);  // quiet when missing
-                        m->net.opt.pipeline_cache = m->cache;
-                    }
-                }
-            }
-        }
-    }
-    // ncnn's Option defaults the three fp16 flags to on, so the request
-    // decides in both directions: without MLXR_DEPTH_FP16 the GPU path is
-    // really fp32 (MLXR_DEPTH_FP32 in the launcher means it) and a CPU load
-    // is really fp32, which ncnn's own ARM fp16-storage default would not
-    // give. With the flag the driver still has the last word: ncnn turns
-    // fp16 off where the device lacks it.
-    m->net.opt.use_fp16_packed = (flags & MLXR_DEPTH_FP16) ? 1 : 0;
-    m->net.opt.use_fp16_storage = (flags & MLXR_DEPTH_FP16) ? 1 : 0;
-    m->net.opt.use_fp16_arithmetic = (flags & MLXR_DEPTH_FP16) ? 1 : 0;
-    m->net.opt.num_threads = threads;
-
-    // Through ncnn's readers, in a scope of their own: the error jumps below
-    // must not cross their construction
-    {
-        const unsigned char* pmem = (const unsigned char*)m->param;
-        ncnn::DataReaderFromMemory drParam(pmem, psize);
-        if (m->net.load_param(drParam) != 0) {
-            fail(err, errLen, "%s is not a readable ncnn param", path);
-            goto bad;
-        }
-        const unsigned char* wmem = (const unsigned char*)m->weight;
-        ncnn::DataReaderFromMemory drWeight(wmem, wsize);
-        if (m->net.load_model(drWeight) != 0) {
-            fail(err, errLen, "%s is not a readable ncnn model", bin);
-            goto bad;
-        }
-    }
-
-    // What it really runs with: ncnn has sanitised the options against the
-    // driver while loading
-    m->gpu = m->net.opt.use_vulkan_compute ? 1 : 0;
-    m->flags = m->gpu ? MLXR_DEPTH_GPU : 0;
-    if (m->gpu && (m->net.opt.use_fp16_packed || m->net.opt.use_fp16_storage ||
-                   m->net.opt.use_fp16_arithmetic)) {
-        m->flags |= MLXR_DEPTH_FP16;
-    }
-    m->threads = m->net.opt.num_threads > 0 ? m->net.opt.num_threads : threads;
-
-    // The staging buffer and one trial run with a flat input: checks the
-    // param, the weights and every layer together, and compiles the GPU
-    // pipelines for the first time (the engine's warmup runs follow). The
-    // trial run is also where the pipeline cache is saved.
+    // The staging buffer, allocated once so a GPU->CPU fallback can reuse it.
     m->rgb = (float*)calloc((size_t)width * height * 3, sizeof(float));
     if (m->rgb == NULL) {
         fail(err, errLen, "out of memory");
         goto bad;
     }
     m->in = ncnn::Mat(width, height, 3);
+    if (m->in.empty()) {
+        fail(err, errLen, "out of memory");
+        goto bad;
+    }
     for (int i = 0; i < width * height * 3; i++) {
         m->rgb[i] = 0.5f;
     }
-    if (mlxr_depth_model_run(m, NULL) != 0) {
-        fail(err, errLen, "the model does not run at %dx%d", width, height);
-        goto bad;
+
+    // Try GPU first when requested; if Vulkan load or trial inference fails,
+    // cleanly fall back to ncnn's CPU path before giving up.
+    for (int attempt = 0; attempt < 2; attempt++) {
+        const int wantGpu = (attempt == 0) && ((flags & MLXR_DEPTH_GPU) != 0);
+        if (attempt > 0) {
+            m->net.clear();
+            delete m->cache;
+            m->cache = NULL;
+            m->cachePath[0] = 0;
+            m->cacheSaved = 0;
+            m->net.opt = ncnn::Option();
+        }
+        if (wantGpu) {
+            ncnn::create_gpu_instance();
+            if (ncnn::get_gpu_count() > 0) {
+                m->net.opt.use_vulkan_compute = 1;
+                // The pipeline cache: the shaders the first run compiles, saved
+                // for the next start
+                cachePathFor(path, m->cachePath, sizeof m->cachePath);
+                if (m->cachePath[0] != 0) {
+                    ncnn::VulkanDevice* dev =
+                        ncnn::get_gpu_device(ncnn::get_default_gpu_index());
+                    if (dev != NULL && dev->is_valid()) {
+                        m->cache = new (std::nothrow) ncnn::PipelineCache(dev);
+                        if (m->cache != NULL) {
+                            m->cache->load_cache(m->cachePath);  // quiet when missing
+                            m->net.opt.pipeline_cache = m->cache;
+                        }
+                    }
+                }
+            }
+        }
+        m->net.opt.use_fp16_packed = (flags & MLXR_DEPTH_FP16) ? 1 : 0;
+        m->net.opt.use_fp16_storage = (flags & MLXR_DEPTH_FP16) ? 1 : 0;
+        m->net.opt.use_fp16_arithmetic = (flags & MLXR_DEPTH_FP16) ? 1 : 0;
+        m->net.opt.num_threads = threads;
+
+        int loaded = 1;
+        {
+            const unsigned char* pmem = (const unsigned char*)m->param;
+            ncnn::DataReaderFromMemory drParam(pmem, psize);
+            if (m->net.load_param(drParam) != 0) {
+                fail(err, errLen, "%s is not a readable ncnn param", path);
+                loaded = 0;
+            }
+            if (loaded) {
+                const unsigned char* wmem = (const unsigned char*)m->weight;
+                ncnn::DataReaderFromMemory drWeight(wmem, wsize);
+                if (m->net.load_model(drWeight) != 0) {
+                    fail(err, errLen, "%s is not a readable ncnn model", bin);
+                    loaded = 0;
+                }
+            }
+        }
+        if (loaded) {
+            m->gpu = m->net.opt.use_vulkan_compute ? 1 : 0;
+            m->flags = m->gpu ? MLXR_DEPTH_GPU : 0;
+            if (m->net.opt.use_fp16_packed || m->net.opt.use_fp16_storage ||
+                m->net.opt.use_fp16_arithmetic) {
+                m->flags |= MLXR_DEPTH_FP16;
+            }
+            m->threads = m->net.opt.num_threads > 0 ? m->net.opt.num_threads : threads;
+            if (mlxr_depth_model_run(m, NULL) == 0) {
+                m->loadMs = (float)(nowMs() - start);
+                return m;
+            }
+            fail(err, errLen, "the model does not run at %dx%d", width, height);
+        }
+        if (!wantGpu || !m->net.opt.use_vulkan_compute) {
+            break;
+        }
     }
-    m->loadMs = (float)(nowMs() - start);
-    return m;
+    goto bad;
 
 bad:
     mlxr_depth_model_free(m);
@@ -284,9 +308,9 @@ void mlxr_depth_model_free(MlxrDepthModel* m) {
     if (m == NULL) {
         return;
     }
-    // The pointers first, then the object: ncnn only deletes a pipeline
-    // cache it made itself, which is not this one, so the order against
-    // the net's destructor does not matter
+    // Tear down the net first so its layers release any pipeline-cache and
+    // weight references before we free those backing buffers.
+    m->net.clear();
     delete m->cache;
     free(m->rgb);
     free(m->param);
@@ -356,11 +380,15 @@ int mlxr_depth_model_run(MlxrDepthModel* m, float* ms) {
         return -1;
     }
 
-    // The first run compiled every pipeline: save the cache for the next
-    // start
-    if (m->cache != NULL && !m->cacheSaved) {
-        if (m->cache->save_cache(m->cachePath) == 0) {
+    // The first run compiled every pipeline: save the cache atomically for the
+    // next start
+    if (m->cache != NULL && !m->cacheSaved && m->cachePath[0] != 0) {
+        char tmpPath[1040];
+        snprintf(tmpPath, sizeof tmpPath, "%s.tmp.%ld", m->cachePath, (long)getpid());
+        if (m->cache->save_cache(tmpPath) == 0 && rename(tmpPath, m->cachePath) == 0) {
             m->cacheSaved = 1;
+        } else {
+            unlink(tmpPath);
         }
     }
 

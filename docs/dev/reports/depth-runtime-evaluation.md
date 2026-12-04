@@ -1,9 +1,8 @@
 # Depth runtime evaluation: ncnn, MNN and LiteRT
 
-What to run the ZipDepth (and MiDaS) depth model on, after the LiteRT GPU
-delegate failed on the Frame ([HANDOFF-DEPTH-GPU-RUNTIME.md](../HANDOFF-DEPTH-GPU-RUNTIME.md)).
-The LiteRT CPU path (XNNPACK) keeps working; this document is about getting the
-model onto a GPU without the heat cost of the CPU path (issue
+What to run the ZipDepth depth model on, after the LiteRT GPU delegate failed on
+the Frame. The LiteRT CPU path (XNNPACK) kept working; this document is about
+getting the model onto a GPU without the heat cost of the CPU path (issue
 [#6](https://github.com/simplysanatori/moonlight-xr-steam-frame/issues/6)).
 
 **Outcome (2026-12-04):** ncnn was built and adopted. The depth backend is
@@ -14,19 +13,17 @@ ZipDepth's edge checkpoint and checked against PyTorch while it converts
 (`tools/xr/convert_zipdepth.py`). MiDaS is gone; ZipDepth is the one depth
 model. The Frame run in the verification plan below is still pending.
 
-Evidence for every claim below is in the cloned trees at the repository root
-(`ncnn/`, `MNN/`, `ZipDepth/`) and in the LiteRT 2.21.0 source under
-`~/Games/MoonlightXRNative/third-party-build/litert/src/tensorflow-2.21.0/`
-on the Frame. Clones checked 2026-12-03: ncnn `c8a41dfa`, MNN `6b44e230d`
-(`3.6.2-100-g6b44e230d`), both same-day fresh.
+Upstream trees checked 2026-12-03: Tencent/ncnn `c8a41dfa`, alibaba/MNN
+`6b44e230d` (`3.6.2-100-g6b44e230d`), fabiotosi92/ZipDepth, and LiteRT 2.21.0.
 
 ## 1. The model and every op it needs
 
-Ground truth is the shipped asset `assets/depth/zipdepth_512x288_fp16.tflite`
-(15 opcodes, 1 subgraph, 221 tensors, 110 operators, NCHW input
-`1x3x288x512`, output `1x288x512` relative inverse depth). Dumped with a
-flatbuffers op reader against LiteRT's own generated schema
-(`/tmp/mlxr-gpu-repro/opdump.cc` on the Frame, output in `opdump.txt` there).
+The target conversion graph is ZipDepth's NPU-head export (`zipdepth_base_npu.pth`,
+`use_unfold=False`, 15 opcodes, 1 subgraph, 221 tensors, 110 operators, NCHW input
+`1x3x288x512`, output `1x288x512` relative inverse depth). (Note: v1.4.0's shipped
+`zipdepth_512x288_fp16.tflite` used the base convex-unfold head via `onnx2tf` with
+206 operators in NHWC; neither ncnn nor MNN has an `unfold` op, so the NPU head is
+the conversion target for both.)
 
 | Op (TFLite builtin) | Count | Where it is in ZipDepth |
 | --- | --- | --- |
@@ -150,11 +147,10 @@ is legitimate and cheap; the depth map crosses to host floats anyway under the
 current API, so this costs little. Criterion 5: no. Criterion 6: only with
 external-memory work.
 
-**Footprint: small.** Plain C++, no protobuf, no flatbuffers at runtime
-(`ncnn2mem` packs models), a handful of source files plus 139 Vulkan layers.
-Vulkan shaders are pre-compiled at build time with glslangValidator — the
-repository already carries the toolchain machinery for that (it builds Mesa
-and SPIRV-LLVM the same way).
+**Footprint: small.** Plain C++, no protobuf, no flatbuffers at runtime.
+ncnn's Vulkan backend compiles its compute shaders at run time through its
+statically linked `glslang` submodule (`libglslang.a` and `libSPIRV.a`) and
+saves the compiled pipeline cache on disk for subsequent starts.
 
 ## 4. MNN
 
@@ -240,8 +236,7 @@ CPU path (XNNPACK) is what ships today and works.
 
 **No Vulkan backend at all**: `tensorflow/lite/delegates/gpu/` has `cl/`,
 `gl/` and `metal/` only. On the Frame its OpenCL path means rusticl and its
-fallback means zink — both already ruled out by the failure chain in
-[HANDOFF-DEPTH-GPU-RUNTIME.md](../HANDOFF-DEPTH-GPU-RUNTIME.md): `MEAN`
+fallback means zink — both failed in earlier Frame testing: `MEAN`
 (with axes) and `TRANSPOSE` are unsupported (25 of 110 ops to CPU even when
 it works), `clCreateImage` returns `CL_INVALID_IMAGE_DESCRIPTOR` on rusticl,
 the GL fallback exceeds the 80-SSBO binding limit, and the delegate rollback
@@ -313,14 +308,9 @@ stays as the CPU backend, not a GPU candidate.
    the point of the whole exercise is issue #6.
 4. In-headset A/B: 3D mode quality, frame pacing, and the stats window.
 
-## 8. Where the evidence lives
+## 8. Notes
 
-- Op dump: `/tmp/mlxr-gpu-repro/opdump.cc` and `opdump.txt` on the Frame
-  (flatbuffers reader against
-  `src/tensorflow-2.21.0/tensorflow/compiler/mlir/lite/schema/schema_generated.h`).
-- LiteRT failure chain and repro:
-  [HANDOFF-DEPTH-GPU-RUNTIME.md](../HANDOFF-DEPTH-GPU-RUNTIME.md), repro in
-  `/tmp/mlxr-gpu-repro/` on the Frame.
-- Earlier LiteRT GPU attempts: [HANDOFF-DEPTH-GPU.md](../HANDOFF-DEPTH-GPU.md),
-  [HANDOFF-RTLITE-GL.md](../HANDOFF-RTLITE-GL.md),
-  [HANDOFF-GPU-BUILD-FIX.md](../HANDOFF-GPU-BUILD-FIX.md).
+- This evaluation compared upstream `Tencent/ncnn` (`c8a41dfa`), `alibaba/MNN`
+  (`6b44e230d`), `fabiotosi92/ZipDepth`, and LiteRT 2.21.0.
+- See `docs/dev/reports/depth.md` for the depth pipeline overview and
+  `depth/tools/build-ncnn.sh` for the pinned ncnn and glslang build.

@@ -790,6 +790,23 @@ static void test_depth_source_default(void) {
     text = settings_to_text(&other);
     CHECK(text != NULL && strstr(text, "\ndepth_source = off\n") != NULL);
     free(text);
+    // legacy 1.3.x / 1.4.0 values migrate cleanly without error or index shift
+    Settings mig;
+    settings_defaults(&mig);
+    settings_from_text(&mig, "[vr]\ndepth_source = zipdepth-int8\n", &info);
+    CHECK(mig.depth_source == DEPTH_SOURCE_FULL && info.bad == 0);
+    settings_defaults(&mig);
+    settings_from_text(&mig, "[vr]\ndepth_source = midas\n", &info);
+    CHECK(mig.depth_source == DEPTH_SOURCE_FULL && info.bad == 0);
+    settings_defaults(&mig);
+    settings_from_text(&mig, "[vr]\ndepth_source = 1\n", &info);   // old midas -> zipdepth
+    CHECK(mig.depth_source == DEPTH_SOURCE_FULL && info.bad == 0);
+    settings_defaults(&mig);
+    settings_from_text(&mig, "[vr]\ndepth_source = 2\n", &info);   // old off -> off
+    CHECK(mig.depth_source == 1 && info.bad == 0);
+    settings_defaults(&mig);
+    settings_from_text(&mig, "[vr]\ndepth_source = 8\n", &info);   // old zipdepth-int8 -> zipdepth
+    CHECK(mig.depth_source == DEPTH_SOURCE_FULL && info.bad == 0);
 }
 
 // Native (lane wave2-bind-wire): Click steadiness and the stick's wheel speed

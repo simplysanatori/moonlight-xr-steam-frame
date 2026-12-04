@@ -169,6 +169,17 @@ QString MlxrPrefs::vrNormalize(const QString& id, const QString& raw)
         for (const QString& n : names) {
             if (n.compare(v, Qt::CaseInsensitive) == 0) return n;
         }
+        if (id == QLatin1String("vr.depth_source")) {
+            if (v.compare("midas", Qt::CaseInsensitive) == 0 ||
+                v.compare("zipdepth-int8", Qt::CaseInsensitive) == 0) {
+                return QStringLiteral("zipdepth");
+            }
+            static const int kDepthOldIndex[] = { 0, 0, 1, 2, 3, 4, 5, 6, 0 };
+            bool ok = false;
+            const int i = v.toInt(&ok);
+            return ok && i >= 0 && i < int(sizeof(kDepthOldIndex) / sizeof(kDepthOldIndex[0]))
+                ? names[kDepthOldIndex[i]] : vrDefault(*k);
+        }
         bool ok = false;
         const int i = v.toInt(&ok);
         return ok && i >= 0 && i < names.size() ? names[i] : vrDefault(*k);
