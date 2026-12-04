@@ -67,6 +67,8 @@ static struct {
     int lonelyFingerSaid;
 } g = { .cursor = -1, .kbFocus = -1, .rawX = -1, .rawY = -1, .lastX = -1, .lastY = -1 };
 
+static void textInputOn(const char* why);
+
 int flatwin_is_open(void) { return g.window != NULL && g.surface != VK_NULL_HANDLE; }
 
 // Native (1.4.0, lane fullkb; Dev build): every key event reaching the window, in one line: the key (a printing key
@@ -203,7 +205,7 @@ int flatwin_open(const XrVk* vk, int streamW, int streamH) {
     }
     // Text as typed (SteamVR's keyboard comes through gamescope's input method): SDL 2 starts it with the video, SDL 3
     // (sdl2-compat) doesn't
-    SDL_StartTextInput();
+    textInputOn("the window shown");
     {
         const char* kl = getenv("MLXR_FLAT_KEYLOG");
         g.keyLog = kl && kl[0] == '1';
@@ -406,6 +408,30 @@ void flatwin_take_input_counts(unsigned* keys, unsigned* texts) {
 
 int flatwin_has_focus(void) { return g.window && (SDL_GetWindowFlags(g.window) & SDL_WINDOW_INPUT_FOCUS) != 0; }
 
+// Native (lane flatbtn): text input on without Steam's on-screen keyboard. SDL 3 (sdl2-compat on SteamOS) shows the
+// screen keyboard with every SDL_StartTextInput when SDL_ENABLE_SCREEN_KEYBOARD is unset and Steam's SteamDeck=1 is in
+// the environment (SDL_video.c AutoShowingScreenKeyboard); its X11 driver then opens
+// steam://open/keyboard?XPosition=0&YPosition=0&Width=0&Height=0&Mode=1 (SDL_x11keyboard.c X11_ShowScreenKeyboard),
+// which Steam answers with its keyboard, or Full Keyboard in its place, each time the window gets the focus. The hint
+// stops only that: text input stays on, so gamescope's input method (SteamVR's keyboard, Full Keyboard) still types.
+// MLXR_FLAT_SCREEN_KEYBOARD=1: SDL's own choice, as before. Any request SDL made is logged.
+static void textInputOn(const char* why) {
+    static int hintSet = -1;
+    if (hintSet < 0) {
+        const char* e = getenv("MLXR_FLAT_SCREEN_KEYBOARD");
+        hintSet = !(e && e[0] == '1');
+        if (hintSet) SDL_SetHintWithPriority("SDL_ENABLE_SCREEN_KEYBOARD", "0", SDL_HINT_OVERRIDE); // over an env var too
+        const char* deck = getenv("SteamDeck");
+        MLOG_I("flat: text input without Steam's on-screen keyboard: %s (SteamDeck=%s)",
+               hintSet ? "SDL_ENABLE_SCREEN_KEYBOARD=0" : "off, SDL's own choice (MLXR_FLAT_SCREEN_KEYBOARD=1)",
+               deck ? deck : "unset");
+    }
+    SDL_StartTextInput();
+    if (g.window && SDL_IsScreenKeyboardShown(g.window))
+        MLOG_I("flat: keyboard request: SDL asked Steam for its on-screen keyboard (steam://open/keyboard) when text input "
+               "went on (%s)", why);
+}
+
 // Native (1.4.0, Dev 5): the keyboard's way into the window, for the headset's "the first key, then nothing". SDL's own
 // keyboard focus is read each pump and a change logged in one short line; on a gain, text input is asked for again (a
 // focus that went to another surface, SteamVR's keyboard overlay say, may have ended it).
@@ -416,7 +442,7 @@ static void keyboardFocusCheck(const char* why) {
     int was = g.kbFocus;
     g.kbFocus = now;
     if (now == 1 && was >= 0) {
-        SDL_StartTextInput();
+        textInputOn(why);
         MLOG_I("flat: keyboard focus: this window (%s; text input on again: %s)", why, SDL_IsTextInputActive() ? "yes" : "no");
     }
     else {
