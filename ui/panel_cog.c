@@ -402,14 +402,14 @@ static void picture_text(int row, int units, char* out, size_t cap) {
 }
 
 // Native (lane hdr10): HDR's tracks: HDR brightness (Auto at its start, then paper white in nits, its notches ticked),
-// Black level (-5 to +5, 0 ticked) and HDR saturation (50 to 150 %, 100 ticked); greyed (no reason line) while HDR
-// is off
+// Black level (-50 to +50 in 5s, every 10 ticked) and HDR saturation (0 to 150 % in 5s, every 25 ticked); greyed
+// (no reason line) while HDR is off
 static void hdr_track_row(Dc* dc, int row, int live) {
     const Settings* s = dc->v->settings;
     char buf[48];
     float t;
-    int ticks[8], n = 0;
-    float tickAt[8];
+    int ticks[12], n = 0;
+    float tickAt[12];
     UiStr name;
     if (row == COG_PICTURE_ROW_HDR_WHITE) {
         name = UIS_ROW_HDR_WHITE;
@@ -427,16 +427,21 @@ static void hdr_track_row(Dc* dc, int row, int live) {
     else if (row == COG_PICTURE_ROW_HDR_BLACK) {
         name = UIS_ROW_HDR_BLACK;
         snprintf(buf, sizeof buf, s->hdr_black > 0 ? "+%d" : "%d", s->hdr_black);
-        t = lanePlace(s->hdr_black, HDR_BLACK_MIN, HDR_BLACK_MAX);
-        ticks[n] = 0;
-        tickAt[n++] = lanePlace(0, HDR_BLACK_MIN, HDR_BLACK_MAX);
+        int b = s->hdr_black;
+        t = lanePlace(b >= 0 ? (b + 2) / 5 : -((-b + 2) / 5), COG_HDR_BLACK_UNIT_MIN, COG_HDR_BLACK_UNIT_MAX);
+        for (int v = HDR_BLACK_MIN; v <= HDR_BLACK_MAX && n < 12; v += 10, n++) {
+            ticks[n] = v;
+            tickAt[n] = lanePlace(v / 5, COG_HDR_BLACK_UNIT_MIN, COG_HDR_BLACK_UNIT_MAX);
+        }
     }
     else {
         name = UIS_ROW_HDR_SATURATION;
         snprintf(buf, sizeof buf, "%d%%", s->hdr_saturation);
         t = lanePlace((s->hdr_saturation + 2) / 5, COG_HDR_SAT_UNIT_MIN, COG_HDR_SAT_UNIT_MAX);
-        ticks[n] = 100;
-        tickAt[n++] = lanePlace(HDR_SATURATION_DEFAULT / 5, COG_HDR_SAT_UNIT_MIN, COG_HDR_SAT_UNIT_MAX);
+        for (int v = HDR_SATURATION_MIN; v <= HDR_SATURATION_MAX && n < 12; v += 25, n++) {
+            ticks[n] = v;
+            tickAt[n] = lanePlace(v / 5, COG_HDR_SAT_UNIT_MIN, COG_HDR_SAT_UNIT_MAX);
+        }
     }
     (void)ticks;
     float y = row_y(dc, COG_TAB_PICTURE, row), half = cell_half_of(dc, COG_TAB_PICTURE);

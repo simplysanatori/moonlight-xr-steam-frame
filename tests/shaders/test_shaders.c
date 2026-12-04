@@ -644,23 +644,46 @@ static void testSdrWhite(void) {
 }
 
 static double settings_like_ref(int paper) {
-    return 203.0 * 203.0 / paper;   // ui/settings.c settings_hdr_white_ref
+    return 200.0 * 200.0 / paper;   // ui/settings.c settings_hdr_white_ref
 }
 
-// Native (lane hdr10): Black level keeps black and is the identity at 0; HDR saturation 100 % is the identity; a
-// neutral grey keeps its level whatever the saturation
+// Native (lane hdr10): Black level keeps black and white and is the identity at 0, always rising, gentle at +-5 and
+// strong at +-50, lifting or crushing as its sign says; HDR saturation 100 % is the identity, 0 % grey; a neutral
+// grey keeps its level whatever the saturation
 static void hdrControlsCpu(void) {
-    for (int lvl = -5; lvl <= 5; lvl++) {
+    for (int lvl = -50; lvl <= 50; lvl++) {
         check(blackLevelCpu(0.0, lvl) == 0.0, "black level %d keeps black", lvl);
+        check(fabs(blackLevelCpu(1.0, lvl) - 1.0) < 1e-12, "black level %d keeps white", lvl);
         double prev = -1;
         for (int i = 0; i <= 1000; i++) {
             double e = blackLevelCpu(i / 1000.0, lvl);
             if (e < prev) { check(0, "black level %d falls at %d", lvl, i); break; }
             prev = e;
         }
-        double most = 0;
-        for (int i = 0; i <= 1000; i++) most = fmax(most, fabs(blackLevelCpu(i / 1000.0, lvl) - i / 1000.0));
-        check(fabs(most - fabs(lvl) * 0.004) < 1e-4, "black level %d moves at most %.4f", lvl, most);
+        double most = 0, dir = 0;
+        for (int i = 0; i <= 1000; i++) {
+            double d = blackLevelCpu(i / 1000.0, lvl) - i / 1000.0;
+            most = fmax(most, fabs(d));
+            dir += d;
+        }
+        if (lvl) check(dir * lvl > 0, "black level %d lifts or crushes as its sign says", lvl);
+        if (abs(lvl) == 5) check(most > 0.01 && most < 0.04, "black level %d is gentle (moves at most %.4f)", lvl, most);
+        if (lvl == 50) check(most > 0.1 && most < 0.35, "black level +50 is strong (moves at most %.4f)", most);
+        if (lvl == -50) {
+            double dark = blackLevelCpu(0.05, lvl);
+            check(dark > 0.0 && dark < 0.5 * 0.05, "black level -50 is strong (0.05 to %.4f)", dark);
+        }
+    }
+    {
+        const int* t;
+        (void)t;
+        double prevMost = 0;
+        for (int lvl = 0; lvl <= 50; lvl += 10) {
+            double most = 0;
+            for (int i = 0; i <= 1000; i++) most = fmax(most, fabs(blackLevelCpu(i / 1000.0, -lvl) - i / 1000.0));
+            check(lvl == 0 || most > prevMost, "crushing grows with the level (%d: %.4f)", -lvl, most);
+            prevMost = most;
+        }
     }
     check(blackLevelCpu(0.3, 0) == 0.3, "black level 0 is the identity");
     double c[3] = {0.4, 0.2, 0.1}, g[3] = {0.3, 0.3, 0.3};
@@ -668,13 +691,16 @@ static void hdrControlsCpu(void) {
     check(c[0] == 0.4 && c[1] == 0.2 && c[2] == 0.1, "saturation 100 % is the identity");
     saturateCpu(g, 1.5);
     check(fabs(g[0] - 0.3) < 1e-12 && fabs(g[2] - 0.3) < 1e-12, "a grey keeps its level");
+    double z[3] = {0.4, 0.2, 0.1};
+    saturateCpu(z, 0.0);
+    check(z[0] == z[1] && z[1] == z[2], "saturation 0 %% is grey");
     const int* notch;
     int n = settings_hdr_white_notches(&notch);
-    check(n == 7 && notch[3] == 203, "HDR brightness's notches");
-    check(settings_hdr_white_snap(195) == 203 && settings_hdr_white_snap(213) == 203 && settings_hdr_white_snap(215) == 215 &&
+    check(n == 7 && notch[0] == 80 && notch[3] == 200 && notch[6] == 400, "HDR brightness's notches");
+    check(settings_hdr_white_snap(190) == 200 && settings_hdr_white_snap(210) == 200 && settings_hdr_white_snap(215) == 215 &&
           settings_hdr_white_snap(85) == 80 && settings_hdr_white_snap(0) == 0 && settings_hdr_white_snap(600) == 480,
           "HDR brightness snaps within 10 nits of a notch");
-    check(fabsf(settings_hdr_white_ref(203) - 203.0f) < 1e-3f && settings_hdr_white_ref(406) < 203.0f &&
+    check(fabsf(settings_hdr_white_ref(200) - 200.0f) < 1e-3f && settings_hdr_white_ref(400) < 200.0f &&
           settings_hdr_white_ref(0) == 0.0f, "paper white to the tone mapping's white, higher brighter");
 }
 
@@ -798,14 +824,16 @@ static void testP010(void) {
                                      {20, 300, 40},   {800, 600, 10}};
         const int N = (int)(sizeof(patches) / sizeof(patches[0]));
         const uint32_t W = 32 * (uint32_t)N, H = 32;
-        for (int run = 0; run < 7; run++) {
+        for (int run = 0; run < 8; run++) {
             // run 0: PQ, peak 1000; 1: PQ, peak 4000; 2: HLG (the nits as scene light over 1000); 3: PQ, peak 1000,
-            // HDR brightness at paper white 480 (the tone mapping's white 203 x 203 / 480); 4, 5: Black level -5, +5;
-            // 6: HDR saturation 150 %
+            // HDR brightness at paper white 480 (the tone mapping's white 200 x 200 / 480); 4, 5: Black level -50, +50;
+            // 6, 7: HDR saturation 150 %, 0 %
             uint32_t colour = MLXR_COLOUR_BT2020 | (run == 2 ? MLXR_COLOUR_HLG : MLXR_COLOUR_PQ);
             float peak = run == 1 ? 4000.0f : 1000.0f;
-            double white = run == 3 ? settings_like_ref(480) : 203.0;
-            double black = run == 4 ? -5.0 : run == 5 ? 5.0 : 0.0, sat = run == 6 ? 1.5 : 1.0;
+            double white = run == 3 ? settings_like_ref(480) : 200.0;
+            double black = run == 4 ? -50.0 : run == 5 ? 50.0 : 0.0, sat = run == 6 ? 1.5 : run == 7 ? 0.0 : 1.0;
+            // the shader has the peak as a 12-bit PQ code (passes.c videoHeader)
+            double peakShown = pqToNits(round(nitsToPq(peak) * 4095.0) / 4095.0);
             Video10 d = {W, H, malloc((size_t)W * H * 2), malloc((size_t)W * H * 2)};
             int codes[16][3];
             for (int k = 0; k < N; k++) {
@@ -835,16 +863,16 @@ static void testP010(void) {
                 check(0, "HDR fixture");
                 return;
             }
-            d.v.hdrWhite = run == 3 ? (float)white : 0.0f; // 0: the default 203
+            d.v.hdrWhite = run == 3 ? (float)white : 0.0f; // 0: the default 200
             d.v.hdrBlack = (float)black;
-            d.v.hdrSaturation = (float)sat;
+            d.v.hdrSaturationLess1 = (float)sat - 1.0f;
             MlxrWarpParams w = warpDefaults(&d.v);
             uint8_t* got = runWarp(&t, &w);
             int m = 0;
             for (int k = 0; k < N; k++) {
                 double rgb[3], want[3];
                 ycbcr10ToRgb(codes[k][0], codes[k][1], codes[k][2], colour, rgb);
-                shownCpuLook(rgb, colour, peak, white, sat, black, want);
+                shownCpuLook(rgb, colour, peakShown, white, sat, black, want);
                 // a patch's middle 8x8 (one Bayer tile), averaged
                 double mean[3] = {0, 0, 0};
                 for (uint32_t y = 12; y < 20; y++)

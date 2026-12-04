@@ -1,6 +1,6 @@
 // Moonlight XR Native (lane hdr10): HDR on the Frame's SDR screen, for the 10-bit video variant (video.glsl,
 // VIDEO_NV12 = 2): PQ and HLG to display light, BT.2020 into BT.709 with a soft gamut compression, and BT.2390's
-// EETF through the brightest channel down to the SDR reference white (203 nits, BT.2408).
+// EETF through the brightest channel down to the SDR reference white (200 nits; FramePlayerX's is BT.2408's 203).
 //
 // Ported from FramePlayerX (https://github.com/remotesojourner/frameplayerx, crates/fp-render/shaders/hdr.wgsl
 // and scene.wgsl's eetf, tone_map and gamut_compress; the same maths as src/hdr.rs), Copyright 2026
@@ -13,8 +13,8 @@ const float PQ_M2 = 78.84375;
 const float PQ_C1 = 0.8359375;
 const float PQ_C2 = 18.8515625;
 const float PQ_C3 = 18.6875;
-// The screen's white in nits by default (BT.2408 reference white); the HDR brightness setting lowers it
-const float HDR_SDR_WHITE = 203.0;
+// The screen's white in nits by default (ours 200, BT.2408's 203 in FramePlayerX); HDR brightness moves it
+const float HDR_SDR_WHITE = 200.0;
 
 // Nits of PQ codes
 vec3 pq_eotf(vec3 e) {
@@ -114,12 +114,14 @@ vec3 hdr_saturate(vec3 c, float s) {
     return max(vec3(y) + (c - vec3(y)) * s, vec3(0.0));
 }
 
-// Native (lane hdr10, ours): Black level, a toe on gamma-encoded values e: e + k e exp(-e / 0.08), the most it moves
-// (at e = 0.08) 0.004 per level, so +5 lifts the shadows and -5 crushes them by about 2 % of the range; 0 stays 0 and
-// the curve stays rising (at -5 its slope at black is 0.32)
+// Native (lane hdr10, ours): Black level (-50 to +50), a toe on gamma-encoded values e:
+// e + k e (exp(-e / a) - exp(-1 / a)), 0 and 1 kept, always rising. The toe widens with the level
+// (a = 0.08 (1 + |level| / 25)); lifting k = 3 tanh(0.0453 level) (+5: 0.67, +50: 2.93), crushing
+// k = -0.95 tanh(0.2 |level|) (-5: -0.72; the slope at black stays above zero)
 vec3 hdr_black_level(vec3 e, float level) {
-    float k = level * 0.004 / (0.08 * exp(-1.0));
-    return e + k * e * exp(-e / 0.08);
+    float a = 0.08 * (1.0 + abs(level) / 25.0);
+    float k = level > 0.0 ? 3.0 * tanh(0.0453 * level) : -0.95 * tanh(0.2 * -level);
+    return e + k * e * (exp(-e / a) - exp(-1.0 / a));
 }
 
 vec3 gamut_compress(vec3 c) {

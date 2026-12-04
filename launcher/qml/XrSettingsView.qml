@@ -824,6 +824,7 @@ Flickable {
         property int decimals: 0
         // Native (lane a11y-2): a tick mark under every step
         property bool ticks: false
+        property real tickStep: 0   // native (lane hdr10): one tick every tickStep instead (0 = every step)
         // Native (lane flat-input): what the value shows as ("" = the value with decimals and suffix), and how far one
         // press of left or right (the d-pad, the left stick, the keyboard) moves it (0 = stepSize)
         property string shownText: ""
@@ -866,8 +867,8 @@ Flickable {
                 // under the track, one a step, the default's (or any value's) place easy to count
                 Repeater {
                     id: tickMarks
-                    model: sliderRow.ticks && sliderRow.stepSize > 0
-                           ? Math.round((sliderRow.to - sliderRow.from) / sliderRow.stepSize) + 1 : 0
+                    readonly property real every: sliderRow.tickStep > 0 ? sliderRow.tickStep : sliderRow.stepSize
+                    model: sliderRow.ticks && every > 0 ? Math.round((sliderRow.to - sliderRow.from) / every) + 1 : 0
                     Rectangle {
                         readonly property real handleW: slider.handle ? slider.handle.width : 0
                         width: 2
@@ -2605,7 +2606,7 @@ Flickable {
         VrSwitch {
             key: "stream.ten_bit"
             title: qsTr("10-bit video")
-            tip: qsTr("Less banding in dark scenes. The PC needs HEVC Main10 or AV1 10-bit. Takes effect the next time Moonlight XR starts.")
+            tip: qsTr("Smoother gradients and less banding. Works without HDR. Takes effect the next time Moonlight XR starts.")
             isOn: MlxrPrefs.vr[key] === true || MlxrPrefs.vr["stream.hdr"] === true
             enabled: MlxrPrefs.vr["stream.hdr"] !== true
         }
@@ -2613,16 +2614,17 @@ Flickable {
         VrSwitch {
             key: "stream.hdr"
             title: qsTr("HDR")
-            tip: qsTr("Asks the PC for HDR and fits it to the headset's screen. Takes effect the next time Moonlight XR starts.")
+            tip: qsTr("Asks the PC for HDR and fits it to the headset's screen. Turns on 10-bit video. Takes effect the next time Moonlight XR starts.")
         }
 
         // HDR's three, at once in the headset, shown with HDR on: HDR brightness (75 on the slider is Auto, then paper white
-        // 80 to 480 nits in 5s, the notches exact within 10), Black level, HDR saturation
+        // 80 to 480 nits in 5s, the notches exact within 10), Black level (-50 to +50, the tens exact within 2), HDR
+        // saturation (0 to 150 % in 5s, ticked every 25)
         PrefSlider {
             objectName: "stream.hdr_white"
-            readonly property var notches: [80, 100, 150, 203, 250, 300, 400]
+            readonly property var notches: [80, 100, 150, 200, 250, 300, 400]
             title: qsTr("HDR brightness")
-            tip: qsTr("Paper white, as in games: higher is brighter. Auto matches the PC's SDR brightness.")
+            tip: qsTr("How bright the PC's white looks. Auto matches the PC's own brightness.")
             visible: searchHit && MlxrPrefs.vr["stream.hdr"] === true
             from: 75
             to: 480
@@ -2639,27 +2641,37 @@ Flickable {
             }
         }
 
-        VrSlider {
-            key: "stream.hdr_black"
+        PrefSlider {
+            objectName: "stream.hdr_black"
+            readonly property string key: objectName
             title: qsTr("Black level")
-            tip: qsTr("Lower crushes shadows, higher lifts them. Black stays black.")
+            tip: qsTr("Lifts or darkens the shadows.")
             visible: searchHit && MlxrPrefs.vr["stream.hdr"] === true
-            from: -5
-            to: 5
+            from: -50
+            to: 50
             stepSize: 1
-            keyStep: 1
+            keyStep: 5
             ticks: true
+            tickStep: 10
+            value: MlxrPrefs.vr[key]
             shownText: (MlxrPrefs.vr[key] > 0 ? "+" : "") + MlxrPrefs.vr[key]
+            onMoved: function(v) {
+                var n = Math.round(v), t = Math.round(n / 10) * 10
+                MlxrPrefs.setVr(key, Math.abs(n - t) <= 2 ? t : n)
+            }
         }
 
         VrSlider {
             key: "stream.hdr_saturation"
             title: qsTr("HDR saturation")
+            tip: qsTr("How strong colours look.")
             visible: searchHit && MlxrPrefs.vr["stream.hdr"] === true
-            from: 50
+            from: 0
             to: 150
             stepSize: 5
             keyStep: 5
+            ticks: true
+            tickStep: 25
             suffix: "%"
         }
 

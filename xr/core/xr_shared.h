@@ -776,7 +776,7 @@
 #define COG_PICTURE_ROW_FLAT_WINDOW 10
 // Native (lane hdr10): 10-bit video and HDR (Off, On; from the app's next start; 10-bit greyed On while HDR is on),
 // then HDR's three tracks, at once, greyed while HDR is off: HDR brightness (Auto, then paper white 80 to 480 nits
-// in 5s, the notches exact), Black level (-5 to +5) and HDR saturation (50 to 150 %, in 5s)
+// in 5s, the notches exact), Black level (-50 to +50 in 5s) and HDR saturation (0 to 150 %, in 5s)
 #define COG_PICTURE_ROW_TEN_BIT 11
 #define COG_PICTURE_ROW_HDR 12
 #define COG_PICTURE_ROW_HDR_WHITE 13
@@ -784,7 +784,9 @@
 #define COG_PICTURE_ROW_HDR_SATURATION 15
 #define COG_HDR_WHITE_UNIT_AUTO 15   // HDR brightness's units: 15 Auto, 16..96 x 5 nits
 #define COG_HDR_WHITE_UNIT_MAX 96
-#define COG_HDR_SAT_UNIT_MIN 10      // HDR saturation's: 10..30 x 5 %
+#define COG_HDR_BLACK_UNIT_MIN (-10) // Black level's: -10..10 x 5
+#define COG_HDR_BLACK_UNIT_MAX 10
+#define COG_HDR_SAT_UNIT_MIN 0       // HDR saturation's: 0..30 x 5 %
 #define COG_HDR_SAT_UNIT_MAX 30
 // Native (1.4.0): Use all CPU cores, last so that where it is hidden (the session gave every CPU) it leaves no gap
 #define COG_PICTURE_ROW_CPU_CORES 16

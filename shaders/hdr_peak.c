@@ -81,7 +81,7 @@ float mlxr_peak_detector_nits(const MlxrPeakDetector* d) {
 #define WHITE_SAME 0.05f
 #define WHITE_MOVE 0.08f
 #define WHITE_GLIDE 2.0
-#define WHITE_START 203.0f
+#define WHITE_START 200.0f
 
 float mlxr_white_bin_nits(int bin) {
     float lo = pqFromNits(MLXR_HDR_WHITE_LO_NITS), hi = pqFromNits(MLXR_HDR_WHITE_HI_NITS);

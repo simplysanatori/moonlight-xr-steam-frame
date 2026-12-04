@@ -891,16 +891,17 @@ static void tenBitRows(void) {
     CHECK(cogSliderValue(c, COG_TAB_PICTURE, COG_PICTURE_ROW_HDR_WHITE) == 0.0f);
     static const struct { int row, unit, want, setting; } V[] = {
         { COG_PICTURE_ROW_HDR_WHITE, 16, 80, SETTING_HDR_WHITE },     { COG_PICTURE_ROW_HDR_WHITE, 96, 480, SETTING_HDR_WHITE },
-        { COG_PICTURE_ROW_HDR_WHITE, 41, 203, SETTING_HDR_WHITE },    { COG_PICTURE_ROW_HDR_WHITE, 39, 203, SETTING_HDR_WHITE },
+        { COG_PICTURE_ROW_HDR_WHITE, 40, 200, SETTING_HDR_WHITE },    { COG_PICTURE_ROW_HDR_WHITE, 38, 200, SETTING_HDR_WHITE },
         { COG_PICTURE_ROW_HDR_WHITE, 43, 215, SETTING_HDR_WHITE },    { COG_PICTURE_ROW_HDR_WHITE, 15, 0, SETTING_HDR_WHITE },
-        { COG_PICTURE_ROW_HDR_BLACK, -5, -5, SETTING_HDR_BLACK },     { COG_PICTURE_ROW_HDR_BLACK, 3, 3, SETTING_HDR_BLACK },
+        { COG_PICTURE_ROW_HDR_BLACK, -10, -50, SETTING_HDR_BLACK },   { COG_PICTURE_ROW_HDR_BLACK, 1, 5, SETTING_HDR_BLACK },
+        { COG_PICTURE_ROW_HDR_BLACK, 10, 50, SETTING_HDR_BLACK },     { COG_PICTURE_ROW_HDR_SATURATION, 0, 0, SETTING_HDR_SATURATION },
         { COG_PICTURE_ROW_HDR_SATURATION, 10, 50, SETTING_HDR_SATURATION },
         { COG_PICTURE_ROW_HDR_SATURATION, 27, 135, SETTING_HDR_SATURATION },
     };
     for (size_t i = 0; i < sizeof V / sizeof V[0]; i++) {
-        int lo = V[i].row == COG_PICTURE_ROW_HDR_WHITE ? COG_HDR_WHITE_UNIT_AUTO : V[i].row == COG_PICTURE_ROW_HDR_BLACK ? -5
+        int lo = V[i].row == COG_PICTURE_ROW_HDR_WHITE ? COG_HDR_WHITE_UNIT_AUTO : V[i].row == COG_PICTURE_ROW_HDR_BLACK ? COG_HDR_BLACK_UNIT_MIN
                                                                                                                   : COG_HDR_SAT_UNIT_MIN;
-        int hi = V[i].row == COG_PICTURE_ROW_HDR_WHITE ? COG_HDR_WHITE_UNIT_MAX : V[i].row == COG_PICTURE_ROW_HDR_BLACK ? 5
+        int hi = V[i].row == COG_PICTURE_ROW_HDR_WHITE ? COG_HDR_WHITE_UNIT_MAX : V[i].row == COG_PICTURE_ROW_HDR_BLACK ? COG_HDR_BLACK_UNIT_MAX
                                                                                                                  : COG_HDR_SAT_UNIT_MAX;
         cogApplySlider(c, COG_TAB_PICTURE, V[i].row, cogRunU(lanePlace(V[i].unit, lo, hi)));
         int got = V[i].row == COG_PICTURE_ROW_HDR_WHITE ? c->hdrWhite : V[i].row == COG_PICTURE_ROW_HDR_BLACK ? c->hdrBlack

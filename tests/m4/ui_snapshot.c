@@ -131,9 +131,9 @@ int main(int argc, char** argv) {
     c->cogTab = COG_TAB_PICTURE;
     c->cogPose = cogPanelPose(c, &c->cogW, &c->cogH);
     s->settings.hdr = 1;
-    s->settings.hdr_white = 203;
+    s->settings.hdr_white = 200;
     c->hdrOn = 1;
-    c->hdrWhite = 203;
+    c->hdrWhite = 200;
     scene_ray_to(s, hand(), panelPoint(c->cogPose, c->cogW, c->cogH, 0.7f, 0.55f));
     shot(s, "05c-cog-picture-hdr", NULL);
     s->settings.hdr = 0;

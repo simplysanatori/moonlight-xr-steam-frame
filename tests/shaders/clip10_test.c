@@ -191,7 +191,7 @@ int main(int argc, char** argv) {
                 }
                 double e[3], o[3];
                 ycbcr10ToRgb(Y[x], cc[0], cc[1], colour, e);
-                shownCpu(e, colour, peak, 203.0, o);
+                shownCpu(e, colour, pqToNits(round(nitsToPq(peak) * 4095.0) / 4095.0), 200.0, o);   // the shader's 12-bit peak
                 for (int k = 0; k < 3; k++) ref[((size_t)r * W + x) * 3 + k] = (float)(o[k] * 255.0);
             }
     }

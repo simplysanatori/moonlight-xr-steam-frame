@@ -142,8 +142,8 @@ static atomic_int g_hdr_black, g_hdr_saturation = 100;
 
 void mlxr_vkimp_set_hdr_look(int black, int saturation)
 {
-	atomic_store(&g_hdr_black, black < -5 ? -5 : black > 5 ? 5 : black);
-	atomic_store(&g_hdr_saturation, saturation < 50 ? 50 : saturation > 150 ? 150 : saturation);
+	atomic_store(&g_hdr_black, black < -50 ? -50 : black > 50 ? 50 : black);
+	atomic_store(&g_hdr_saturation, saturation < 0 ? 0 : saturation > 150 ? 150 : saturation);
 }
 
 void mlxr_vkimp_hdr_look(int *black, int *saturation)

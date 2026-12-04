@@ -794,7 +794,8 @@ float cogSliderValue(XrCtx* ctx, int face, int slider) {
             t = lanePlace(u, COG_HDR_WHITE_UNIT_AUTO, COG_HDR_WHITE_UNIT_MAX);
         }
         else if (slider == COG_PICTURE_ROW_HDR_BLACK) {
-            t = lanePlace(ctx->hdrBlack, HDR_BLACK_MIN, HDR_BLACK_MAX);
+            int b = ctx->hdrBlack;
+            t = lanePlace(b >= 0 ? (b + 2) / 5 : -((-b + 2) / 5), COG_HDR_BLACK_UNIT_MIN, COG_HDR_BLACK_UNIT_MAX);
         }
         else if (slider == COG_PICTURE_ROW_HDR_SATURATION) {
             t = lanePlace((ctx->hdrSaturation + 2) / 5, COG_HDR_SAT_UNIT_MIN, COG_HDR_SAT_UNIT_MAX);
@@ -918,7 +919,7 @@ void cogApplySlider(XrCtx* ctx, int face, int slider, float pu) {
             mlxr_vkimp_set_hdr_white((float)ctx->hdrWhite);
         }
         else if (slider == COG_PICTURE_ROW_HDR_BLACK || slider == COG_PICTURE_ROW_HDR_SATURATION) {
-            if (slider == COG_PICTURE_ROW_HDR_BLACK) ctx->hdrBlack = laneUnits(t, HDR_BLACK_MIN, HDR_BLACK_MAX);
+            if (slider == COG_PICTURE_ROW_HDR_BLACK) ctx->hdrBlack = 5 * laneUnits(t, COG_HDR_BLACK_UNIT_MIN, COG_HDR_BLACK_UNIT_MAX);
             else ctx->hdrSaturation = 5 * laneUnits(t, COG_HDR_SAT_UNIT_MIN, COG_HDR_SAT_UNIT_MAX);
             mlxr_vkimp_set_hdr_look(ctx->hdrBlack, ctx->hdrSaturation);
         }

@@ -96,8 +96,8 @@ typedef struct Settings {
     int ten_bit;           // native (lane hdr10): 1 = ask the PC for 10-bit video (HEVC Main10, AV1 Main10) when the headset can show it
     int hdr;               // native (lane hdr10): 1 = also ask the PC for HDR (hdrMode), tone mapped to the headset's SDR screen
     int hdr_white;         // native (lane hdr10): HDR brightness, paper white in nits as games use it (80..480), 0 Auto
-    int hdr_black;         // native (lane hdr10): Black level, -5..+5 (shadows crushed or lifted, black kept)
-    int hdr_saturation;    // native (lane hdr10): HDR saturation, percent (50..150)
+    int hdr_black;         // native (lane hdr10): Black level, -50..+50 (shadows crushed or lifted, black kept)
+    int hdr_saturation;    // native (lane hdr10): HDR saturation, percent (0..150)
 
     // [vr] VR Settings table
     int pointer;           // Controllers as a mouse
@@ -467,15 +467,15 @@ void settings_pointer_from_cell(int cell, int* ray, int* dot);
 
 // Native (lane hdr10): HDR brightness ([stream] hdr_white): paper white as games use it, 80 to 480 nits, higher
 // brighter; 0 Auto (the PC's SDR white measured from the picture). Paper white P shows HDR as a display whose paper
-// white is P would, against the headset's white at FramePlayerX's 203-nit reference: the tone mapping's white is
-// 203 x 203 / P nits. Black level ([stream] hdr_black, -5..+5) and HDR saturation (hdr_saturation, 50..150 %).
+// white is P would, against the headset's white at a 200-nit reference: the tone mapping's white is
+// 200 x 200 / P nits. Black level ([stream] hdr_black, -50..+50) and HDR saturation (hdr_saturation, 0..150 %).
 #define HDR_WHITE_AUTO 0
 #define HDR_WHITE_MIN 80
 #define HDR_WHITE_MAX 480
-#define HDR_WHITE_REFERENCE 203
-#define HDR_BLACK_MIN (-5)
-#define HDR_BLACK_MAX 5
-#define HDR_SATURATION_MIN 50
+#define HDR_WHITE_REFERENCE 200
+#define HDR_BLACK_MIN (-50)
+#define HDR_BLACK_MAX 50
+#define HDR_SATURATION_MIN 0
 #define HDR_SATURATION_MAX 150
 #define HDR_SATURATION_DEFAULT 100
 int settings_hdr_white_nits(int hdrWhite);       // 0 for Auto, else 80..480

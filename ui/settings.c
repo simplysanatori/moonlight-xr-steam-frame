@@ -170,9 +170,9 @@ static const SettingDesc TABLE[] = {
     DI("stream", "failover_burst_ms", failover_burst_ms, 500, 9000, 3000, "native: with failover on, how many ms of lost video within 10 s make the stream leave its link (3000)"),
     DB("stream", "ten_bit", ten_bit, 0, "native: true = ask the PC for 10-bit video (HEVC Main10, and AV1 Main10 where AV1 is offered): less banding in dark gradients, dithered to the screen's 8 bits. Only with hardware decoding on a headset whose GPU passed the 10-bit check; read at the stream's start, and the GPU part at the app's start. A PC whose display is in HDR sends HDR then, which is tone mapped. MLXR_TEN_BIT=0, 1 or 2 overrides this and hdr"),
     DB("stream", "hdr", hdr, 0, "native: true = 10-bit video and ask the PC for HDR too (hdrMode=1 at launch: Apollo and Vibepollo switch their display to HDR); HDR is tone mapped to the headset's SDR screen (BT.2390, after FramePlayerX)"),
-    DI("stream", "hdr_white", hdr_white, 0, HDR_WHITE_MAX, HDR_WHITE_AUTO, "native: Picture tab HDR brightness: paper white in nits as games use it, 80 to 480, higher brighter (203 is the reference); 0 Auto: the PC's SDR white is measured from the picture (the level a Windows HDR desktop draws SDR content at) and shown where 203 nits is. At once"),
-    DI("stream", "hdr_black", hdr_black, HDR_BLACK_MIN, HDR_BLACK_MAX, 0, "native: Picture tab Black level for HDR: -5 crushes shadows, +5 lifts them (about 2 % of the screen's range at most, on a smooth curve), black stays black. At once"),
-    DI("stream", "hdr_saturation", hdr_saturation, HDR_SATURATION_MIN, HDR_SATURATION_MAX, HDR_SATURATION_DEFAULT, "native: Picture tab HDR saturation, percent, keeping hue (after the gamut compression). At once"),
+    DI("stream", "hdr_white", hdr_white, 0, HDR_WHITE_MAX, HDR_WHITE_AUTO, "native: Picture tab HDR brightness: paper white in nits as games use it, 80 to 480, higher brighter (200 is the reference); 0 Auto: the PC's SDR white is measured from the picture (the level a Windows HDR desktop draws SDR content at) and shown where 200 nits is. At once"),
+    DI("stream", "hdr_black", hdr_black, HDR_BLACK_MIN, HDR_BLACK_MAX, 0, "native: Picture tab Black level for HDR: -50 crushes shadows, +50 lifts them (a smooth toe, -5 to +5 gentle), black and white stay. At once"),
+    DI("stream", "hdr_saturation", hdr_saturation, HDR_SATURATION_MIN, HDR_SATURATION_MAX, HDR_SATURATION_DEFAULT, "native: Picture tab HDR saturation, percent (0 to 150), keeping hue (after the gamut compression). At once"),
     // TODO(PLAN 6.4): auto_desktop (open the host's Desktop app without the app list) comes
     // back when something reads it. Dropped with vr_mode, check_updates, language and
     // doff_grace, which were written with descriptions and read by nothing; old files that
@@ -1643,7 +1643,7 @@ float settings_hdr_white_ref(int hdrWhite) {
 }
 
 // Native (lane hdr10): the paper whites games and players offer (research-hdr/6, 7)
-static const int HDR_WHITE_NOTCHES[] = { 80, 100, 150, 203, 250, 300, 400 };
+static const int HDR_WHITE_NOTCHES[] = { 80, 100, 150, 200, 250, 300, 400 };
 
 int settings_hdr_white_notches(const int** list) {
     *list = HDR_WHITE_NOTCHES;

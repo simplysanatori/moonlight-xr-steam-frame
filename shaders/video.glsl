@@ -20,8 +20,8 @@
 //   (the 10 bits at the top of 16): set 0 binding 0 Y (R16), 1 CbCr (R16G16,
 //   chroma sited left as H.264/HEVC/AV1's default), binding 2 unused. Here
 //   vidChroma.x is the colour (MLXR_COLOUR_* bits: 1 full range, 2 BT.2020,
-//   4 PQ, 8 HLG) plus 16 x the screen's white in nits (0: 203), and
-//   vidChroma.y the scene's peak as a PQ code; HDR is tone
+//   4 PQ, 8 HLG) plus 16 x the screen's white in nits (0: 200), and
+//   vidChroma.y the scene's peak as a 12-bit PQ code with HDR's look; HDR is tone
 //   mapped to the SDR screen (hdr.glsl, after FramePlayerX). The result is
 //   gamma encoded R'G'B' as the other variants give, BT.709 primaries.
 #ifndef VIDEO_NV12
@@ -46,14 +46,16 @@ vec3 linearToSrgb(vec3 c) {
 }
 
 vec3 videoAt(vec2 tc) {
-    // packed (passes.c videoHeader): colour 4 bits, white in nits 10 (0: 203), Black level 4 (level + 6, 0: as it is),
-    // HDR saturation 5 (percent / 5 - 9, 0: as it is)
+    // packed (passes.c videoHeader): x colour 4 bits, white in nits 10 (0: 200); y the peak as a 12-bit PQ code,
+    // HDR saturation 5 (percent / 5 + 1, 0: as it is), Black level 7 (level + 51, 0: as it is)
     uint packed = uint(pc.vidChroma.x + 0.5);
     uint mode = packed & 15u;
     uint whiteBits = (packed >> 4u) & 1023u;
     float white = whiteBits != 0u ? float(whiteBits) : HDR_SDR_WHITE;
-    uint blackBits = (packed >> 14u) & 15u;
-    uint satBits = (packed >> 18u) & 31u;
+    uint look = uint(pc.vidChroma.y + 0.5);
+    float peakPq = float(look & 4095u) / 4095.0;
+    uint satBits = (look >> 12u) & 31u;
+    uint blackBits = (look >> 17u) & 127u;
     // A left sited chroma sample: half a luma texel right of a centred one's read (see video's three planes)
     vec2 ctc = tc + vec2(0.5 * pc.vidChroma.z, 0.0);
     float y = texture(videoY, tc).r * P010_TO_CODE;
@@ -79,10 +81,10 @@ vec3 videoAt(vec2 tc) {
         vec3 nits = hdr_nits(rgb, (mode & 4u) != 0u ? 1u : 2u, wide);
         if (wide) nits = gamut_compress(nits);
         // HDR saturation, in linear BT.709 after the gamut compression, about the colour's own luminance (hue kept)
-        if (satBits != 0u) nits = hdr_saturate(nits, float(satBits + 9u) * 0.05);
-        vec3 e = linearToSrgb(tone_map(nits, pc.vidChroma.y, white));
+        if (satBits != 0u) nits = hdr_saturate(nits, float(satBits - 1u) * 0.05);
+        vec3 e = linearToSrgb(tone_map(nits, peakPq, white));
         // Black level: a toe on the encoded values, black itself kept
-        if (blackBits != 0u) e = hdr_black_level(e, float(blackBits) - 6.0);
+        if (blackBits != 0u) e = hdr_black_level(e, float(blackBits) - 51.0);
         return e;
     }
     if (wide) {

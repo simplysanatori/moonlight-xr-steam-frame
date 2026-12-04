@@ -169,7 +169,7 @@ bool mlxr_vkimp_ten_bit_has_failed(void);
 // HDR state and metadata, read by the frame loop. Atomic.
 void mlxr_vkimp_set_stream_colour(uint32_t colour, float peak_nits);
 uint32_t mlxr_vkimp_stream_colour(float *peak_nits);
-// HDR's controls as set (HDR brightness's paper white in nits, 0 Auto; Black level -5..5; HDR saturation percent).
+// HDR's controls as set (HDR brightness's paper white in nits, 0 Auto; Black level -50..50; HDR saturation percent 0..150).
 // Atomic, read by the frame loop every picture.
 void mlxr_vkimp_set_hdr_white(float nits);
 float mlxr_vkimp_hdr_white(void);

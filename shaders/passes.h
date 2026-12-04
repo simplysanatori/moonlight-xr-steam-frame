@@ -156,10 +156,11 @@ typedef struct MlxrVideo {
     MlxrChroma chroma;           // YUV420P only (NV12's is fixed in the conversion)
     uint32_t colour;             // native (lane hdr10): P010 only, MLXR_COLOUR_* bits
     float hdrPeak;               // native (lane hdr10): P010 with PQ or HLG, the scene's peak in nits (0: default)
-    float hdrWhite;              // native (lane hdr10): the screen's white HDR is fitted to, in nits (0: 203)
-    // native (lane hdr10): HDR's Black level (-5..5, 0 as it is) and HDR saturation (0.5..1.5; 0 as it is)
+    float hdrWhite;              // native (lane hdr10): the screen's white HDR is fitted to, in nits (0: 200)
+    // native (lane hdr10): HDR's Black level (-50..50, 0 as it is) and HDR saturation less one (-1..0.5 for 0 to
+    // 150 %, 0 as it is)
     float hdrBlack;
-    float hdrSaturation;
+    float hdrSaturationLess1;
 } MlxrVideo;
 
 // FRAGMENT_SRC. One eye per call: target.rect picks the half of a double

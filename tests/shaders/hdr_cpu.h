@@ -93,8 +93,9 @@ static inline void saturateCpu(double c[3], double s) {
     for (int i = 0; i < 3; i++) c[i] = fmax(y + (c[i] - y) * s, 0.0);
 }
 static inline double blackLevelCpu(double e, double level) {
-    double k = level * 0.004 / (0.08 * exp(-1.0));
-    return e + k * e * exp(-e / 0.08);
+    double a = 0.08 * (1.0 + fabs(level) / 25.0);
+    double k = level > 0.0 ? 3.0 * tanh(0.0453 * level) : -0.95 * tanh(0.2 * -level);
+    return e + k * e * (exp(-e / a) - exp(-1.0 / a));
 }
 
 static inline void shownCpuLook(const double rgbIn[3], uint32_t colour, double peak, double white, double sat, double black,
