@@ -100,6 +100,11 @@ const char* gpSteamControllerPidName(unsigned product) {
 int gpSteamControllerPid(unsigned product) { return gpSteamControllerPidName(product) != NULL; }
 
 int gpIsSteamVirtualGamepad(unsigned vendor, unsigned product) { return vendor == 0x28de && product == 0x11ff; }
+// Steam Input's virtual pad of the Frame's own controllers: 28de:11ff, or 28de:11e0 ("Steam Virtual Gamepad",
+// what SteamVR's theater makes in gamepad mode, seen on the Frame 2026-12-03)
+int gpIsFrameVirtualPadId(unsigned vendor, unsigned product) {
+    return vendor == 0x28de && (product == 0x11ff || product == 0x11e0);
+}
 
 uint8_t gpControllerType(GpSdlKind kind, unsigned vendor, unsigned product) {
     switch (kind) {
@@ -156,7 +161,7 @@ int gpIgnoreReason(const GpInfo* info, const char* ignoreList) {
 }
 
 int gpIsFrameVirtualPad(const GpInfo* info) {
-    return gpIsSteamVirtualGamepad(info->vendor, info->product) && containsNoCase(info->name, "frame");
+    return gpIsFrameVirtualPadId(info->vendor, info->product) && containsNoCase(info->name, "frame");
 }
 
 int gpIgnoreReasonIn(const GpInfo* info, const char* ignoreList, int flatWindow) {

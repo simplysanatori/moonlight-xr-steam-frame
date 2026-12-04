@@ -356,6 +356,8 @@ const char* gpIgnoreReasonText(int reason);
 // Native (1.4.0, flat window): Steam Input's virtual pad of the Frame's own controllers ("Steam Frame Controllers",
 // 28de:11ff), which SteamVR's theater makes while the grip mode is on. 1 when info is that pad.
 int gpIsFrameVirtualPad(const GpInfo* info);
+// Its vendor:product (28de:11ff or 28de:11e0); the name must also say "Frame"
+int gpIsFrameVirtualPadId(unsigned vendor, unsigned product);
 // gpIgnoreReason, with the flat window up (flatWindow 1): there the Frame's virtual pad is for the PC (only
 // MLXR_GAMEPAD_IGNORE still keeps it out); in VR OpenXR has the controllers and it stays out
 int gpIgnoreReasonIn(const GpInfo* info, const char* ignoreList, int flatWindow);

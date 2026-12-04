@@ -197,7 +197,7 @@ static int scanFramePads(int quiet) {
         int open = gc && SDL_GameControllerFromInstanceID(jid) != NULL;
         const char* gname = gc ? SDL_GameControllerNameForIndex(i) : NULL;
         const char* jname = SDL_JoystickNameForIndex(i);
-        const char* why = !gpIsSteamVirtualGamepad(vid, pid) ? "not 28de:11ff"
+        const char* why = !gpIsFrameVirtualPadId(vid, pid) ? "not 28de:11ff or 28de:11e0"
                         : !gc                                ? "not a game controller to SDL"
                         : open                               ? "open already"
                         : !containsFrame(gname) && !containsFrame(jname) ? "no \"Frame\" in its name"

@@ -1460,6 +1460,16 @@ static void testFramePad(void) {
     CHECK(gpIsFrameVirtualPad(&f));
     CHECK(gpIgnoreReasonIn(&f, NULL, 0) == 1);                 // VR: SteamVR's
     CHECK(gpIgnoreReasonIn(&f, NULL, 1) == 0);                 // the flat window: the PC's
+    {   // the theater's gamepad mode lists it as 28de:11e0 "Steam Virtual Gamepad" named "Steam Frame Controllers"
+        GpInfo t = f;
+        t.product = 0x11e0;
+        t.mirror = 0;
+        CHECK(gpIsFrameVirtualPadId(0x28de, 0x11e0) && gpIsFrameVirtualPadId(0x28de, 0x11ff));
+        CHECK(!gpIsFrameVirtualPadId(0x28de, 0x1205) && !gpIsFrameVirtualPadId(0x045e, 0x11e0));
+        CHECK(gpIsFrameVirtualPad(&t));
+        CHECK(gpIgnoreReasonIn(&t, NULL, 0) == 1);             // VR: SteamVR's
+        CHECK(gpIgnoreReasonIn(&t, NULL, 1) == 0);             // the flat window: the PC's
+    }
     CHECK(gpIgnoreReasonIn(&f, "030079f6de280000ff11000001000000", 1) == 2); // MLXR_GAMEPAD_IGNORE still wins
     CHECK(gpIgnoreReasonIn(&f, "030000005e040000ea02000000000000", 1) == 0);
     GpInfo other = f;
