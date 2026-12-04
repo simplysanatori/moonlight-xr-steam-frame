@@ -161,6 +161,44 @@ int flatui_kb_first(int map);
 // The Hide key (the Full keyboard's layout key)
 int flatui_kb_is_hide(int key);
 
+// Native (lane flat-perf): a key's rectangle in the keyboard's own pixels (w x h, its top left 0,0), grown by pad
+// pixels for its outline and the label's shadow and kept inside the keyboard; 0 for no key
+typedef struct FlatUiRect {
+    int x, y, w, h;
+} FlatUiRect;
+int flatui_kb_key_rect(int map, int key, int w, int h, int pad, FlatUiRect* out);
+// A list of rectangles to draw again: r added (rectangles that overlap or touch it merged with it). Returns the
+// count; -1 when it would pass max (the caller draws the whole thing). An empty r changes nothing.
+int flatui_rects_add(FlatUiRect* list, int n, int max, FlatUiRect r);
+
+// ---- the flat presenter's timings ---------------------------------------------------------------------------------
+// Native (lane flat-perf): where a frame's time goes, summed over the 5 s stats line: average and worst of each part
+// in ms, and the loop's longest turn with how it was split
+enum {
+    FLATUI_T_EVENTS = 0,  // the window's events (the laser's newest rays read)
+    FLATUI_T_REFRESH,     // the wait for the next refresh (the pacer's sleep)
+    FLATUI_T_FENCE,       // the last frame's GPU work
+    FLATUI_T_ACQUIRE,     // a swapchain image
+    FLATUI_T_VIDEO,       // the newest picture taken and imported (or a software one uploaded)
+    FLATUI_T_UI,          // the overlays: the worker's drawings landed, jobs handed over
+    FLATUI_T_SUBMIT,      // recording and vkQueueSubmit
+    FLATUI_T_PRESENT,     // vkQueuePresentKHR
+    FLATUI_T_LOOP,        // the whole turn, top to top
+    FLATUI_T_PARTS
+};
+typedef struct FlatUiTiming {
+    double sum[FLATUI_T_PARTS], max[FLATUI_T_PARTS];
+    unsigned n;                         // turns summed
+    double worstLoop;                   // the longest turn, ms
+    double worstParts[FLATUI_T_PARTS];  // ... and its parts
+    int64_t worstAtMs;                  // ... when it ended (the caller's clock)
+} FlatUiTiming;
+// One turn's parts (ms) added; ended at nowMs
+void flatui_timing_add(FlatUiTiming* t, const double parts[FLATUI_T_PARTS], int64_t nowMs);
+// "events 0.10/0.52, refresh 6.21/11.03, ...; longest turn 25.3 ms (acquire 14.0, ...)", the parts named; empty with
+// no turns. Clears t.
+void flatui_timing_text(FlatUiTiming* t, char* out, size_t cap);
+
 // ---- the overlays' copies -----------------------------------------------------------------------------------------
 // The overlays go into the window's image as copies (no blending), so a rounded card's corners are left out: the
 // rows of an RGBA picture (w x h) as rectangles of their drawn pixels (alpha above 0), runs of rows that have the

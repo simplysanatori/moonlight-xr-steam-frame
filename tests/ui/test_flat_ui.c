@@ -567,7 +567,64 @@ static void testPointerFix(void) {
     CHECK(!flatui_mode_same_shape(3440, 1440, 1920, 1080) && !flatui_mode_same_shape(1920, 1200, 1920, 1080));
 }
 
+// Native (lane flat-perf): a key's rectangle in the keyboard's pixels, the list of rectangles drawn again, the timings
+static void testKbRects(void) {
+    int map = 0;
+    FlatUiRect r;
+    int q = flatui_kb_first(map);
+    CHECK(flatui_kb_key_rect(map, q, 2560, 662, 4, &r) == 1);
+    CHECK(r.x >= 0 && r.y >= 0 && r.x + r.w <= 2560 && r.y + r.h <= 662 && r.w > 8 && r.h > 8);
+    // every point of the key is inside it: the key found at its middle in the window is the same key
+    FlatUiKbLayout l = { 0, 0, 2560, 662 };
+    CHECK(flatui_kb_key_at(&l, map, r.x + r.w / 2, r.y + r.h / 2) == q);
+    CHECK(flatui_kb_key_rect(map, -1, 2560, 662, 4, &r) == 0);
+    CHECK(flatui_kb_key_rect(map, q, 0, 662, 4, &r) == 0);
+    FlatUiRect list[4];
+    int n = 0;
+    n = flatui_rects_add(list, n, 4, (FlatUiRect){ 0, 0, 10, 10 });
+    n = flatui_rects_add(list, n, 4, (FlatUiRect){ 100, 0, 10, 10 });
+    CHECK(n == 2);
+    // touching the first: merged with it
+    n = flatui_rects_add(list, n, 4, (FlatUiRect){ 10, 0, 10, 10 });
+    CHECK(n == 2);
+    // one meeting both: all three one
+    n = flatui_rects_add(list, n, 4, (FlatUiRect){ 5, 5, 100, 2 });
+    CHECK(n == 1 && list[0].x == 0 && list[0].w == 110 && list[0].h == 10);
+    n = flatui_rects_add(list, n, 4, (FlatUiRect){ 0, 0, 0, 5 }); // empty: nothing
+    CHECK(n == 1);
+    n = flatui_rects_add(list, n, 4, (FlatUiRect){ 200, 200, 1, 1 });
+    n = flatui_rects_add(list, n, 4, (FlatUiRect){ 300, 200, 1, 1 });
+    n = flatui_rects_add(list, n, 4, (FlatUiRect){ 400, 200, 1, 1 });
+    CHECK(n == 4);
+    CHECK(flatui_rects_add(list, n, 4, (FlatUiRect){ 500, 200, 1, 1 }) == -1);
+    CHECK(flatui_rects_add(list, -1, 4, (FlatUiRect){ 500, 200, 1, 1 }) == -1);
+}
+
+static void testTiming(void) {
+    FlatUiTiming t;
+    memset(&t, 0, sizeof(t));
+    char text[1024];
+    flatui_timing_text(&t, text, sizeof text);
+    CHECK(text[0] == 0);
+    double a[FLATUI_T_PARTS] = { 0.1, 9.0, 0.2, 0.3, 0.4, 0.0, 0.3, 0.6, 11.0 };
+    double b[FLATUI_T_PARTS] = { 0.1, 0.0, 0.2, 1001.0, 0.4, 0.0, 0.3, 0.6, 1003.0 };
+    flatui_timing_add(&t, a, 1000);
+    flatui_timing_add(&t, b, 2000);
+    flatui_timing_add(&t, a, 3000);
+    CHECK(t.n == 3 && t.worstAtMs == 2000 && t.worstLoop == 1003.0);
+    flatui_timing_text(&t, text, sizeof text);
+    CHECK(strstr(text, "events 0.10/0.10, refresh 6.00/9.00, fence 0.20/0.20, acquire 333.87/1001.00") == text);
+    CHECK(strstr(text, "turn 341.67/1003.00; longest turn 1003.0 ms (acquire 1001.0, present 0.6)") != NULL);
+    CHECK(t.n == 0);
+    char small[16];
+    flatui_timing_add(&t, a, 1);
+    flatui_timing_text(&t, small, sizeof small);
+    CHECK(strlen(small) < sizeof small);
+}
+
 int main(void) {
+    testKbRects();
+    testTiming();
     testKeys();
     testText();
     testPhysicalKeyboardGuard();

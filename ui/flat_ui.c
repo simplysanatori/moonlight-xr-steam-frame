@@ -1,6 +1,8 @@
 // Moonlight XR Native (1.4.0): the flat window's rules with no window or GPU in them (flat_ui.h). GPLv3.
 #include "flat_ui.h"
 
+#include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "xr_hud.h"
@@ -529,4 +531,101 @@ int flatui_mode_same_shape(int sw, int sh, int ow, int oh) {
     if (sw <= 0 || sh <= 0 || ow <= 0 || oh <= 0) return 0;
     double a = (double)sw / sh, b = (double)ow / oh;
     return a > b * 0.99 && a < b * 1.01;
+}
+
+// ---- Native (lane flat-perf): the keyboard's dirty rectangles, the presenter's timings ----------------------------
+
+int flatui_kb_key_rect(int map, int key, int w, int h, int pad, FlatUiRect* out) {
+    memset(out, 0, sizeof(*out));
+    if (key < 0 || key >= kbfKeyCountFor(map) || w <= 0 || h <= 0) return 0;
+    float r[4];
+    kbfKeyRectFor(map, key, r);
+    if (r[2] <= r[0] || r[3] <= r[1]) return 0;
+    int x0 = (int)floorf(r[0] * (float)w) - pad, y0 = (int)floorf(r[1] * (float)h) - pad;
+    int x1 = (int)ceilf(r[2] * (float)w) + pad, y1 = (int)ceilf(r[3] * (float)h) + pad;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > w) x1 = w;
+    if (y1 > h) y1 = h;
+    if (x1 <= x0 || y1 <= y0) return 0;
+    out->x = x0;
+    out->y = y0;
+    out->w = x1 - x0;
+    out->h = y1 - y0;
+    return 1;
+}
+
+static int rectsMeet(FlatUiRect a, FlatUiRect b) {
+    return a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h;
+}
+
+int flatui_rects_add(FlatUiRect* list, int n, int max, FlatUiRect r) {
+    if (n < 0) return -1;
+    if (r.w <= 0 || r.h <= 0) return n;
+    // merged with every one it meets, again until none does
+    for (int i = 0; i < n;) {
+        if (!rectsMeet(list[i], r)) {
+            i++;
+            continue;
+        }
+        int x0 = list[i].x < r.x ? list[i].x : r.x, y0 = list[i].y < r.y ? list[i].y : r.y;
+        int x1 = list[i].x + list[i].w > r.x + r.w ? list[i].x + list[i].w : r.x + r.w;
+        int y1 = list[i].y + list[i].h > r.y + r.h ? list[i].y + list[i].h : r.y + r.h;
+        r = (FlatUiRect){ x0, y0, x1 - x0, y1 - y0 };
+        list[i] = list[--n];
+        i = 0;
+    }
+    if (n >= max) return -1;
+    list[n++] = r;
+    return n;
+}
+
+void flatui_timing_add(FlatUiTiming* t, const double parts[FLATUI_T_PARTS], int64_t nowMs) {
+    for (int i = 0; i < FLATUI_T_PARTS; i++) {
+        t->sum[i] += parts[i];
+        if (parts[i] > t->max[i]) t->max[i] = parts[i];
+    }
+    t->n++;
+    if (parts[FLATUI_T_LOOP] > t->worstLoop) {
+        t->worstLoop = parts[FLATUI_T_LOOP];
+        memcpy(t->worstParts, parts, sizeof(t->worstParts));
+        t->worstAtMs = nowMs;
+    }
+}
+
+static const char* const T_NAMES[FLATUI_T_PARTS] = { "events", "refresh", "fence", "acquire", "video",
+                                                      "overlays", "submit", "present", "turn" };
+
+void flatui_timing_text(FlatUiTiming* t, char* out, size_t cap) {
+    if (!cap) return;
+    out[0] = 0;
+    if (t->n == 0) return;
+    size_t n = 0;
+    for (int i = 0; i < FLATUI_T_PARTS && n < cap; i++) {
+        int w = snprintf(out + n, cap - n, "%s%s %.2f/%.2f", i ? ", " : "", T_NAMES[i], t->sum[i] / t->n, t->max[i]);
+        if (w < 0) break;
+        n += (size_t)w;
+    }
+    if (n < cap) {
+        int w = snprintf(out + n, cap - n, "; longest turn %.1f ms (", t->worstLoop);
+        if (w > 0) n += (size_t)w;
+        // its parts over 0.5 ms, the largest first
+        int used[FLATUI_T_PARTS] = { 0 };
+        int said = 0;
+        for (int k = 0; k < FLATUI_T_LOOP && n < cap; k++) {
+            int best = -1;
+            for (int i = 0; i < FLATUI_T_LOOP; i++)
+                if (!used[i] && (best < 0 || t->worstParts[i] > t->worstParts[best])) best = i;
+            if (best < 0 || t->worstParts[best] < 0.5) break;
+            used[best] = 1;
+            w = snprintf(out + n, cap - n, "%s%s %.1f", said++ ? ", " : "", T_NAMES[best], t->worstParts[best]);
+            if (w > 0) n += (size_t)w;
+        }
+        if (n < cap) {
+            w = snprintf(out + n, cap - n, "%s)", said ? "" : "no part over 0.5 ms");
+            if (w > 0) n += (size_t)w;
+        }
+    }
+    if (n >= cap) out[cap - 1] = 0;
+    memset(t, 0, sizeof(*t));
 }

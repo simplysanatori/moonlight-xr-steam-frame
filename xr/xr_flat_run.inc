@@ -14,6 +14,7 @@
 
 #include <SDL.h>
 #include <errno.h>
+#include <sys/prctl.h>
 #include <time.h>
 
 #include "../input/gamepads.h"
@@ -23,6 +24,7 @@
 #include "../ui/panels.h"
 #include "../ui/text.h"
 #include "flat_mode.h"
+#include "flat_laser.h"
 #include "flat_window.h"
 #include "xr_pad_bridge.h"
 
@@ -33,6 +35,7 @@ _Static_assert(SDL_CONTROLLER_BUTTON_DPAD_LEFT == FLATUI_BTN_LEFT && SDL_CONTROL
 enum { FLAT_R_TOAST = 0, FLAT_R_MENU, FLAT_R_KB, FLAT_R_STATS, FLAT_REGIONS };
 #define FLAT_DIM 0.35f          // the picture under the Quick Menu
 #define FLAT_SPANS 160          // copies a region may take (a rounded card's corners left out)
+#define FLAT_KB_RECTS 4         // the keyboard's parts drawn again at a time (more: all of it)
 
 // Approved text
 #define FLAT_TXT_QUICK_TITLE "Quick Menu"
@@ -64,12 +67,23 @@ _Static_assert(FLAT_KEYS + 1 <= UI_FLAT_MENU_ROWS, "the PC Keys page fits the ca
 typedef struct FlatRegion {
     int on;
     int x, y, w, h;             // in the swapchain image
-    uint8_t* px;                // RGBA, w*h
+    uint8_t* px;                // RGBA, w*h: the staging buffer's room for it
     VkDeviceSize off;           // in the staging buffer
-    int dirty;
+    int dirty;                  // what it shows changed: a drawing is asked of the worker
+    int valid;                  // the worker's drawing of this layout landed in px
     FlatUiSpan spans[FLAT_SPANS]; // what of it is drawn, copied
     int nSpans;
+    // Native (lane flat-perf): the keyboard's parts that landed this frame, for its image (upFull: all of it)
+    int nUp, upFull;
+    FlatUiRect up[FLAT_KB_RECTS];
 } FlatRegion;
+
+// Native (lane flat-perf): the keyboard as last asked of the worker; a drawing differing only in the key under the
+// pointer (or the pad) draws again only that key and the one before it
+typedef struct FlatKbSig {
+    int map, oneshot, locked, caps, compose;
+    char composeText[64];
+} FlatKbSig;
 
 typedef struct FlatUi {
     UiFont* font;
@@ -93,7 +107,6 @@ typedef struct FlatUi {
     VkImageView kbView;
     int kbImgW, kbImgH;
     VkImageLayout kbImgLayout;
-    int kbUpload;
     // The window's keys held on the PC (Windows virtual keys), let go when the menu opens and when Flat ends
     uint8_t keyHeld[32];
     const XrAppConfig* cfg;
@@ -108,6 +121,13 @@ typedef struct FlatUi {
     int kbMouseHeld;
     int kbModsSent;
     int kbDrawn;                // the modifiers and Caps the keyboard was last drawn with
+    // Native (lane flat-perf): the layout's generation (a drawing of another one never lands), the keyboard as
+    // last asked of the worker
+    unsigned gen;
+    unsigned kbAskedGen;
+    int kbAskedFocus;
+    FlatKbSig kbAskedSig;
+    VkFormat format;
     int hideArmed;              // Hide went down: it hides as it comes up (the pad's A never reaches the PC)
     int composeEndArmed;        // Enter or Esc went down in "Send to PC": it acts as it comes up
     XrHostCompose compose;
@@ -332,7 +352,6 @@ static int flatKbImageEnsure(const XrVk* vk, FlatUi* u, int w, int h) {
     u->kbImgW = w;
     u->kbImgH = h;
     u->kbImgLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    u->kbUpload = 1;
     return 0;
 }
 
@@ -344,6 +363,8 @@ static VkDeviceSize flatBytes(int w, int h) {
 // keyboard and the stats); their pixels are drawn again
 static int flatLayout(const XrVk* vk, FlatUi* u, VkExtent2D ext) {
     u->ext = ext;
+    u->gen++;
+    for (int i = 0; i < FLAT_REGIONS; i++) u->r[i].valid = 0;
     float s = (float)ext.height / 720.0f;
     if (s < 0.4f) s = 0.4f;
     if (s > 2.5f) s = 2.5f;
@@ -397,66 +418,356 @@ static int flatLayout(const XrVk* vk, FlatUi* u, VkExtent2D ext) {
     return 0;
 }
 
-static void flatDrawToast(FlatUi* u) {
-    FlatRegion* r = &u->r[FLAT_R_TOAST];
+// ---- Native (lane flat-perf): the overlays' worker ---------------------------------------------------------------
+// The toast, the Quick Menu's card, the keyboard and the stats box are drawn on a thread of their own, as the
+// headset's panel worker draws its panels (xr_panels.c): the presenter hands it a job (a copy of everything the
+// region is drawn from), the worker draws it into a buffer of its own, and the presenter copies a finished drawing
+// into the staging buffer after a later frame's fence, until then showing the last one. Only the newest job of a
+// region is drawn. The keyboard keeps its drawing: when only the key under the pointer changed, only that key and
+// the one before it are drawn again (clipped) and only they go up into its image. The font is the worker's alone.
+
+typedef struct FlatJob {
+    int region;
+    unsigned gen;
+    int w, h;
+    VkFormat format;
+    float scale;
+    int nRects;                         // the keyboard: only these (0: all of it)
+    FlatUiRect rects[FLAT_KB_RECTS];
+    char toast[160];
+    UiFlatMenu menu;
+    char text[2 * UI_FLAT_MENU_ROWS + 1][128];
+    UiView kb;
+    Settings settings;
+    int hasSettings;
+    char stats[1024];
+    int64_t askedNs;
+} FlatJob;
+
+typedef struct FlatWorkRegion {
+    FlatJob pending;
+    int hasPending, busy;
+    uint8_t* px;                        // the worker's drawing (w x h RGBA), kept for the keyboard's parts
+    int w, h;
+    unsigned gen;
+    int hasDone, doneFull, nDone;
+    FlatUiRect done[FLAT_KB_RECTS];
+    FlatUiSpan spans[FLAT_SPANS];
+    int nSpans;
+} FlatWorkRegion;
+
+static struct {
+    pthread_mutex_t lock;
+    pthread_cond_t wake;
+    pthread_t thread;
+    int running, quit;
+    FlatWorkRegion r[FLAT_REGIONS];
+    FlatJob job;                        // the one being drawn (the worker's)
+    // for the 5 s line
+    unsigned draws, kbParts, kbFull;
+    double drawMs, drawMax, waitMax;
+} g_fw = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER };
+
+// RGBA (the canvas) to the swapchain's BGRA, in place, inside the drawn spans
+static void flatSwizzleSpans(uint8_t* px, int w, const FlatUiSpan* sp, int n, VkFormat f) {
+    if (f != VK_FORMAT_B8G8R8A8_UNORM && f != VK_FORMAT_B8G8R8A8_SRGB) return;
+    for (int k = 0; k < n; k++)
+        for (int y = sp[k].y; y < sp[k].y + sp[k].h; y++) {
+            uint8_t* p = px + ((size_t)y * (size_t)w + (size_t)sp[k].x) * 4;
+            for (int x = 0; x < sp[k].w; x++, p += 4) {
+                uint8_t t = p[0];
+                p[0] = p[2];
+                p[2] = t;
+            }
+        }
+}
+
+static void flatJobDraw(FlatJob* j, FlatWorkRegion* wr, int full) {
     UiCanvas cv;
-    ui_cv_init(&cv, r->px, r->w, r->h);
+    ui_cv_init(&cv, wr->px, wr->w, wr->h);
+    UiFont* font = ui_font_default();
+    if (j->region == FLAT_R_KB) {
+        j->kb.settings = j->hasSettings ? &j->settings : NULL;
+        if (full) {
+            ui_cv_clear(&cv);
+            ui_draw_flat_keyboard(&cv, &j->kb);
+            return;
+        }
+        for (int i = 0; i < j->nRects; i++) {
+            const FlatUiRect* q = &j->rects[i];
+            for (int y = q->y; y < q->y + q->h; y++) memset(wr->px + ((size_t)y * (size_t)wr->w + (size_t)q->x) * 4, 0, (size_t)q->w * 4);
+            ui_cv_set_clip(&cv, (float)q->x, (float)q->y, (float)(q->x + q->w), (float)(q->y + q->h));
+            ui_draw_flat_keyboard(&cv, &j->kb);
+            ui_cv_reset_clip(&cv);
+        }
+        return;
+    }
     ui_cv_clear(&cv);
-    ui_fill_rrect(&cv, 0, 0, (float)r->w, (float)r->h, 16.0f * u->toastScale, 0xF0141416u);
-    if (u->font) {
-        float size = 26.0f * u->toastScale;
-        float tw = ui_text_width(u->font, UI_WEIGHT_REGULAR, size, u->toast, -1);
-        if (tw > r->w - 24 * u->toastScale) size *= (r->w - 24 * u->toastScale) / tw;
-        tw = ui_text_width(u->font, UI_WEIGHT_REGULAR, size, u->toast, -1);
-        ui_text_draw(&cv, u->font, UI_WEIGHT_REGULAR, size, ((float)r->w - tw) / 2.0f,
-                     ui_text_baseline_centered(u->font, UI_WEIGHT_REGULAR, size, (float)r->h / 2.0f), UI_ALIGN_LEFT, UI_WHITE,
-                     u->toast, -1);
+    if (j->region == FLAT_R_TOAST) {
+        float sc = j->scale;
+        ui_fill_rrect(&cv, 0, 0, (float)wr->w, (float)wr->h, 16.0f * sc, 0xF0141416u);
+        if (font) {
+            float size = 26.0f * sc;
+            float tw = ui_text_width(font, UI_WEIGHT_REGULAR, size, j->toast, -1);
+            if (tw > wr->w - 24 * sc) size *= (wr->w - 24 * sc) / tw;
+            tw = ui_text_width(font, UI_WEIGHT_REGULAR, size, j->toast, -1);
+            ui_text_draw(&cv, font, UI_WEIGHT_REGULAR, size, ((float)wr->w - tw) / 2.0f,
+                         ui_text_baseline_centered(font, UI_WEIGHT_REGULAR, size, (float)wr->h / 2.0f), UI_ALIGN_LEFT,
+                         UI_WHITE, j->toast, -1);
+        }
+    }
+    else if (j->region == FLAT_R_MENU) {
+        ui_draw_flat_menu(&cv, &j->menu);
+    }
+    else {
+        int w = 0, h = 0;
+        ui_draw_flat_stats(&cv, j->stats, j->scale, &w, &h);
+    }
+    // What is drawn of it (a rounded card's corners and the stats' empty room left out), in the swapchain's order
+    wr->nSpans = flatui_spans(wr->px, wr->w, wr->h, wr->spans, FLAT_SPANS);
+    flatSwizzleSpans(wr->px, wr->w, wr->spans, wr->nSpans, j->format);
+}
+
+static void* flatWorker(void* arg) {
+    (void)arg;
+    prctl(PR_SET_NAME, "flat-ui", 0, 0, 0);
+    pthread_mutex_lock(&g_fw.lock);
+    while (!g_fw.quit) {
+        int i = 0;
+        while (i < FLAT_REGIONS && !(g_fw.r[i].hasPending && !g_fw.r[i].busy)) i++;
+        if (i == FLAT_REGIONS) {
+            pthread_cond_wait(&g_fw.wake, &g_fw.lock);
+            continue;
+        }
+        FlatWorkRegion* wr = &g_fw.r[i];
+        g_fw.job = wr->pending;
+        wr->hasPending = 0;
+        FlatJob* j = &g_fw.job;
+        int fresh = 0;
+        if (!wr->px || wr->w != j->w || wr->h != j->h || wr->gen != j->gen) {
+            if (!wr->px || wr->w != j->w || wr->h != j->h) {
+                free(wr->px);
+                wr->px = j->w > 0 && j->h > 0 ? malloc((size_t)j->w * (size_t)j->h * 4) : NULL;
+            }
+            wr->w = wr->px ? j->w : 0;
+            wr->h = wr->px ? j->h : 0;
+            wr->gen = j->gen;
+            wr->hasDone = 0;
+            fresh = 1;
+        }
+        if (!wr->px) continue;
+        wr->busy = 1;
+        pthread_mutex_unlock(&g_fw.lock);
+        int full = fresh || j->region != FLAT_R_KB || j->nRects <= 0;
+        int64_t t0 = nowNs();
+        flatJobDraw(j, wr, full);
+        int64_t t1 = nowNs();
+        pthread_mutex_lock(&g_fw.lock);
+        wr->busy = 0;
+        if (full || wr->doneFull) {
+            wr->doneFull = 1;
+            wr->nDone = 0;
+        }
+        else {
+            for (int k = 0; k < j->nRects && !wr->doneFull; k++) {
+                int n = flatui_rects_add(wr->done, wr->nDone, FLAT_KB_RECTS, j->rects[k]);
+                if (n < 0) {
+                    wr->doneFull = 1;
+                    wr->nDone = 0;
+                }
+                else {
+                    wr->nDone = n;
+                }
+            }
+        }
+        wr->hasDone = 1;
+        double ms = (double)(t1 - t0) / 1e6, wait = (double)(t1 - j->askedNs) / 1e6;
+        g_fw.draws++;
+        if (j->region == FLAT_R_KB) {
+            if (full) g_fw.kbFull++;
+            else g_fw.kbParts++;
+        }
+        g_fw.drawMs += ms;
+        if (ms > g_fw.drawMax) g_fw.drawMax = ms;
+        if (wait > g_fw.waitMax) g_fw.waitMax = wait;
+    }
+    pthread_mutex_unlock(&g_fw.lock);
+    return NULL;
+}
+
+static void flatWorkerStart(void) {
+    memset(&g_fw.r, 0, sizeof(g_fw.r));
+    g_fw.quit = 0;
+    g_fw.draws = g_fw.kbParts = g_fw.kbFull = 0;
+    g_fw.drawMs = g_fw.drawMax = g_fw.waitMax = 0;
+    if (pthread_create(&g_fw.thread, NULL, flatWorker, NULL) == 0) g_fw.running = 1;
+    else LOGE("flat: the overlays' worker could not start: no overlays");
+}
+
+static void flatWorkerStop(void) {
+    if (g_fw.running) {
+        pthread_mutex_lock(&g_fw.lock);
+        g_fw.quit = 1;
+        pthread_cond_broadcast(&g_fw.wake);
+        pthread_mutex_unlock(&g_fw.lock);
+        pthread_join(g_fw.thread, NULL);
+        g_fw.running = 0;
+    }
+    for (int i = 0; i < FLAT_REGIONS; i++) {
+        free(g_fw.r[i].px);
+        g_fw.r[i].px = NULL;
     }
 }
 
-// The card (ui/panel_flat.c), its corners left out of the copy
-static void flatDrawMenu(FlatUi* u) {
-    FlatRegion* r = &u->r[FLAT_R_MENU];
-    UiCanvas cv;
-    ui_cv_init(&cv, r->px, r->w, r->h);
-    ui_cv_clear(&cv);
-    UiFlatMenu v;
-    flatMenuView(u, &v);
-    ui_draw_flat_menu(&cv, &v);
+static void flatKbSigOf(const FlatUi* u, FlatKbSig* sig);
+static void flatMenuView(const FlatUi* u, UiFlatMenu* v);
+
+// A string of the job's own (the card's labels may point into what the presenter changes later)
+static const char* flatJobText(FlatJob* j, int* slot, const char* t) {
+    if (!t || *slot >= (int)(sizeof(j->text) / sizeof(j->text[0]))) return t;
+    snprintf(j->text[*slot], sizeof(j->text[0]), "%s", t);
+    return j->text[(*slot)++];
 }
 
-static void flatDrawKeyboard(FlatUi* u) {
-    FlatRegion* r = &u->r[FLAT_R_KB];
-    UiCanvas cv;
-    ui_cv_init(&cv, r->px, r->w, r->h);
-    ui_cv_clear(&cv);
-    UiView v;
-    memset(&v, 0, sizeof(v)); // the keyboard reads only its own fields
-    v.settings = u->cfg ? u->cfg->settings : NULL;
-    v.kb_layout = KB_LAYOUT_FULL;
-    v.kb_map = flatKbMap(u);
-    v.kb_oneshot = u->kb.oneshot;
-    v.kb_locked = u->kb.locked;
-    v.kb_caps = u->kb.caps;
-    v.kb_hide_key = 1;
-    v.kb_see_through = 1;
-    v.hover.kind = UI_HIT_KEY;
-    v.hover.a = u->kbFocus;
-    v.hover.b = -1;
-    if (u->compose.active) {
-        v.kb_compose = 1;
-        xrHostComposeTail(u->compose.text, 40, v.kb_compose_text, sizeof(v.kb_compose_text));
+// The region's drawing asked of the worker, from what it shows now (a job waiting for it replaced; the keyboard's
+// parts to draw again added up)
+static void flatAsk(FlatUi* u, int i) {
+    FlatRegion* r = &u->r[i];
+    if (!g_fw.running || r->w <= 0 || r->h <= 0) return;
+    static FlatJob j; // the presenter's alone
+    memset(&j, 0, offsetof(FlatJob, text));
+    j.region = i;
+    j.gen = u->gen;
+    j.w = r->w;
+    j.h = r->h;
+    j.format = u->format;
+    j.scale = u->toastScale;
+    j.askedNs = nowNs();
+    if (i == FLAT_R_TOAST) {
+        snprintf(j.toast, sizeof(j.toast), "%s", u->toast);
     }
-    ui_draw_flat_keyboard(&cv, &v);
+    else if (i == FLAT_R_MENU) {
+        flatMenuView(u, &j.menu);
+        int slot = 0;
+        j.menu.title = flatJobText(&j, &slot, j.menu.title);
+        for (int k = 0; k < j.menu.rows && k < UI_FLAT_MENU_ROWS; k++) {
+            j.menu.label[k] = flatJobText(&j, &slot, j.menu.label[k]);
+            j.menu.value[k] = flatJobText(&j, &slot, j.menu.value[k]);
+        }
+    }
+    else if (i == FLAT_R_STATS) {
+        snprintf(j.stats, sizeof(j.stats), "%s", u->statsText);
+    }
+    else {
+        memset(&j.kb, 0, sizeof(j.kb)); // the keyboard reads only its own fields
+        j.hasSettings = u->cfg && u->cfg->settings;
+        if (j.hasSettings) j.settings = *u->cfg->settings;
+        j.kb.kb_layout = KB_LAYOUT_FULL;
+        j.kb.kb_map = flatKbMap(u);
+        j.kb.kb_oneshot = u->kb.oneshot;
+        j.kb.kb_locked = u->kb.locked;
+        j.kb.kb_caps = u->kb.caps;
+        j.kb.kb_hide_key = 1;
+        j.kb.kb_see_through = 1;
+        j.kb.hover.kind = UI_HIT_KEY;
+        j.kb.hover.a = u->kbFocus;
+        j.kb.hover.b = -1;
+        if (u->compose.active) {
+            j.kb.kb_compose = 1;
+            xrHostComposeTail(u->compose.text, 40, j.kb.kb_compose_text, sizeof(j.kb.kb_compose_text));
+        }
+        // Only the key under the pointer changed since the last ask: that key and the one before it
+        FlatKbSig sig;
+        flatKbSigOf(u, &sig);
+        if (u->kbAskedGen == u->gen && memcmp(&sig, &u->kbAskedSig, sizeof(sig)) == 0 && u->kbAskedFocus != u->kbFocus) {
+            int pad = 3 + r->h / 100;
+            FlatUiRect q;
+            int n = 0;
+            if (flatui_kb_key_rect(sig.map, u->kbAskedFocus, r->w, r->h, pad, &q)) n = flatui_rects_add(j.rects, n, FLAT_KB_RECTS, q);
+            if (n >= 0 && flatui_kb_key_rect(sig.map, u->kbFocus, r->w, r->h, pad, &q)) n = flatui_rects_add(j.rects, n, FLAT_KB_RECTS, q);
+            j.nRects = n > 0 ? n : 0;
+            if (n == 0) j.nRects = -1; // nothing to draw (no key either side): skipped below
+        }
+        int unchanged = u->kbAskedGen == u->gen && memcmp(&sig, &u->kbAskedSig, sizeof(sig)) == 0
+                        && u->kbAskedFocus == u->kbFocus;
+        u->kbAskedGen = u->gen;
+        u->kbAskedSig = sig;
+        u->kbAskedFocus = u->kbFocus;
+        if (j.nRects < 0 || (unchanged && r->valid)) return;
+    }
+    pthread_mutex_lock(&g_fw.lock);
+    FlatWorkRegion* wr = &g_fw.r[i];
+    if (i == FLAT_R_KB && wr->hasPending && wr->pending.gen == j.gen) {
+        // a job not yet taken: its parts with these (all of it when either is all)
+        if (wr->pending.nRects <= 0 || j.nRects <= 0) j.nRects = 0;
+        else {
+            int n = wr->pending.nRects;
+            FlatUiRect list[FLAT_KB_RECTS];
+            memcpy(list, wr->pending.rects, sizeof(list));
+            for (int k = 0; k < j.nRects && n >= 0; k++) n = flatui_rects_add(list, n, FLAT_KB_RECTS, j.rects[k]);
+            j.nRects = n > 0 ? n : 0;
+            if (n > 0) memcpy(j.rects, list, sizeof(list));
+        }
+    }
+    wr->pending = j;
+    wr->hasPending = 1;
+    pthread_cond_signal(&g_fw.wake);
+    pthread_mutex_unlock(&g_fw.lock);
 }
 
-static void flatDrawStats(FlatUi* u) {
-    FlatRegion* r = &u->r[FLAT_R_STATS];
-    UiCanvas cv;
-    ui_cv_init(&cv, r->px, r->w, r->h);
-    ui_cv_clear(&cv);
-    int w = 0, h = 0;
-    ui_draw_flat_stats(&cv, u->statsText, u->toastScale, &w, &h);
+// After the frame's fence: the worker's finished drawings into the staging buffer (the keyboard's parts only), for
+// this layout
+static void flatLand(FlatUi* u) {
+    if (!g_fw.running) return;
+    pthread_mutex_lock(&g_fw.lock);
+    for (int i = 0; i < FLAT_REGIONS; i++) {
+        FlatRegion* r = &u->r[i];
+        FlatWorkRegion* wr = &g_fw.r[i];
+        r->nUp = r->upFull = 0;
+        if (!wr->hasDone || wr->busy || wr->gen != u->gen || wr->w != r->w || wr->h != r->h || !r->px) continue;
+        if (i == FLAT_R_KB) {
+            int full = wr->doneFull || !r->valid || u->kbImgLayout == VK_IMAGE_LAYOUT_UNDEFINED;
+            FlatUiRect all = { 0, 0, r->w, r->h };
+            const FlatUiRect* list = full ? &all : wr->done;
+            int n = full ? 1 : wr->nDone;
+            for (int k = 0; k < n; k++) {
+                const FlatUiRect* q = &list[k];
+                for (int y = q->y; y < q->y + q->h; y++) {
+                    size_t o = ((size_t)y * (size_t)r->w + (size_t)q->x) * 4;
+                    memcpy(r->px + o, wr->px + o, (size_t)q->w * 4);
+                }
+                r->up[r->nUp++] = *q;
+            }
+            r->upFull = full;
+        }
+        else {
+            // only what is drawn (the spans), and the spans themselves
+            r->nSpans = wr->nSpans;
+            memcpy(r->spans, wr->spans, sizeof(r->spans[0]) * (size_t)wr->nSpans);
+            for (int k = 0; k < r->nSpans; k++) {
+                const FlatUiSpan* q = &r->spans[k];
+                for (int y = q->y; y < q->y + q->h; y++) {
+                    size_t o = ((size_t)y * (size_t)r->w + (size_t)q->x) * 4;
+                    memcpy(r->px + o, wr->px + o, (size_t)q->w * 4);
+                }
+            }
+        }
+        r->valid = 1;
+        wr->hasDone = 0;
+        wr->doneFull = 0;
+        wr->nDone = 0;
+    }
+    pthread_mutex_unlock(&g_fw.lock);
+}
+
+// "4 drawings, 3.1 ms avg, 9.0 max, landed within 14 ms; keyboard 3 parts, 1 whole" for the 5 s line; cleared
+static void flatWorkerText(char* out, size_t cap) {
+    pthread_mutex_lock(&g_fw.lock);
+    snprintf(out, cap, "%u drawings, %.1f ms avg, %.1f max, asked to drawn within %.0f ms; keyboard %u parts, %u whole",
+             g_fw.draws, g_fw.draws ? g_fw.drawMs / g_fw.draws : 0.0, g_fw.drawMax, g_fw.waitMax, g_fw.kbParts, g_fw.kbFull);
+    g_fw.draws = g_fw.kbParts = g_fw.kbFull = 0;
+    g_fw.drawMs = g_fw.drawMax = g_fw.waitMax = 0;
+    pthread_mutex_unlock(&g_fw.lock);
 }
 
 // ---- the keyboard ----------------------------------------------------------------------------------------------
@@ -465,6 +776,16 @@ static void flatDrawStats(FlatUi* u) {
 static void flatWipe(char* p, size_t n) {
     volatile char* v = p;
     while (n--) *v++ = 0;
+}
+
+static void flatKbSigOf(const FlatUi* u, FlatKbSig* sig) {
+    memset(sig, 0, sizeof(*sig));
+    sig->map = flatKbMap(u);
+    sig->oneshot = u->kb.oneshot;
+    sig->locked = u->kb.locked;
+    sig->caps = u->kb.caps;
+    sig->compose = u->compose.active;
+    if (u->compose.active) xrHostComposeTail(u->compose.text, 40, sig->composeText, sizeof(sig->composeText));
 }
 
 // The modifiers down on the PC follow the keyboard's (none while "Send to PC" types into its field)
@@ -893,17 +1214,6 @@ static void flatStats(FlatUi* u, const XrAppConfig* cfg, int64_t now, int videoW
     }
 }
 
-// RGBA (the canvas) to the swapchain's BGRA, in place
-static void flatSwizzle(FlatRegion* r, VkFormat f) {
-    if (f != VK_FORMAT_B8G8R8A8_UNORM && f != VK_FORMAT_B8G8R8A8_SRGB) return;
-    uint8_t* p = r->px;
-    for (int i = 0; i < r->w * r->h; i++, p += 4) {
-        uint8_t t = p[0];
-        p[0] = p[2];
-        p[2] = t;
-    }
-}
-
 // Letterbox: the picture's shape kept in any window
 static VkRect2D flatFit(VkExtent2D ext, int pw, int ph) {
     VkRect2D r = { { 0, 0 }, ext };
@@ -1021,6 +1331,24 @@ static int flatMakeCore(const Settings* s) {
     return 0;
 }
 
+// This thread's CPUs as the kernel lists them ("3-7")
+static void flatThreadCpus(char* out, size_t cap) {
+    FILE* f = fopen("/proc/thread-self/status", "r");
+    if (!f) return;
+    char line[256];
+    while (fgets(line, sizeof(line), f)) {
+        if (strncmp(line, "Cpus_allowed_list:", 18) == 0) {
+            const char* p = line + 18;
+            while (*p == ' ' || *p == '\t') p++;
+            snprintf(out, cap, "%s", p);
+            size_t n = strlen(out);
+            while (n && (out[n - 1] == '\n' || out[n - 1] == ' ')) out[--n] = 0;
+            break;
+        }
+    }
+    fclose(f);
+}
+
 int xr_flat_run(const XrAppConfig* cfg) {
     signal(SIGINT, onSignal);
     signal(SIGTERM, onSignal);
@@ -1091,7 +1419,10 @@ int xr_flat_run(const XrAppConfig* cfg) {
         LOGE("flat: GPU objects could not be made");
         goto done;
     }
-    if (flatwin_swapchain(vk, &w) < 0 || flatLayout(vk, &u, w.extent) != 0) goto done;
+    if (flatwin_swapchain(vk, &w) < 0) goto done;
+    u.format = w.format;
+    flatWorkerStart();
+    if (flatLayout(vk, &u, w.extent) != 0) goto done;
 
     pthread_mutex_lock(&g_reqLock);
     g_running = 1;
@@ -1117,12 +1448,28 @@ int xr_flat_run(const XrAppConfig* cfg) {
     int lastX = -1, lastY = -1;
     int64_t paceDeadline = 0;
     int rateSaid = 0;
+    // Native (lane flat-perf): where each turn's time goes, for the 5 s line (flatui_timing_*)
+    FlatUiTiming tim;
+    memset(&tim, 0, sizeof(tim));
+    double part[FLATUI_T_PARTS];
+    memset(part, 0, sizeof(part));
+    int64_t prevTop = 0;
+    unsigned kbUploadsFull = 0, kbUploadsParts = 0;
     LOGEV("flat: presenter up (window %ux%u, held frame %s, importer resets so far %llu)", w.extent.width,
           w.extent.height, vd->heldValid ? "yes" : vd->swValid ? "software" : "none",
           (unsigned long long)g_core.importsDropped);
 
     while (1) {
         mlxr_crash_heartbeat();   // as the VR loop: a flat loop that stops here is a freeze
+        {
+            int64_t top = nowNs();
+            if (prevTop) {
+                part[FLATUI_T_LOOP] = (double)(top - prevTop) / 1e6;
+                flatui_timing_add(&tim, part, top / 1000000);
+            }
+            prevTop = top;
+            memset(part, 0, sizeof(part));
+        }
         int64_t now = flatNowMs();
         if (atomic_load(&g_quit) || (cfg->seconds > 0 && (now - start) / 1000.0 > cfg->seconds) || exitAsked) {
             rc = 0;
@@ -1164,6 +1511,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
         }
 
         // The window's events
+        int64_t tEv = nowNs();
         FlatWinEvents we;
         flatwin_pump(&we);
         XrUiEvents ev;
@@ -1300,6 +1648,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
         memset(&show, 0, sizeof(show));
         if (cfg->hooks.ui) cfg->hooks.ui(cfg->hooks.user, &ev, &show);
         else if (ev.exitConfirmed || ev.disconnectConfirmed) exitAsked = 1;
+        part[FLATUI_T_EVENTS] += (double)(nowNs() - tEv) / 1e6;
 
         // ---- this frame's GPU work
         if (w.stale || !w.swapchain) {
@@ -1310,6 +1659,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
                 nanosleep(&ts, NULL);
                 continue;
             }
+            u.format = w.format;
             if (flatLayout(vk, &u, w.extent) != 0) {
                 LOGE("flat: the menu's staging buffer could not be made");
                 break;
@@ -1331,13 +1681,18 @@ int xr_flat_run(const XrAppConfig* cfg) {
         }
         // Once per refresh (gamescope's WSI overrides FIFO, so a present doesn't wait for one): the pacer below then
         // sees one call a refresh and the newest picture is taken after the wait
+        int64_t tRef = nowNs();
         {
             paceDeadline = flatui_pace_next(paceDeadline, nowNs(), w.refreshHz);
             struct timespec dl = { (time_t)(paceDeadline / 1000000000LL), (long)(paceDeadline % 1000000000LL) };
             while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &dl, NULL) == EINTR) {}
         }
+        int64_t tFence = nowNs();
+        part[FLATUI_T_REFRESH] = (double)(tFence - tRef) / 1e6;
         vkWaitForFences(vk->device, 1, &fence, VK_TRUE, UINT64_MAX);
         if (vd->imp) mlxr_vkimp_poll(vd->imp);
+        int64_t tAcq = nowNs();
+        part[FLATUI_T_FENCE] = (double)(tAcq - tFence) / 1e6;
         uint32_t idx = 0;
         VkResult ar;
         if (acquireTimeouts > 0 && frames >= 30) {
@@ -1349,6 +1704,8 @@ int xr_flat_run(const XrAppConfig* cfg) {
         else {
             ar = vkAcquireNextImageKHR(vk->device, w.swapchain, 1000000000ull, acquired, VK_NULL_HANDLE, &idx);
         }
+        int64_t tRec = nowNs();
+        part[FLATUI_T_ACQUIRE] = (double)(tRec - tAcq) / 1e6;
         if (ar == VK_TIMEOUT || ar == VK_NOT_READY) {
             // No image within the second (the compositor holds them, a hidden window): this frame skipped, the
             // semaphore untouched
@@ -1397,6 +1754,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
 
         // The picture: a new hardware frame, a new software frame, or the one held (always drawn: the swapchain
         // image was cleared)
+        int64_t tVid = nowNs();
         HwVideo* hv = hw_video_current();
         if (hv != vd->src) {
             vkDeviceWaitIdle(vk->device);
@@ -1476,6 +1834,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
             mv.height = (uint32_t)vd->planeH;
             mv.chroma = MLXR_CHROMA_LEFT;
         }
+        part[FLATUI_T_VIDEO] = (double)(nowNs() - tVid) / 1e6;
         if (have) {
             fit = flatFit(w.extent, (int)mv.width, (int)mv.height);
             if (himg) mlxr_vkimp_cmd_acquire(vd->imp, cmd, himg, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
@@ -1500,7 +1859,9 @@ int xr_flat_run(const XrAppConfig* cfg) {
         }
         (void)forceRedraw;
 
-        // The overlay boxes, copied over the picture
+        // The overlay boxes, copied over the picture: the worker's finished drawings landed, new ones asked for
+        int64_t tUi = nowNs();
+        flatLand(&u);
         u.r[FLAT_R_TOAST].on = u.toast[0] && now < u.toastUntilMs && u.r[FLAT_R_TOAST].w > 0;
         u.r[FLAT_R_MENU].on = u.menu.page != FLATUI_CLOSED && u.menu.page != FLATUI_KEYBOARD && u.r[FLAT_R_MENU].w > 0;
         u.r[FLAT_R_KB].on = u.menu.page == FLATUI_KEYBOARD && u.r[FLAT_R_KB].w > 0 && u.kbView;
@@ -1510,43 +1871,39 @@ int xr_flat_run(const XrAppConfig* cfg) {
             FlatRegion* r = &u.r[i];
             if (!r->on) continue;
             if (r->dirty) {
-                if (i == FLAT_R_TOAST) flatDrawToast(&u);
-                else if (i == FLAT_R_MENU) flatDrawMenu(&u);
-                else if (i == FLAT_R_KB) flatDrawKeyboard(&u);
-                else flatDrawStats(&u);
-                if (i == FLAT_R_KB) {
-                    // Blended, not copied: up into its own image (RGBA as drawn)
-                    r->nSpans = 0;
-                    u.kbUpload = 1;
-                }
-                else {
-                    // What is drawn of it (a rounded card's corners and the stats' empty room left out)
-                    r->nSpans = flatui_spans(r->px, r->w, r->h, r->spans, FLAT_SPANS);
-                    flatSwizzle(r, w.format);
-                }
+                flatAsk(&u, i);
                 r->dirty = 0;
             }
-            if (r->nSpans > 0) anyOverlay = 1;
+            if (i != FLAT_R_KB && r->valid && r->nSpans > 0) anyOverlay = 1;
         }
         // The keyboard over the picture, the picture showing through it (premultiplied, blended by the panel pass)
-        if (u.r[FLAT_R_KB].on) {
+        if (u.r[FLAT_R_KB].on && u.r[FLAT_R_KB].valid) {
             FlatRegion* r = &u.r[FLAT_R_KB];
-            if (u.kbUpload) {
+            if (r->nUp > 0) {
+                // only its parts drawn again go up
                 xr_vk_image_barrier(cmd, u.kbImg, u.kbImgLayout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                     u.kbImgLayout == VK_IMAGE_LAYOUT_UNDEFINED ? 0 : VK_ACCESS_SHADER_READ_BIT,
                                     VK_ACCESS_TRANSFER_WRITE_BIT,
                                     u.kbImgLayout == VK_IMAGE_LAYOUT_UNDEFINED ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
                                                                                : VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                                     VK_PIPELINE_STAGE_TRANSFER_BIT);
-                VkBufferImageCopy c = { r->off, (uint32_t)r->w, 0, { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, { 0, 0, 0 },
-                                        { (uint32_t)r->w, (uint32_t)r->h, 1 } };
-                vkCmdCopyBufferToImage(cmd, u.staging, u.kbImg, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+                VkBufferImageCopy c[FLAT_KB_RECTS];
+                for (int k = 0; k < r->nUp; k++) {
+                    const FlatUiRect* q = &r->up[k];
+                    VkBufferImageCopy one = { r->off + ((VkDeviceSize)q->y * (VkDeviceSize)r->w + (VkDeviceSize)q->x) * 4,
+                                              (uint32_t)r->w, 0, { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                                              { q->x, q->y, 0 }, { (uint32_t)q->w, (uint32_t)q->h, 1 } };
+                    c[k] = one;
+                }
+                vkCmdCopyBufferToImage(cmd, u.staging, u.kbImg, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, (uint32_t)r->nUp, c);
                 xr_vk_image_barrier(cmd, u.kbImg, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
                                     VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
                 u.kbImgLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-                u.kbUpload = 0;
+                if (r->upFull) kbUploadsFull++;
+                else kbUploadsParts++;
+                r->nUp = 0;
             }
             MlxrTarget kt;
             memset(&kt, 0, sizeof(kt));
@@ -1567,6 +1924,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
             kp.color[0] = kp.color[1] = kp.color[2] = kp.color[3] = 1.0f;
             mlxr_pass_panel(g_core.passes, cmd, &kt, &kp);
         }
+        part[FLATUI_T_UI] = (double)(nowNs() - tUi) / 1e6;
         VkImageLayout layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         if (anyOverlay) {
             xr_vk_image_barrier(cmd, img, layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
@@ -1578,7 +1936,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
             int copied = 0;
             for (int o = 0; o < FLAT_REGIONS; o++) {
                 FlatRegion* r = &u.r[ORDER[o]];
-                if (!r->on || r->nSpans <= 0) continue;
+                if (!r->on || !r->valid || r->nSpans <= 0 || ORDER[o] == FLAT_R_KB) continue;
                 if (copied++)
                     xr_vk_image_barrier(cmd, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                         VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
@@ -1630,6 +1988,10 @@ int xr_flat_run(const XrAppConfig* cfg) {
         else if (heldSampled) {
             vd->heldValue = signal;
         }
+        int64_t tPre = nowNs();
+        // the submit part: the recording and the submit, the video and the overlays' own parts taken out
+        part[FLATUI_T_SUBMIT] = (double)(tPre - tRec) / 1e6 - part[FLATUI_T_VIDEO] - part[FLATUI_T_UI];
+        if (part[FLATUI_T_SUBMIT] < 0) part[FLATUI_T_SUBMIT] = 0;
         VkPresentInfoKHR pi = { VK_STRUCTURE_TYPE_PRESENT_INFO_KHR };
         pi.waitSemaphoreCount = 1;
         pi.pWaitSemaphores = &w.drawn[idx];
@@ -1637,6 +1999,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
         pi.pSwapchains = &w.swapchain;
         pi.pImageIndices = &idx;
         VkResult pr = vkQueuePresentKHR(vk->queue, &pi);
+        part[FLATUI_T_PRESENT] = (double)(nowNs() - tPre) / 1e6;
         if (pr == VK_ERROR_DEVICE_LOST || pr == VK_ERROR_SURFACE_LOST_KHR || pr == VK_ERROR_OUT_OF_HOST_MEMORY
             || pr == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
             LOGE("flat: vkQueuePresentKHR failed (%d)", (int)pr);
@@ -1681,6 +2044,22 @@ int xr_flat_run(const XrAppConfig* cfg) {
                   presents * 1000.0 / (double)(now - lastStats), newPictures * 1000.0 / (double)(now - lastStats),
                   w.extent.width, w.extent.height, pw, ph, fit.offset.x, fit.offset.y, fit.extent.width,
                   fit.extent.height, keys, texts);
+            // Native (lane flat-perf): where the time went, the laser thread's SteamVR reads, the overlays' worker, and
+            // this thread's CPUs (Use all CPU cores, MLXR_CPU_FLAT)
+            char tt[1024], wt[256], cpus[64] = "?";
+            flatui_timing_text(&tim, tt, sizeof(tt));
+            flatWorkerText(wt, sizeof(wt));
+            FlatLaserStats ls;
+            flatlaser_take_stats(&ls);
+            flatThreadCpus(cpus, sizeof(cpus));
+            double secs = (double)(now - lastStats) / 1000.0;
+            LOGEV("flat: timing avg/max ms: %s; overlays' worker: %s, keyboard uploads %u parts %u whole; laser thread: "
+                  "%s%.0f turns/s, %.1f ray reads/s, %.1f intersections/s, %.1f events/s, slowest turn %lld ms; "
+                  "presenter on CPUs %s",
+                  tt, wt, kbUploadsParts, kbUploadsFull,
+                  ls.joined > 0 ? "" : ls.joined < 0 ? "(SteamVR not joined) " : "(not started) ", ls.ticks / secs,
+                  ls.rayReads / secs, ls.intersections / secs, ls.events / secs, (long long)ls.worstMs, cpus);
+            kbUploadsFull = kbUploadsParts = 0;
             presents = newPictures = 0;
             lastStats = now;
         }
@@ -1702,6 +2081,7 @@ done:
     if (acquired) vkDestroySemaphore(vk->device, acquired, NULL);
     if (fence) vkDestroyFence(vk->device, fence, NULL);
     if (pool) vkDestroyCommandPool(vk->device, pool, NULL);
+    flatWorkerStop();
     flatKbImageDrop(vk, &u);
     if (u.staging) vkDestroyBuffer(vk->device, u.staging, NULL);
     if (u.stagingMem) vkFreeMemory(vk->device, u.stagingMem, NULL);
