@@ -1852,8 +1852,87 @@ static void test_flat_overlays(void) {
     }
 }
 
+// Native (lane qmpic): the flat window's Picture page: see-through (the stats box's sheet), each track row's line, its
+// tick at the picture as streamed and its thumb where the value puts it, Sharpen's value in its pill, no track on a
+// plain row; HDR's notches. At the sizes the card gets.
+static void test_flat_picture_card(void) {
+    static const int SIZES[][2] = { { 1920, 1080 }, { 1280, 720 }, { 3840, 2160 }, { 640, 360 } };
+    for (size_t i = 0; i < sizeof(SIZES) / sizeof(SIZES[0]); i++) {
+        for (int hdr = 0; hdr <= 1; hdr++) {
+            int rows = hdr ? FLATUI_PIC_IDS : 7;
+            FlatUiMenuLayout l;
+            flatui_menu_layout_picture(SIZES[i][0], SIZES[i][1], rows, &l);
+            UiFlatMenu m;
+            memset(&m, 0, sizeof(m));
+            m.title = "Picture";
+            m.rows = rows;
+            m.sel = 1;
+            m.hover = -1;
+            m.scale = l.scale;
+            m.titleH = l.titleH;
+            m.rowH = l.rowH;
+            m.seeThrough = 1;
+            flatui_menu_track_span(&l, &m.trackX0, &m.trackX1);
+            static const char* LABELS[] = { "Brightness", "Contrast", "Gamma", "Saturation", "Sharpen", "HDR brightness",
+                                            "Black level", "HDR saturation", "Reset", "Back" };
+            for (int r = 0; r < rows; r++) {
+                int id = hdr ? r : (r < 5 ? r : r + 3);
+                m.label[r] = LABELS[id];
+                if (flatui_pic_is_track(id)) {
+                    m.hasTrack[r] = 1;
+                    m.track[r] = id == 0 ? 0.75f : id == 5 ? 0.0f : 0.25f;   // brightness +25, HDR brightness Auto
+                    m.mark[r] = flatui_pic_mark(id);
+                    m.notches[r] = flatui_pic_notches(id, m.notch[r], 8);
+                    m.value[r] = id == 5 ? "Auto" : "+25";
+                }
+                else if (id == 4) m.value[r] = "Normal";
+                else if (id == 9) m.icon[r] = UI_FLAT_ICON_BACK;
+            }
+            Guarded g = guarded(l.w, l.h);
+            UiCanvas cv;
+            ui_cv_init(&cv, g.px, g.w, g.h);
+            ui_draw_flat_menu(&cv, &m);
+            CHECK(guard_ok(&g) && premultiplied_ok(&g) && ink_pixels(&g) > 0);
+            const uint8_t* px = g.px;
+            // the sheet at the stats box's alpha (a pixel left of the first row's label, in its margin)
+            const uint8_t* sh = px + ((size_t)(l.titleH / 3) * (size_t)g.w + (size_t)(6 * l.scale + 1)) * 4;
+            CHECK(sh[3] == (UI_FLAT_STATS_SHEET >> 24));
+            if (l.scale < 0.9f) {
+                free(g.base);
+                continue;
+            }
+            for (int r = 0; r < rows; r++) {
+                int cy = l.titleH + l.rowH * r + l.rowH / 2;
+                // the thumb's middle: opaque white
+                int tx = (int)(m.trackX0 + (m.trackX1 - m.trackX0) * m.track[r]);
+                const uint8_t* t = px + ((size_t)cy * (size_t)g.w + (size_t)tx) * 4;
+                // the track's far end (no thumb there): the line, not the sheet
+                const uint8_t* e = px + ((size_t)cy * (size_t)g.w + (size_t)(m.trackX1 - 2)) * 4;
+                // a little above the line at the tick (the brightness's middle): the tick's ink, the sheet elsewhere
+                if (m.hasTrack[r]) {
+                    CHECK(t[3] == 0xFF && t[0] > 0xF0);
+                    CHECK(e[3] > sh[3] && e[0] > sh[0]);
+                    if (m.mark[r] >= 0.0f) {
+                        int mx = (int)(m.trackX0 + (m.trackX1 - m.trackX0) * m.mark[r] + 0.5f);
+                        const uint8_t* k = px + ((size_t)(cy - (int)(9 * l.scale)) * (size_t)g.w + (size_t)mx) * 4;
+                        const uint8_t* off = px + ((size_t)(cy - (int)(9 * l.scale)) * (size_t)g.w + (size_t)(mx + (int)(30 * l.scale))) * 4;
+                        CHECK(k[0] > off[0] + 0x40);
+                    }
+                }
+                else if (r != m.sel) {
+                    // no line across a row without a track (Sharpen's pill is at the far right, past the track's end)
+                    const uint8_t* mid = px + ((size_t)cy * (size_t)g.w + (size_t)((m.trackX0 + m.trackX1) / 2)) * 4;
+                    CHECK(mid[3] == sh[3]);
+                }
+            }
+            free(g.base);
+        }
+    }
+}
+
 int main(void) {
     ui_panels_set_assets_dir(MLXR_ASSETS_DIR);
+    test_flat_picture_card();
     test_cards();
     test_host_sheet();
     test_host_pc_page();

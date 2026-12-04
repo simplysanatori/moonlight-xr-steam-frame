@@ -88,6 +88,19 @@ static void face_send(Face* f) {
     f_line(f, 64, 14, 84, 34, 7);
 }
 
+// Native (lane qmpic): the picture: a sun's disc half filled (the contrast mark)
+static void face_picture(Face* f) {
+    float cx = f->ox + 64.0f * f->s, cy = f->oy + 64.0f * f->s, r = 40.0f * f->s;
+    dc_stroke_circle(f->dc, cx, cy, r, 7.0f * f->s, f->ink);
+    float half[2 * 25];
+    for (int i = 0; i < 25; i++) {
+        float a = -1.5707963f + 3.1415927f * (float)i / 24.0f;
+        half[2 * i] = cx + r * cosf(a);
+        half[2 * i + 1] = cy + r * sinf(a);
+    }
+    dc_fill_poly(f->dc, half, 25, f->ink);
+}
+
 static void icon(Dc* dc, int which, float x, float y, float size, uint32_t ink) {
     Face f = { dc, x, y, size / (float)BUTTON_TEX, ink };
     switch (which) {
@@ -101,6 +114,7 @@ static void icon(Dc* dc, int which, float x, float y, float size, uint32_t ink) 
     case UI_FLAT_ICON_STATS: face_stats(&f); break;
     case UI_FLAT_ICON_BACK: face_back(&f); break;
     case UI_FLAT_ICON_SEND: face_send(&f); break;
+    case UI_FLAT_ICON_PICTURE: face_picture(&f); break;
     default: break;
     }
 }
@@ -113,7 +127,8 @@ void ui_draw_flat_menu(UiCanvas* cv, const UiFlatMenu* m) {
     memset(&v, 0, sizeof(v));
     dc_init(&dc, cv, NULL, &v, cv->w, cv->h);   // native is the canvas: every size below is window pixels
     float s = m->scale > 0.0f ? m->scale : 1.0f, w = (float)cv->w, h = (float)cv->h;
-    dc_fill_rrect(&dc, 0.0f, 0.0f, w, h, 22.0f * s, SHEET);
+    // Native (lane qmpic): the Picture page is blended over the picture it changes, at the stats box's sheet
+    dc_fill_rrect(&dc, 0.0f, 0.0f, w, h, 22.0f * s, m->seeThrough ? UI_FLAT_STATS_SHEET : SHEET);
     dc_stroke_rrect(&dc, 0.5f, 0.5f, w - 0.5f, h - 0.5f, 22.0f * s, s < 1.0f ? 1.0f : 1.5f * s, 0x30FFFFFFu);
     if (!dc.font) return;
     dc_text_fit_left(&dc, UI_WEIGHT_MEDIUM, 32.0f * s, 30.0f * s,
@@ -141,6 +156,35 @@ void ui_draw_flat_menu(UiCanvas* cv, const UiFlatMenu* m) {
             tx += isz + 14.0f * s;
         }
         float fs = 27.0f * s, valueW = 0.0f;
+        if (m->hasTrack[i] && m->trackX1 > m->trackX0) {
+            // Native (lane qmpic): a track as the headset's Picture tab draws it: the line, a tick at the picture as
+            // streamed (taller) and the notches, the thumb, the value right of it; the label in the room left of it
+            float cy = (y0 + y1) * 0.5f, tx0 = m->trackX0, tx1 = m->trackX1, lw = s < 1.0f ? 2.0f : 3.0f * s;
+            uint32_t line = m->dim[i] ? 0x33FFFFFFu : 0x66FFFFFFu;
+            dc_line(&dc, tx0, cy, tx1, cy, lw, line);
+            int nn = m->notches[i] < 8 ? m->notches[i] : 8;
+            for (int k = 0; k < nn; k++) {
+                float nx = tx0 + (tx1 - tx0) * m->notch[i][k];
+                dc_line(&dc, nx, cy - 7.0f * s, nx, cy + 7.0f * s, lw * 0.7f, 0x99FFFFFFu);
+            }
+            if (m->mark[i] >= 0.0f) {
+                float mx = tx0 + (tx1 - tx0) * m->mark[i];
+                dc_line(&dc, mx, cy - 12.0f * s, mx, cy + 12.0f * s, lw, 0xCCFFFFFFu);
+            }
+            float t = m->track[i] > 1.0f ? 1.0f : m->track[i] < 0.0f ? 0.0f : m->track[i];
+            float kx = tx0 + (tx1 - tx0) * t;
+            dc_fill_rrect(&dc, tx0, cy - lw * 0.5f, kx, cy + lw * 0.5f, lw * 0.5f, m->dim[i] ? 0x66FFFFFFu : 0xEEFFFFFFu);
+            dc_fill_circle(&dc, kx, cy, 11.0f * s, m->dim[i] ? INK_DIM : 0xFFFFFFFFu);
+            if (m->value[i]) {
+                float vs = 24.0f * s;
+                dc_text_fit_left(&dc, UI_WEIGHT_REGULAR, vs, tx1 + 20.0f * s,
+                                 ui_text_baseline_centered(dc.font, UI_WEIGHT_REGULAR, vs, cy), x1 - tx1 - 28.0f * s,
+                                 ink, m->value[i]);
+            }
+            dc_text_fit_left(&dc, UI_WEIGHT_REGULAR, fs, tx, ui_text_baseline_centered(dc.font, UI_WEIGHT_REGULAR, fs, cy),
+                             tx0 - tx - 20.0f * s, ink, m->label[i] ? m->label[i] : "");
+            continue;
+        }
         if (m->value[i]) {
             float vs = 24.0f * s;
             valueW = dc_text_width(&dc, UI_WEIGHT_REGULAR, vs, m->value[i]);

@@ -78,6 +78,7 @@ typedef struct FlatRegion {
     // Native (lane flat-perf): the keyboard's parts that landed this frame, for its image (upFull: all of it)
     int nUp, upFull;
     FlatUiRect up[FLAT_KB_RECTS];
+    int blend;                  // native (lane qmpic): the drawing that landed is blended (RGBA), not copied
 } FlatRegion;
 
 // Native (lane flat-perf): the keyboard as last asked of the worker; a drawing differing only in the key under the
@@ -115,6 +116,17 @@ typedef struct FlatUi {
     // Native (1.4.0): the keyboard and the stats box are blended over the stream (it shows through): their pixels go
     // up into images of their own, which the panel pass draws over the picture
     FlatOvImg kbI, statsI;
+    // Native (lane qmpic): the Picture page's card, blended too (its image as big as the biggest card)
+    FlatOvImg menuI;
+    // Native (lane qmpic): the Picture page: the picture shown is HDR (its three rows), the track the pointer drags
+    // (-1 none), the settings to write (when, 0 none), what the picture was last drawn with (for the log) and what
+    // HDR's look was last handed to the importer
+    int picHdr;
+    int picDrag;
+    int64_t picSaveAtMs;
+    FlatUiPicture picDrawn;
+    int picDrawnSet;
+    int hdrPushed[3], hdrPushedSet;
     // The window's keys held on the PC (Windows virtual keys), let go when the menu opens and when Flat ends
     uint8_t keyHeld[32];
     const XrAppConfig* cfg;
@@ -189,6 +201,43 @@ static const char* flatStatsValue(const FlatUi* u) {
     return ui_str(V[c]);
 }
 
+// Native (lane qmpic): the picture shown is HDR (PQ or HLG): the stream's colour as the session knows it, or the
+// test override hwColour takes (MLXR_VIDEO_COLOUR=<bits>)
+static int flatHdrShown(void) {
+    uint32_t c = mlxr_vkimp_stream_colour(NULL);
+    const char* o = getenv("MLXR_VIDEO_COLOUR");
+    if (o && *o) c = (uint32_t)strtoul(o, NULL, 0);
+    return (c & (MLXR_COLOUR_PQ | MLXR_COLOUR_HLG)) != 0;
+}
+
+// Native (lane qmpic): what the picture is drawn with, from the settings the Picture page and the headset share;
+// logged when it changes
+static void flatPicture(FlatUi* u, const XrAppConfig* cfg, FlatUiPicture* pic) {
+    flatui_picture_of(cfg->settings, pic);
+    if (!u->picDrawnSet || memcmp(pic, &u->picDrawn, sizeof(*pic)) != 0) {
+        LOGEV("flat: picture drawn with grade %s (offset %.3f, contrast %.3f, exponent %.3f, saturation %.3f), sharpen %d",
+              pic->gradeOn ? "on" : "off", pic->grade[0], pic->grade[1], pic->grade[2], pic->grade[3], pic->sharpen);
+        u->picDrawn = *pic;
+        u->picDrawnSet = 1;
+    }
+}
+
+// Native (lane qmpic): HDR's look (HDR brightness, black level, HDR saturation) handed to the importer, which every
+// HDR frame reads (hwVideoOf), whenever the settings differ from what it has: a run started in Flat never ran VR's
+// settings, and the Picture page changes them
+static void flatHdrPush(FlatUi* u, const XrAppConfig* cfg) {
+    FlatUiPicture pic;
+    flatui_picture_of(cfg->settings, &pic);
+    int now[3] = { pic.hdrWhite, pic.hdrBlack, pic.hdrSaturation };
+    if (u->hdrPushedSet && memcmp(now, u->hdrPushed, sizeof(now)) == 0) return;
+    mlxr_vkimp_set_hdr_white((float)pic.hdrWhite);
+    mlxr_vkimp_set_hdr_look(pic.hdrBlack, pic.hdrSaturation);
+    memcpy(u->hdrPushed, now, sizeof(now));
+    u->hdrPushedSet = 1;
+    LOGEV("flat: HDR look to the importer: brightness %d nits (0 Auto), black level %d, saturation %d%%", now[0], now[1],
+          now[2]);
+}
+
 // The card of the page now shown, as ui_draw_flat_menu takes it
 static void flatMenuView(const FlatUi* u, UiFlatMenu* v) {
     memset(v, 0, sizeof(*v));
@@ -251,6 +300,44 @@ static void flatMenuView(const FlatUi* u, UiFlatMenu* v) {
         v->icon[FLATUI_CONFIRM_BACK] = UI_FLAT_ICON_BACK;
         break;
     }
+    case FLATUI_PICTURE: {
+        // Native (lane qmpic): the headset's Picture tab's rows, its labels and readouts
+        static char vals[UI_FLAT_MENU_ROWS][24];
+        static const UiStr NAMES[FLATUI_PIC_IDS] = { UIS_ROW_BRIGHTNESS, UIS_ROW_CONTRAST, UIS_ROW_GAMMA,
+                                                     UIS_ROW_SATURATION, UIS_ROW_SHARPEN, UIS_ROW_HDR_WHITE,
+                                                     UIS_ROW_HDR_BLACK, UIS_ROW_HDR_SATURATION, UIS_RESET,
+                                                     UIS_NATIVE_BACK };
+        static const int HDR_ROWS[3] = { COG_PICTURE_ROW_HDR_WHITE, COG_PICTURE_ROW_HDR_BLACK,
+                                         COG_PICTURE_ROW_HDR_SATURATION };
+        const Settings* s = u->cfg ? u->cfg->settings : NULL;
+        v->title = ui_str(UIS_TAB_PICTURE);
+        v->seeThrough = 1;
+        float x0, x1;
+        flatui_menu_track_span(&u->ml, &x0, &x1);
+        v->trackX0 = x0;
+        v->trackX1 = x1;
+        for (int i = 0; i < rows; i++) {
+            int id = flatui_menu_pic_id(m, i);
+            if (id < 0) continue;
+            v->label[i] = ui_str(NAMES[id]);
+            vals[i][0] = 0;
+            if (id == FLATUI_PIC_BACK) v->icon[i] = UI_FLAT_ICON_BACK;
+            if (!s) continue;
+            if (flatui_pic_is_track(id)) {
+                v->hasTrack[i] = 1;
+                v->track[i] = flatui_pic_place(s, id);
+                v->mark[i] = flatui_pic_mark(id);
+                v->notches[i] = flatui_pic_notches(id, v->notch[i], 8);
+                if (id <= FLATUI_PIC_SATURATION) ui_picture_value_text(id, settings_picture_value(s, id), vals[i], sizeof vals[i]);
+                else ui_hdr_value_text(s, HDR_ROWS[id - FLATUI_PIC_HDR_WHITE], vals[i], sizeof vals[i]);
+                v->value[i] = vals[i];
+            }
+            else if (id == FLATUI_PIC_SHARPEN) {
+                v->value[i] = ui_cog_option_text(COG_OPTION_SHARPEN, s->sharpening);
+            }
+        }
+        break;
+    }
     default:
         v->title = FLAT_TXT_QUICK_TITLE;
         for (int i = 0; i < rows; i++) {
@@ -262,6 +349,7 @@ static void flatMenuView(const FlatUi* u, UiFlatMenu* v) {
             case FLATUI_ROW_PCKEYS: v->label[i] = FLAT_TXT_PCKEYS_TITLE; v->icon[i] = UI_FLAT_ICON_KEYS; break;
             case FLATUI_ROW_CLIPBOARD: v->label[i] = FLAT_TXT_CLIPBOARD; v->icon[i] = UI_FLAT_ICON_CLIPBOARD; break;
             case FLATUI_ROW_COMMANDS: v->label[i] = FLAT_TXT_COMMANDS; v->icon[i] = UI_FLAT_ICON_COMMANDS; break;
+            case FLATUI_ROW_PICTURE: v->label[i] = ui_str(UIS_TAB_PICTURE); v->icon[i] = UI_FLAT_ICON_PICTURE; break;
             case FLATUI_ROW_STATS:
                 v->label[i] = ui_str(UIS_ROW_STATS);
                 v->icon[i] = UI_FLAT_ICON_STATS;
@@ -312,7 +400,10 @@ static int flatStagingEnsure(const XrVk* vk, FlatUi* u, VkDeviceSize size) {
 
 // The menu's card for the page now shown
 static void flatMenuPlace(FlatUi* u) {
-    flatui_menu_layout((int)u->ext.width, (int)u->ext.height, flatui_menu_rows(&u->menu), &u->ml);
+    if (u->menu.page == FLATUI_PICTURE)
+        flatui_menu_layout_picture((int)u->ext.width, (int)u->ext.height, flatui_menu_rows(&u->menu), &u->ml);
+    else
+        flatui_menu_layout((int)u->ext.width, (int)u->ext.height, flatui_menu_rows(&u->menu), &u->ml);
     FlatRegion* m = &u->r[FLAT_R_MENU];
     m->x = u->ml.x;
     m->y = u->ml.y;
@@ -458,11 +549,17 @@ static int flatLayout(const XrVk* vk, FlatUi* u, VkExtent2D ext) {
     t->dirty = 1;
     // The card's room: the largest any page's rows make (a card shrinks to fit, so it isn't always the longest)
     VkDeviceSize menuBytes = 0;
+    int menuW = 0, menuH = 0; // native (lane qmpic): the Picture card's image holds any of its sizes
     for (int rows = 1; rows <= UI_FLAT_MENU_ROWS; rows++) {
         FlatUiMenuLayout ml;
         flatui_menu_layout((int)ext.width, (int)ext.height, rows, &ml);
         VkDeviceSize b = flatBytes(ml.w, ml.h);
         if (b > menuBytes) menuBytes = b;
+        flatui_menu_layout_picture((int)ext.width, (int)ext.height, rows, &ml);
+        b = flatBytes(ml.w, ml.h);
+        if (b > menuBytes) menuBytes = b;
+        if (ml.w > menuW) menuW = ml.w;
+        if (ml.h > menuH) menuH = ml.h;
     }
     // The keyboard at the bottom; the stats' room at the top left (the box drawn in it is smaller)
     flatui_kb_layout((int)ext.width, (int)ext.height, &u->kl);
@@ -497,6 +594,10 @@ static int flatLayout(const XrVk* vk, FlatUi* u, VkExtent2D ext) {
     if (flatOvImageEnsure(vk, &u->statsI, st->w, st->h) != 0) {
         LOGW("flat: the stats box's image could not be made: no stats");
         flatOvImageDrop(vk, &u->statsI);
+    }
+    if (flatOvImageEnsure(vk, &u->menuI, menuW, menuH) != 0) {
+        LOGW("flat: the Picture card's image could not be made: it is copied");
+        flatOvImageDrop(vk, &u->menuI);
     }
     return 0;
 }
@@ -537,6 +638,7 @@ typedef struct FlatWorkRegion {
     FlatUiRect done[FLAT_KB_RECTS];
     FlatUiSpan spans[FLAT_SPANS];
     int nSpans;
+    int blend;                          // native (lane qmpic): drawn to be blended (left RGBA)
 } FlatWorkRegion;
 
 static struct {
@@ -608,8 +710,10 @@ static void flatJobDraw(FlatJob* j, FlatWorkRegion* wr, int full) {
     }
     // What is drawn of it (a rounded card's corners and the stats' empty room left out), in the swapchain's order
     wr->nSpans = flatui_spans(wr->px, wr->w, wr->h, wr->spans, FLAT_SPANS);
-    // the stats box goes into an RGBA image of its own (blended), the others straight into the swapchain's
-    if (j->region != FLAT_R_STATS) flatSwizzleSpans(wr->px, wr->w, wr->spans, wr->nSpans, j->format);
+    // the stats box (and the Picture card) go into an RGBA image of their own (blended), the others straight into
+    // the swapchain's
+    wr->blend = j->region == FLAT_R_STATS || (j->region == FLAT_R_MENU && j->menu.seeThrough);
+    if (!wr->blend) flatSwizzleSpans(wr->px, wr->w, wr->spans, wr->nSpans, j->format);
 }
 
 static void* flatWorker(void* arg) {
@@ -835,8 +939,10 @@ static void flatLand(FlatUi* u) {
                     memcpy(r->px + o, wr->px + o, (size_t)q->w * 4);
                 }
             }
-            if (i == FLAT_R_STATS && r->nSpans > 0) {
-                // the stats box goes up whole (its rounded corners' clear pixels too, over an older box's)
+            r->blend = wr->blend;
+            if (r->blend && r->nSpans > 0) {
+                // the stats box (or the Picture card) goes up whole (its rounded corners' clear pixels too, over an
+                // older box's)
                 FlatUiRect q = flatSpansBounds(r->spans, r->nSpans);
                 for (int y = q.y; y < q.y + q.h; y++) {
                     size_t o = ((size_t)y * (size_t)r->w + (size_t)q.x) * 4;
@@ -1015,6 +1121,7 @@ static void flatComposeText(FlatUi* u, const char* utf8) {
 
 // ---- the menu ----------------------------------------------------------------------------------------------------
 
+static void flatPicSave(FlatUi* u, const char* why);
 static void flatSetMenu(FlatUi* u, int page, int sel, const char* why) {
     if (page == u->menu.page && page != FLATUI_QUICK) return;
     int was = u->menu.page;
@@ -1024,6 +1131,10 @@ static void flatSetMenu(FlatUi* u, int page, int sel, const char* why) {
         flatKeysRelease(u);
     }
     if (was == FLATUI_KEYBOARD && page != FLATUI_KEYBOARD) flatKbLetGo(u);
+    if (was == FLATUI_PICTURE && page != FLATUI_PICTURE) {
+        u->picDrag = -1;
+        if (u->picSaveAtMs) flatPicSave(u, "(the Picture page left)");
+    }
     if (!page && was && atomic_load(&g_streaming)) gamepadsSetActive(1);
     flatui_menu_set_page(&u->menu, page, sel, gamepadsSdlButtons());
     u->hover = -1;
@@ -1033,7 +1144,7 @@ static void flatSetMenu(FlatUi* u, int page, int sel, const char* why) {
     }
     flatMenuPlace(u);
     static const char* const NAMES[FLATUI_PAGES] = { "Quick Menu closed", "Quick Menu", "PC Keys", "Clipboard",
-                                                     "Server Commands", "Run a server command?", "Keyboard" };
+                                                     "Server Commands", "Run a server command?", "Keyboard", "Picture" };
     LOGEV("flat: %s%s %s", NAMES[page >= 0 && page < FLATUI_PAGES ? page : 0],
           page == FLATUI_QUICK && !was ? " opened" : "", why);
 }
@@ -1053,6 +1164,32 @@ static void flatStatsStep(FlatUi* u, int dir) {
     u->statsText[0] = 0;
     u->r[FLAT_R_STATS].dirty = 1;
     u->r[FLAT_R_MENU].dirty = 1;
+}
+
+// Native (lane qmpic): the Picture page's settings to config.ini (the headset's own save: the real widths written are
+// at the picture shown now); at once, or after the changes stop for half a second (a held step, a drag)
+#define FLAT_PIC_SAVE_MS 500
+static void flatPicSave(FlatUi* u, const char* why) {
+    Settings* s = u->cfg ? u->cfg->settings : NULL;
+    u->picSaveAtMs = 0;
+    if (!s) return;
+    if (u->picW > 0 && u->picH > 0) settings_screen_picture_now(s, u->picW, u->picH);
+    int r = settings_save(s, u->cfg->settingsPath);
+    LOGEV("flat: picture settings %s (config.ini %s): brightness %d, contrast %d, gamma %d, saturation %d, sharpen %d, "
+          "HDR brightness %d, black level %d, HDR saturation %d", why, r == 0 ? "saved" : "not saved",
+          s->picture_brightness, s->picture_contrast, s->picture_gamma, s->picture_saturation, s->sharpening,
+          s->hdr_white, s->hdr_black, s->hdr_saturation);
+}
+
+static void flatPicChanged(FlatUi* u, int id, int changed, const char* how) {
+    if (!changed) return;
+    u->picSaveAtMs = flatNowMs() + FLAT_PIC_SAVE_MS;
+    u->r[FLAT_R_MENU].dirty = 1;
+    UiFlatMenu v;
+    flatMenuView(u, &v);
+    int row = flatui_menu_pic_row(&u->menu, id);
+    LOGEV("flat: Picture: %s %s %s", row >= 0 && v.label[row] ? v.label[row] : "?",
+          row >= 0 && v.value[row] ? v.value[row] : "", how);
 }
 
 // A page's Back
@@ -1104,6 +1241,25 @@ static int flatChoose(FlatUi* u, const XrAppConfig* cfg, int row, XrUiEvents* ev
             return flatBack(u);
         }
         return 0;
+    case FLATUI_PICTURE: {
+        // Native (lane qmpic): A (or a click) on Sharpen steps it on, on HDR brightness goes to Auto and back to the
+        // reference 200 nits; Reset puts the grade's four back; a track's own row does nothing (left and right move it)
+        Settings* s = cfg->settings;
+        int id = flatui_menu_pic_id(m, row);
+        if (id == FLATUI_PIC_BACK) return flatBack(u);
+        if (!s) return 0;
+        if (id == FLATUI_PIC_SHARPEN) flatPicChanged(u, id, flatui_pic_step(s, id, 1), "(A)");
+        else if (id == FLATUI_PIC_HDR_WHITE) {
+            s->hdr_white = settings_hdr_white_nits(s->hdr_white) == HDR_WHITE_AUTO ? HDR_WHITE_REFERENCE : HDR_WHITE_AUTO;
+            flatPicChanged(u, id, 1, "(A)");
+        }
+        else if (id == FLATUI_PIC_RESET && flatui_pic_reset(s)) {
+            u->picSaveAtMs = flatNowMs();
+            u->r[FLAT_R_MENU].dirty = 1;
+            LOGEV("flat: Picture: Reset (the grade's four as streamed)");
+        }
+        return 0;
+    }
     case FLATUI_CONFIRM:
         if (row == FLATUI_CONFIRM_RUN) {
             int n = m->confirmFrom;
@@ -1145,6 +1301,9 @@ static int flatChoose(FlatUi* u, const XrAppConfig* cfg, int row, XrUiEvents* ev
     case FLATUI_ROW_STATS:
         flatStatsStep(u, 1);
         return 0;
+    case FLATUI_ROW_PICTURE:
+        flatSetMenu(u, FLATUI_PICTURE, 0, "");
+        return 0;
     default:
         return 0;
     }
@@ -1167,6 +1326,12 @@ static int flatMenuAct(FlatUi* u, const XrAppConfig* cfg, XrUiEvents* ev, FlatUi
     case FLATUI_ACT_CHOOSE:
         return flatChoose(u, cfg, row, ev);
     case FLATUI_ACT_CYCLE:
+        if (u->menu.page == FLATUI_PICTURE) {
+            int id = flatui_menu_pic_id(&u->menu, row);
+            flatPicChanged(u, id, cfg->settings ? flatui_pic_step(cfg->settings, id, u->menu.dx) : 0,
+                           u->menu.dx > 0 ? "(right)" : "(left)");
+            return 0;
+        }
         flatStatsStep(u, u->menu.dx);
         return 0;
     case FLATUI_ACT_MOVE:
@@ -1590,6 +1755,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
     FlatUi u;
     memset(&u, 0, sizeof(u));
     u.hover = -1;
+    u.picDrag = -1;
     u.cfg = cfg;
     u.font = ui_font_default();
     u.kbFocus = -1;
@@ -1789,12 +1955,39 @@ int xr_flat_run(const XrAppConfig* cfg) {
         else if (listOpen) {
             // The mouse on the card: the row under it lit, a click chooses it; a click off the card closes it
             int row = lastX >= 0 ? flatui_menu_row_at(&u.ml, lastX, lastY) : -1;
+            if (u.menu.page != FLATUI_PICTURE) u.picDrag = -1;
+            if (u.picDrag >= 0) row = u.picDrag; // a track held keeps its row lit
             if (row != u.hover) {
                 u.hover = row;
                 u.r[1].dirty = 1;
             }
-            if (we.buttonDown[1]) {
-                if (row >= 0) switched = flatChoose(&u, cfg, row, &ev) == XR_APP_SWITCH_VR;
+            // Native (lane qmpic): a Picture track pressed or dragged takes the value under the pointer, as the
+            // headset's drag does (written when it is let go)
+            if (u.picDrag >= 0 && cfg->settings) {
+                int id = flatui_menu_pic_id(&u.menu, u.picDrag);
+                if (we.mouseMoved || we.buttonUp[1]) {
+                    float x0, x1;
+                    flatui_menu_track_span(&u.ml, &x0, &x1);
+                    float t = x1 > x0 ? ((float)(lastX - u.ml.x) - x0) / (x1 - x0) : 0.0f;
+                    t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+                    flatPicChanged(&u, id, flatui_pic_set_at(cfg->settings, id, t), "(dragged)");
+                }
+                if (we.buttonUp[1]) {
+                    u.picDrag = -1;
+                    if (u.picSaveAtMs) flatPicSave(&u, "(drag let go)");
+                }
+            }
+            else if (we.buttonDown[1]) {
+                float t = u.menu.page == FLATUI_PICTURE && row >= 0 && flatui_pic_is_track(flatui_menu_pic_id(&u.menu, row))
+                              ? flatui_menu_track_at(&u.ml, row, lastX, lastY) : -1.0f;
+                if (t >= 0.0f && cfg->settings) {
+                    int id = flatui_menu_pic_id(&u.menu, row);
+                    u.picDrag = row;
+                    u.menu.sel = row;
+                    flatPicChanged(&u, id, flatui_pic_set_at(cfg->settings, id, t), "(pressed)");
+                    u.r[FLAT_R_MENU].dirty = 1;
+                }
+                else if (row >= 0) switched = flatChoose(&u, cfg, row, &ev) == XR_APP_SWITCH_VR;
                 else if (!flatui_menu_inside(&u.ml, lastX, lastY)) flatSetMenu(&u, FLATUI_CLOSED, 0, "(clicked outside)");
             }
         }
@@ -1853,6 +2046,22 @@ int xr_flat_run(const XrAppConfig* cfg) {
             kbfTick(&u.kb, nowNs(), &kev);
             flatKbEmit(&u, &kev, key);
             if (kbfDownMods(&u.kb) != before || kev.kind != KBF_EV_NONE) flatKbMods(&u);
+        }
+        // Native (lane qmpic): the Picture page's HDR rows follow the picture (HDR or not); its changes written once
+        // they stop
+        {
+            int hdr = flatHdrShown();
+            if (hdr != u.picHdr) {
+                u.picHdr = hdr;
+                flatui_menu_set_picture(&u.menu, hdr);
+                if (u.menu.page == FLATUI_PICTURE) {
+                    if (u.picDrag >= 0) u.picDrag = -1;
+                    flatMenuPlace(&u);
+                }
+                LOGEV("flat: the picture is %s: the Picture page %s HDR's rows", hdr ? "HDR" : "not HDR",
+                      hdr ? "shows" : "hides");
+            }
+            if (u.picSaveAtMs && now >= u.picSaveAtMs && u.picDrag < 0) flatPicSave(&u, "(changed)");
         }
         u.refreshHz = w.refreshHz > 0 ? w.refreshHz : 60;
         u.picW = pw;
@@ -1970,6 +2179,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
         // The picture: a new hardware frame, a new software frame, or the one held (always drawn: the swapchain
         // image was cleared)
         int64_t tVid = nowNs();
+        flatHdrPush(&u, cfg); // native (lane qmpic): HDR's look as the settings have it, before a frame is read
         HwVideo* hv = hw_video_current();
         if (hv != vd->src) {
             vkDeviceWaitIdle(vk->device);
@@ -2048,11 +2258,19 @@ int xr_flat_run(const XrAppConfig* cfg) {
             MlxrWarpParams wp;
             memset(&wp, 0, sizeof(wp));
             wp.video = mv;
-            // Dimmed under the Quick Menu's card
+            // Dimmed under the Quick Menu's card (native, lane qmpic: not under the Picture page's, which shows what it
+            // changes)
             wp.tint[0] = wp.tint[1] = wp.tint[2] =
-                u.menu.page != FLATUI_CLOSED && u.menu.page != FLATUI_KEYBOARD ? FLAT_DIM : 1.0f;
+                u.menu.page != FLATUI_CLOSED && u.menu.page != FLATUI_KEYBOARD && u.menu.page != FLATUI_PICTURE ? FLAT_DIM
+                                                                                                                : 1.0f;
             wp.srcInset = -1.0f;
-            wp.sharpen = sharpenFor(cfg->settings ? cfg->settings->sharpening : 0);
+            // Native (lane qmpic): the headset's picture grade and sharpening, live from the settings (the Picture
+            // page's or the headset's)
+            FlatUiPicture pic;
+            flatPicture(&u, cfg, &pic);
+            wp.gradeOn = pic.gradeOn;
+            memcpy(wp.grade, pic.grade, sizeof(wp.grade));
+            wp.sharpen = sharpenFor(pic.sharpen);
             mlxr_pass_warp(g_core.passes, cmd, &tg, &wp);
             if (himg) mlxr_vkimp_cmd_release(vd->imp, cmd, himg, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
             if (hwNew) newPictures++;
@@ -2076,7 +2294,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
                 flatAsk(&u, i);
                 r->dirty = 0;
             }
-            if (i != FLAT_R_KB && i != FLAT_R_STATS && r->valid && r->nSpans > 0) anyOverlay = 1;
+            if (i != FLAT_R_KB && i != FLAT_R_STATS && !r->blend && r->valid && r->nSpans > 0) anyOverlay = 1;
         }
         // The stats box over the picture (under the keyboard), the picture showing through it: its box (the spans'
         // bounds) goes up when a new drawing landed, and only the box is blended
@@ -2098,6 +2316,14 @@ int xr_flat_run(const XrAppConfig* cfg) {
             flatOvDraw(cmd, u.staging, &u.kbI, r, r->up, r->nUp, w.views[idx], w.format, 0, 0, r->w, r->h);
             r->nUp = 0;
         }
+        // Native (lane qmpic): the Picture page's card, blended over the picture it changes (its image holds any of its
+        // sizes: only the card's part of it is drawn)
+        if (u.r[FLAT_R_MENU].on && u.r[FLAT_R_MENU].valid && u.r[FLAT_R_MENU].blend && u.menuI.view) {
+            FlatRegion* r = &u.r[FLAT_R_MENU];
+            FlatUiRect all = { 0, 0, r->w, r->h };
+            flatOvDraw(cmd, u.staging, &u.menuI, r, &all, r->nUp > 0 ? 1 : 0, w.views[idx], w.format, 0, 0, r->w, r->h);
+            r->nUp = 0;
+        }
         part[FLATUI_T_UI] = (double)(nowNs() - tUi) / 1e6;
         VkImageLayout layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         if (anyOverlay) {
@@ -2111,7 +2337,8 @@ int xr_flat_run(const XrAppConfig* cfg) {
             int copied = 0;
             for (int o = 0; o < FLAT_REGIONS; o++) {
                 FlatRegion* r = &u.r[ORDER[o]];
-                if (!r->on || !r->valid || r->nSpans <= 0 || ORDER[o] == FLAT_R_KB || ORDER[o] == FLAT_R_STATS) continue;
+                if (!r->on || !r->valid || r->nSpans <= 0 || ORDER[o] == FLAT_R_KB || ORDER[o] == FLAT_R_STATS || r->blend)
+                    continue;
                 if (copied++)
                     xr_vk_image_barrier(cmd, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                         VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
@@ -2249,6 +2476,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
 
 done:
     if (u.menu.page != FLATUI_CLOSED) flatSetMenu(&u, FLATUI_CLOSED, 0, "(leaving the flat window)");
+    if (u.picSaveAtMs) flatPicSave(&u, "(leaving the flat window)"); // native (lane qmpic)
     flatKbLetGo(&u);
     flatKeysRelease(&u);
     for (int bn = 1; bn <= 3; bn++)
@@ -2267,6 +2495,7 @@ done:
     flatWorkerStop();
     flatOvImageDrop(vk, &u.kbI);
     flatOvImageDrop(vk, &u.statsI);
+    flatOvImageDrop(vk, &u.menuI);
     if (u.staging) vkDestroyBuffer(vk->device, u.staging, NULL);
     if (u.stagingMem) vkFreeMemory(vk->device, u.stagingMem, NULL);
     LOGEV("flat: presenter down (%s; %llu frames; held frame %s)",

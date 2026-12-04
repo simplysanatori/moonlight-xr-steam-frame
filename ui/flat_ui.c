@@ -5,8 +5,11 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "settings.h"
+#include "xr_grade.h"
 #include "xr_hud.h"
 #include "xr_kbfull.h"
+#include "xr_layout.h"
 #include "xr_shared.h"
 
 // SDL2's keycodes (SDL_keycode.h): a key that types a character is that character, the rest its scancode | 1 << 30.
@@ -276,6 +279,7 @@ int64_t flatui_pace_next(int64_t last, int64_t now, int hz) {
 #define STICK_OFF 8000
 #define STICK_FIRST_MS 400
 #define STICK_REPEAT_MS 150
+#define HOLD_REPEAT_MS 80   // a Picture track's D-pad (or stick) held sideways
 
 void flatui_menu_init(FlatUiMenu* m, int pcKeyRows) {
     memset(m, 0, sizeof(*m));
@@ -285,13 +289,14 @@ void flatui_menu_init(FlatUiMenu* m, int pcKeyRows) {
     m->rows[FLATUI_CONFIRM] = FLATUI_CONFIRM_ROWS;
     m->pressed = -1;
     flatui_menu_set_quick(m, 0, 1);
+    flatui_menu_set_picture(m, 0);
 }
 
 void flatui_menu_set_quick(FlatUiMenu* m, int apollo, int commandRows) {
     int was = m->page == FLATUI_QUICK ? flatui_menu_quick_id(m, m->sel) : -1;
     static const int ORDER[FLATUI_ROW_IDS] = {
         FLATUI_ROW_DISCONNECT, FLATUI_ROW_QUIT, FLATUI_ROW_VR, FLATUI_ROW_KEYBOARD, FLATUI_ROW_PCKEYS,
-        FLATUI_ROW_CLIPBOARD, FLATUI_ROW_COMMANDS, FLATUI_ROW_STATS,
+        FLATUI_ROW_CLIPBOARD, FLATUI_ROW_COMMANDS, FLATUI_ROW_PICTURE, FLATUI_ROW_STATS,
     };
     m->quickCount = 0;
     for (int i = 0; i < FLATUI_ROW_IDS; i++) {
@@ -310,6 +315,28 @@ void flatui_menu_set_quick(FlatUiMenu* m, int apollo, int commandRows) {
     }
     int rows = flatui_menu_rows(m);
     if (rows > 0 && m->sel >= rows) m->sel = rows - 1;
+}
+
+void flatui_menu_set_picture(FlatUiMenu* m, int hdr) {
+    int was = m->page == FLATUI_PICTURE ? flatui_menu_pic_id(m, m->sel) : -1;
+    m->picCount = 0;
+    for (int id = 0; id < FLATUI_PIC_IDS; id++) {
+        if (!hdr && id >= FLATUI_PIC_HDR_WHITE && id <= FLATUI_PIC_HDR_SATURATION) continue;
+        m->pic[m->picCount++] = id;
+    }
+    m->rows[FLATUI_PICTURE] = m->picCount;
+    if (m->page == FLATUI_PICTURE) {
+        int at = was >= 0 ? flatui_menu_pic_row(m, was) : -1;
+        m->sel = at >= 0 ? at : 0;
+    }
+}
+
+int flatui_menu_pic_id(const FlatUiMenu* m, int i) { return i >= 0 && i < m->picCount ? m->pic[i] : -1; }
+
+int flatui_menu_pic_row(const FlatUiMenu* m, int id) {
+    for (int i = 0; i < m->picCount; i++)
+        if (m->pic[i] == id) return i;
+    return -1;
 }
 
 int flatui_menu_rows(const FlatUiMenu* m) {
@@ -334,6 +361,7 @@ void flatui_menu_set_page(FlatUiMenu* m, int page, int sel, unsigned buttons) {
     m->padWas = buttons;
     m->pressed = -1;
     m->stickDir = m->stickXDir = 0;
+    m->holdXDir = 0;
     m->dx = m->dy = 0;
 }
 
@@ -350,6 +378,7 @@ FlatUiAct flatui_menu_back(FlatUiMenu* m) {
     case FLATUI_PCKEYS: to = FLATUI_QUICK; id = FLATUI_ROW_PCKEYS; break;
     case FLATUI_CLIPBOARD: to = FLATUI_QUICK; id = FLATUI_ROW_CLIPBOARD; break;
     case FLATUI_COMMANDS: to = FLATUI_QUICK; id = FLATUI_ROW_COMMANDS; break;
+    case FLATUI_PICTURE: to = FLATUI_QUICK; id = FLATUI_ROW_PICTURE; break;
     case FLATUI_CONFIRM: {
         int from = m->confirmFrom;
         flatui_menu_set_page(m, FLATUI_COMMANDS, 0, m->padWas);
@@ -364,7 +393,7 @@ FlatUiAct flatui_menu_back(FlatUiMenu* m) {
 }
 
 // The stick as steps: one as it leaves the middle, then again while it is held. dir: the axis's state, -1, 0, 1
-static int stickStep(FlatUiMenu* m, int value, int* dir, int64_t nowMs) {
+static int stickStepEvery(FlatUiMenu* m, int value, int* dir, int64_t nowMs, int repeatMs) {
     int d = value <= -STICK_ON ? -1 : value >= STICK_ON ? 1 : 0;
     if (d == 0 && *dir != 0 && value > -STICK_OFF && value < STICK_OFF) *dir = 0;
     if (d != 0 && d != *dir) {
@@ -373,10 +402,14 @@ static int stickStep(FlatUiMenu* m, int value, int* dir, int64_t nowMs) {
         return d;
     }
     if (d != 0 && d == *dir && nowMs >= m->stickNextMs) {
-        m->stickNextMs = nowMs + STICK_REPEAT_MS;
+        m->stickNextMs = nowMs + repeatMs;
         return d;
     }
     return 0;
+}
+
+static int stickStep(FlatUiMenu* m, int value, int* dir, int64_t nowMs) {
+    return stickStepEvery(m, value, dir, nowMs, STICK_REPEAT_MS);
 }
 
 FlatUiAct flatui_menu_pad(FlatUiMenu* m, unsigned b, unsigned presses, int leftX, int leftY, int64_t nowMs, int* row) {
@@ -424,9 +457,24 @@ FlatUiAct flatui_menu_pad(FlatUiMenu* m, unsigned b, unsigned presses, int leftX
     }
     int dx = (down & (1u << FLATUI_BTN_LEFT)) ? -1 : (down & (1u << FLATUI_BTN_RIGHT)) ? 1 : 0;
     int dy = (down & (1u << FLATUI_BTN_UP)) ? -1 : (down & (1u << FLATUI_BTN_DOWN)) ? 1 : 0;
+    // Native (lane qmpic): on a Picture track, left or right held (the D-pad or the stick) steps again and again
+    int picId = m->page == FLATUI_PICTURE ? flatui_menu_pic_id(m, m->sel) : -1;
+    int picTrack = flatui_pic_is_track(picId);
     if (!dx && !dy) {
         dy = stickStep(m, leftY, &m->stickDir, nowMs);
-        if (!dy) dx = stickStep(m, leftX, &m->stickXDir, nowMs);
+        if (!dy) dx = stickStepEvery(m, leftX, &m->stickXDir, nowMs, picTrack ? HOLD_REPEAT_MS : STICK_REPEAT_MS);
+    }
+    int heldX = (b & (1u << FLATUI_BTN_LEFT)) ? -1 : (b & (1u << FLATUI_BTN_RIGHT)) ? 1 : 0;
+    if (down & ((1u << FLATUI_BTN_LEFT) | (1u << FLATUI_BTN_RIGHT))) {
+        m->holdXDir = heldX ? heldX : 0;
+        m->holdNextMs = nowMs + STICK_FIRST_MS;
+    }
+    else if (!heldX || heldX != m->holdXDir) {
+        m->holdXDir = 0;
+    }
+    else if (!dx && !dy && picTrack && nowMs >= m->holdNextMs) {
+        dx = heldX;
+        m->holdNextMs = nowMs + HOLD_REPEAT_MS;
     }
     if (kb) {
         if (!dx && !dy) return FLATUI_ACT_NONE;
@@ -435,7 +483,7 @@ FlatUiAct flatui_menu_pad(FlatUiMenu* m, unsigned b, unsigned presses, int leftX
         return FLATUI_ACT_MOVE;
     }
     if (dy) return move(m, dy);
-    if (dx && m->page == FLATUI_QUICK && flatui_menu_quick_id(m, m->sel) == FLATUI_ROW_STATS) {
+    if (dx && ((m->page == FLATUI_QUICK && flatui_menu_quick_id(m, m->sel) == FLATUI_ROW_STATS) || flatui_pic_adjusts(picId))) {
         m->dx = dx;
         *row = m->sel;
         return FLATUI_ACT_CYCLE;
@@ -451,8 +499,9 @@ FlatUiAct flatui_menu_key(FlatUiMenu* m, int vk, int* row) {
     case 0x09: return move(m, 1);    // Tab
     case 0x1B: return flatui_menu_back(m);       // Esc
     case 0x08: return flatui_menu_back(m);       // Backspace
-    case 0x25: case 0x27:            // Left, Right: the Stats row's choice
-        if (m->page == FLATUI_QUICK && flatui_menu_quick_id(m, m->sel) == FLATUI_ROW_STATS) {
+    case 0x25: case 0x27:            // Left, Right: the Stats row's choice, a Picture row's value
+        if ((m->page == FLATUI_QUICK && flatui_menu_quick_id(m, m->sel) == FLATUI_ROW_STATS)
+            || (m->page == FLATUI_PICTURE && flatui_pic_adjusts(flatui_menu_pic_id(m, m->sel)))) {
             m->dx = vk == 0x25 ? -1 : 1;
             *row = m->sel;
             return FLATUI_ACT_CYCLE;
@@ -466,28 +515,58 @@ FlatUiAct flatui_menu_key(FlatUiMenu* m, int vk, int* row) {
     }
 }
 
-void flatui_menu_layout(int winW, int winH, int rows, FlatUiMenuLayout* l) {
+// The card of `rows` rows, cardW wide at scale 1
+static void menuLayout(int winW, int winH, int rows, float cardW, FlatUiMenuLayout* l) {
     memset(l, 0, sizeof(*l));
     if (rows < 1) rows = 1;
     float s = (float)winH / 720.0f;
     if (s > 2.5f) s = 2.5f;
     if (s < 0.4f) s = 0.4f;
     // Too tall or too wide for the window: smaller
-    float h = (88.0f + 64.0f * (float)rows + 16.0f) * s, w = 560.0f * s;
+    float h = (88.0f + 64.0f * (float)rows + 16.0f) * s, w = cardW * s;
     if (h > 0.92f * (float)winH) s *= 0.92f * (float)winH / h;
-    w = 560.0f * s;
+    w = cardW * s;
     if (w > 0.9f * (float)winW) s *= 0.9f * (float)winW / w;
     l->scale = s;
     l->titleH = (int)(88.0f * s + 0.5f);
     l->rowH = (int)(64.0f * s + 0.5f);
     l->pad = (int)(16.0f * s + 0.5f);
     l->rows = rows;
-    l->w = (int)(560.0f * s + 0.5f);
+    l->w = (int)(cardW * s + 0.5f);
     l->h = l->titleH + l->rowH * rows + l->pad;
     l->x = (winW - l->w) / 2;
     l->y = (winH - l->h) / 2;
     if (l->x < 0) l->x = 0;
     if (l->y < 0) l->y = 0;
+}
+
+void flatui_menu_layout(int winW, int winH, int rows, FlatUiMenuLayout* l) { menuLayout(winW, winH, rows, 560.0f, l); }
+
+#define PIC_CARD_W 760.0f
+#define TRACK_L 0.40f      // the track, fractions of the card's width
+#define TRACK_R 0.78f
+
+void flatui_menu_layout_picture(int winW, int winH, int rows, FlatUiMenuLayout* l) {
+    menuLayout(winW, winH, rows, PIC_CARD_W, l);
+    // at the right, a margin from the edge as the stats box has from the left
+    int margin = (int)(16.0f * (float)winH / 720.0f);
+    int x = winW - l->w - margin;
+    l->x = x > l->x ? x : l->x;
+}
+
+void flatui_menu_track_span(const FlatUiMenuLayout* l, float* x0, float* x1) {
+    *x0 = TRACK_L * (float)l->w;
+    *x1 = TRACK_R * (float)l->w;
+}
+
+float flatui_menu_track_at(const FlatUiMenuLayout* l, int row, int x, int y) {
+    if (row < 0 || row >= l->rows || flatui_menu_row_at(l, x, y) != row) return -1.0f;
+    float x0, x1;
+    flatui_menu_track_span(l, &x0, &x1);
+    float px = (float)(x - l->x), slop = 14.0f * l->scale;
+    if (px < x0 - slop || px > x1 + slop || x1 <= x0) return -1.0f;
+    float t = (px - x0) / (x1 - x0);
+    return t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
 }
 
 int flatui_menu_inside(const FlatUiMenuLayout* l, int x, int y) {
@@ -514,6 +593,172 @@ void flatui_stats_set(int choice, int* on, int* style) {
 }
 
 int flatui_stats_step(int choice, int dir) { return ((choice + dir) % 4 + 4) % 4; }
+
+// ---- Native (lane qmpic): the Picture page's values ------------------------------------------------------------------
+
+int flatui_pic_is_track(int id) {
+    return (id >= FLATUI_PIC_BRIGHTNESS && id <= FLATUI_PIC_SATURATION)
+           || (id >= FLATUI_PIC_HDR_WHITE && id <= FLATUI_PIC_HDR_SATURATION);
+}
+
+int flatui_pic_adjusts(int id) { return flatui_pic_is_track(id) || id == FLATUI_PIC_SHARPEN; }
+
+static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+// The grade's lanes, as the headset's (xr/core/xr_grade.c pictureClamp)
+static int* gradeOf(Settings* s, int id) { return settings_picture_ptr(s, id); }
+
+int flatui_pic_step(Settings* s, int id, int dir) {
+    if (!s || !dir) return 0;
+    dir = dir > 0 ? 1 : -1;
+    int* p = NULL;
+    int before, after;
+    if (id >= FLATUI_PIC_BRIGHTNESS && id <= FLATUI_PIC_SATURATION) {
+        p = gradeOf(s, id);
+        if (!p) return 0;
+        before = *p;
+        // to the next multiple of 5 that way (a value the laser set between them lands on one)
+        int v = before + dir * 5;
+        v = dir > 0 ? v - ((v % 5) + 5) % 5 : v + ((5 - ((v % 5) + 5) % 5) % 5);
+        *p = after = pictureClamp(id, v);
+        return after != before;
+    }
+    switch (id) {
+    case FLATUI_PIC_SHARPEN:
+        before = clampi(s->sharpening, 0, 2);
+        s->sharpening = after = ((before + dir) % 3 + 3) % 3;
+        return after != before;
+    case FLATUI_PIC_HDR_WHITE: {
+        before = settings_hdr_white_nits(s->hdr_white);
+        int v;
+        if (before == HDR_WHITE_AUTO) v = dir > 0 ? HDR_WHITE_MIN : HDR_WHITE_AUTO;
+        else if (dir < 0 && before <= HDR_WHITE_MIN) v = HDR_WHITE_AUTO;
+        else {
+            // 10 nits a step, on the tens (every notch is one)
+            v = dir > 0 ? (before / 10 + 1) * 10 : ((before + 9) / 10 - 1) * 10;
+            v = clampi(v, HDR_WHITE_MIN, HDR_WHITE_MAX);
+        }
+        s->hdr_white = after = v;
+        return after != before;
+    }
+    case FLATUI_PIC_HDR_BLACK:
+    case FLATUI_PIC_HDR_SATURATION: {
+        int lo = id == FLATUI_PIC_HDR_BLACK ? HDR_BLACK_MIN : HDR_SATURATION_MIN;
+        int hi = id == FLATUI_PIC_HDR_BLACK ? HDR_BLACK_MAX : HDR_SATURATION_MAX;
+        p = id == FLATUI_PIC_HDR_BLACK ? &s->hdr_black : &s->hdr_saturation;
+        before = *p;
+        int v = before + dir * 5;
+        v = dir > 0 ? v - ((v % 5) + 5) % 5 : v + ((5 - ((v % 5) + 5) % 5) % 5);
+        *p = after = clampi(v, lo, hi);
+        return after != before;
+    }
+    default:
+        return 0;
+    }
+}
+
+int flatui_pic_set_at(Settings* s, int id, float t) {
+    if (!s) return 0;
+    int before, after;
+    if (id >= FLATUI_PIC_BRIGHTNESS && id <= FLATUI_PIC_SATURATION) {
+        int* p = gradeOf(s, id);
+        if (!p) return 0;
+        before = *p;
+        *p = after = pictureClamp(id, laneUnits(t, pictureMin(id), pictureMax(id)));
+        return after != before;
+    }
+    switch (id) {
+    case FLATUI_PIC_HDR_WHITE: {
+        // the headset's (xr_ui.c cogApplySlider): 5 nits a unit, Auto at the start, the notches catching within 10
+        before = settings_hdr_white_nits(s->hdr_white);
+        int u = laneUnits(t, COG_HDR_WHITE_UNIT_AUTO, COG_HDR_WHITE_UNIT_MAX);
+        s->hdr_white = after = u <= COG_HDR_WHITE_UNIT_AUTO ? HDR_WHITE_AUTO : settings_hdr_white_snap(u * 5);
+        return after != before;
+    }
+    case FLATUI_PIC_HDR_BLACK:
+        before = s->hdr_black;
+        s->hdr_black = after = 5 * laneUnits(t, COG_HDR_BLACK_UNIT_MIN, COG_HDR_BLACK_UNIT_MAX);
+        return after != before;
+    case FLATUI_PIC_HDR_SATURATION:
+        before = s->hdr_saturation;
+        s->hdr_saturation = after = 5 * laneUnits(t, COG_HDR_SAT_UNIT_MIN, COG_HDR_SAT_UNIT_MAX);
+        return after != before;
+    default:
+        return 0;
+    }
+}
+
+float flatui_pic_place(const Settings* s, int id) {
+    if (!s) return 0.0f;
+    if (id >= FLATUI_PIC_BRIGHTNESS && id <= FLATUI_PIC_SATURATION)
+        return lanePlace(settings_picture_value(s, id), pictureMin(id), pictureMax(id));
+    // HDR's, as the headset's panel places them (ui/panel_cog.c hdr_track_row)
+    switch (id) {
+    case FLATUI_PIC_HDR_WHITE: {
+        int p = settings_hdr_white_nits(s->hdr_white);
+        return lanePlace(p ? (p + 2) / 5 : COG_HDR_WHITE_UNIT_AUTO, COG_HDR_WHITE_UNIT_AUTO, COG_HDR_WHITE_UNIT_MAX);
+    }
+    case FLATUI_PIC_HDR_BLACK: {
+        int b = s->hdr_black;
+        return lanePlace(b >= 0 ? (b + 2) / 5 : -((-b + 2) / 5), COG_HDR_BLACK_UNIT_MIN, COG_HDR_BLACK_UNIT_MAX);
+    }
+    case FLATUI_PIC_HDR_SATURATION:
+        return lanePlace((s->hdr_saturation + 2) / 5, COG_HDR_SAT_UNIT_MIN, COG_HDR_SAT_UNIT_MAX);
+    default:
+        return 0.0f;
+    }
+}
+
+float flatui_pic_mark(int id) {
+    if (id >= FLATUI_PIC_BRIGHTNESS && id <= FLATUI_PIC_SATURATION)
+        return lanePlace(pictureDefault(id), pictureMin(id), pictureMax(id));
+    return -1.0f;
+}
+
+int flatui_pic_notches(int id, float* at, int max) {
+    int n = 0;
+    if (id == FLATUI_PIC_HDR_WHITE) {
+        const int* notch;
+        int k = settings_hdr_white_notches(&notch);
+        for (int i = 0; i < k && n < max; i++, n++)
+            at[n] = (float)(notch[i] - COG_HDR_WHITE_UNIT_AUTO * 5) / (float)((COG_HDR_WHITE_UNIT_MAX - COG_HDR_WHITE_UNIT_AUTO) * 5);
+    }
+    else if (id == FLATUI_PIC_HDR_BLACK) {
+        for (int v = HDR_BLACK_MIN; v <= HDR_BLACK_MAX && n < max; v += 10, n++)
+            at[n] = lanePlace(v / 5, COG_HDR_BLACK_UNIT_MIN, COG_HDR_BLACK_UNIT_MAX);
+    }
+    else if (id == FLATUI_PIC_HDR_SATURATION) {
+        for (int v = HDR_SATURATION_MIN; v <= HDR_SATURATION_MAX && n < max; v += 25, n++)
+            at[n] = lanePlace(v / 5, COG_HDR_SAT_UNIT_MIN, COG_HDR_SAT_UNIT_MAX);
+    }
+    return n;
+}
+
+int flatui_pic_reset(Settings* s) {
+    if (!s) return 0;
+    int before[PICTURE_VALUES];
+    for (int r = 0; r < PICTURE_VALUES; r++) before[r] = settings_picture_value(s, r);
+    settings_reset_picture(s);
+    for (int r = 0; r < PICTURE_VALUES; r++)
+        if (settings_picture_value(s, r) != before[r]) return 1;
+    return 0;
+}
+
+void flatui_picture_of(const Settings* s, FlatUiPicture* out) {
+    memset(out, 0, sizeof(*out));
+    int units[PICTURE_VALUES];
+    for (int r = 0; r < PICTURE_VALUES; r++) units[r] = s ? settings_picture_value(s, r) : pictureDefault(r);
+    PictureGrade g = pictureGradeFor(units);
+    out->gradeOn = !pictureNeutral(units);
+    out->grade[0] = g.offset;
+    out->grade[1] = g.contrast;
+    out->grade[2] = g.exponent;
+    out->grade[3] = g.saturation;
+    out->sharpen = s ? clampi(s->sharpening, 0, 2) : 0;
+    out->hdrWhite = s ? settings_hdr_white_nits(s->hdr_white) : HDR_WHITE_AUTO;
+    out->hdrBlack = s ? clampi(s->hdr_black, HDR_BLACK_MIN, HDR_BLACK_MAX) : 0;
+    out->hdrSaturation = s ? clampi(s->hdr_saturation, HDR_SATURATION_MIN, HDR_SATURATION_MAX) : HDR_SATURATION_DEFAULT;
+}
 
 // ---- the keyboard -------------------------------------------------------------------------------------------------
 

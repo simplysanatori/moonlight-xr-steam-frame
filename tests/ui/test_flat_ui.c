@@ -1,10 +1,13 @@
 // Native (1.4.0): the flat window's rules with no window or GPU (ui/flat_ui.h): which keys go to the PC as keys and
 // which as text, the text's cleaning, the guard against a physical keyboard's keys sent twice. GPLv3.
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "check.h"
 #include "flat_ui.h"
+#include "settings.h"
+#include "xr_grade.h"
 #include "xr_hud.h"
 #include "xr_kbfull.h"
 
@@ -131,8 +134,8 @@ static void testMenuNavigation(void) {
     FlatUiMenu m;
     flatui_menu_init(&m, 10);
     int row = -1;
-    // Not Apollo: six rows
-    CHECK(m.quickCount == 6);
+    // Not Apollo: seven rows (Picture before Stats, lane qmpic)
+    CHECK(m.quickCount == 7);
     flatui_menu_set_page(&m, FLATUI_QUICK, 2, B(A)); // opened with A held: not a press
     CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, 0, &row) == FLATUI_ACT_NONE);
     CHECK(flatui_menu_quick_id(&m, m.sel) == FLATUI_ROW_VR);
@@ -185,25 +188,28 @@ static void testMenuNavigation(void) {
 static void testMenuRowsPerHost(void) {
     FlatUiMenu m;
     flatui_menu_init(&m, 14);
-    // Not Apollo (Sunshine, or no stream): no Clipboard, no Server Commands; Disconnect first, Stats last
+    // Not Apollo (Sunshine, or no stream): no Clipboard, no Server Commands; Disconnect first, Picture, Stats last
     static const int PLAIN[] = { FLATUI_ROW_DISCONNECT, FLATUI_ROW_QUIT, FLATUI_ROW_VR, FLATUI_ROW_KEYBOARD,
-                                 FLATUI_ROW_PCKEYS, FLATUI_ROW_STATS };
-    CHECK(m.quickCount == 6);
-    for (int i = 0; i < 6; i++) CHECK(flatui_menu_quick_id(&m, i) == PLAIN[i]);
+                                 FLATUI_ROW_PCKEYS, FLATUI_ROW_PICTURE, FLATUI_ROW_STATS };
+    CHECK(m.quickCount == 7);
+    for (int i = 0; i < 7; i++) CHECK(flatui_menu_quick_id(&m, i) == PLAIN[i]);
     CHECK(flatui_menu_quick_row(&m, FLATUI_ROW_CLIPBOARD) == -1 && flatui_menu_quick_row(&m, FLATUI_ROW_COMMANDS) == -1);
-    CHECK(flatui_menu_quick_id(&m, 6) == -1 && flatui_menu_quick_id(&m, -1) == -1);
-    // Apollo: all eight, in order
+    CHECK(flatui_menu_quick_id(&m, 7) == -1 && flatui_menu_quick_id(&m, -1) == -1);
+    // Apollo: all nine, in order (Picture before Stats)
     flatui_menu_set_quick(&m, 1, 4);
-    CHECK(m.quickCount == 8);
-    for (int i = 0; i < 8; i++) CHECK(flatui_menu_quick_id(&m, i) == i);
+    CHECK(m.quickCount == 9);
+    static const int ALL[] = { FLATUI_ROW_DISCONNECT, FLATUI_ROW_QUIT, FLATUI_ROW_VR, FLATUI_ROW_KEYBOARD,
+                               FLATUI_ROW_PCKEYS, FLATUI_ROW_CLIPBOARD, FLATUI_ROW_COMMANDS, FLATUI_ROW_PICTURE,
+                               FLATUI_ROW_STATS };
+    for (int i = 0; i < 9; i++) CHECK(flatui_menu_quick_id(&m, i) == ALL[i]);
     // The chord opens it on Disconnect whatever the host
     int row = -1;
     CHECK(flatui_menu_pad(&m, FLATUI_CHORD, 0, 0, 0, 0, &row) == FLATUI_ACT_OPENED && m.sel == 0);
     flatui_menu_pad(&m, 0, 0, 0, 0, 0, &row);
-    // An open Quick Menu keeps its row when the PC changes (Stats: row 7 with Apollo, 5 without)
-    flatui_menu_set_page(&m, FLATUI_QUICK, 7, 0);
+    // An open Quick Menu keeps its row when the PC changes (Stats: row 8 with Apollo, 6 without)
+    flatui_menu_set_page(&m, FLATUI_QUICK, 8, 0);
     flatui_menu_set_quick(&m, 0, 1);
-    CHECK(m.quickCount == 6 && flatui_menu_quick_id(&m, m.sel) == FLATUI_ROW_STATS);
+    CHECK(m.quickCount == 7 && flatui_menu_quick_id(&m, m.sel) == FLATUI_ROW_STATS);
     // Its row gone (Clipboard chosen, then not Apollo): the first
     flatui_menu_set_quick(&m, 1, 4);
     flatui_menu_set_page(&m, FLATUI_QUICK, 5, 0);
@@ -262,6 +268,177 @@ static void testMenuSubPages(void) {
     CHECK(on == 0 && style == STATS_STYLE_HUD);
     flatui_stats_set(3, &on, &style);
     CHECK(on == 1 && style == STATS_STYLE_LITE);
+}
+
+// Native (lane qmpic): the Picture page: its rows (HDR's only while the picture is HDR, the chosen row kept), the
+// pad's and the keys' left and right on its tracks and Sharpen (held: repeated), A, B and Esc back to Picture
+static void testPicturePage(void) {
+    FlatUiMenu m;
+    flatui_menu_init(&m, 14);
+    int row = -1;
+    static const int SDR[] = { FLATUI_PIC_BRIGHTNESS, FLATUI_PIC_CONTRAST, FLATUI_PIC_GAMMA, FLATUI_PIC_SATURATION,
+                               FLATUI_PIC_SHARPEN, FLATUI_PIC_RESET, FLATUI_PIC_BACK };
+    CHECK(m.picCount == 7);
+    for (int i = 0; i < 7; i++) CHECK(flatui_menu_pic_id(&m, i) == SDR[i]);
+    CHECK(flatui_menu_pic_row(&m, FLATUI_PIC_HDR_WHITE) == -1 && flatui_menu_pic_id(&m, 7) == -1);
+    flatui_menu_set_picture(&m, 1);
+    CHECK(m.picCount == FLATUI_PIC_IDS);
+    for (int i = 0; i < FLATUI_PIC_IDS; i++) CHECK(flatui_menu_pic_id(&m, i) == i);
+    // Opened from the Quick Menu's Picture row: its first row; the rows the page has
+    flatui_menu_set_page(&m, FLATUI_PICTURE, 5, 0);
+    CHECK(m.sel == 0 && flatui_menu_rows(&m) == FLATUI_PIC_IDS);
+    // HDR's rows go while one of them is chosen: the first; a row that stays keeps its place by what it is
+    m.sel = flatui_menu_pic_row(&m, FLATUI_PIC_HDR_BLACK);
+    flatui_menu_set_picture(&m, 0);
+    CHECK(m.sel == 0 && flatui_menu_rows(&m) == 7);
+    m.sel = flatui_menu_pic_row(&m, FLATUI_PIC_RESET);
+    flatui_menu_set_picture(&m, 1);
+    CHECK(flatui_menu_pic_id(&m, m.sel) == FLATUI_PIC_RESET);
+    flatui_menu_set_picture(&m, 0);
+    CHECK(flatui_menu_pic_id(&m, m.sel) == FLATUI_PIC_RESET);
+    // Left and right on a track: its value steps (CYCLE with dx), the D-pad, the stick and the arrow keys
+    m.sel = 0;
+    CHECK(flatui_menu_pad(&m, B(RIGHT), 0, 0, 0, 1000, &row) == FLATUI_ACT_CYCLE && m.dx == 1 && row == 0);
+    // held: again after 400 ms, then every 80 ms
+    CHECK(flatui_menu_pad(&m, B(RIGHT), 0, 0, 0, 1300, &row) == FLATUI_ACT_NONE);
+    CHECK(flatui_menu_pad(&m, B(RIGHT), 0, 0, 0, 1400, &row) == FLATUI_ACT_CYCLE && m.dx == 1);
+    CHECK(flatui_menu_pad(&m, B(RIGHT), 0, 0, 0, 1450, &row) == FLATUI_ACT_NONE);
+    CHECK(flatui_menu_pad(&m, B(RIGHT), 0, 0, 0, 1480, &row) == FLATUI_ACT_CYCLE);
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, 1500, &row) == FLATUI_ACT_NONE);
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, 2500, &row) == FLATUI_ACT_NONE); // let go: no more
+    CHECK(flatui_menu_pad(&m, 0, 0, -30000, 0, 3000, &row) == FLATUI_ACT_CYCLE && m.dx == -1);
+    CHECK(flatui_menu_pad(&m, 0, 0, -30000, 0, 3400, &row) == FLATUI_ACT_CYCLE);
+    CHECK(flatui_menu_pad(&m, 0, 0, -30000, 0, 3480, &row) == FLATUI_ACT_CYCLE); // the stick's repeat is faster too
+    flatui_menu_pad(&m, 0, 0, 0, 0, 3500, &row);
+    CHECK(flatui_menu_key(&m, 0x27, &row) == FLATUI_ACT_CYCLE && m.dx == 1);
+    CHECK(flatui_menu_key(&m, 0x25, &row) == FLATUI_ACT_CYCLE && m.dx == -1);
+    // Sharpen: left and right step it, held it does not repeat (three choices)
+    m.sel = flatui_menu_pic_row(&m, FLATUI_PIC_SHARPEN);
+    CHECK(flatui_menu_pad(&m, B(LEFT), 0, 0, 0, 5000, &row) == FLATUI_ACT_CYCLE && m.dx == -1);
+    CHECK(flatui_menu_pad(&m, B(LEFT), 0, 0, 0, 6000, &row) == FLATUI_ACT_NONE);
+    flatui_menu_pad(&m, 0, 0, 0, 0, 6100, &row);
+    // Reset and Back: sideways is nothing, A chooses
+    m.sel = flatui_menu_pic_row(&m, FLATUI_PIC_RESET);
+    CHECK(flatui_menu_pad(&m, B(RIGHT), 0, 0, 0, 7000, &row) == FLATUI_ACT_NONE);
+    CHECK(flatui_menu_key(&m, 0x27, &row) == FLATUI_ACT_NONE);
+    flatui_menu_pad(&m, 0, 0, 0, 0, 7100, &row);
+    flatui_menu_pad(&m, B(A), 0, 0, 0, 7200, &row);
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, 7300, &row) == FLATUI_ACT_CHOOSE && flatui_menu_pic_id(&m, row) == FLATUI_PIC_RESET);
+    // The D-pad down wraps through the rows; B back to the Quick Menu on Picture; Esc too
+    CHECK(flatui_menu_pad(&m, B(DOWN), 0, 0, 0, 7400, &row) == FLATUI_ACT_REDRAW && flatui_menu_pic_id(&m, m.sel) == FLATUI_PIC_BACK);
+    flatui_menu_pad(&m, 0, 0, 0, 0, 7500, &row);
+    flatui_menu_pad(&m, B(B), 0, 0, 0, 7600, &row);
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, 7700, &row) == FLATUI_ACT_REDRAW && m.page == FLATUI_QUICK
+          && flatui_menu_quick_id(&m, m.sel) == FLATUI_ROW_PICTURE);
+    flatui_menu_set_page(&m, FLATUI_PICTURE, 0, 0);
+    CHECK(flatui_menu_key(&m, 0x1B, &row) == FLATUI_ACT_REDRAW && m.page == FLATUI_QUICK);
+    // The chord on it disconnects, as on every page
+    flatui_menu_set_page(&m, FLATUI_PICTURE, 0, 0);
+    CHECK(flatui_menu_pad(&m, FLATUI_CHORD, 0, 0, 0, 8000, &row) == FLATUI_ACT_DISCONNECT_NOW);
+}
+
+// Native (lane qmpic): the Picture page's values: the headset's settings in its units, steps, a track's place, Reset,
+// and what the flat presenter draws with
+static void testPictureValues(void) {
+    Settings s;
+    settings_defaults(&s);
+    CHECK(flatui_pic_is_track(FLATUI_PIC_BRIGHTNESS) && flatui_pic_is_track(FLATUI_PIC_HDR_SATURATION));
+    CHECK(!flatui_pic_is_track(FLATUI_PIC_SHARPEN) && flatui_pic_adjusts(FLATUI_PIC_SHARPEN));
+    CHECK(!flatui_pic_adjusts(FLATUI_PIC_RESET) && !flatui_pic_adjusts(FLATUI_PIC_BACK) && !flatui_pic_adjusts(-1));
+    // The grade by 5s, held to its lane, to the next 5 from a value in between
+    CHECK(flatui_pic_step(&s, FLATUI_PIC_BRIGHTNESS, 1) && s.picture_brightness == 5);
+    s.picture_brightness = 48;
+    CHECK(flatui_pic_step(&s, FLATUI_PIC_BRIGHTNESS, 1) && s.picture_brightness == 50);
+    CHECK(!flatui_pic_step(&s, FLATUI_PIC_BRIGHTNESS, 1) && s.picture_brightness == 50);
+    s.picture_brightness = -3;
+    CHECK(flatui_pic_step(&s, FLATUI_PIC_BRIGHTNESS, -1) && s.picture_brightness == -5);
+    s.picture_brightness = -3;
+    CHECK(flatui_pic_step(&s, FLATUI_PIC_BRIGHTNESS, 1) && s.picture_brightness == 0);
+    s.picture_contrast = 52;
+    CHECK(flatui_pic_step(&s, FLATUI_PIC_CONTRAST, -1) && s.picture_contrast == 50);
+    CHECK(!flatui_pic_step(&s, FLATUI_PIC_CONTRAST, -1));
+    CHECK(flatui_pic_step(&s, FLATUI_PIC_GAMMA, 1) && s.picture_gamma == 105);
+    s.picture_saturation = 200;
+    CHECK(!flatui_pic_step(&s, FLATUI_PIC_SATURATION, 1) && flatui_pic_step(&s, FLATUI_PIC_SATURATION, -1)
+          && s.picture_saturation == 195);
+    // Sharpen round Off, Normal, Quality
+    s.sharpening = 2;
+    CHECK(flatui_pic_step(&s, FLATUI_PIC_SHARPEN, 1) && s.sharpening == 0);
+    CHECK(flatui_pic_step(&s, FLATUI_PIC_SHARPEN, -1) && s.sharpening == 2);
+    // HDR brightness: Auto below 80, then 10 nits a step to 480, across a notch both ways (none of them catches it)
+    s.hdr_white = HDR_WHITE_AUTO;
+    CHECK(!flatui_pic_step(&s, FLATUI_PIC_HDR_WHITE, -1) && s.hdr_white == HDR_WHITE_AUTO);
+    CHECK(flatui_pic_step(&s, FLATUI_PIC_HDR_WHITE, 1) && s.hdr_white == 80);
+    CHECK(flatui_pic_step(&s, FLATUI_PIC_HDR_WHITE, -1) && s.hdr_white == HDR_WHITE_AUTO);
+    s.hdr_white = 200;
+    CHECK(flatui_pic_step(&s, FLATUI_PIC_HDR_WHITE, 1) && s.hdr_white == 210);
+    CHECK(flatui_pic_step(&s, FLATUI_PIC_HDR_WHITE, -1) && s.hdr_white == 200);
+    CHECK(flatui_pic_step(&s, FLATUI_PIC_HDR_WHITE, -1) && s.hdr_white == 190);
+    s.hdr_white = 205; // the laser's 5s land on the tens
+    CHECK(flatui_pic_step(&s, FLATUI_PIC_HDR_WHITE, 1) && s.hdr_white == 210);
+    s.hdr_white = 205;
+    CHECK(flatui_pic_step(&s, FLATUI_PIC_HDR_WHITE, -1) && s.hdr_white == 200);
+    s.hdr_white = 480;
+    CHECK(!flatui_pic_step(&s, FLATUI_PIC_HDR_WHITE, 1));
+    // Black level and HDR saturation by 5s in their lanes
+    s.hdr_black = 50;
+    CHECK(!flatui_pic_step(&s, FLATUI_PIC_HDR_BLACK, 1) && flatui_pic_step(&s, FLATUI_PIC_HDR_BLACK, -1) && s.hdr_black == 45);
+    s.hdr_saturation = 0;
+    CHECK(!flatui_pic_step(&s, FLATUI_PIC_HDR_SATURATION, -1) && flatui_pic_step(&s, FLATUI_PIC_HDR_SATURATION, 1)
+          && s.hdr_saturation == 5);
+    // The laser on a track: the headset's drag (whole units; HDR brightness Auto at the start, notches catching)
+    CHECK(flatui_pic_set_at(&s, FLATUI_PIC_CONTRAST, 1.0f) && s.picture_contrast == PICTURE_CONTRAST_MAX);
+    flatui_pic_set_at(&s, FLATUI_PIC_BRIGHTNESS, 0.5f);
+    CHECK(s.picture_brightness == 0);
+    flatui_pic_set_at(&s, FLATUI_PIC_GAMMA, 0.0f);
+    CHECK(s.picture_gamma == PICTURE_GAMMA_MIN);
+    flatui_pic_set_at(&s, FLATUI_PIC_HDR_WHITE, 0.0f);
+    CHECK(s.hdr_white == HDR_WHITE_AUTO);
+    flatui_pic_set_at(&s, FLATUI_PIC_HDR_WHITE, 1.0f);
+    CHECK(s.hdr_white == 480);
+    flatui_pic_set_at(&s, FLATUI_PIC_HDR_WHITE, (41.0f - 15.0f) / 81.0f); // unit 41: 205 nits
+    CHECK(s.hdr_white == 200); // 205 caught by the 200 notch
+    flatui_pic_set_at(&s, FLATUI_PIC_HDR_BLACK, 0.0f);
+    CHECK(s.hdr_black == HDR_BLACK_MIN);
+    flatui_pic_set_at(&s, FLATUI_PIC_HDR_SATURATION, 1.0f);
+    CHECK(s.hdr_saturation == 150);
+    CHECK(!flatui_pic_set_at(&s, FLATUI_PIC_SHARPEN, 0.5f));
+    // Places as the headset's panel draws them, the tick at the picture as streamed
+    s.picture_brightness = 0;
+    CHECK(fabsf(flatui_pic_place(&s, FLATUI_PIC_BRIGHTNESS) - 0.5f) < 1e-4f);
+    CHECK(fabsf(flatui_pic_mark(FLATUI_PIC_BRIGHTNESS) - 0.5f) < 1e-4f);
+    CHECK(fabsf(flatui_pic_mark(FLATUI_PIC_GAMMA) - (100.0f - 50.0f) / 150.0f) < 1e-4f);
+    CHECK(flatui_pic_mark(FLATUI_PIC_HDR_WHITE) < 0.0f && flatui_pic_mark(FLATUI_PIC_SHARPEN) < 0.0f);
+    s.hdr_white = HDR_WHITE_AUTO;
+    CHECK(flatui_pic_place(&s, FLATUI_PIC_HDR_WHITE) == 0.0f);
+    float at[8];
+    CHECK(flatui_pic_notches(FLATUI_PIC_HDR_WHITE, at, 8) == 7 && at[0] > 0.0f && at[6] < 1.0f);
+    CHECK(flatui_pic_notches(FLATUI_PIC_HDR_BLACK, at, 8) == 8); // 11 ticks, the array's 8
+    CHECK(flatui_pic_notches(FLATUI_PIC_BRIGHTNESS, at, 8) == 0);
+    // Reset: the grade's four, nothing else
+    s.picture_brightness = 10;
+    s.picture_saturation = 150;
+    s.sharpening = 2;
+    s.hdr_black = 20;
+    CHECK(flatui_pic_reset(&s) && s.picture_brightness == 0 && s.picture_saturation == 100 && s.sharpening == 2
+          && s.hdr_black == 20);
+    CHECK(!flatui_pic_reset(&s));
+    // What the presenter draws with: the grade off as streamed, on with any row moved, its numbers pictureGradeFor's
+    FlatUiPicture p;
+    flatui_picture_of(&s, &p);
+    CHECK(!p.gradeOn && p.sharpen == 2 && p.hdrBlack == 20);
+    s.picture_brightness = 20;
+    s.picture_gamma = 150;
+    s.hdr_white = 250;
+    s.hdr_saturation = 90;
+    flatui_picture_of(&s, &p);
+    int units[PICTURE_VALUES] = { 20, 100, 150, 100 };
+    PictureGrade g = pictureGradeFor(units);
+    CHECK(p.gradeOn && p.grade[0] == g.offset && p.grade[1] == g.contrast && p.grade[2] == g.exponent
+          && p.grade[3] == g.saturation);
+    CHECK(fabsf(p.grade[0] - 0.2f) < 1e-5f && p.hdrWhite == 250 && p.hdrSaturation == 90);
+    flatui_picture_of(NULL, &p);
+    CHECK(!p.gradeOn && p.hdrSaturation == HDR_SATURATION_DEFAULT && p.hdrWhite == HDR_WHITE_AUTO);
 }
 
 static void testKeyboardPad(void) {
@@ -487,6 +664,28 @@ static void testMenuLayout(void) {
     CHECK(flatui_menu_row_at(&l, l.x + 10, l.y + l.titleH + l.rowH * 8 + 1) == -1); // the bottom pad
     CHECK(flatui_menu_row_at(&l, l.x - 1, l.y + l.titleH) == -1);
     CHECK(flatui_menu_inside(&l, l.x, l.y) && !flatui_menu_inside(&l, l.x + l.w, l.y));
+}
+
+// Native (lane qmpic): the Picture page's card: wider, at the window's right; its tracks by point
+static void testPictureLayout(void) {
+    FlatUiMenuLayout l;
+    flatui_menu_layout_picture(1280, 720, 7, &l);
+    CHECK(l.w == 760 && l.x + l.w == 1280 - 16 && l.y >= 0);
+    flatui_menu_layout_picture(1920, 1080, FLATUI_PIC_IDS, &l);
+    CHECK(l.h <= (int)(0.93f * 1080) && l.x + l.w <= 1920 && l.x > 1920 / 2 - l.w / 2);
+    flatui_menu_layout_picture(400, 1080, 7, &l); // narrow: it fits, from the left
+    CHECK(l.x >= 0 && l.x + l.w <= 400);
+    flatui_menu_layout_picture(1280, 720, 7, &l);
+    float x0, x1;
+    flatui_menu_track_span(&l, &x0, &x1);
+    CHECK(x0 > 250.0f && x1 > x0 && x1 < (float)l.w - 100.0f);
+    int y2 = l.y + l.titleH + l.rowH * 2 + l.rowH / 2;
+    CHECK(fabsf(flatui_menu_track_at(&l, 2, l.x + (int)x0, y2)) < 0.01f);
+    CHECK(fabsf(flatui_menu_track_at(&l, 2, l.x + (int)((x0 + x1) / 2), y2) - 0.5f) < 0.01f);
+    CHECK(flatui_menu_track_at(&l, 2, l.x + (int)x1 + 5, y2) == 1.0f);   // just past the end: its end
+    CHECK(flatui_menu_track_at(&l, 2, l.x + 40, y2) < 0.0f);            // the label
+    CHECK(flatui_menu_track_at(&l, 3, l.x + (int)x0 + 10, y2) < 0.0f);  // another row
+    CHECK(flatui_menu_track_at(&l, 2, l.x + (int)x0 + 10, l.y + 5) < 0.0f);
 }
 
 static void testModeControl(void) {
@@ -760,6 +959,9 @@ int main(void) {
     testMenuNavigation();
     testMenuRowsPerHost();
     testMenuSubPages();
+    testPicturePage();
+    testPictureValues();
+    testPictureLayout();
     testKeyboardPad();
     testKeyboardLayout();
     testKeyboardLatching();

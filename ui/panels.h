@@ -317,7 +317,7 @@ const char* ui_pad_back_name(int style);
 enum {
     UI_FLAT_ICON_NONE = 0, UI_FLAT_ICON_DISCONNECT, UI_FLAT_ICON_QUIT, UI_FLAT_ICON_VR, UI_FLAT_ICON_KEYBOARD,
     UI_FLAT_ICON_KEYS, UI_FLAT_ICON_CLIPBOARD, UI_FLAT_ICON_COMMANDS, UI_FLAT_ICON_STATS, UI_FLAT_ICON_BACK,
-    UI_FLAT_ICON_SEND
+    UI_FLAT_ICON_SEND, UI_FLAT_ICON_PICTURE
 };
 #define UI_FLAT_MENU_ROWS 16
 typedef struct {
@@ -330,6 +330,17 @@ typedef struct {
     int sel, hover;                        // the chosen row (pad, keys) and the one under the pointer, -1 none
     float scale;                           // the card's layout (flat_ui.h FlatUiMenuLayout)
     int titleH, rowH;
+    // Native (lane qmpic): the Picture page's track rows (hasTrack): the thumb's place (0..1), the tick at
+    // the picture as streamed (-1 none) and the notches, the value beside it in value[] (no pill); the track between
+    // trackX0 and trackX1 (card pixels, flatui_menu_track_span). seeThrough: the sheet at about half, blended over the
+    // picture like the stats (not copied).
+    int hasTrack[UI_FLAT_MENU_ROWS];
+    float track[UI_FLAT_MENU_ROWS];
+    float mark[UI_FLAT_MENU_ROWS];
+    float notch[UI_FLAT_MENU_ROWS][8];
+    int notches[UI_FLAT_MENU_ROWS];
+    float trackX0, trackX1;
+    int seeThrough;
 } UiFlatMenu;
 // The card over the whole canvas (the card's size)
 void ui_draw_flat_menu(UiCanvas* cv, const UiFlatMenu* m);
@@ -341,6 +352,12 @@ void ui_draw_flat_keyboard(UiCanvas* cv, const UiView* v);
 // shadow: it is blended over the picture
 #define UI_FLAT_STATS_SHEET 0x80141416u
 void ui_draw_flat_stats(UiCanvas* cv, const char* text, float scale, int* w, int* h);
+// Native (lane qmpic): the headset's Picture tab's readouts (ui/panel_cog.c), for the flat window's Picture page: a
+// grade row's units ("+5", "110%", "1.20"), HDR's (s: "Auto" or "200 nits", "+10", "95%"; row COG_PICTURE_ROW_HDR_*)
+// and an option row's cell name (COG_OPTION_*, cell)
+void ui_picture_value_text(int row, int units, char* out, size_t cap);
+void ui_hdr_value_text(const Settings* s, int row, char* out, size_t cap);
+const char* ui_cog_option_text(int option, int cell);
 
 // ---- helpers for the orchestrator -----------------------------------------------------------------------
 // Keyboard layout, shared by every sheet: how many keys, each key's rectangle

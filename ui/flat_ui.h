@@ -82,14 +82,23 @@ int64_t flatui_pace_next(int64_t lastDeadlineNs, int64_t nowNs, int hz);
 // left stick move between its keys, A presses one (down and up with the button), B hides it, and the chord opens
 // the Quick Menu.
 // The Quick Menu's rows, by what they are (the rows shown are a list of these, flatui_menu_set_quick)
+// (Picture, lane qmpic, is shown before Stats)
 enum {
     FLATUI_ROW_DISCONNECT = 0, FLATUI_ROW_QUIT, FLATUI_ROW_VR, FLATUI_ROW_KEYBOARD, FLATUI_ROW_PCKEYS,
-    FLATUI_ROW_CLIPBOARD, FLATUI_ROW_COMMANDS, FLATUI_ROW_STATS, FLATUI_ROW_IDS
+    FLATUI_ROW_CLIPBOARD, FLATUI_ROW_COMMANDS, FLATUI_ROW_STATS, FLATUI_ROW_PICTURE, FLATUI_ROW_IDS
 };
 // The pages
 enum {
     FLATUI_CLOSED = 0, FLATUI_QUICK, FLATUI_PCKEYS, FLATUI_CLIPBOARD, FLATUI_COMMANDS, FLATUI_CONFIRM,
-    FLATUI_KEYBOARD, FLATUI_PAGES
+    FLATUI_KEYBOARD, FLATUI_PICTURE, FLATUI_PAGES
+};
+// Native (lane qmpic): the Picture page's rows, by what they are: the headset's Picture tab's grade (PICTURE_ order),
+// Sharpen, HDR's three tracks (only while the picture shown is HDR), the tab's Reset (the grade's four) and Back. The
+// rows shown are a list of these (flatui_menu_set_picture).
+enum {
+    FLATUI_PIC_BRIGHTNESS = 0, FLATUI_PIC_CONTRAST, FLATUI_PIC_GAMMA, FLATUI_PIC_SATURATION, FLATUI_PIC_SHARPEN,
+    FLATUI_PIC_HDR_WHITE, FLATUI_PIC_HDR_BLACK, FLATUI_PIC_HDR_SATURATION, FLATUI_PIC_RESET, FLATUI_PIC_BACK,
+    FLATUI_PIC_IDS
 };
 // The Clipboard page's rows (Back last)
 enum { FLATUI_CLIP_PASTE = 0, FLATUI_CLIP_SEND, FLATUI_CLIP_BACK, FLATUI_CLIP_ROWS };
@@ -108,6 +117,10 @@ typedef struct FlatUiMenu {
     int rows[FLATUI_PAGES]; // rows of each list page but the Quick Menu's (Back included where there is one)
     int quick[FLATUI_ROW_IDS]; // the Quick Menu's rows, FLATUI_ROW_ ids in order
     int quickCount;
+    int pic[FLATUI_PIC_IDS]; // the Picture page's rows, FLATUI_PIC_ ids in order
+    int picCount;
+    int holdXDir;        // the D-pad held left (-1) or right (1) on a Picture track, 0 neither
+    int64_t holdNextMs;  // when it steps again
     int confirmFrom;     // the Server Commands row the confirmation came from
     unsigned padWas;     // the pad's buttons last seen
     int chordHeld;       // the chord is held since it last acted (let go of all four to arm it again)
@@ -125,7 +138,7 @@ typedef enum FlatUiAct {
     FLATUI_ACT_CLOSE,          // B or Esc on the Quick Menu or the keyboard: closed with nothing chosen
     FLATUI_ACT_CHOOSE,         // the row (*row) of the page chosen: the caller acts on it (and closes or changes the page)
     FLATUI_ACT_DISCONNECT_NOW, // the chord again while a menu page is open
-    FLATUI_ACT_CYCLE,          // left or right on the Stats row (*row): its choice steps by dx
+    FLATUI_ACT_CYCLE,          // left or right on the Stats row or a Picture row (*row): its value steps by dx
     FLATUI_ACT_MOVE,           // the keyboard: the D-pad or the stick moved by dx, dy
     FLATUI_ACT_KEY_DOWN,       // the keyboard: A went down (the key with the focus goes down)
     FLATUI_ACT_KEY_UP,         // and came up
@@ -137,6 +150,12 @@ void flatui_menu_init(FlatUiMenu* m, int pcKeyRows);
 // keeps the row it has chosen. commandRows: the Server Commands page's rows (the commands, or one line saying why
 // there are none, and Back).
 void flatui_menu_set_quick(FlatUiMenu* m, int apollo, int commandRows);
+// Native (lane qmpic): the Picture page's rows: HDR's three only while the picture shown is HDR (hdr). An open Picture
+// page keeps the row it has chosen (the first when it went away).
+void flatui_menu_set_picture(FlatUiMenu* m, int hdr);
+// The Picture page's row i as a FLATUI_PIC_ id (-1 none); and the row an id is at (-1 not shown)
+int flatui_menu_pic_id(const FlatUiMenu* m, int i);
+int flatui_menu_pic_row(const FlatUiMenu* m, int id);
 // The rows the page now shown has (0 for the keyboard and closed)
 int flatui_menu_rows(const FlatUiMenu* m);
 // The Quick Menu's row i as a FLATUI_ROW_ id (-1 none); and the row an id is at (-1 not shown)
@@ -166,6 +185,14 @@ typedef struct FlatUiMenuLayout {
     int rows;
 } FlatUiMenuLayout;
 void flatui_menu_layout(int winW, int winH, int rows, FlatUiMenuLayout* out);
+// Native (lane qmpic): the Picture page's card: wider (its rows are tracks), at the window's right so the picture's
+// middle stays in sight
+void flatui_menu_layout_picture(int winW, int winH, int rows, FlatUiMenuLayout* out);
+// A track row's track, in card pixels from the card's left (the drawing and the pointer share it)
+void flatui_menu_track_span(const FlatUiMenuLayout* l, float* x0, float* x1);
+// The place along the track (0..1, held to its ends) of window x, for row `row` at window y; -1 when (x, y) is not
+// on that row's track (a little either side of it counts)
+float flatui_menu_track_at(const FlatUiMenuLayout* l, int row, int x, int y);
 // The row at a window point, -1 none (outside the card or on its title)
 int flatui_menu_row_at(const FlatUiMenuLayout* l, int x, int y);
 int flatui_menu_inside(const FlatUiMenuLayout* l, int x, int y);
@@ -176,6 +203,39 @@ int flatui_stats_choice(int on, int style);
 void flatui_stats_set(int choice, int* on, int* style);
 // The choice dir steps from it, round the four
 int flatui_stats_step(int choice, int dir);
+
+// ---- Native (lane qmpic): the Picture page's values ----------------------------------------------------------------
+// The headset's Picture tab's settings ([display] picture_*, sharpening; [stream] hdr_white, hdr_black,
+// hdr_saturation), in the units the headset keeps them, changed the way its rows change them.
+struct Settings;
+// 1 when the row has a track (the grade's four and HDR's three)
+int flatui_pic_is_track(int id);
+// 1 when left and right change it (the tracks and Sharpen)
+int flatui_pic_adjusts(int id);
+// One step of the pad or the arrow keys: the grade's four and HDR's black level and saturation by 5 of their units,
+// HDR brightness by 10 nits from 80 to 480 with Auto below 80, Sharpen round Off, Normal, Quality. Returns 1 when the
+// value changed.
+int flatui_pic_step(struct Settings* s, int id, int dir);
+// A track set at place t (0..1) as the headset's drag sets it: the grade in whole units, HDR brightness in 5 nits
+// (Auto at the track's start, the notches catching within 10), black level and saturation in 5s. 1 when it changed.
+int flatui_pic_set_at(struct Settings* s, int id, float t);
+// The thumb's place (0..1) of a track row, the tick at the picture as streamed (-1: none, as HDR's tracks), and
+// HDR brightness's notches (up to max of them; returns how many)
+float flatui_pic_place(const struct Settings* s, int id);
+float flatui_pic_mark(int id);
+int flatui_pic_notches(int id, float* at, int max);
+// The Picture tab's Reset: the grade's four as streamed. 1 when anything changed.
+int flatui_pic_reset(struct Settings* s);
+// What the flat presenter draws the picture with, from the settings: the grade (on, and its four numbers in
+// PictureGrade order: offset, contrast, exponent, saturation), the sharpen mode (0 off, 1 normal, 2 quality) and
+// HDR's three (paper white nits, 0 Auto; black level; saturation percent)
+typedef struct FlatUiPicture {
+    int gradeOn;
+    float grade[4];
+    int sharpen;
+    int hdrWhite, hdrBlack, hdrSaturation;
+} FlatUiPicture;
+void flatui_picture_of(const struct Settings* s, FlatUiPicture* out);
 
 // ---- the keyboard -------------------------------------------------------------------------------------------------
 // The headset's Full keyboard (xr/core/xr_kbfull.h: its keys, its key maps, its modifier rules) over the lower part

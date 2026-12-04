@@ -266,6 +266,14 @@ static const char* row_name(int tab, int row) {
                   : CONTROLS[row]);
 }
 
+// Native (lane qmpic): an option's cell by name, for the flat window's Picture page (panels.h)
+const char* ui_cog_option_text(int option, int cell) {
+    if (option < 0 || option >= COG_OPTION_COUNT || !OPTIONS[option].cells) return "";
+    int n = cogOptionCells(option);
+    if (cell < 0 || cell >= n) cell = 0;
+    return ui_str(OPTIONS[option].cells[cell]);
+}
+
 // A live option row of any tab: its name, its cells, the one in force ringed
 static void option_row(Dc* dc, int tab, int row) {
     int option = cogRowOption(tab, row);
@@ -392,12 +400,28 @@ static void tab_room(Dc* dc) {
     reset_button(dc, reset_live(v, COG_TAB_ROOM));
 }
 
-static void picture_text(int row, int units, char* out, size_t cap) {
+// Native (lane qmpic): public, the flat window's Picture page shows the same (panels.h)
+void ui_picture_value_text(int row, int units, char* out, size_t cap) {
     switch (row) {
     case PICTURE_CONTRAST:
     case PICTURE_SATURATION: snprintf(out, cap, "%d%%", units); break;
     case PICTURE_GAMMA: snprintf(out, cap, "%.2f", units / 100.0); break;
     default: snprintf(out, cap, units > 0 ? "+%d" : "%d", units); break;
+    }
+}
+
+// Native (lane qmpic): HDR's readouts, shared with the flat window's Picture page (panels.h)
+void ui_hdr_value_text(const Settings* s, int row, char* out, size_t cap) {
+    if (row == COG_PICTURE_ROW_HDR_WHITE) {
+        int p = settings_hdr_white_nits(s->hdr_white);
+        if (p == 0) snprintf(out, cap, "%s", ui_str(UIS_HDR_WHITE_AUTO));
+        else snprintf(out, cap, "%d %s", p, ui_str(UIS_UNIT_NITS));
+    }
+    else if (row == COG_PICTURE_ROW_HDR_BLACK) {
+        snprintf(out, cap, s->hdr_black > 0 ? "+%d" : "%d", s->hdr_black);
+    }
+    else {
+        snprintf(out, cap, "%d%%", s->hdr_saturation);
     }
 }
 
@@ -414,8 +438,7 @@ static void hdr_track_row(Dc* dc, int row, int live) {
     if (row == COG_PICTURE_ROW_HDR_WHITE) {
         name = UIS_ROW_HDR_WHITE;
         int p = settings_hdr_white_nits(s->hdr_white);
-        if (p == 0) snprintf(buf, sizeof buf, "%s", ui_str(UIS_HDR_WHITE_AUTO));
-        else snprintf(buf, sizeof buf, "%d %s", p, ui_str(UIS_UNIT_NITS));
+        ui_hdr_value_text(s, row, buf, sizeof buf);
         t = lanePlace(p ? (p + 2) / 5 : COG_HDR_WHITE_UNIT_AUTO, COG_HDR_WHITE_UNIT_AUTO, COG_HDR_WHITE_UNIT_MAX);
         const int* notch;
         int k = settings_hdr_white_notches(&notch);
@@ -426,7 +449,7 @@ static void hdr_track_row(Dc* dc, int row, int live) {
     }
     else if (row == COG_PICTURE_ROW_HDR_BLACK) {
         name = UIS_ROW_HDR_BLACK;
-        snprintf(buf, sizeof buf, s->hdr_black > 0 ? "+%d" : "%d", s->hdr_black);
+        ui_hdr_value_text(s, row, buf, sizeof buf);
         int b = s->hdr_black;
         t = lanePlace(b >= 0 ? (b + 2) / 5 : -((-b + 2) / 5), COG_HDR_BLACK_UNIT_MIN, COG_HDR_BLACK_UNIT_MAX);
         for (int v = HDR_BLACK_MIN; v <= HDR_BLACK_MAX && n < 12; v += 10, n++) {
@@ -436,7 +459,7 @@ static void hdr_track_row(Dc* dc, int row, int live) {
     }
     else {
         name = UIS_ROW_HDR_SATURATION;
-        snprintf(buf, sizeof buf, "%d%%", s->hdr_saturation);
+        ui_hdr_value_text(s, row, buf, sizeof buf);
         t = lanePlace((s->hdr_saturation + 2) / 5, COG_HDR_SAT_UNIT_MIN, COG_HDR_SAT_UNIT_MAX);
         for (int v = HDR_SATURATION_MIN; v <= HDR_SATURATION_MAX && n < 12; v += 25, n++) {
             ticks[n] = v;
@@ -479,7 +502,7 @@ static void tab_picture(Dc* dc) {
         }
         int units = settings_picture_value(s, row);
         char buf[24];
-        picture_text(row, units, buf, sizeof buf);
+        ui_picture_value_text(row, units, buf, sizeof buf);
         track_row(dc, COG_TAB_PICTURE, row, row_name(COG_TAB_PICTURE, row), lanePlace(DEF[row], MIN[row], MAX[row]),
                   lanePlace(units, MIN[row], MAX[row]), buf);
     }
