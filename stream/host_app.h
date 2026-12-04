@@ -55,7 +55,8 @@ typedef enum {
     MLXR_HOSTAPP_WHY_DROP,           // the link dropped
     MLXR_HOSTAPP_WHY_DOFF,           // the headset was off for doff_disconnect seconds
     MLXR_HOSTAPP_WHY_IDLE,           // no input for idle_disconnect minutes
-    MLXR_HOSTAPP_WHY_DISCONNECT      // the user's Disconnect: the chord, the keys, the bar or the exit sheet
+    MLXR_HOSTAPP_WHY_DISCONNECT,     // the user's Disconnect: the chord, the keys, the bar or the exit sheet
+    MLXR_HOSTAPP_WHY_RATE            // native (lane vrrate): the restart at VR's rate after a switch from Flat
 } mlxr_hostapp_why;
 
 // What the headset says
@@ -74,6 +75,8 @@ typedef enum {
 #define MLXR_HOSTAPP_TEXT_ENDED "The PC ended the app when the connection dropped. Start it again from the app list"
 #define MLXR_HOSTAPP_TEXT_IDLE "No input for %d min: disconnecting. This PC may end the app"
 #define MLXR_HOSTAPP_TEXT_DOFF "Headset off for %d s: disconnecting. This PC may end the app"
+// Native (lane vrrate): after the restart at VR's rate, the PC had ended the app
+#define MLXR_HOSTAPP_TEXT_ENDED_RATE "The PC ended the app when the stream reconnected. Start it again from the app list"
 
 // A resume's findings: appId the app streamed before; currentGame /serverinfo's currentgame read for the
 // resume (-1 when it could not be read); resumeStatus the resume's status_code (0 not tried or no answer,

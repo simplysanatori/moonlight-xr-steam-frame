@@ -62,4 +62,48 @@ static inline int mlxr_fps_rematch(int match, int requested, int stream_fps, int
  * measurement that keeps changing its mind) cannot keep the stream reconnecting */
 #define MLXR_FPS_REMATCH_MAX 3
 
+/* Native (lane vrrate): a stream switched from the flat window to VR keeps the rate it started at (the
+ * window's, 90 while no headset rate was known), and VR can run faster (144 Hz). With [display]
+ * vr_rate_restart on, the stream is started again at VR's rate once per switch: armed by the switch,
+ * decided on the first measured display rate after it (the arm goes then, whatever the answer), only
+ * upward (a lower measured rate was SteamVR pacing the app at half rate in 1.3.3, not the display), never
+ * on a custom (Apollo) rate and never on a PC and app seen ending the app when the client leaves
+ * (host_ends: stream/host_app.h's count, more than 0). */
+typedef struct MlxrVrRate {
+    int armed;   /* a switch to VR waits for its decision */
+} MlxrVrRate;
+
+static inline void mlxr_vrrate_arm(MlxrVrRate* v) { v->armed = 1; }
+static inline void mlxr_vrrate_disarm(MlxrVrRate* v) { v->armed = 0; }
+
+/* Why mlxr_vrrate_step answered as it did, for the log */
+enum {
+    MLXR_VRRATE_RESTART = 0,   /* restart at the returned fps */
+    MLXR_VRRATE_IDLE,          /* no switch waiting */
+    MLXR_VRRATE_MEASURING,     /* armed, the display rate not measured yet: ask again */
+    MLXR_VRRATE_SETTING_OFF,
+    MLXR_VRRATE_CUSTOM,        /* a custom (Apollo) rate keeps its own cap */
+    MLXR_VRRATE_HOST_ENDS,     /* this PC was seen ending the app on a disconnect */
+    MLXR_VRRATE_MATCHES,       /* the stream is at (or over) what VR's rate gives already */
+};
+
+/* The fps to restart at (more than 0), else 0 with *why set. The arm goes with any answer but MEASURING,
+ * so one switch restarts once at the most. */
+static inline int mlxr_vrrate_step(MlxrVrRate* v, int on, int custom, int host_ends, int match, int requested,
+                                   int stream_fps, int display_hz, int* why)
+{
+    int w = MLXR_VRRATE_IDLE, want = 0;
+    if (!v->armed) w = MLXR_VRRATE_IDLE;
+    else if (display_hz < MLXR_FPS_CAP_FLOOR) w = MLXR_VRRATE_MEASURING;
+    else {
+        int r = mlxr_fps_rematch(match, requested, stream_fps, display_hz);
+        w = !on ? MLXR_VRRATE_SETTING_OFF : custom ? MLXR_VRRATE_CUSTOM : host_ends > 0 ? MLXR_VRRATE_HOST_ENDS
+          : r > stream_fps ? MLXR_VRRATE_RESTART : MLXR_VRRATE_MATCHES;
+        if (w == MLXR_VRRATE_RESTART) want = r;
+        v->armed = 0;
+    }
+    if (why) *why = w;
+    return want;
+}
+
 #endif

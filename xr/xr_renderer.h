@@ -870,6 +870,8 @@ typedef struct XrCtx {
     // CPU already (app/main.c, xr_app_set_cpu_all_already), which hides the row
     int cpuAllCores;
     int cpuAllAlready;
+    // Native (lane vrrate): [display] vr_rate_restart as the Screen tab's Match rate in VR row has it
+    int vrRateRestart;
     // Native (lane hdr10): [stream] ten_bit, hdr, hdr_white, hdr_black and hdr_saturation as the Picture tab's rows have
     // them
     int tenBitOn, hdrOn, hdrWhite, hdrBlack, hdrSaturation;

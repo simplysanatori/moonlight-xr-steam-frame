@@ -160,6 +160,10 @@ static int g_rcFatal;           // the last try was refused for a reason a retry
 static int g_streamFps;
 static int g_wantFps;
 static int g_rematchSaid;
+// Native (lane vrrate): the restart at VR's rate after a switch from Flat (backend/fps_cap.h). The presenter's hook
+// asks for it (g_vrRateAsk, the frame loop's thread); the worker arms g_vrRate from it and decides
+static atomic_int g_vrRateAsk;
+static MlxrVrRate g_vrRate;
 static int g_underSaid;
 
 // ---- --exit-to-caller: how the process ends for the flat launcher ----
@@ -1456,6 +1460,17 @@ static void hostAppLookAt(Net* n, int pc, int appId, int currentGame) {
     g_hostLook.pc = -1;
 }
 
+// Native (lane vrrate): an app's name in the launcher's list, for the log ("" when not listed)
+static const char* vrRateAppName(int appId) {
+    static char name[96];
+    name[0] = 0;
+    pthread_mutex_lock(&g_lock);
+    for (int i = 0; i < g_launch.appCount; i++)
+        if (g_launch.apps[i].id == appId) snprintf(name, sizeof(name), "%s", g_launch.apps[i].name);
+    pthread_mutex_unlock(&g_lock);
+    return name;
+}
+
 // reconnect: the same app again after a drop (stream/reconnect.h): the host's running session is resumed
 // and never launched anew, the net toast stays quiet, and a refusal sets g_rcFatal
 static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect) {
@@ -1479,6 +1494,13 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
         hostAppOutcome(n, pc, appId, mlxr_hostapp_outcome_of(appId, comp->current_game, 0, NULL)); // native (1.3.4)
         // The app ended on the PC while the link was down (or another one runs): resuming would start it anew
         MLOG_W("reconnect: the host's current app is %d, not %d: not starting it again", comp->current_game, appId);
+        // Native (lane vrrate): which PCs and apps end the app on a disconnect, from the restart at VR's rate
+        if (g_leaveWhy == MLXR_HOSTAPP_WHY_RATE)
+            MLOG_W("vr rate: after the restart at VR's rate %s reports %s (current game %d, app %d \"%s\"): this PC "
+                   "ends the app when its client leaves (Apollo/Vibepollo Terminate on Pause, or the like); the next "
+                   "switch to VR does not restart there", n->hosts.v[pc].name,
+                   comp->current_game == 0 ? "no app running" : "another app running", comp->current_game, appId,
+                   vrRateAppName(appId));
         setLastError("The app is no longer running on the host");
         g_rcFatal = 1;
         return -1;
@@ -1865,8 +1887,47 @@ static const MlxrReconnectOps g_rcOps = { &g_net, rcScheduled, rcAttempt, rcResu
 // display's; a set rate: that rate under the display's) is said on a notice once, with how to match it (start
 // the stream again). A set rate the headset really runs under is said once too. Returns 0: it never restarts.
 static int rateRematch(void) {
-    if (g_args.refreshX1000 > 0) return 0; // a custom (Apollo) rate keeps its own cap
     int hz = xrSteadyDisplayHz();
+    // Native (lane vrrate): once a switch from Flat to VR, a stream slower than VR's measured rate (the window
+    // streamed 90, the headset runs 144) is started again at it when [display] vr_rate_restart is on and the rate
+    // picked allows more: disconnected without a quit and resumed, as the network failover's switch is. Never on a
+    // PC and app seen ending the app when its client leaves; what the PC did is learnt from the resume
+    // (stream/host_app.h, MLXR_HOSTAPP_WHY_RATE).
+    if (atomic_exchange(&g_vrRateAsk, 0)) {
+        mlxr_vrrate_arm(&g_vrRate);
+        MLOG_I("vr rate: switched from Flat to VR with the stream at %d fps; deciding once the display rate is measured",
+               g_streamFps);
+    }
+    if (g_vrRate.armed) {
+        int why = MLXR_VRRATE_IDLE;
+        int want = mlxr_vrrate_step(&g_vrRate, g_settings.vr_rate_restart, g_args.refreshX1000 > 0, g_hostKnown,
+                                    g_args.fpsMatch, g_wantFps, g_streamFps, hz, &why);
+        if (want > 0 && !mlxr_reconnect_switch(&g_rc, monoMs())) {
+            mlxr_vrrate_arm(&g_vrRate); // a reconnect is under way: asked again on a later turn
+            want = 0;
+        }
+        else if (want > 0) {
+            g_rematchSaid = hz; // the notice below for this rate is not said as well
+            char k[24];
+            MLOG_W("vr rate: the headset runs at %d Hz%s, the stream at %d fps: restarting the stream at %d fps (%s; "
+                   "the PC's app is resumed, not quit; this PC and app: %s)", hz,
+                   xrDisplayHzMeasured() ? " (measured; SteamVR reports another)" : "", g_streamFps, want,
+                   g_args.fpsMatch ? "Match headset" : "the rate picked, under the headset's",
+                   mlxr_hostapp_known_name(g_hostKnown, k, sizeof k));
+            char msg[160];
+            snprintf(msg, sizeof(msg), "Headset at %d Hz: reconnecting at %d fps", hz, want);
+            xr_app_notice(msg);
+            return 1;
+        }
+        else if (why != MLXR_VRRATE_MEASURING) {
+            static const char* const WHY[] = { "", "", "", "Match rate in VR is off", "a custom (Apollo) rate",
+                                               "this PC was seen ending the app when the client leaves",
+                                               "the stream is at what the rate picked gives there" };
+            MLOG_I("vr rate: the headset runs at %d Hz, the stream at %d fps: not restarting (%s)", hz, g_streamFps,
+                   why >= 0 && why < (int)(sizeof WHY / sizeof WHY[0]) ? WHY[why] : "?");
+        }
+    }
+    if (g_args.refreshX1000 > 0) return 0; // a custom (Apollo) rate keeps its own cap
     int picked = mlxr_fps_clamp(g_wantFps, 0);
     if (hz >= MLXR_FPS_CAP_FLOOR && !g_args.fpsMatch && picked > hz && g_streamFps == mlxr_fps_cap_for_display(hz)
         && g_underSaid != hz) {
@@ -1906,7 +1967,9 @@ static void streamEnded(Net* n) {
     pthread_mutex_lock(&g_lock);
     launcher_stream_ended(&g_launch, 1);
     // Native (1.3.4): the resume after the drop or the switch found the app ended by the PC
-    if (g_endedSay) snprintf(g_launch.notice, sizeof(g_launch.notice), "%s", MLXR_HOSTAPP_TEXT_ENDED);
+    if (g_endedSay)
+        snprintf(g_launch.notice, sizeof(g_launch.notice), "%s",
+                 g_leaveWhy == MLXR_HOSTAPP_WHY_RATE ? MLXR_HOSTAPP_TEXT_ENDED_RATE : MLXR_HOSTAPP_TEXT_ENDED);
     pthread_mutex_unlock(&g_lock);
     int endedSay = g_endedSay;
     g_endedSay = 0;
@@ -2093,6 +2156,8 @@ static void* worker(void* arg) {
                 break;
             }
             g_rematchSaid = 0; // Native (lane rate-match): a stream the user starts gets its notices afresh
+            mlxr_vrrate_disarm(&g_vrRate); // native (lane vrrate): a new stream starts at the rate of where it shows
+            atomic_store(&g_vrRateAsk, 0);
             g_underSaid = 0;
             g_endedSay = 0;
             int ok = n->haveId && launchStream(n, c.pc, c.appId, c.quitFirst, 0) == 0;
@@ -2181,7 +2246,7 @@ static void* worker(void* arg) {
         // Native (lane rate-match): a Match headset stream off the rate the headset really runs at
         else if (state == LAUNCH_STREAMING && atomic_load(&g_streaming) && !atomic_load(&g_linkDown) && !g_args.file &&
                  n->streamPc >= 0 && n->streamApp > 0 && rateRematch())
-            teardownForRetry(n, MLXR_HOSTAPP_WHY_NONE); // native (1.3.4): the client's own restart, which never counts
+            teardownForRetry(n, MLXR_HOSTAPP_WHY_RATE); // native (lane vrrate): counted, as the failover's switch is
         // Native (1.3.4): the stream resumed or started with the app still running is still up once the PC has had
         // time to end it: the PC keeps the app
         if (g_hostKept.pc >= 0 && monoMs() - g_hostKept.atMs >= MLXR_HOSTAPP_KEPT_AFTER_MS) {
@@ -2251,6 +2316,11 @@ static void fvSay(const char* what) {
 static void presenterShownHook(void* user, int flat) {
     (void)user;
     if (!g_fvCapable) return; // a 1.3.4 run says nothing new
+    // Native (lane vrrate): VR shown after the flat window in this run: the worker decides the restart at VR's rate
+    static int shownFlat = -1;
+    if (!flat && shownFlat == 1 && atomic_load(&g_streaming)) atomic_store(&g_vrRateAsk, 1);
+    if (flat) atomic_store(&g_vrRateAsk, 0);
+    shownFlat = flat;
     fvSay(flat ? "flat" : "vr");
     // A crash in the flat window is offered by the flat launcher, one in VR in the headset (focusHook says 1)
     mlxr_crash_note_vr(!flat);

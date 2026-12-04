@@ -43,7 +43,7 @@ static void outcomes(void) {
 
 static void counting(void) {
     // only after a disconnect the client caused, within the window
-    for (int w = MLXR_HOSTAPP_WHY_FAILOVER; w <= MLXR_HOSTAPP_WHY_DISCONNECT; w++) {
+    for (int w = MLXR_HOSTAPP_WHY_FAILOVER; w <= MLXR_HOSTAPP_WHY_RATE; w++) {
         CHECK(mlxr_hostapp_counted((mlxr_hostapp_why)w, 3000, MLXR_HOSTAPP_ENDED) == MLXR_HOSTAPP_ENDED);
         CHECK(mlxr_hostapp_counted((mlxr_hostapp_why)w, MLXR_HOSTAPP_WINDOW_MS, MLXR_HOSTAPP_ENDED) == MLXR_HOSTAPP_ENDED);
         CHECK(mlxr_hostapp_counted((mlxr_hostapp_why)w, MLXR_HOSTAPP_WINDOW_MS + 1, MLXR_HOSTAPP_ENDED) == MLXR_HOSTAPP_UNSURE);
@@ -55,7 +55,7 @@ static void counting(void) {
     }
     // an early sighting of the app running is looked at again (the stream still up at KEPT_AFTER_MS), except
     // after a dropped link, a quit or a stream the host ended
-    for (int w = MLXR_HOSTAPP_WHY_FAILOVER; w <= MLXR_HOSTAPP_WHY_DISCONNECT; w++) {
+    for (int w = MLXR_HOSTAPP_WHY_FAILOVER; w <= MLXR_HOSTAPP_WHY_RATE; w++) {
         int again = w != MLXR_HOSTAPP_WHY_DROP;
         CHECK(mlxr_hostapp_confirm_later((mlxr_hostapp_why)w, 2000, MLXR_HOSTAPP_RESUMED) == again);
         CHECK(mlxr_hostapp_confirm_later((mlxr_hostapp_why)w, 0, MLXR_HOSTAPP_RESUMED) == again);
@@ -98,7 +98,7 @@ static void counting(void) {
 
 static void policy(void) {
     // only the failover is held, and only from two sightings
-    for (int w = MLXR_HOSTAPP_WHY_NONE; w <= MLXR_HOSTAPP_WHY_DISCONNECT; w++) {
+    for (int w = MLXR_HOSTAPP_WHY_NONE; w <= MLXR_HOSTAPP_WHY_RATE; w++) {
         CHECK(mlxr_hostapp_may_leave(MLXR_HOSTAPP_ENDS_MAX, (mlxr_hostapp_why)w) == (w != MLXR_HOSTAPP_WHY_FAILOVER));
     }
     CHECK(mlxr_hostapp_failover_answer(MLXR_HOSTAPP_KEEPS) == 1);
@@ -122,6 +122,10 @@ static void policy(void) {
     CHECK(mlxr_hostapp_notice_after(MLXR_HOSTAPP_WHY_DROP, MLXR_HOSTAPP_RESUMED) == MLXR_HOSTAPP_NOTICE_NONE);
     CHECK(mlxr_hostapp_notice_after(MLXR_HOSTAPP_WHY_DROP, MLXR_HOSTAPP_OTHER) == MLXR_HOSTAPP_NOTICE_NONE);
     CHECK(mlxr_hostapp_notice_after(MLXR_HOSTAPP_WHY_DOFF, MLXR_HOSTAPP_ENDED) == MLXR_HOSTAPP_NOTICE_NONE);
+    // native (lane vrrate): the restart at VR's rate is the client's own leave: counted, said, never held
+    CHECK(mlxr_hostapp_notice_after(MLXR_HOSTAPP_WHY_RATE, MLXR_HOSTAPP_ENDED) == MLXR_HOSTAPP_NOTICE_ENDED);
+    CHECK(mlxr_hostapp_notice_before(2, MLXR_HOSTAPP_WHY_RATE) == MLXR_HOSTAPP_NOTICE_NONE);
+    CHECK(strcmp(mlxr_hostapp_why_name(MLXR_HOSTAPP_WHY_RATE), "the restart at VR's rate") == 0);
     CHECK(strcmp(mlxr_hostapp_notice_name(MLXR_HOSTAPP_NOTICE_HELD), "held") == 0);
 }
 

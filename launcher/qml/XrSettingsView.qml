@@ -2311,6 +2311,14 @@ Flickable {
             }
         }
 
+        // Native (lane vrrate): the headset's Match rate in VR row (Screen tab), [display] vr_rate_restart
+        VrSwitch {
+            key: "display.vr_rate_restart"
+            title: qsTr("Match rate in VR")
+            tip: qsTr("After switching from Flat to VR, reconnects the stream at the headset's faster rate, up to your Refresh rate. A PC app set to end on disconnect will close.")
+            visible: searchHit && MlxrPrefs.flatWindowOn
+        }
+
         // Native (lane launcher-bundle, PLAN 6.4): what the launcher opens by itself once the PC is online
         PrefRow {
             objectName: "onStartRow"

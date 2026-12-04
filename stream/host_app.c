@@ -69,9 +69,10 @@ mlxr_hostapp_notice mlxr_hostapp_notice_before(int known, mlxr_hostapp_why why) 
 
 mlxr_hostapp_notice mlxr_hostapp_notice_after(mlxr_hostapp_why why, mlxr_hostapp_outcome o) {
     if (o != MLXR_HOSTAPP_ENDED) return MLXR_HOSTAPP_NOTICE_NONE;
-    // The timers and a Disconnect end the stream on purpose and do not resume: only the failover and a drop
-    return why == MLXR_HOSTAPP_WHY_FAILOVER || why == MLXR_HOSTAPP_WHY_DROP ? MLXR_HOSTAPP_NOTICE_ENDED
-                                                                          : MLXR_HOSTAPP_NOTICE_NONE;
+    // The timers and a Disconnect end the stream on purpose and do not resume: only the failover, a drop and the
+    // restart at VR's rate (lane vrrate)
+    return why == MLXR_HOSTAPP_WHY_FAILOVER || why == MLXR_HOSTAPP_WHY_DROP || why == MLXR_HOSTAPP_WHY_RATE
+               ? MLXR_HOSTAPP_NOTICE_ENDED : MLXR_HOSTAPP_NOTICE_NONE;
 }
 
 int mlxr_hostapp_failover_answer(int known) {
@@ -103,6 +104,7 @@ const char* mlxr_hostapp_why_name(mlxr_hostapp_why w) {
     case MLXR_HOSTAPP_WHY_DOFF: return "the headset-off timer";
     case MLXR_HOSTAPP_WHY_IDLE: return "the idle timer";
     case MLXR_HOSTAPP_WHY_DISCONNECT: return "the user's Disconnect";
+    case MLXR_HOSTAPP_WHY_RATE: return "the restart at VR's rate";
     default: return "nothing that counts";
     }
 }

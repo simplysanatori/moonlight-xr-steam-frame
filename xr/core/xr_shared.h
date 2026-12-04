@@ -249,7 +249,7 @@
 // nothing. Every frame. As many as COG_OPTION_COUNT below, which the native
 // side checks when it builds.
 #define IN_MARKS    (IN_CLICK + 1)
-#define MARK_VALUES 23
+#define MARK_VALUES 24
 // 1 while the settings panel is up, fading out included, so Java keeps the
 // clock line over it up to the minute
 #define IN_COG_OPEN (IN_MARKS + MARK_VALUES)
@@ -639,8 +639,11 @@
 #define COG_SCREEN_ROW_HEAD_LOCK 7
 #define COG_SCREEN_ROW_PER_APP 8
 #define COG_SCREEN_ROW_LOCK 9
+// Native (lane vrrate): Match rate in VR (Off, On), [display] vr_rate_restart: after a switch from Flat to VR the
+// stream starts again at VR's rate when that is faster and the picked rate allows it. Live in a room too.
+#define COG_SCREEN_ROW_VR_RATE 10
 #define COG_SCREEN_TRACK_ROWS 6
-#define COG_SCREEN_ROW_COUNT 10
+#define COG_SCREEN_ROW_COUNT 11
 #define COG_SCREEN_PRESET_CELLS 4
 #define COG_SCREEN_PER_APP_CELLS 3
 #define COG_SCREEN_LOCK_CELLS 2
@@ -648,12 +651,11 @@
 #define COG_SCREEN_CELL_BRING 3
 // The per app row's cells: the switch's two, then the forget press
 #define COG_SCREEN_CELL_FORGET 2
-// Ten rows over the reset button. The last row's band ends at 0.8315, well clear
-// of the button.
+// Eleven rows over the reset button, as the 3D tab's. The last row's band ends at 0.85, clear of the button.
 #define COG_SCREEN_ROW_V0 0.2f
-#define COG_SCREEN_ROW_STEP 0.0665f
-#define COG_SCREEN_ROW_HALF 0.033f
-#define COG_SCREEN_CELL_HALF 0.028f
+#define COG_SCREEN_ROW_STEP 0.06f
+#define COG_SCREEN_ROW_HALF 0.03f
+#define COG_SCREEN_CELL_HALF 0.026f
 
 // Room tab rows, in the order they are drawn: what is around the picture. The
 // first four everywhere (the reset button covers Background dim, Glow level
@@ -870,7 +872,9 @@
 #define COG_OPTION_HDR 21
 // Native (lane flatfix2): the Wi-Fi adapter hotspot off while streaming (Off, On): [network] hotspot_off
 #define COG_OPTION_HOTSPOT 22
-#define COG_OPTION_COUNT   23
+// Native (lane vrrate): Match rate in VR (Off, On), [display] vr_rate_restart, from the next switch to VR
+#define COG_OPTION_VR_RATE 23
+#define COG_OPTION_COUNT   24
 #define COG_SHARPEN_CELLS 3
 #define COG_SUPERSAMPLE_CELLS 3
 // Off, then the stats window's styles: Full, Compact, Minimal (stats_style full, hud, lite)
@@ -900,6 +904,7 @@
 #define COG_TEN_BIT_CELLS 2
 #define COG_HOTSPOT_CELLS 2   // native (lane flatfix2): Off, On
 #define COG_HDR_CELLS 2
+#define COG_VR_RATE_CELLS 2
 // The time and the battery on a strip just over the panel's top edge, drawn
 // in Java when the minute or the battery moves. Half the panel's width.
 #define COG_CLOCK_TEX_W 384

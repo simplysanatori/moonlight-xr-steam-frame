@@ -73,6 +73,8 @@
     X(ROW_CPU_CORES, "native_row_cpu_cores", "Use all CPU cores") \
     /* native (lane flatfix2): the Picture tab's Wireless Adapter hotspot row */ \
     X(ROW_HOTSPOT, "native_row_hotspot", "Pause Wireless Adapter hotspot") \
+    /* native (lane vrrate): the Screen tab's Match rate in VR row */ \
+    X(ROW_VR_RATE, "native_row_vr_rate", "Match rate in VR") \
     /* native (lane hdr10): the Picture tab's 10-bit video and HDR rows and HDR's own three (PROPOSED text) */ \
     X(ROW_TEN_BIT, "native_row_ten_bit", "10-bit video") \
     X(ROW_HDR, "native_row_hdr", "HDR") \

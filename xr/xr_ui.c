@@ -1128,6 +1128,7 @@ int cogOptionValue(XrCtx* ctx, int option, int headLocked) {
     if (option == COG_OPTION_FLAT_WINDOW) return ctx->flatvrWindow ? 1 : 0;
     if (option == COG_OPTION_CPU_CORES) return ctx->cpuAllCores ? 1 : 0;   // native (1.4.0)
     if (option == COG_OPTION_HOTSPOT) return ctx->hotspotOff ? 1 : 0;   // native (lane flatfix2)
+    if (option == COG_OPTION_VR_RATE) return ctx->vrRateRestart ? 1 : 0;   // native (lane vrrate)
     if (option == COG_OPTION_TEN_BIT) return ctx->tenBitOn || ctx->hdrOn ? 1 : 0;   // native (lane hdr10)
     if (option == COG_OPTION_HDR) return ctx->hdrOn ? 1 : 0;
     return -1;
@@ -1174,6 +1175,12 @@ int cogApplyOption(XrCtx* ctx, int option, int cell) {
         ctx->hotspotOff = cell != 0;
         LOGEV("adapter hotspot off while streaming %s from the panel", cell != 0 ? "on" : "off");
         return SETTING_HOTSPOT;
+    }
+    if (option == COG_OPTION_VR_RATE) {
+        // Native (lane vrrate): read by the worker (app/main.c) at the next switch to VR
+        ctx->vrRateRestart = cell != 0;
+        LOGEV("match rate in vr %s from the panel", cell != 0 ? "on" : "off");
+        return SETTING_VR_RATE;
     }
     if (option == COG_OPTION_CPU_CORES) {
         // Native (1.4.0): at once, the session's hook (app/main.c) moves the process's threads

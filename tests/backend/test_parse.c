@@ -270,6 +270,50 @@ static void test_fps_cap(void)
     CHECK_EQ_INT(mlxr_fps_rematch(1, 90, 0, 144), 0);      /* no stream */
     CHECK_EQ_INT(mlxr_fps_rematch(0, 0, 90, 144), 0);      /* nothing asked for: the stream's own rate stands */
 
+    /* Native (lane vrrate): the restart at VR's rate after a switch from Flat, once per switch */
+    {
+        MlxrVrRate v = { 0 };
+        int why = -1;
+        CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, 0, 0, 144, 90, 144, &why), 0);   /* no switch: nothing */
+        CHECK_EQ_INT(why, MLXR_VRRATE_IDLE);
+        mlxr_vrrate_arm(&v);
+        CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, 0, 0, 144, 90, 0, &why), 0);     /* still measuring: kept armed */
+        CHECK_EQ_INT(why, MLXR_VRRATE_MEASURING);
+        CHECK_EQ_INT(v.armed, 1);
+        /* 2026-12-04 12:57:19 (s5.log): 144 picked, Flat streamed 90, VR measured 144 */
+        CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, 0, 0, 144, 90, 144, &why), 144);
+        CHECK_EQ_INT(why, MLXR_VRRATE_RESTART);
+        CHECK_EQ_INT(v.armed, 0);
+        CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, 0, 0, 144, 90, 144, &why), 0);   /* once per switch */
+        CHECK_EQ_INT(why, MLXR_VRRATE_IDLE);
+        mlxr_vrrate_arm(&v);                                                       /* the next switch again */
+        CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, 0, 1, 90, 90, 120, &why), 120);  /* Match headset: VR's 120 */
+        mlxr_vrrate_arm(&v);
+        CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, 0, 0, 120, 90, 144, &why), 120); /* a set 120: never past it */
+        mlxr_vrrate_arm(&v);
+        CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, 0, 0, 90, 90, 144, &why), 0);    /* 90 picked: it allows no more */
+        CHECK_EQ_INT(why, MLXR_VRRATE_MATCHES);
+        CHECK_EQ_INT(v.armed, 0);
+        mlxr_vrrate_arm(&v);
+        CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, 0, 1, 90, 90, 72, &why), 0);     /* VR slower: never down */
+        CHECK_EQ_INT(why, MLXR_VRRATE_MATCHES);
+        mlxr_vrrate_arm(&v);
+        CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, 0, 0, 144, 144, 144, &why), 0);  /* already there */
+        mlxr_vrrate_arm(&v);
+        CHECK_EQ_INT(mlxr_vrrate_step(&v, 0, 0, 0, 0, 144, 90, 144, &why), 0);   /* the setting off */
+        CHECK_EQ_INT(why, MLXR_VRRATE_SETTING_OFF);
+        CHECK_EQ_INT(v.armed, 0);
+        mlxr_vrrate_arm(&v);
+        CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 1, 0, 0, 144, 90, 144, &why), 0);   /* custom (Apollo) rate */
+        CHECK_EQ_INT(why, MLXR_VRRATE_CUSTOM);
+        mlxr_vrrate_arm(&v);
+        CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, 1, 0, 144, 90, 144, &why), 0);   /* the PC was seen ending the app */
+        CHECK_EQ_INT(why, MLXR_VRRATE_HOST_ENDS);
+        mlxr_vrrate_arm(&v);
+        CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, -1, 0, 144, 90, 144, &why), 144); /* seen keeping it: fine */
+        CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, 0, 0, 144, 90, 144, NULL), 0);  /* why may be NULL */
+    }
+
     mlxr_launch_params p;
     CHECK_OK(mlxr_launch_params_init(&p));
     CHECK_EQ_INT(p.max_fps, 90);                        /* capped by default: no display known */

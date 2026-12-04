@@ -274,6 +274,7 @@ static const SettingDesc TABLE[] = {
     DI("display", "glow_spread", glow_spread, GLOW_SPREAD_MIN, GLOW_SPREAD_MAX, GLOW_SPREAD_DEFAULT, "native: Room tab Glow spread, how far the glow reaches, percent of its most (about half the screen's longer side)"),
     DE("display", "foveated", foveated, FOVEATED_NAMES, FOVEATED_AUTO, "native: Foveated rendering: on (Valve's fdm_injection layer: full detail in the middle of your view, less at the edges) or off; auto is off in this version. From the next stream; MLXR_FDM_LAYER=0 turns it off whatever this says"),
     DB("display", "cpu_all_cores", cpu_all_cores, 1, "native: Picture tab Use all CPU cores: SteamOS starts apps on some of the CPUs only (CPUs 0-4 of the Frame's 8); on, the client's threads use every online CPU, off they keep the session's. The headset's row applies at once; MLXR_CPU_AFFINITY=keep or all overrides it"),
+    DB("display", "vr_rate_restart", vr_rate_restart, 1, "native: Screen tab Match rate in VR: a stream switched from the flat window to VR, when VR's display runs faster than the stream and the picked rate allows more, is started again at VR's rate (the PC's app resumed, never quit), once a switch; not on a PC seen ending the app when the client leaves"),
     DB("display", "screen_light", screen_light, 1, "Room tab: screen light in rooms (checkbox_vr_room_light)"),
     DE("display", "cog_tab", cog_tab, COGTAB_NAMES, 0, "native: the tab the cog opens on, the one it was last left on: screen (Room is kept as this), display (Controls is kept as this; opens Picture), 3d, picture, accessibility or about"),
     // 3d
@@ -1040,6 +1041,7 @@ static const struct { const char* section; const char* key; } KEEP_KEYS[] = {
     { "vr", "mouse_switching" },
     { "display", "cpu_all_cores" },   // native (1.4.0)
     { "network", "hotspot_off" },     // native (lane flatfix2)
+    { "display", "vr_rate_restart" }, // native (lane vrrate)
     { "stream", "ten_bit" },          // native (lane hdr10)
     { "stream", "hdr" },              // native (lane hdr10)
     { "stream", "hdr_white" },        // native (lane hdr10)
@@ -1597,6 +1599,7 @@ int settings_option_cell(const Settings* s, const SessionToggles* t, int option)
     case COG_OPTION_FLAT_WINDOW: return s->flatvr_window != 0;
     case COG_OPTION_CPU_CORES: return s->cpu_all_cores != 0;   // native (1.4.0): Off, On
     case COG_OPTION_HOTSPOT: return s->hotspot_off != 0;   // native (lane flatfix2): Off, On
+    case COG_OPTION_VR_RATE: return s->vr_rate_restart != 0;   // native (lane vrrate): Off, On
     case COG_OPTION_TEN_BIT: return s->ten_bit || s->hdr;   // native (lane hdr10): Off, On (On while HDR is)
     case COG_OPTION_HDR: return s->hdr != 0;
     default: return -1;

@@ -337,6 +337,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     ctx->flatvrWindow = s->flatvr_window;
     ctx->cpuAllCores = s->cpu_all_cores != 0;   // native (1.4.0)
     ctx->hotspotOff = s->hotspot_off != 0;   // native (lane flatfix2)
+    ctx->vrRateRestart = s->vr_rate_restart != 0;   // native (lane vrrate)
     ctx->tenBitOn = s->ten_bit != 0;   // native (lane hdr10)
     ctx->hdrOn = s->hdr != 0;
     ctx->hdrWhite = settings_hdr_white_nits(s->hdr_white);
@@ -476,6 +477,7 @@ void xrSettingsFromCtx(XrCtx* ctx, Settings* s) {
     s->flatvr_window = ctx->flatvrWindow;
     s->cpu_all_cores = ctx->cpuAllCores;   // native (1.4.0)
     s->hotspot_off = ctx->hotspotOff;   // native (lane flatfix2)
+    s->vr_rate_restart = ctx->vrRateRestart;   // native (lane vrrate)
     s->ten_bit = ctx->tenBitOn;   // native (lane hdr10)
     s->hdr = ctx->hdrOn;
     s->hdr_white = ctx->hdrWhite;
@@ -647,6 +649,7 @@ int xrStoreSetting(XrCtx* ctx, Settings* s, int setting, int value) {
     case SETTING_FLAT_WINDOW: s->flatvr_window = value != 0; break;
     case SETTING_CPU_CORES: s->cpu_all_cores = value != 0; break;   // native (1.4.0)
     case SETTING_HOTSPOT: s->hotspot_off = value != 0; break;   // native (lane flatfix2)
+    case SETTING_VR_RATE: s->vr_rate_restart = value != 0; break;   // native (lane vrrate)
     case SETTING_TEN_BIT: s->ten_bit = value != 0; break;   // native (lane hdr10)
     case SETTING_HDR: s->hdr = value != 0; break;
     case SETTING_HDR_WHITE: s->hdr_white = settings_hdr_white_nits(value); break;

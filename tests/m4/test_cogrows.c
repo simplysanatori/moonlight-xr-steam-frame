@@ -269,7 +269,7 @@ static void same(const World* w, int tab, int row, const char* what, const Setti
 static int alive(const World* w, int tab, int row) {
     int room = inRoom(w);
     switch (tab) {
-    case COG_TAB_SCREEN: return !room || row == 8 || (row == 5 && w->resizable);
+    case COG_TAB_SCREEN: return !room || row == 8 || row == 10 || (row == 5 && w->resizable);   // 10: lane vrrate
     case COG_TAB_ROOM: return room || row < 4;
     case COG_TAB_3D: return row == 1 || (w->stereo && (w->source == STEREO_SOURCE_DEPTH || row == 0 || row == 5));
     case COG_TAB_CONTROLS:
@@ -297,6 +297,7 @@ static void cellMakes(const World* w, int tab, int row, int cell, Settings* s, T
         else s->per_app = cell;
         break;
     case COG_TAB_SCREEN * 100 + 9: s->angular_lock = cell; break;
+    case COG_TAB_SCREEN * 100 + 10: s->vr_rate_restart = cell; break;   // native (lane vrrate)
     case COG_TAB_ROOM * 100 + 1:
         if (r >= 0) s->room[r].glow = cell;
         else if (cell && w->cell == ENV_CELL_PASSTHROUGH && !w->ptOk) { t->hint = HINT_KIND_PT_GLOW + 1; t->cogOpen = 0; }

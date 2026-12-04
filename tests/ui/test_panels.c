@@ -314,7 +314,7 @@ static void test_cog_rows_present(void) {
     for (int row = COG_SCREEN_TRACK_ROWS; row < COG_SCREEN_ROW_COUNT; row++) {
         int cells = cogRowCells(COG_TAB_SCREEN, row);
         CHECK(!cogRowIsTrack(COG_TAB_SCREEN, row));
-        CHECK(cells == (row == COG_SCREEN_ROW_PRESET ? 4 : row == COG_SCREEN_ROW_LOCK ? 2 : 3));
+        CHECK(cells == (row == COG_SCREEN_ROW_PRESET ? 4 : row == COG_SCREEN_ROW_LOCK || row == COG_SCREEN_ROW_VR_RATE ? 2 : 3));
         for (int cell = 0; cell < cells; cell++) {
             int i = ui_hits_find(&hits, UI_HIT_CELL, row, cell);
             CHECK(i >= 0 && hits.hit[i].enabled);
@@ -596,7 +596,7 @@ static void test_cog_rows_present(void) {
         draw(UI_PANEL_COG, &v, 1.0f, &g);
         check_hits_inside("screen in a room");
         for (int row = 0; row < COG_SCREEN_ROW_COUNT; row++) {
-            int live = row == COG_SCREEN_ROW_PER_APP || (row == COG_SLIDER_SIZE && ROOMS[n].resizable);
+            int live = row == COG_SCREEN_ROW_PER_APP || row == COG_SCREEN_ROW_VR_RATE || (row == COG_SLIDER_SIZE && ROOMS[n].resizable);
             int i = ui_hits_find(&hits, cogRowIsTrack(COG_TAB_SCREEN, row) ? UI_HIT_TRACK_RUN : UI_HIT_CELL, row, -1);
             CHECK(i >= 0 && hits.hit[i].enabled == live);
         }

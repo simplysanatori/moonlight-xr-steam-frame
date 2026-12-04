@@ -527,6 +527,7 @@ static const CogRow SCREEN_ROWS[COG_SCREEN_ROW_COUNT] = {
     [COG_SCREEN_ROW_HEAD_LOCK] = OPTION(COG_OPTION_HEAD_LOCK, COG_HEAD_LOCK_CELLS),
     [COG_SCREEN_ROW_PER_APP] = CELLS(COG_SCREEN_PER_APP_CELLS),
     [COG_SCREEN_ROW_LOCK] = CELLS(COG_SCREEN_LOCK_CELLS),
+    [COG_SCREEN_ROW_VR_RATE] = OPTION(COG_OPTION_VR_RATE, COG_VR_RATE_CELLS),   // native (lane vrrate)
 };
 
 // The lanes in five unit steps
@@ -615,7 +616,7 @@ typedef struct CogTab {
 
 static const CogTab TABS[COG_TAB_COUNT] = {
     [COG_TAB_SCREEN] = { SCREEN_ROWS, COG_SCREEN_ROW_COUNT, COG_SCREEN_ROW_V0, COG_SCREEN_ROW_STEP, COG_SCREEN_ROW_HALF,
-                         COG_SCREEN_CELL_HALF, 0.06f, 1 },
+                         COG_SCREEN_CELL_HALF, 0.056f, 1 },   // lane vrrate: eleven rows
     [COG_TAB_ROOM] = { ROOM_ROWS, COG_ROOM_ROW_COUNT, COG_ROOM_ROW_V0, COG_ROOM_ROW_STEP, COG_ROOM_ROW_HALF,
                        COG_ROOM_CELL_HALF, 0.07f, 1 },
     [COG_TAB_PICTURE] = { DISPLAY_ROWS, COG_PICTURE_ROW_COUNT, COG_PICTURE_ROW_V0, COG_PICTURE_ROW_STEP,
@@ -689,8 +690,9 @@ int cogRowWhy(const CogState* state, int tab, int row) {
         // what is remembered per app still counts there, and the size is the
         // share of the room's screen, where the room was not built around it
         if (state->inRoom) {
-            return row == COG_SCREEN_ROW_PER_APP || (row == COG_SLIDER_SIZE && state->roomResizable)
-                    ? COG_LIVE : COG_DEAD_BY_ROOM;
+            // native (lane vrrate): Match rate in VR is the stream's, not the placement's
+            return row == COG_SCREEN_ROW_PER_APP || row == COG_SCREEN_ROW_VR_RATE
+                    || (row == COG_SLIDER_SIZE && state->roomResizable) ? COG_LIVE : COG_DEAD_BY_ROOM;
         }
         return row == COG_SLIDER_CURVE && !state->curveOk ? COG_DEAD_NO_CURVE : COG_LIVE;
     }
