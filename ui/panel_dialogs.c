@@ -61,13 +61,12 @@ static void draw_line(Dc* dc, float size, float x, float baseline, uint32_t c, c
 
 void panel_hint(Dc* dc) {
     dc_sheet(dc, 32.0f, 0xF0141416u);
-    // Native (1.3.3): the same sheet asks before ZipDepth Full, I Understand in OK's place
-    // Native (1.3.4): and the two passthrough questions, the same way
+    // Native (1.3.4): the two passthrough questions, the same way
     int kind = dc->v->hint_kind;
-    int depth = kind == HINT_KIND_DEPTH_FULL || kind == HINT_KIND_PT_CONTROLLERS || kind == HINT_KIND_PT_GLOW;
-    UiStr title = kind == HINT_KIND_DEPTH_FULL ? UIS_DEPTH_FULL_TITLE : kind == HINT_KIND_PT_CONTROLLERS
+    int depth = kind == HINT_KIND_PT_CONTROLLERS || kind == HINT_KIND_PT_GLOW;
+    UiStr title = kind == HINT_KIND_PT_CONTROLLERS
                 ? UIS_PT_CONTROLLERS_TITLE : kind == HINT_KIND_PT_GLOW ? UIS_PT_GLOW_TITLE : UIS_HAND_HINT_TITLE;
-    UiStr body = kind == HINT_KIND_DEPTH_FULL ? UIS_DEPTH_FULL_BODY : kind == HINT_KIND_PT_CONTROLLERS
+    UiStr body = kind == HINT_KIND_PT_CONTROLLERS
                ? UIS_PT_CONTROLLERS_BODY : kind == HINT_KIND_PT_GLOW ? UIS_PT_GLOW_BODY : UIS_HAND_HINT_BODY;
     float left = HINT_OK_L * dc->nw;
     float width = (HINT_NEVER_R - HINT_OK_L) * dc->nw;

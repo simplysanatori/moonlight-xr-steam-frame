@@ -1,7 +1,7 @@
 // Moonlight XR Native, tests/m6: the real 3D pipeline headless, the same
 // code the session runs (xr/xr_depth.c), on a clip:
 //   file -> V4L2 Iris hardware decoder -> cached dma-buf import (NV12)
-//   -> downscale + readback -> stage thread -> LiteRT (ZipDepth) on the
+//   -> downscale + readback -> stage thread -> ncnn (ZipDepth) on the
 //   depth thread -> depth texture -> upsample -> offset search -> warp, each
 //   eye into an image of its own (native, lane eye-swapchains: as the
 //   session's curved and 3D picture)
@@ -172,7 +172,7 @@ int main(int argc, char** argv) {
     const char* assets = NULL;
     const char* frameCpus = NULL;
     double seconds = 10.0;
-    int analyse = 0, source = 0;
+    int analyse = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--clip") && i + 1 < argc) clip = argv[++i];
         else if (!strcmp(argv[i], "--out") && i + 1 < argc) out = argv[++i];
@@ -180,8 +180,6 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--seconds") && i + 1 < argc) seconds = atof(argv[++i]);
         else if (!strcmp(argv[i], "--frame-cpus") && i + 1 < argc) frameCpus = argv[++i];
         else if (!strcmp(argv[i], "--analyse")) analyse = 1;
-        else if (!strcmp(argv[i], "--midas")) source = 1;
-        else if (!strcmp(argv[i], "--int8")) source = 8;
     }
     if (clip == NULL || access(clip, R_OK) != 0) {
         fprintf(stderr, "no clip (--clip): skipped\n");
@@ -194,7 +192,6 @@ int main(int argc, char** argv) {
     }
     Settings s;
     settings_defaults(&s);
-    s.depth_source = source;
     s.stereo = 1;
     XrCtx* ctx = m6_ctx(&g, xrDepthRealOps(), assets ? assets : MLXR_ASSETS_DIR, &s);
     if (ctx->stereoMode != DEPTH_MODE_MODEL) {

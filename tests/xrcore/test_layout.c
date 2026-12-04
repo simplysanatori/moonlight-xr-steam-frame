@@ -551,15 +551,15 @@ static void testTheDepthTrack(void) {
 }
 
 static void testThePresetAccent(void) {
-    // ZipDepth's three, and MiDaS's
+    // ZipDepth's three (around the default 6), and another set of cells
     int zip[COG_PRESET_CELLS] = { 3, 6, 9 };
-    int midas[COG_PRESET_CELLS] = { 2, 5, 8 };
+    int other[COG_PRESET_CELLS] = { 2, 5, 8 };
     CHECK(cogPresetAt(3, zip) == COG_PRESET_COMFORT);
     CHECK(cogPresetAt(6, zip) == COG_PRESET_BALANCED);
     CHECK(cogPresetAt(9, zip) == COG_PRESET_STRONG);
-    CHECK(cogPresetAt(2, midas) == COG_PRESET_COMFORT);
-    CHECK(cogPresetAt(5, midas) == COG_PRESET_BALANCED);
-    CHECK(cogPresetAt(8, midas) == COG_PRESET_STRONG);
+    CHECK(cogPresetAt(2, other) == COG_PRESET_COMFORT);
+    CHECK(cogPresetAt(5, other) == COG_PRESET_BALANCED);
+    CHECK(cogPresetAt(8, other) == COG_PRESET_STRONG);
 
     // Anywhere else on the track, or past it, rings nothing
     int elsewhere = 0;

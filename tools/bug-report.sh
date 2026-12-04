@@ -208,7 +208,12 @@ def mask(text):
     for u in users:   # the user name as a word, any path already became ~
         text = re.sub(r"(?<![\w-])" + re.escape(u) + r"(?![\w-])", "<user>", text)
     for s in ssids:
-        if len(s) >= 3: text = text.replace(s, "<ssid>")
+        # As whole words only, the way the host and user names above are: an
+        # SSID that happens to be a common word ("frame") must not eat the
+        # product's own name ("moonlight-xr-steam-frame"), the word "frames"
+        # in a decode line, or an adapter id ("frame_1A2B3C4D", which its own
+        # rule below masks). The SSID on its own, as a word, still goes.
+        if len(s) >= 3: text = re.sub(r"(?<![\w-])" + re.escape(s) + r"(?![\w-])", "<ssid>", text)
     for rx, fn in rules: text = rx.sub(fn, text)
     return text
 masked = {}

@@ -1,6 +1,6 @@
 # Moonlight XR Native, tests/m6: the 3D pipeline headless. test_m6 runs
-# xr_depth.c on the Frame's GPU with a fake depth engine (no LiteRT);
-# mlxr-m6-pipeline runs the real thing (hardware decoder, downscale, LiteRT,
+# xr_depth.c on the Frame's GPU with a fake depth engine (no ncnn);
+# mlxr-m6-pipeline runs the real thing (hardware decoder, downscale, ncnn,
 # upsample, offset, warp) on a clip and writes the eyes and the depth map.
 # GPLv3.
 set(M6_INCLUDES ${PROJECT_SOURCE_DIR}/tests/xrcore ${PROJECT_SOURCE_DIR}/tests/m5 ${PROJECT_SOURCE_DIR}/tests/m4

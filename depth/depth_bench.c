@@ -1,10 +1,14 @@
-// mlxr-depth-bench: maps a second, latency (p50/p95) and memory of each depth
-// model on 1..N XNNPACK threads, on chosen CPU sets, plus a run of the
-// threaded engine at a given rate. GPLv3.
+// mlxr-depth-bench: maps a second, latency (p50/p95) and memory of the depth
+// model on 1..N CPU threads, on chosen CPU sets, or on the GPU with --gpu,
+// plus a run of the threaded engine at a given rate. GPLv3.
 //
 //   mlxr-depth-bench [--assets DIR] [--model KEY[,KEY]] [--threads 1,2,3,4]
 //                    [--cpus all|a720|fast|x4|MASK[,..]] [--runs N] [--fp16 0|1|both]
-//                    [--engine SECONDS] [--rate N]
+//                    [--gpu 0|1] [--engine SECONDS] [--rate N]
+//
+// The model runs on ncnn's CPU path (always fp32 there) or, with --gpu,
+// on ncnn's Vulkan backend, where --fp16 asks for fp16 storage and
+// arithmetic and ncnn turns the ask off where the driver has not them.
 #define _GNU_SOURCE
 #include <math.h>
 #include <pthread.h>
@@ -15,7 +19,7 @@
 #include <unistd.h>
 
 #include "depth_engine.h"
-#include "litert_backend.h"
+#include "ncnn_backend.h"
 
 #ifndef MLXR_DEPTH_ASSETS
 #define MLXR_DEPTH_ASSETS "assets/depth"
@@ -100,16 +104,37 @@ static void synthFrame(uint8_t* rgba, int w, int h, int t) {
     }
 }
 
+// Set from --gpu: run the model on ncnn's Vulkan backend instead of the
+// CPU path
+static int g_gpu;
+
+// What the arith column says: ncnn's CPU path is always fp32, the GPU's
+// fp16 is an ask the driver may decline
+// The arith a row ran with: what the model really got, not what was asked
+// (ncnn drops the GPU and the fp16 flags where the machine has not them), so
+// a row on a machine without one says cpu. realGpu < 0: the load failed and
+// there is no model to ask, the ask stands
+static const char* arithLabel(int askedFp16, int realGpu, int realFp16) {
+    if (realGpu < 0) {
+        return g_gpu ? (askedFp16 ? "gpu fp16" : "gpu fp32") : "cpu fp32";
+    }
+    if (realGpu) {
+        return realFp16 ? "gpu fp16" : "gpu fp32";
+    }
+    return "cpu fp32";
+}
+
 static int benchModel(const char* path, const MlxrDepthModelSpec* spec, int threads,
                       uint64_t mask, const char* maskLabel, int fp16, int runs) {
     setAffinity(mask);
     long rss0 = statusKb("VmRSS");
     char err[256];
-    MlxrDepthModelOptions opt = { threads, fp16 ? MLXR_DEPTH_FP16 : 0 };
+    MlxrDepthModelOptions opt = { threads, (fp16 ? MLXR_DEPTH_FP16 : 0) |
+                                               (g_gpu ? MLXR_DEPTH_GPU : 0) };
     MlxrDepthModel* m = mlxr_depth_model_load(path, &opt, err, sizeof err);
     if (m == NULL) {
         printf("| %s | %d | %s | %s | load failed: %s |\n", spec->name, threads, maskLabel,
-               fp16 ? "fp16" : "fp32", err);
+               arithLabel(fp16, -1, 0), err);
         return -1;
     }
     int w = mlxr_depth_model_width(m), h = mlxr_depth_model_height(m);
@@ -137,7 +162,10 @@ static int benchModel(const char* path, const MlxrDepthModelSpec* spec, int thre
     for (int i = 0; i < runs; i++) sum += t[i];
     float mean = sum / runs;
     printf("| %s | %d | %s | %s | %.1f | %.1f | %.1f | %.1f | %.2f | %.0f | %.0f | %.0f |\n",
-           spec->name, threads, maskLabel, fp16 ? "fp16" : "fp32", 1000.0f / mean,
+           spec->name, threads, maskLabel,
+           arithLabel(fp16, mlxr_depth_model_gpu(m),
+                      (mlxr_depth_model_flags(m) & MLXR_DEPTH_FP16) != 0),
+           1000.0f / mean,
            pct(t, runs, 0.5f), pct(t, runs, 0.95f), first, cpuMs / wallMs,
            mlxr_depth_model_load_ms(m), (rss1 - rss0) / 1024.0, statusKb("VmHWM") / 1024.0);
     fflush(stdout);
@@ -154,7 +182,7 @@ static void benchEngine(const char* path, int threads, uint64_t mask, int fp16, 
     MlxrDepthConfig cfg = { 0 };
     cfg.modelPath = path;
     cfg.threads = threads;
-    cfg.flags = fp16 ? MLXR_DEPTH_FP16 : 0;
+    cfg.flags = (fp16 ? MLXR_DEPTH_FP16 : 0) | (g_gpu ? MLXR_DEPTH_GPU : 0);
     cfg.perSecond = rate;
     cfg.cpuMask = mask;
     mlxr_depth_params_default(&cfg.params);
@@ -214,7 +242,7 @@ static void benchEngine(const char* path, int threads, uint64_t mask, int fp16, 
 
 int main(int argc, char** argv) {
     const char* assets = MLXR_DEPTH_ASSETS;
-    char models[256] = "zipdepth,zipdepth-int8,midas";
+    char models[256] = "zipdepth";
     char threadList[64] = "1,2,3,4";
     char cpuList[128] = "all";
     const char* fp16Arg = "0";
@@ -228,6 +256,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(a, "--cpus")) { snprintf(cpuList, sizeof cpuList, "%s", v); i++; }
         else if (!strcmp(a, "--runs")) { runs = atoi(v); i++; }
         else if (!strcmp(a, "--fp16")) { fp16Arg = v; i++; }
+        else if (!strcmp(a, "--gpu")) { g_gpu = atoi(v) != 0; i++; }
         else if (!strcmp(a, "--engine")) { engineSeconds = atoi(v); i++; }
         else if (!strcmp(a, "--rate")) { rate = atoi(v); i++; }
         else { fprintf(stderr, "usage: see the head of depth/depth_bench.c\n"); return 2; }

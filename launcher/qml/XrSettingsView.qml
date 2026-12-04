@@ -337,6 +337,13 @@ Flickable {
     function stereoSourceIndex() {
         return Math.max(0, stereoSourceValues.indexOf(MlxrPrefs.stereoSource))
     }
+    // Native (1.4.x): the depth model row's one value, the one ZipDepth in force
+    readonly property var depthModelNames: ({ zipdepth: qsTr("ZipDepth"), off: qsTr("Off (2D only)") })
+    function depthModelName() {
+        var v = MlxrPrefs.vr["depth_source"]
+        var n = depthModelNames[v]
+        return n === undefined ? String(v) : n
+    }
 
     // [vr] notices of the VR client's config.ini
     readonly property var noticeValues: ["all", "important", "off"]
@@ -1580,20 +1587,13 @@ Flickable {
             onSwitched: function(on) { MlxrPrefs.sbsFull = on }
         }
 
-        VrChoice {
-            key: "vr.depth_source"
+        // Native (1.4.x): the one ZipDepth (fp16, on the GPU), a label that stores nothing
+        PrefRow {
+            objectName: "depthModelRow"
             title: qsTr("Depth model")
+            summary: qsTr("The one model the headset runs for 3D. The flat window does not change it.")
+            valueText: settingsPage.depthModelName()
             reason: MlxrPrefs.stereoSource === "depth" ? "" : qsTr("3D source is the PC's own pair")
-            // Native (1.3.3, issue #6): Light is the default; Full asks first (PROPOSED wording, owner to approve)
-            values: ["zipdepth-int8", "zipdepth", "midas", "off"]
-            names: [qsTr("ZipDepth Light"), qsTr("ZipDepth Full"), qsTr("MiDaS (older)"), qsTr("Off (2D only)")]
-            confirms: ({
-                "zipdepth": {
-                    title: qsTr("Use ZipDepth Full?"),
-                    text: qsTr("ZipDepth Light uses about 60% less CPU. ZipDepth Full shows finer depth edges but works the CPU much harder; at high refresh rates it can overheat the headset and make it shut down."),
-                    yes: qsTr("I Understand")
-                }
-            })
         }
 
         PrefSlider {

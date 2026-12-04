@@ -1,0 +1,392 @@
+// ncnn for the depth models: ZipDepth on the Frame's Vulkan stack (the
+// Adreno GPU, fp16 where the driver has it), ncnn's CPU path as the
+// fallback. See ncnn_backend.h.
+// The wrapper is GPLv3; ncnn itself is BSD 3-Clause.
+#include "ncnn_backend.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <new>
+
+#include <ncnn/datareader.h>
+#include <ncnn/gpu.h>
+#include <ncnn/mat.h>
+#include <ncnn/net.h>
+#include <ncnn/pipelinecache.h>
+
+static const MlxrDepthModelSpec SPECS[MLXR_DEPTH_MODEL_COUNT] = {
+    { MLXR_DEPTH_ZIPDEPTH_512x288, "zipdepth", "ZipDepth 512x288",
+      "zipdepth_512x288.ncnn.param", 512, 288, 6 },
+};
+
+const MlxrDepthModelSpec* mlxr_depth_model_spec(MlxrDepthModelId id) {
+    return (unsigned)id < MLXR_DEPTH_MODEL_COUNT ? &SPECS[id] : NULL;
+}
+
+const MlxrDepthModelSpec* mlxr_depth_model_find(const char* keyOrFile) {
+    if (keyOrFile == NULL) {
+        return NULL;
+    }
+    const char* base = strrchr(keyOrFile, '/');
+    base = base != NULL ? base + 1 : keyOrFile;
+    for (int i = 0; i < MLXR_DEPTH_MODEL_COUNT; i++) {
+        if (strcmp(base, SPECS[i].key) == 0 || strcmp(base, SPECS[i].file) == 0) {
+            return &SPECS[i];
+        }
+    }
+    return NULL;
+}
+
+struct MlxrDepthModel {
+    ncnn::Net net;
+    ncnn::Mat in;      // planar NCHW, transposed from rgb before each run
+    ncnn::Mat out;     // the last output
+    float* rgb;        // the NHWC staging buffer, width*height*3 floats
+    char* param;       // the .ncnn.param text, NUL terminated, referenced by
+                       // the net's DataReader
+    char* weight;      // the .ncnn.bin the net references its weights from
+    ncnn::PipelineCache* cache;  // the GPU pipeline cache, NULL off the GPU
+    char cachePath[1024];        // where the cache is saved, "" when no GPU
+    int cacheSaved;
+    int width, height;
+    int threads;
+    unsigned flags;    // what it really runs with
+    int gpu;
+    float loadMs;
+};
+
+static void fail(char* err, size_t errLen, const char* fmt, ...) {
+    if (err == NULL || errLen == 0) {
+        return;
+    }
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(err, errLen, fmt, ap);
+    va_end(ap);
+}
+
+static double nowMs(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec * 1e3 + (double)ts.tv_nsec / 1e6;
+}
+
+// Reads the whole file, 64 byte aligned: ncnn reads the param and the
+// weights through the DataReader and may load aligned words from them. The
+// param text gets a NUL at the end. NULL when the file cannot be read.
+static char* readFile(const char* path, size_t* size) {
+    FILE* fp = fopen(path, "rb");
+    if (fp == NULL) {
+        return NULL;
+    }
+    fseek(fp, 0, SEEK_END);
+    long n = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    if (n < 0) {
+        fclose(fp);
+        return NULL;
+    }
+    char* buf = (char*)aligned_alloc(64, ((size_t)n + 63) / 64 * 64 + 64);
+    if (buf == NULL) {
+        fclose(fp);
+        return NULL;
+    }
+    size_t got = fread(buf, 1, (size_t)n, fp);
+    fclose(fp);
+    if (got != (size_t)n) {
+        free(buf);
+        return NULL;
+    }
+    buf[n] = 0;
+    *size = (size_t)n;
+    return buf;
+}
+
+// The .ncnn.bin beside the .ncnn.param, by stem. 1 when the param name
+// really is a .ncnn.param and the bin path was written.
+static int binPathFor(const char* param, char* out, size_t outLen) {
+    size_t n = strlen(param);
+    static const char suffix[] = ".ncnn.param";
+    size_t slen = sizeof suffix - 1;
+    if (n < slen || strcmp(param + n - slen, suffix) != 0) {
+        return 0;
+    }
+    if (n - slen + 5 >= outLen) {
+        return 0;
+    }
+    memcpy(out, param, n - slen);
+    memcpy(out + n - slen, ".ncnn.bin", 10);
+    return 1;
+}
+
+// Where the GPU pipeline cache lives: ~/Games/MoonlightXRNative/
+// depth-kernels/<stem>-ncnn.pipelinecache. Writes "" into out when HOME is
+// not set or the directory cannot be made.
+static void cachePathFor(const char* param, char* out, size_t outLen) {
+    out[0] = 0;
+    const char* home = getenv("HOME");
+    if (home == NULL) {
+        return;
+    }
+    char dir[512];
+    snprintf(dir, sizeof dir, "%s/Games/MoonlightXRNative/depth-kernels", home);
+    mkdir(dir, 0755);
+    if (access(dir, F_OK) != 0) {
+        return;
+    }
+    const char* base = strrchr(param, '/');
+    base = base != NULL ? base + 1 : param;
+    size_t n = strlen(base);
+    static const char suffix[] = ".ncnn.param";
+    size_t slen = sizeof suffix - 1;
+    char stem[128];
+    if (n >= slen && strcmp(base + n - slen, suffix) == 0) {
+        n -= slen;
+    }
+    snprintf(stem, sizeof stem, "%.*s", (int)n, base);
+    snprintf(out, outLen, "%s/%s-ncnn.pipelinecache", dir, stem);
+}
+
+MlxrDepthModel* mlxr_depth_model_load(const char* path, const MlxrDepthModelOptions* opt,
+                                      char* err, size_t errLen) {
+    double start = nowMs();
+    int threads = opt != NULL && opt->threads > 0 ? opt->threads : 2;
+    unsigned flags = opt != NULL ? opt->flags : 0;
+
+    // The model the file is: the size comes from the spec, as the engine's
+    // own spec table does
+    const MlxrDepthModelSpec* spec = mlxr_depth_model_find(path);
+    if (spec == NULL) {
+        fail(err, errLen, "%s is not a known depth model", path);
+        return NULL;
+    }
+    const int width = spec->width;
+    const int height = spec->height;
+
+    MlxrDepthModel* m = new (std::nothrow) MlxrDepthModel();
+    if (m == NULL) {
+        fail(err, errLen, "out of memory");
+        return NULL;
+    }
+    m->width = width;
+    m->height = height;
+
+    // Read the param and the weights into memory: ncnn references the
+    // weights from there for as long as the model lives, so the paths may
+    // go away
+    char bin[1024];
+    if (!binPathFor(path, bin, sizeof bin)) {
+        fail(err, errLen, "%s is not a .ncnn.param", path);
+        goto bad;
+    }
+    size_t psize, wsize;
+    m->param = readFile(path, &psize);
+    m->weight = readFile(bin, &wsize);
+    if (m->param == NULL || m->weight == NULL) {
+        fail(err, errLen, "cannot read %s or %s", path, bin);
+        goto bad;
+    }
+
+    // The GPU first when asked for: ncnn's Vulkan backend on the Frame's
+    // Adreno. ncnn sanitises the fp16 flags against the driver's features
+    // and drops the GPU itself when there is no usable device, so this
+    // asks rather than demands.
+    if (flags & MLXR_DEPTH_GPU) {
+        ncnn::create_gpu_instance();
+        if (ncnn::get_gpu_count() > 0) {
+            m->net.opt.use_vulkan_compute = 1;
+            // The pipeline cache: the shaders the first run compiles, saved
+            // for the next start
+            cachePathFor(path, m->cachePath, sizeof m->cachePath);
+            if (m->cachePath[0] != 0) {
+                ncnn::VulkanDevice* dev =
+                    ncnn::get_gpu_device(ncnn::get_default_gpu_index());
+                if (dev != NULL && dev->is_valid()) {
+                    m->cache = new (std::nothrow) ncnn::PipelineCache(dev);
+                    if (m->cache != NULL) {
+                        m->cache->load_cache(m->cachePath);  // quiet when missing
+                        m->net.opt.pipeline_cache = m->cache;
+                    }
+                }
+            }
+        }
+    }
+    // ncnn's Option defaults the three fp16 flags to on, so the request
+    // decides in both directions: without MLXR_DEPTH_FP16 the GPU path is
+    // really fp32 (MLXR_DEPTH_FP32 in the launcher means it) and a CPU load
+    // is really fp32, which ncnn's own ARM fp16-storage default would not
+    // give. With the flag the driver still has the last word: ncnn turns
+    // fp16 off where the device lacks it.
+    m->net.opt.use_fp16_packed = (flags & MLXR_DEPTH_FP16) ? 1 : 0;
+    m->net.opt.use_fp16_storage = (flags & MLXR_DEPTH_FP16) ? 1 : 0;
+    m->net.opt.use_fp16_arithmetic = (flags & MLXR_DEPTH_FP16) ? 1 : 0;
+    m->net.opt.num_threads = threads;
+
+    // Through ncnn's readers, in a scope of their own: the error jumps below
+    // must not cross their construction
+    {
+        const unsigned char* pmem = (const unsigned char*)m->param;
+        ncnn::DataReaderFromMemory drParam(pmem, psize);
+        if (m->net.load_param(drParam) != 0) {
+            fail(err, errLen, "%s is not a readable ncnn param", path);
+            goto bad;
+        }
+        const unsigned char* wmem = (const unsigned char*)m->weight;
+        ncnn::DataReaderFromMemory drWeight(wmem, wsize);
+        if (m->net.load_model(drWeight) != 0) {
+            fail(err, errLen, "%s is not a readable ncnn model", bin);
+            goto bad;
+        }
+    }
+
+    // What it really runs with: ncnn has sanitised the options against the
+    // driver while loading
+    m->gpu = m->net.opt.use_vulkan_compute ? 1 : 0;
+    m->flags = m->gpu ? MLXR_DEPTH_GPU : 0;
+    if (m->gpu && (m->net.opt.use_fp16_packed || m->net.opt.use_fp16_storage ||
+                   m->net.opt.use_fp16_arithmetic)) {
+        m->flags |= MLXR_DEPTH_FP16;
+    }
+    m->threads = m->net.opt.num_threads > 0 ? m->net.opt.num_threads : threads;
+
+    // The staging buffer and one trial run with a flat input: checks the
+    // param, the weights and every layer together, and compiles the GPU
+    // pipelines for the first time (the engine's warmup runs follow). The
+    // trial run is also where the pipeline cache is saved.
+    m->rgb = (float*)calloc((size_t)width * height * 3, sizeof(float));
+    if (m->rgb == NULL) {
+        fail(err, errLen, "out of memory");
+        goto bad;
+    }
+    m->in = ncnn::Mat(width, height, 3);
+    for (int i = 0; i < width * height * 3; i++) {
+        m->rgb[i] = 0.5f;
+    }
+    if (mlxr_depth_model_run(m, NULL) != 0) {
+        fail(err, errLen, "the model does not run at %dx%d", width, height);
+        goto bad;
+    }
+    m->loadMs = (float)(nowMs() - start);
+    return m;
+
+bad:
+    mlxr_depth_model_free(m);
+    return NULL;
+}
+
+void mlxr_depth_model_free(MlxrDepthModel* m) {
+    if (m == NULL) {
+        return;
+    }
+    // The pointers first, then the object: ncnn only deletes a pipeline
+    // cache it made itself, which is not this one, so the order against
+    // the net's destructor does not matter
+    delete m->cache;
+    free(m->rgb);
+    free(m->param);
+    free(m->weight);
+    delete m;
+}
+
+int mlxr_depth_model_width(const MlxrDepthModel* m) {
+    return m != NULL ? m->width : 0;
+}
+
+int mlxr_depth_model_height(const MlxrDepthModel* m) {
+    return m != NULL ? m->height : 0;
+}
+
+int mlxr_depth_model_threads(const MlxrDepthModel* m) {
+    return m != NULL ? m->threads : 0;
+}
+
+unsigned mlxr_depth_model_flags(const MlxrDepthModel* m) {
+    return m != NULL ? m->flags : 0;
+}
+
+int mlxr_depth_model_gpu(const MlxrDepthModel* m) {
+    return m != NULL ? m->gpu : 0;
+}
+
+float mlxr_depth_model_load_ms(const MlxrDepthModel* m) {
+    return m != NULL ? m->loadMs : 0.0f;
+}
+
+float* mlxr_depth_model_input(MlxrDepthModel* m) {
+    return m != NULL ? m->rgb : NULL;
+}
+
+int mlxr_depth_model_run(MlxrDepthModel* m, float* ms) {
+    if (m == NULL) {
+        return -1;
+    }
+    double start = nowMs();
+
+    // The NHWC staging buffer to the planar NCHW tensor the model takes:
+    // ncnn's Mat is planar, one plane per channel, rows top first
+    const int width = m->width;
+    const int height = m->height;
+    for (int c = 0; c < 3; c++) {
+        float* dst = m->in.channel(c);
+        const float* src = m->rgb;
+        for (int y = 0; y < height; y++) {
+            const float* row = src + (size_t)y * width * 3 + c;
+            float* out = dst + (size_t)y * width;
+            for (int x = 0; x < width; x++) {
+                out[x] = row[(size_t)x * 3];
+            }
+        }
+    }
+
+    ncnn::Extractor ex = m->net.create_extractor();
+    if (ex.input("in0", m->in) != 0) {
+        return -1;
+    }
+    if (ex.extract("out0", m->out) != 0) {
+        return -1;
+    }
+    if (m->out.data == NULL || m->out.w != width || m->out.h != height ||
+        (size_t)m->out.total() != (size_t)width * height) {
+        return -1;
+    }
+
+    // The first run compiled every pipeline: save the cache for the next
+    // start
+    if (m->cache != NULL && !m->cacheSaved) {
+        if (m->cache->save_cache(m->cachePath) == 0) {
+            m->cacheSaved = 1;
+        }
+    }
+
+    if (ms != NULL) {
+        *ms = (float)(nowMs() - start);
+    }
+    return 0;
+}
+
+const float* mlxr_depth_model_output(const MlxrDepthModel* m) {
+    if (m == NULL || m->out.data == NULL) {
+        return NULL;
+    }
+    return (const float*)m->out.data;
+}
+
+void mlxr_depth_rgba8_to_input(const uint8_t* rgba, size_t stride, int w, int h, int flip,
+                               float* dst) {
+    const float k = 1.0f / 255.0f;
+    for (int y = 0; y < h; y++) {
+        const uint8_t* src = rgba + (size_t)(flip ? h - 1 - y : y) * stride;
+        float* d = dst + (size_t)y * w * 3;
+        for (int x = 0; x < w; x++) {
+            d[x * 3 + 0] = src[x * 4 + 0] * k;
+            d[x * 3 + 1] = src[x * 4 + 1] * k;
+            d[x * 3 + 2] = src[x * 4 + 2] * k;
+        }
+    }
+}

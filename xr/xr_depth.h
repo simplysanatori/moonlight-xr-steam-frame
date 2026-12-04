@@ -60,7 +60,7 @@ typedef struct XrDepthEngineOps {
 const XrDepthEngineOps* xrDepthEngineOps(void);
 void xrDepthSetEngineOps(const XrDepthEngineOps* ops);
 // depth/depth_engine.h's, in xr_depth_engine.c (library mlxr_xrdepth, only
-// with LiteRT)
+// with ncnn)
 const XrDepthEngineOps* xrDepthRealOps(void);
 
 // config.ini's 3D choices into the context: stereoMode from depth_source
@@ -81,7 +81,7 @@ int xrDepthChainWidth(XrCtx* ctx, int pictureWidth);
 // switches the 3D on, as a preset does. 1 when something changed.
 int xrDepthSetSource(XrCtx* ctx, int source);
 // Native (1.3.3): the 3D tab's Depth model row, a depth_source naming a model
-// (DEPTH_SOURCE_LIGHT, DEPTH_SOURCE_FULL). With the depth model in force and
+// (DEPTH_SOURCE_FULL). With the depth model in force and
 // that model's file there, the next xrDepthFrame stops the engine, frees its
 // GPU work (after the device is idle) and starts again with it, the 3D
 // waiting flat for its first map. 1 when the change is under way.

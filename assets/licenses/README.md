@@ -29,20 +29,8 @@ The gun model: This work is based on "G17 Gen 5 Handgun + Olight - NSW Police Fo
 | Khronos OpenXR-SDK (release-1.1.63) | OpenXR loader (static) and headers | Apache-2.0 (headers also MIT) | https://github.com/KhronosGroup/OpenXR-SDK | `assets/licenses/openxr-sdk_LICENSE.txt` |
 | JsonCpp, inside the OpenXR loader | Reads the OpenXR runtime manifest | MIT or public domain | https://github.com/open-source-parsers/jsoncpp | `assets/licenses/jsoncpp_LICENSE.txt` |
 | stb_truetype, stb_image, stb_image_write (Sean Barrett) | Text rasterising, PNG/JPEG decoding, test PNG output; vendored in `ui/third_party/` | MIT or public domain | https://github.com/nothings/stb | end of each header |
-| LiteRT / TensorFlow Lite 2.21.0 | Depth model runtime (static, built by `depth/tools/build-litert.sh`) | Apache-2.0 | https://github.com/tensorflow/tensorflow (tag v2.21.0) | `assets/depth/litert_LICENSE.txt` |
-| XNNPACK, in LiteRT | CPU kernels | BSD-3-Clause | https://github.com/google/XNNPACK | `assets/depth/third_party_LICENSES.txt` |
-| pthreadpool, in LiteRT | Thread pool | BSD-2-Clause | https://github.com/google/pthreadpool | `assets/depth/third_party_LICENSES.txt` |
-| cpuinfo, in LiteRT | CPU feature detection | BSD-2-Clause | https://github.com/pytorch/cpuinfo | `assets/depth/third_party_LICENSES.txt` |
-| FXdiv, in LiteRT | Integer division | MIT | https://github.com/Maratyszcza/FXdiv | `assets/depth/third_party_LICENSES.txt` |
-| FP16, in LiteRT | Half-float conversion | MIT | https://github.com/Maratyszcza/FP16 | `assets/depth/third_party_LICENSES.txt` |
-| KleidiAI, in LiteRT | Arm matrix kernels | Apache-2.0 | https://gitlab.arm.com/kleidi/kleidiai | `assets/depth/third_party_LICENSES.txt` |
-| Abseil, in LiteRT | C++ utilities | Apache-2.0 | https://github.com/abseil/abseil-cpp | `assets/depth/third_party_LICENSES.txt` |
-| ruy, in LiteRT | Matrix multiplication | Apache-2.0 | https://github.com/google/ruy | `assets/depth/third_party_LICENSES.txt` |
-| gemmlowp, in LiteRT | Low-precision matrix multiplication | Apache-2.0 | https://github.com/google/gemmlowp | `assets/depth/third_party_LICENSES.txt` |
-| FlatBuffers, in LiteRT | Model file format | Apache-2.0 | https://github.com/google/flatbuffers | `assets/depth/third_party_LICENSES.txt` |
-| farmhash, in LiteRT | Hashing | MIT | https://github.com/google/farmhash | `assets/depth/third_party_LICENSES.txt` |
-| fft2d (Takuya Ooura), in LiteRT | FFT | Permissive, own terms | http://www.kurims.kyoto-u.ac.jp/~ooura/fft.html | `assets/depth/third_party_LICENSES.txt` |
-| Eigen, in LiteRT (MPL2-only build) | Linear algebra | MPL-2.0 | https://eigen.tuxfamily.org | `assets/depth/third_party_LICENSES.txt` |
+| ncnn (Tencent) | Depth model runtime (static, built by `depth/tools/build-ncnn.sh`) | BSD-3-Clause | https://github.com/Tencent/ncnn (commit c8a41dfa3b769ad42ddf3fd391acfb64ecdf4e1a) | `assets/depth/ncnn_LICENSE.txt` |
+| glslang (Khronos Group and contributors), ncnn's submodule | Shader compiler for ncnn's Vulkan backend (static, same build as libncnn.a) | MIT, Apache-2.0, GPL-3.0-with-bison-exception and others, all in the licence file | https://github.com/nihui/glslang (commit 5017667d5a5300dff6aab57db1931a495ff9a10c) | `assets/depth/glslang_LICENSE.txt` |
 | **Libraries shipped as shared libraries in `app/lib`** | | | | |
 | FFmpeg 7.0.2 (libavcodec, libavformat, libavutil, libswscale) | Software decode fallback and test-file reading | LGPL-2.1+ (LGPL-only build, unmodified source) | https://ffmpeg.org | `assets/licenses/ffmpeg_COPYING.LGPLv2.1.txt`, `assets/licenses/ffmpeg_LICENSE.md` |
 | libxml2 2.13.9 | Host answers | MIT | https://gitlab.gnome.org/GNOME/libxml2 | `assets/licenses/libxml2_Copyright.txt` |
@@ -58,8 +46,7 @@ The gun model: This work is based on "G17 Gen 5 Handgun + Olight - NSW Police Fo
 | PulseAudio client library (served by PipeWire on SteamOS) | Audio output | LGPL-2.1+ | https://www.freedesktop.org/wiki/Software/PulseAudio/ | |
 | Vulkan loader | Rendering | Apache-2.0 | https://github.com/KhronosGroup/Vulkan-Loader | |
 | **Models and data** | | | | |
-| ZipDepth (Fabio Tosi), converted to TensorFlow Lite by Moonlight XR | Default depth model (`zipdepth_512x288_fp16.tflite`, `zipdepth_256_int8dr.tflite`) | MIT | https://github.com/fabiotosi92/ZipDepth | `assets/depth/zipdepth_LICENSE.txt` |
-| MiDaS v2.1 small (Intel ISL), converted to TensorFlow Lite by Moonlight XR | Alternative depth model (`midas_v21_small_256_fp16.tflite`) | MIT | https://github.com/isl-org/MiDaS | `assets/depth/midas_LICENSE.txt` |
+| ZipDepth (Fabio Tosi), converted to ncnn by `tools/xr/convert_zipdepth.py` | The depth model (`zipdepth_512x288.ncnn.param` and `.ncnn.bin`, from the repo's `zipdepth_base_npu.pth` checkpoint) | MIT | https://github.com/fabiotosi92/ZipDepth | `assets/depth/zipdepth_LICENSE.txt` |
 | KEMAR HRTF measurements, Bill Gardner and Keith Martin, MIT Media Lab, 1994 | Virtual surround (37 elevation-0 files, unchanged) | Free to use, authors must be cited | https://sound.media.mit.edu/resources/KEMAR.html | `assets/hrtf/kemar/LICENSE.txt` |
 | **Art and fonts** | | | | |
 | Home Theater, Grand Cinema and Synthwave environments (`.room`, `.atlas`, `thumbs/`), Sean Gilleece / Woodford XR | Viewing rooms | CC BY 4.0 | https://github.com/Gilleece/moonlight-android-xr | `assets/licenses/CC-BY-4.0.txt` |

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0 (unreleased)
+
+The depth model moved to a new runtime, and MiDaS is gone: ZipDepth is the one depth model.
+
+### Changed
+
+- **The depth model runtime is ncnn** (BSD-3-Clause, built by `depth/tools/build-ncnn.sh` outside the repository): ZipDepth runs on ncnn's Vulkan backend, in fp16 where the driver has it, with ncnn's CPU path kept as a fallback. LiteRT and the GPU delegate are gone; the LiteRT GPU delegate failed on the Frame.
+- **The ZipDepth model is regenerated for ncnn** from ZipDepth's edge checkpoint (ONNX through pnnx) and checked against PyTorch while it converts. It is the same model and the same picture as the fp16 tflite it replaces.
+- **MiDaS is gone.** ZipDepth is the one depth model. `depth_source` in `config.ini` is `zipdepth`, `off` and the test patterns; a file that still says `midas` falls back to the default.
+
 ## 1.3.4 (November 2026)
 
 I rearranged the headset menu, added a new glow and a Foveated rendering setting, and made passthrough lighter on the GPU.

@@ -124,7 +124,7 @@ static int toast_draw(UiCanvas* cv, const char* text, const char* more, int more
     const float room = TOAST_TEX_W - 80.0f, mid = TOAST_TEX_W * 0.5f;
     char cut[512];
     int was_cut = 0, t = 0;
-    // Native (1.3.3): a long notice (the refresh rate and heat ones) gets a little smaller, then
+    // Native (1.3.3): a long notice (the refresh rate ones) gets a little smaller, then
     // takes two lines, before anything is cut
     float size = 44.0f;
     while (size > 38.0f && dc_text_width(&dc, UI_WEIGHT_REGULAR, size, text) > room) size -= 1.0f;
