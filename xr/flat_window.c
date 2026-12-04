@@ -68,6 +68,8 @@ int flatwin_open(const XrVk* vk, int streamW, int streamH) {
         setenv("SDL_VIDEODRIVER", "x11", 1);
         // The theater's focus comes and goes with SteamVR's dashboard: a fullscreen window must stay up through it
         SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
+        // Background pad events and Steam Input's pad, before SDL's video starts (a no-op when the pad thread did it)
+        gamepadsSdlEnv();
         // From here on this thread pumps SDL's events; the pad thread only takes the controllers' from the queue
         gamepadsSdlWindowPumps(1);
         if (SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {

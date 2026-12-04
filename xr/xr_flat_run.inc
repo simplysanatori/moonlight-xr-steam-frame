@@ -62,6 +62,7 @@ typedef struct FlatUi {
     char toast[160];
     int64_t toastUntilMs;
     FlatUiMenu menu;            // ui/flat_ui.h: the page, its row, the pad's and the keys' rules
+    int chordSeen;              // Start+Select+L1+R1 held at the last look (logged as it comes)
     FlatUiMenuLayout ml;        // the card for the page now shown
     VkExtent2D ext;
     int hover;                  // the row under the pointer, -1 none
@@ -301,7 +302,14 @@ static int flatMenuAct(FlatUi* u, const XrAppConfig* cfg, XrUiEvents* ev, FlatUi
 // left stick moves, A chooses, B goes back
 static int flatPad(FlatUi* u, const XrAppConfig* cfg, XrUiEvents* ev, int64_t now) {
     int row = -1;
-    FlatUiAct act = flatui_menu_pad(&u->menu, gamepadsSdlButtons(), gamepadsSdlTakePresses(), gamepadsSdlLeftY(), now, &row);
+    unsigned buttons = gamepadsSdlButtons();
+    // Dev 4 on the Frame: the chord gave nothing and the log said nothing. Always said: the four held together
+    int chord = (buttons & FLATUI_CHORD) == FLATUI_CHORD;
+    if (chord != u->chordSeen) {
+        u->chordSeen = chord;
+        if (chord) LOGEV("flat: Start+Select+L1+R1 held on the pad (Quick Menu %s)", u->menu.page ? "open" : "closed");
+    }
+    FlatUiAct act = flatui_menu_pad(&u->menu, buttons, gamepadsSdlTakePresses(), gamepadsSdlLeftY(), now, &row);
     return flatMenuAct(u, cfg, ev, act, row, "(B)");
 }
 

@@ -43,6 +43,9 @@ unsigned gamepadsSdlTakePresses(void);
 // the PC as an Xbox pad (opened now if it is there); 0 (VR): it leaves the PC at rest and is closed. Returns once the
 // pad thread has done it (1 s at the most). A no-op without the pad thread.
 void gamepadsSdlFlatWindow(int on);
+// Native (1.4.0, flat window): SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 and SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=1
+// in the environment (what was there is logged). Once; before SDL starts (gamepadsStart and the flat window call it).
+void gamepadsSdlEnv(void);
 
 
 #endif

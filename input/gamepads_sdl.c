@@ -38,6 +38,10 @@ static struct {
     int flat;                // the pad thread's own copy
     SDL_JoystickID framePads[4];
     int nFramePads;
+    int padLog;              // MLXR_FLAT_PADLOG=1: every button change of every pad is logged
+    unsigned lastLogged;     // the buttons last logged (MLXR_FLAT_PADLOG)
+    char lastScan[256];      // the last flat rescan's summary, logged again only when it changes
+    struct timespec lastRescan;
 } g;
 
 static void logHook(void* user, char level, const char* line) {
@@ -110,6 +114,10 @@ static void sendState(SDL_JoystickID id) {
     unsigned b = 0;
     for (int i = 0; i < SDL_CONTROLLER_BUTTON_MAX && i < 32; i++)
         if (SDL_GameControllerGetButton(c, (SDL_GameControllerButton)i)) b |= 1u << i;
+    if (g.padLog && b != g.lastLogged) {
+        MLOG_I("gamepad: pad %d buttons 0x%05x (was 0x%05x)%s", (int)id, b, g.lastLogged, g.flat ? " (flat window)" : "");
+        g.lastLogged = b;
+    }
     atomic_store(&g.buttons, b);
     atomic_store(&g.leftY, (int)SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY));
     PadOutPacket pk;
@@ -176,19 +184,47 @@ static int containsFrame(const char* name) {
 // Native (1.4.0, flat window), pad thread: the pad-of-the-Frame rule changed. Whether a pad is for the host is
 // decided as it arrives, so the Frame's virtual pad (there all along, ignored in VR) is opened now for the flat
 // window, and in VR goes off the PC again (a last packet at rest with the mask that no longer has it) and is closed.
+// Dev 4 on the Frame (2026-12-03): the switch to Flat opened nothing and said nothing, so every joystick SDL lists is
+// logged with why it was or wasn't taken ("why" says it in one line; quiet = only log when the summary changed).
+static int scanFramePads(int quiet) {
+    int n = SDL_NumJoysticks(), opened = 0;
+    char sum[256];
+    size_t at = (size_t)snprintf(sum, sizeof(sum), "%d joystick(s)", n < 0 ? 0 : n);
+    for (int i = 0; i < n; i++) {
+        unsigned vid = SDL_JoystickGetDeviceVendor(i), pid = SDL_JoystickGetDeviceProduct(i);
+        int gc = SDL_IsGameController(i) ? 1 : 0;
+        SDL_JoystickID jid = SDL_JoystickGetDeviceInstanceID(i);
+        int open = gc && SDL_GameControllerFromInstanceID(jid) != NULL;
+        const char* gname = gc ? SDL_GameControllerNameForIndex(i) : NULL;
+        const char* jname = SDL_JoystickNameForIndex(i);
+        const char* why = !gpIsSteamVirtualGamepad(vid, pid) ? "not 28de:11ff"
+                        : !gc                                ? "not a game controller to SDL"
+                        : open                               ? "open already"
+                        : !containsFrame(gname) && !containsFrame(jname) ? "no \"Frame\" in its name"
+                                                                         : "opened";
+        if (!quiet || strcmp(why, "opened") == 0)
+            MLOG_I("gamepad: flat: joystick %d (id %d) %04x:%04x \"%s\" / \"%s\": %s", i, (int)jid, vid, pid,
+                   jname ? jname : "?", gname ? gname : "-", why);
+        if (at < sizeof(sum)) at += (size_t)snprintf(sum + at, sizeof(sum) - at, ", %04x:%04x %s", vid, pid, why);
+        if (strcmp(why, "opened") == 0) {
+            deviceAdded(i);
+            opened++;
+        }
+    }
+    if (!quiet || strcmp(sum, g.lastScan) != 0) {
+        if (quiet) MLOG_I("gamepad: flat: rescan: %s", sum);
+        snprintf(g.lastScan, sizeof(g.lastScan), "%s", sum);
+    }
+    return opened;
+}
+
 static void applyFlat(int flat) {
     g.flat = flat;
     if (flat) {
-        int n = SDL_NumJoysticks();
-        for (int i = 0; i < n; i++) {
-            if (!SDL_IsGameController(i) || SDL_JoystickGetDeviceVendor(i) != 0x28de
-                || SDL_JoystickGetDeviceProduct(i) != 0x11ff)
-                continue;
-            if (SDL_GameControllerFromInstanceID(SDL_JoystickGetDeviceInstanceID(i))) continue; // open already
-            const char* name = SDL_GameControllerNameForIndex(i);
-            if (!containsFrame(name) && !containsFrame(SDL_JoystickNameForIndex(i))) continue;
-            deviceAdded(i);
-        }
+        g.lastScan[0] = 0;
+        clock_gettime(CLOCK_MONOTONIC, &g.lastRescan);
+        int opened = scanFramePads(0);
+        MLOG_I("gamepad: flat: %d Frame pad(s) opened, %d open for the flat window", opened, g.nFramePads);
     }
     else {
         while (g.nFramePads > 0) {
@@ -197,6 +233,17 @@ static void applyFlat(int flat) {
             deviceRemoved(id);
         }
     }
+}
+
+// In Flat with no Frame pad open: a look about once a second, in case its arrival was missed (sdl2-compat's joystick
+// list is not thread safe, and the flat window's loop pumps SDL's events on another thread)
+static void rescanFlat(void) {
+    if (!g.flat || g.nFramePads > 0) return;
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    if ((now.tv_sec - g.lastRescan.tv_sec) * 1000 + (now.tv_nsec - g.lastRescan.tv_nsec) / 1000000 < 1000) return;
+    g.lastRescan = now;
+    scanFramePads(1);
 }
 
 static void* run(void* arg) {
@@ -245,6 +292,7 @@ static void* run(void* arg) {
         int nd = 0;
         int flatWant = atomic_load(&g.flatWant);
         if (flatWant != g.flat) applyFlat(flatWant);
+        else rescanFlat();
         atomic_store(&g.flatAck, flatWant);
         // A pad that is a mouse (or a Start being held to make it one) is stepped about every
         // PADMOUSE_TICK_MS: a stick held still sends no event, and the chord's second runs on the clock
@@ -338,7 +386,25 @@ static void* run(void* arg) {
     return NULL;
 }
 
+void gamepadsSdlEnv(void) {
+    static int done;
+    if (done) return;
+    done = 1;
+    // Native (1.4.0, flat window): SDL drops every pad event while one of its windows lacks the keyboard focus unless
+    // background events are allowed (the hint is also set in gpSdlApplyHints), and hides Steam Input's pad (28de:11ff)
+    // unless SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD is set; sdl2-compat over SDL3 (the Frame's) reads that one
+    // from the environment only. Steam usually sets it for the games it starts: what was there is logged.
+    const char* names[2] = { "SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD" };
+    for (int i = 0; i < 2; i++) {
+        const char* was = getenv(names[i]);
+        MLOG_I("gamepad: %s=1 (was %s)", names[i], was ? was : "unset");
+        setenv(names[i], "1", 1);
+    }
+}
+
 int gamepadsStart(void (*disconnect)(void*), void* user) {
+    // Before the pad thread and SDL_Init (setenv is not thread safe)
+    gamepadsSdlEnv();
     const char* off = getenv("MLXR_GAMEPADS");
     if (off && !strcmp(off, "0")) {
         MLOG_I("gamepad: physical gamepads off (MLXR_GAMEPADS=0)");
@@ -353,6 +419,9 @@ int gamepadsStart(void (*disconnect)(void*), void* user) {
     gpUseLimelightExtras(&extra);
     gpSetExtraSink(gamepadsGlobal(), &extra);
     gamepadsSetDisconnectHook(disconnect, user);
+    const char* pl = getenv("MLXR_FLAT_PADLOG");
+    g.padLog = pl && pl[0] == '1';
+    if (g.padLog) MLOG_I("gamepad: pad log on (MLXR_FLAT_PADLOG=1): every button change is logged");
     const char* quit = getenv("NO_GAMEPAD_QUIT"); // moonlight-qt's switch
     if (quit && !strcmp(quit, "1")) gpSetChordEnabled(gamepadsGlobal(), 0);
     atomic_store(&g.stop, 0);
