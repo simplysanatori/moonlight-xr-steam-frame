@@ -2,7 +2,7 @@
 
 This directory holds the licence texts that have no better home. The complete list of what the project contains or uses is the table below (also in `CREDITS.md` at the top of the repository and in the install directory). Licence texts for the assets sit next to them: `assets/depth/`, `assets/fonts/OFL.txt`, `assets/hrtf/kemar/LICENSE.txt`.
 
-Files in this directory: `CC-BY-4.0.txt` (rooms, gun model), `moonlight-common-c_LICENSE.txt`, `enet_LICENSE.txt`, `nanors_LICENSE.txt`, `openxr-sdk_LICENSE.txt`, `jsoncpp_LICENSE.txt`, `zipdepth_LICENSE.txt`, `frameplayerx_NOTICE.txt`, `ffmpeg_COPYING.LGPLv2.1.txt`, `ffmpeg_LICENSE.md`, `libxml2_Copyright.txt`, `qt_LGPLv3.txt`, `harfbuzz_COPYING.txt`, `icu_LICENSE.txt`, `sdl2_ttf_LICENSE.txt`, `freetype_FTL.txt`.
+Files in this directory: `CC-BY-4.0.txt` (rooms, gun model), `moonlight-common-c_LICENSE.txt`, `enet_LICENSE.txt`, `nanors_LICENSE.txt`, `openxr-sdk_LICENSE.txt`, `openvr_LICENSE.txt`, `jsoncpp_LICENSE.txt`, `zipdepth_LICENSE.txt`, `frameplayerx_NOTICE.txt`, `ffmpeg_COPYING.LGPLv2.1.txt`, `ffmpeg_LICENSE.md`, `libxml2_Copyright.txt`, `qt_LGPLv3.txt`, `harfbuzz_COPYING.txt`, `icu_LICENSE.txt`, `sdl2_ttf_LICENSE.txt`, `freetype_FTL.txt`.
 
 FFmpeg and libxml2 in `app/lib`: built without changes from the official release tarballs (ffmpeg-7.0.2.tar.xz from https://ffmpeg.org/releases/, libxml2-2.13.9.tar.xz from https://download.gnome.org/sources/libxml2/2.13/) by `tools/build-bundled-libs.sh`, which holds the checksums and the configure options. FFmpeg is built LGPL-only (no GPL or non-free parts). They are ordinary shared libraries: you can replace them with your own builds of the same versions.
 
@@ -27,6 +27,7 @@ The gun model: This work is based on "G17 Gen 5 Handgun + Olight - NSW Police Fo
 | moonlight-common-c | The streaming protocol (RTSP, RTP, input, control, FEC) | GPLv3 | https://github.com/moonlight-stream/moonlight-common-c | `assets/licenses/moonlight-common-c_LICENSE.txt` |
 | enet (Lee Salzman), inside moonlight-common-c | Reliable UDP | MIT | https://github.com/lsalzman/enet | `assets/licenses/enet_LICENSE.txt` |
 | nanors (Joseph Calderon), inside moonlight-common-c | Reed-Solomon forward error correction | MIT | https://github.com/sleepybishop/nanors | `assets/licenses/nanors_LICENSE.txt` |
+| OpenVR SDK 2.15.6 (Valve), `third_party/openvr/openvr.h` | The OpenVR interfaces for Flat's laser in the window (where a controller's ray meets gamescope's panel); SteamVR's libopenvr_api.so is loaded at run time, not shipped | BSD-3-Clause | https://github.com/ValveSoftware/openvr (commit 0924064316de3effbcd1acf1e309182a2deb1c05) | `assets/licenses/openvr_LICENSE.txt` |
 | Khronos OpenXR-SDK (release-1.1.63) | OpenXR loader (static) and headers | Apache-2.0 (headers also MIT) | https://github.com/KhronosGroup/OpenXR-SDK | `assets/licenses/openxr-sdk_LICENSE.txt` |
 | JsonCpp, inside the OpenXR loader | Reads the OpenXR runtime manifest | MIT or public domain | https://github.com/open-source-parsers/jsoncpp | `assets/licenses/jsoncpp_LICENSE.txt` |
 | stb_truetype, stb_image, stb_image_write (Sean Barrett) | Text rasterising, PNG/JPEG decoding, test PNG output; vendored in `ui/third_party/` | MIT or public domain | https://github.com/nothings/stb | end of each header |
