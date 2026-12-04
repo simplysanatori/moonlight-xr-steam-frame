@@ -6,7 +6,7 @@
 //   garbage into RGB48 with FFmpeg 8) to RGB48, which places chroma its own way (2.5/255 allowed),
 //   PQ / HLG: against the CPU maths (hdr_cpu.h) on the same samples.
 //   mlxr-clip10-test FILE FRAME OUTDIR [--peak NITS] [--tol X]
-// Exit 0 pass, 1 fail, 77 no Vulkan device. GPLv3.
+// Exit 0 pass, 1 fail, 77 no Vulkan device, no clip or no decoder for it. GPLv3.
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/pixdesc.h>
@@ -15,18 +15,28 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "hdr_cpu.h"
 #include "passes.h"
 #include "vkh.h"
 
+static int g_skip; // no clip (the host's FFmpeg could not make it) or no decoder for it: skipped, not failed
+
 static AVFrame* decodeFrame(const char* path, int want) {
+    if (access(path, R_OK) != 0) {
+        g_skip = 1;
+        return NULL;
+    }
     AVFormatContext* fmt = NULL;
     if (avformat_open_input(&fmt, path, NULL, NULL) < 0 || avformat_find_stream_info(fmt, NULL) < 0) return NULL;
     int si = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, NULL, 0);
     if (si < 0) return NULL;
     const AVCodec* c = avcodec_find_decoder(fmt->streams[si]->codecpar->codec_id);
-    if (!c) return NULL;
+    if (!c) {
+        g_skip = 1;
+        return NULL;
+    }
     AVCodecContext* ctx = avcodec_alloc_context3(c);
     avcodec_parameters_to_context(ctx, fmt->streams[si]->codecpar);
     if (avcodec_open2(ctx, c, NULL) < 0) return NULL;
@@ -68,8 +78,8 @@ int main(int argc, char** argv) {
     }
     AVFrame* f = decodeFrame(argv[1], atoi(argv[2]));
     if (!f) {
-        fprintf(stderr, "%s: no frame %s\n", argv[1], argv[2]);
-        return 1;
+        fprintf(stderr, "%s: no frame %s%s\n", argv[1], argv[2], g_skip ? " (no clip or no decoder: skipped)" : "");
+        return g_skip ? 77 : 1;
     }
     if (f->format != AV_PIX_FMT_YUV420P10LE) {
         fprintf(stderr, "%s: %s, not yuv420p10le\n", argv[1], av_get_pix_fmt_name(f->format));
