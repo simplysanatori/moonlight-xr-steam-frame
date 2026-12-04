@@ -12,6 +12,7 @@
 #include "../xr/mlxr_log.h"
 #include "hw_video.h"
 #include "sw_decoder.h"
+#include "vk_import.h"
 
 struct FileSource {
     char* path;
@@ -55,9 +56,29 @@ static void* run(void* arg) {
         bsf->time_base_in = st->time_base;
         av_bsf_init(bsf);
         SwDecoder* dec = NULL;
+        // Native (lane hdr10): a 10-bit file goes to the hardware decoder as a 10-bit stream when the GPU can show
+        // it (its colour from the file's tags), else to software decoding (the decoder's NV12 would be clamped)
+        const AVCodecParameters* cp = st->codecpar;
+        int tenBit = (av1 || hevc) && (cp->format == AV_PIX_FMT_YUV420P10LE || cp->bits_per_raw_sample == 10 ||
+                                       (hevc && cp->profile == 2));
+        if (tenBit && s->hw && !s->hv) {
+            if (!mlxr_vkimp_ten_bit_ready() || mlxr_vkimp_ten_bit_has_failed()) {
+                MLOG_W("file source %s: 10-bit, and the GPU cannot show 10-bit: software decoding", s->path);
+                s->hw = 0;
+            }
+            else {
+                uint32_t colour = cp->color_range == AVCOL_RANGE_JPEG ? MLXR_COLOUR_FULL_RANGE : 0;
+                if (cp->color_space == AVCOL_SPC_BT2020_NCL || cp->color_primaries == AVCOL_PRI_BT2020)
+                    colour |= MLXR_COLOUR_BT2020;
+                if (cp->color_trc == AVCOL_TRC_SMPTE2084) colour |= MLXR_COLOUR_PQ;
+                if (cp->color_trc == AVCOL_TRC_ARIB_STD_B67) colour |= MLXR_COLOUR_HLG;
+                mlxr_vkimp_set_stream_colour(colour, 0.0f);
+                MLOG_I("file source %s: 10-bit, colour bits %u", s->path, colour);
+            }
+        }
         if (s->hw && !s->hv) {
-            s->hv = hw_video_open(av1 ? MLXR_CODEC_AV1 : hevc ? MLXR_CODEC_HEVC : MLXR_CODEC_H264, (uint32_t)st->codecpar->width,
-                                  (uint32_t)st->codecpar->height, NULL);
+            s->hv = hw_video_open_ten_bit(av1 ? MLXR_CODEC_AV1 : hevc ? MLXR_CODEC_HEVC : MLXR_CODEC_H264,
+                                          (uint32_t)st->codecpar->width, (uint32_t)st->codecpar->height, tenBit != 0, NULL);
             if (s->hv) hw_video_set_current(s->hv);
             else s->hw = 0;
         }
