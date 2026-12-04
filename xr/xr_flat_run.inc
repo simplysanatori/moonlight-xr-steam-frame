@@ -2059,6 +2059,13 @@ int xr_flat_run(const XrAppConfig* cfg) {
                   tt, wt, kbUploadsParts, kbUploadsFull,
                   ls.joined > 0 ? "" : ls.joined < 0 ? "(SteamVR not joined) " : "(not started) ", ls.ticks / secs,
                   ls.rayReads / secs, ls.intersections / secs, ls.events / secs, (long long)ls.worstMs, cpus);
+            // the stream's side as VR logs it (losses, IDR requests, socket and Wi-Fi drops, the receive thread's
+            // wait for a CPU), so Flat and VR compare in one log
+            if (atomic_load(&g_streaming) && cfg->hooks.latency) {
+                char appLat[1600] = "";
+                cfg->hooks.latency(cfg->hooks.user, appLat, sizeof(appLat));
+                if (appLat[0]) LOGEV("flat: latency (stream): %s", appLat);
+            }
             kbUploadsFull = kbUploadsParts = 0;
             presents = newPictures = 0;
             lastStats = now;
