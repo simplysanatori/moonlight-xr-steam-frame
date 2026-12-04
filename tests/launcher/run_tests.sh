@@ -1431,6 +1431,40 @@ sys.exit(0 if full>900 and 0.15*full<part<0.5*full and e==f and h<g else 1)" "$a
     refute "Game Mode: never hidden (unmapped)" "$r" "flat window hidden"
     order="$(echo "$r" | grep -n "faded out for the stream\|VR client exited with 0\|faded back in\|exposed after" | cut -d: -f2- | sed 's/ - Qt Info//' | tr '\n' '|')"
     case "$order" in *"faded out for the stream"*"VR client exited with 0"*"faded back in"*"exposed after"*) ok "Game Mode: fade out, exit, fade in, exposed: in that order";; *) fail "Game Mode order: $order";; esac
+    # 1.4.0 (Dev 5): while the client's flat window shows, the launcher's windows are unmapped (gamescope's focus and
+    # keyboard stay on the client's window); on "to-vr" mapped again at opacity 0 before the client is answered,
+    # nothing faded in meanwhile; at the end the stock return as before
+    cat >"$t/aside-client.sh" <<'AS'
+#!/bin/bash
+echo "MLXR_MODE to-flat"; sleep 0.3; echo "MLXR_MODE flat"; sleep 0.3; echo "MLXR_STREAMING"; sleep 1.5
+echo "MLXR_MODE to-vr"; IFS= read -r -t 8 ans; echo "MLXR_MODE vr"; sleep 1
+echo "MLXR_MODE to-flat"; sleep 0.3; echo "MLXR_MODE flat"; sleep "${AS_END:-1}"
+exit 0
+AS
+    chmod +x "$t/aside-client.sh"
+    XDG_CURRENT_DESKTOP=gamescope SteamAppId= MLXR_LAUNCHER_HIDE_WINDOW=1 MLXR_LAUNCHER_FLAT_CHECK=0 MLXR_NATIVE_CLIENT="$t/aside-client.sh" \
+      MLXR_LAUNCHER_DEMO="gaming-pc:Desktop" MLXR_LAUNCHER_SCREENSHOT="$t/aside.png@9000" "$RUN" >"$t/aside.out" 2>&1; rc=$?
+    [ $rc = 0 ] && ok "Flat aside demo ran" || fail "Flat aside demo exit $rc"
+    r="$(grep -E "flat window|launcher window|steps (aside|back)|VR client exited|client says" "$t/aside.out" | sed 's/^.* - Qt [A-Za-z]*: //')"
+    echo "$r" | sed 's/^/    /'
+    expect "Flat aside: the launcher steps aside when the client says flat" "$r" "the launcher steps aside for Flat (the client's flat window shows): 1 window(s) unmapped"
+    expect "Flat aside: the window is unmapped" "$r" "flat window: unmapped, opacity 0.00"
+    expect "Flat aside: the stream's fade happens unmapped" "$r" "flat window faded out for the stream (unmapped meanwhile: the client is in Flat)"
+    expect "Flat aside: back for VR" "$r" "the launcher steps back (the client goes to VR): 1 window(s) mapped again"
+    expect "Flat aside: aside again for the second Flat" "$(echo "$r" | grep -c 'steps aside for Flat')" "2"
+    seq="$(echo "$r" | grep -E "steps aside|steps back|flat window: (mapped|unmapped)|client says (flat|to-vr|vr)|VR client exited|faded back in" | tr '\n' '|')"
+    echo "$seq" | grep -Eq "client says flat\|[^|]*steps aside[^|]*\|flat window: unmapped[^|]*\|.*client says to-vr\|[^|]*steps back[^|]*\|flat window: mapped, opacity 0.00[^|]*\|.*client says vr\|.*steps aside.*flat window: unmapped.*steps back \(the client ended\).*flat window: mapped.*VR client exited with 0.*faded back in" \
+      && ok "Flat aside: flat, unmapped, to-vr, mapped at 0, vr, unmapped again, back at the end, faded in: in that order" || fail "Flat aside order: $seq"
+    between="$(echo "$r" | sed -n '/steps aside for Flat/,/steps back/p')"
+    refute "Flat aside: nothing mapped or faded in while the client is in Flat" "$between" "flat window: mapped"
+    refute "Flat aside: no opacity above 0 while the client is in Flat" "$between" "opacity 1.00"
+    refute "Flat aside: no unmapped-again warning (nothing else showed it)" "$r" "shown while the client is in Flat"
+    # MLXR_LAUNCHER_FLAT_ASIDE=0: Dev 4's behaviour (faded, mapped)
+    MLXR_LAUNCHER_FLAT_ASIDE=0 XDG_CURRENT_DESKTOP=gamescope SteamAppId= MLXR_LAUNCHER_HIDE_WINDOW=1 MLXR_LAUNCHER_FLAT_CHECK=0 \
+      MLXR_NATIVE_CLIENT="$t/aside-client.sh" MLXR_LAUNCHER_DEMO="gaming-pc:Desktop" MLXR_LAUNCHER_SCREENSHOT="$t/aside0.png@9000" \
+      "$RUN" >"$t/aside0.out" 2>&1
+    refute "Flat aside off: never steps aside" "$(cat "$t/aside0.out")" "steps aside"
+    expect "Flat aside off: faded as before" "$(cat "$t/aside0.out")" "flat window faded out for the stream (stays mapped"
     # 1.4.0 (reports): Steam closes the flat window with SIGTERM, also while a stream runs. That is no crash: the
     # launcher's run marker goes, so the next start offers nothing. (The launcher itself, not "$RUN", gets the signal.)
     cst="$MLXR_CRASH_DIR"

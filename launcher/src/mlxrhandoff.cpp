@@ -954,6 +954,140 @@ static void runSteamCef(const QString& cef, const QStringList& args, const std::
     p->start(cef, QStringList { "cef" } + args);
 }
 
+// ---- 1.4.0 (Dev 5): the launcher steps aside while the client's flat window shows -----------------------
+// Owner's run of Dev 4 (2026-12-03): a black flash about every 10 s, SteamVR's keyboard typing one key and the pad
+// reaching nothing. gamescope gives the focus (keyboard included) to the newest mapped window of the app among those
+// above opacity 0, and every flip moves the keyboard to the other surface (docs: ~/frame-build/research-flat). So while
+// the client is in Flat every window of the launcher is unmapped, and nothing of it is shown, raised, activated or
+// faded in until the client goes back to VR ("to-vr") or ends. In VR the window stays mapped at opacity 0 as before
+// (mlxrhandoff.h, fadeFlatWindow: an unmapped launcher left gamescope with no keyboard surface, and a volume key then
+// aborted it); in Flat the client's window is that surface. Every show, hide and opacity change of a launcher window is
+// logged. MLXR_LAUNCHER_FLAT_ASIDE=0 leaves the launcher as Dev 4 had it.
+static bool s_flatAside = false;     // the launcher's windows are unmapped for the client's flat window
+static QPointer<QWindow> s_flatWindow;  // the hand-off's window (watchFlatWindow)
+
+static QString windowName(QWindow* w)
+{
+    if (w == s_flatWindow || (!s_flatWindow && w == mainWindow())) {
+        return "flat window";
+    }
+    return QString("launcher window \"%1\" (%2)").arg(w->title(), w->metaObject()->className());
+}
+
+// App-wide: logs every top-level window's show and hide, hooks its opacity changes, and in Flat undoes a show that
+// did not come from the step back (a dialog, a stock handler): such a map would take gamescope's focus at once
+class LauncherWindowLog : public QObject
+{
+public:
+    using QObject::QObject;
+
+    static void install()
+    {
+        static LauncherWindowLog* s_log = nullptr;
+        if (!s_log) {
+            s_log = new LauncherWindowLog(qApp);
+            qApp->installEventFilter(s_log);
+        }
+    }
+
+    static void watchOpacity(QWindow* w)
+    {
+        if (!w || w->property("mlxrOpacityLogged").toBool()) {
+            return;
+        }
+        w->setProperty("mlxrOpacityLogged", true);
+        QObject::connect(w, &QWindow::opacityChanged, w, [w](qreal o) {
+            qInfo().noquote() << QString("%1: opacity %2%3").arg(windowName(w)).arg(o, 0, 'f', 2)
+                                     .arg(s_flatAside ? " (unmapped: the client is in Flat)" : "");
+        });
+    }
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override
+    {
+        if ((e->type() == QEvent::Show || e->type() == QEvent::Hide) && o->isWindowType()) {
+            QWindow* w = static_cast<QWindow*>(o);
+            if (w->parent() == nullptr) {
+                const bool show = e->type() == QEvent::Show;
+                watchOpacity(w);
+                qInfo().noquote() << QString("%1: %2, opacity %3%4").arg(windowName(w), show ? "mapped" : "unmapped")
+                                         .arg(w->opacity(), 0, 'f', 2).arg(s_flatAside ? " (the client is in Flat)" : "");
+                if (show && s_flatAside) {
+                    qWarning().noquote() << windowName(w) + ": shown while the client is in Flat; unmapped again";
+                    QPointer<QWindow> pw(w);
+                    QTimer::singleShot(0, qApp, [pw]() {
+                        if (pw && s_flatAside && pw->isVisible()) {
+                            pw->setProperty("mlxrAside", true);
+                            pw->setOpacity(0.0);
+                            pw->setVisible(false);
+                        }
+                    });
+                }
+            }
+        }
+        return false;
+    }
+};
+
+static bool flatAsideOn()
+{
+    return qEnvironmentVariable("MLXR_LAUNCHER_FLAT_ASIDE") != "0";
+}
+
+// The client's flat window shows: every visible launcher window to opacity 0 and unmapped
+static void stepAsideForFlat(const QString& why)
+{
+    if (s_flatAside || !flatAsideOn()) {
+        return;
+    }
+    LauncherWindowLog::install();
+    QList<QWindow*> shown;
+    for (QWindow* w : QGuiApplication::topLevelWindows()) {
+        if (w->isVisible()) {
+            shown << w;
+        }
+    }
+    qInfo().noquote() << QString("flat/VR: the launcher steps aside for Flat (%1): %2 window(s) unmapped; none is shown, "
+                                 "raised, activated or faded in until VR or the stream's end").arg(why).arg(shown.size());
+    s_flatAside = true;
+    for (QWindow* w : shown) {
+        LauncherWindowLog::watchOpacity(w);
+        w->setProperty("mlxrAsideOpacity", w->opacity());
+        w->setProperty("mlxrAside", true);
+        w->setOpacity(0.0);   // first, so it is never a focus candidate while it goes
+        w->setVisible(false);
+    }
+}
+
+// Back to what VR (or the end of the stream) has: mapped, at opacity 0 when it was faded for the stream, never raised
+// or activated. keepHidden: a stream outside Game Mode, where the stock window is hidden while it runs.
+static void stepBackFromFlat(const QString& why, bool keepHidden)
+{
+    if (!s_flatAside) {
+        return;
+    }
+    s_flatAside = false;
+    QList<QWindow*> aside;
+    for (QWindow* w : QGuiApplication::topLevelWindows()) {
+        if (w->property("mlxrAside").toBool()) {
+            aside << w;
+            w->setProperty("mlxrAside", QVariant());
+        }
+    }
+    qInfo().noquote() << QString("flat/VR: the launcher steps back (%1): %2 window(s) mapped again%3").arg(why)
+                             .arg(keepHidden ? 0 : aside.size())
+                             .arg(keepHidden ? " (none: outside Game Mode the window stays hidden for the stream)" : "");
+    if (keepHidden) {
+        return;
+    }
+    for (QWindow* w : aside) {
+        const bool faded = w->property("mlxrFaded").toBool();
+        const QVariant was = w->property("mlxrAsideOpacity");
+        w->setOpacity(faded ? 0.0 : was.isValid() ? was.toDouble() : 1.0);
+        w->setVisible(true);   // never raised or activated
+    }
+}
+
 // Moonlight XR Native (lane launcher-return): one request, logged with `when`; also used by the
 // flat window watch below once the window has drawn again. "done" says Steam took the call, not that
 // the window shows (ShowDashboard answers null either way): the check in the headset below says that.
@@ -965,6 +1099,10 @@ static void askSteamForFlatScreen(const QString& when)
     }
     if (s_endedInTheater) {
         qInfo().noquote() << "Flat screen" << when + ": the stream ended in the theater, the dashboard stays closed";
+        return;
+    }
+    if (s_flatAside) {
+        qInfo().noquote() << "Flat screen" << when + ": not asked, the client's flat window shows";
         return;
     }
     const QString js = QString("SteamClient.OpenVR.VROverlay.ShowDashboard('valve.steam.desktopgame.%1')")
@@ -1273,6 +1411,10 @@ private:
 
     void reshow()
     {
+        if (s_flatAside) {
+            log("flat window not shown again: the client's flat window shows");
+            return;
+        }
         m_framesSinceReturn = 0;
         m_reshowing = true;
         m_window->setVisible(false);
@@ -1344,6 +1486,9 @@ void watchFlatWindow(QWindow* window)
     if (!window) {
         return;
     }
+    s_flatWindow = window;
+    LauncherWindowLog::install();
+    LauncherWindowLog::watchOpacity(window);
     FlatWindowWatch* w = flatWindowWatchOf(window);
     if (!w) {
         w = new FlatWindowWatch(window);
@@ -1372,12 +1517,18 @@ void fadeFlatWindow(QWindow* window, bool out)
         qWarning().noquote() << "the flat window fade needs X11 (Qt platform is"
                              << QGuiApplication::platformName() + "); the window will stay in front";
     }
+    if (!out && s_flatAside) {
+        // 1.4.0 (Dev 5): never above opacity 0 while the client's flat window shows (the step back does it)
+        qInfo().noquote() << "flat window not faded back in: the client's flat window shows";
+        return;
+    }
     window->setProperty("mlxrFaded", out);
     // On xcb this sets _NET_WM_WINDOW_OPACITY. gamescope rebuilds its list of windows to show and
     // focus every frame and skips those at opacity 0, so the overlay goes on the next frame.
     window->setOpacity(out ? 0.0 : 1.0);
-    qInfo().noquote() << (out ? "flat window faded out for the stream (stays mapped, gamescope keeps a keyboard focus)"
-                              : "flat window faded back in after the stream");
+    qInfo().noquote() << (out ? s_flatAside ? QString("flat window faded out for the stream (unmapped meanwhile: the client is in Flat)")
+                                            : QString("flat window faded out for the stream (stays mapped, gamescope keeps a keyboard focus)")
+                              : QString("flat window faded back in after the stream"));
 }
 
 // ---- Lane artemis-settings: Artemis's Smart Clipboard Sync with Apollo ------------------
@@ -1616,6 +1767,9 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
     auto onMode = [&](const QString& m) {
         qInfo().noquote() << "flat/VR: the client says" << m;
         lastMode = m;
+        // 1.4.0 (Dev 5): the client's window is up and opaque: the launcher's windows go (only now, never at to-flat:
+        // until then the launcher's surface may be gamescope's only keyboard focus)
+        if (m == "flat") stepAsideForFlat("the client's flat window shows");
         if (m == "flat" && !flatAsked) {
             // A flat start may take a while to show; after VR SteamVR leaves the frame where it was
             flatAsked = true;
@@ -1624,6 +1778,8 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
         }
         else if (m == "to-vr") {
             flatAsked = false;
+            // Mapped again (at opacity 0 once faded) before the client hears it may go on
+            stepBackFromFlat("the client goes to VR", streaming && !fadesFlatWindow());
             const int n = ++toVrSeen;
             // Always back into the dashboard, as Azahar for Frame's LeaveFlat: a move to the theater still under way
             // (stopped by screen()) may already have docked it. No overlay: exit 1, harmless. Not in Game Mode: at once.
@@ -1660,6 +1816,9 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
         }
     });
     QEventLoop loop;
+    // 1.4.0 (Dev 5): the client ended in Flat (its window is gone): the launcher's back at once, before anything else
+    QObject::connect(&proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), &loop,
+                     []() { stepBackFromFlat("the client ended", false); });
     QObject::connect(&proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), &loop, &QEventLoop::quit);
     QObject::connect(&proc, &QProcess::errorOccurred, [&](QProcess::ProcessError e) {
         if (e == QProcess::FailedToStart) {
@@ -1704,6 +1863,7 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
             proc.waitForFinished(5000);
         }
     }
+    stepBackFromFlat("the stream ended", false);   // also when the client never said it ended (a failed start)
     // Native (lane flatvr-140): a dock still running talks to this run's locals: stopped with it
     if (screenHelper) {
         screenHelper->disconnect();
