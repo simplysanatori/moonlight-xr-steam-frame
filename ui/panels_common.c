@@ -332,6 +332,7 @@ CogState ui_cog_state(const UiView* v) {
         .stereoOk = v->stereo_ok,
         .stereoSource = v->stereo_source,
         .gun = v->gun,
+        .cpuAllAlready = v->cpu_all_already,   // native (1.4.0)
     };
     return state;
 }

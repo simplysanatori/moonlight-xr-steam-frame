@@ -116,6 +116,15 @@ int main(int argc, char** argv) {
         s->settings.pointer_source = POINTER_SOURCE_CONTROLLER;
         s->settings.head_dwell_ms = 0;
     }
+    // Native (1.4.0): the Picture tab where the session gave every CPU: no Use all CPU cores row
+    scene_reset(s);
+    c->cogOpen = 1;
+    c->cogTab = COG_TAB_PICTURE;
+    c->cogPose = cogPanelPose(c, &c->cogW, &c->cogH);
+    c->cpuAllAlready = 1;
+    scene_ray_to(s, hand(), panelPoint(c->cogPose, c->cogW, c->cogH, 0.7f, 0.55f));
+    shot(s, "05b-cog-picture-all-cpus", NULL);
+    c->cpuAllAlready = 0;
 
     // Native (lane eye-calibration): the Accessibility tab with eye gaze reaching the app and a
     // calibration stored (the Eye calibration row's Start, Reset and result), then a run up: its label in

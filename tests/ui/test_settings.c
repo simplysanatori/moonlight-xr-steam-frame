@@ -154,7 +154,7 @@ static const char* const README_KEYS[] = {
     "host", "app", "resolution", "fps", "bitrate_kbps", "codec", "audio_config", "frame_pacing",
     // the panel: Screen, Display, 3D, Room
     "distance_cm", "height_cm", "tilt_deg", "rotate_deg", "curve", "width_cm", "azimuth_deg",
-    "head_locked", "sharpening", "supersampling", "stats", "stats_style", "glow", "glow_level", "screen_light",
+    "head_locked", "sharpening", "supersampling", "stats", "stats_style", "glow", "glow_level", "screen_light", "cpu_all_cores",
     "separation", "convergence", "stereo_source", "sbs_full",
     "room_4_brightness", "room_4_glow", "room_4_light", "room_4_screen",
     "room_5_brightness", "room_5_glow", "room_5_light", "room_5_screen",
@@ -2149,16 +2149,18 @@ static void test_keep_file(void) {
     settings_from_text(&back, old, NULL);
     CHECK(back.mouse_switching == 1);
     CHECK(settings_keep_from_text(&back, old, keep) == 1 && back.mouse_switching == 0);
-    // config.ini set: it wins over the keep file
+    // config.ini set: it wins over the keep file. (1.4.0: these texts have no line for cpu_all_cores, the other kept
+    // key, so the keep file's copy of it, at its default, is taken too: one more each)
     settings_defaults(&back);
     settings_from_text(&back, "[vr]\nmouse_switching = true\n", NULL);
-    CHECK(settings_keep_from_text(&back, "[vr]\nmouse_switching = true\n", keep) == 0 && back.mouse_switching == 1);
+    CHECK(settings_keep_from_text(&back, "[vr]\nmouse_switching = true\n", keep) == 1 && back.mouse_switching == 1);
     // commented out at its default (the user turned it back on in 1.4.0): config.ini wins too
     settings_defaults(&back);
-    CHECK(settings_keep_from_text(&back, "[vr]\n#mouse_switching = true\n", keep) == 0 && back.mouse_switching == 1);
-    CHECK(settings_keep_from_text(&back, "[vr]\n  ;  MOUSE_SWITCHING= true\n", keep) == 0 && back.mouse_switching == 1);
+    CHECK(settings_keep_from_text(&back, "[vr]\n#mouse_switching = true\n", keep) == 1 && back.mouse_switching == 1);
+    CHECK(settings_keep_from_text(&back, "[vr]\n  ;  MOUSE_SWITCHING= true\n", keep) == 1 && back.mouse_switching == 1);
     // a doc line that only names it in its text is no line for it
-    CHECK(settings_keep_from_text(&back, "[vr]\n# mouse_switching: off pins the mouse\n", keep) == 1 && back.mouse_switching == 0);
+    CHECK(settings_keep_from_text(&back, "[vr]\n# mouse_switching: off pins the mouse\n", keep) == 2 && back.mouse_switching == 0);
+    CHECK(back.cpu_all_cores == 1);
     // nothing to take: no keep file, an empty one, a bad value, the key in the wrong section
     settings_defaults(&back);
     CHECK(settings_keep_from_text(&back, old, NULL) == 0 && back.mouse_switching == 1);
@@ -2210,6 +2212,50 @@ static void test_keep_file(void) {
     free(old);
 }
 
+// Native (1.4.0): Use all CPU cores, on unless somebody turned it off; missing or unreadable is on; an Off choice is
+// kept in config.keep.ini over an older version's save of config.ini
+static void test_cpu_all_cores(void) {
+    Settings s, back;
+    SettingsLoadInfo info;
+    SessionToggles t;
+    settings_defaults(&s);
+    session_from_settings(&s, &t);
+    CHECK(s.cpu_all_cores == 1 && settings_option_cell(&s, &t, COG_OPTION_CPU_CORES) == 1);
+    CHECK(!settings_keep_needed(&s));
+    char* text = settings_to_text(&s);
+    CHECK(text != NULL && strstr(text, "\n#cpu_all_cores = true\n") != NULL);
+    free(text);
+    s.cpu_all_cores = 0;
+    CHECK(settings_option_cell(&s, &t, COG_OPTION_CPU_CORES) == 0 && settings_keep_needed(&s));
+    text = settings_to_text(&s);
+    CHECK(text != NULL && strstr(text, "\ncpu_all_cores = false\n") != NULL);
+    settings_defaults(&back);
+    settings_from_text(&back, text, &info);
+    CHECK(back.cpu_all_cores == 0 && info.bad == 0 && info.unknown == 0);
+    char* keep = settings_keep_to_text(&s);
+    CHECK(keep != NULL && strstr(keep, "\n[display]\ncpu_all_cores = false\n") != NULL);
+    // an older version's save: no line for it at all, so the keep file's Off comes back; a line in config.ini wins
+    char* old = without_lines(text, "cpu_all_cores");
+    CHECK(strstr(old, "cpu_all_cores") == NULL);
+    settings_defaults(&back);
+    settings_from_text(&back, old, NULL);
+    CHECK(back.cpu_all_cores == 1);
+    CHECK(settings_keep_from_text(&back, old, keep) >= 1 && back.cpu_all_cores == 0);
+    settings_defaults(&back);
+    CHECK(settings_keep_from_text(&back, "[display]\n#cpu_all_cores = true\n", keep) >= 0 && back.cpu_all_cores == 1);
+    free(old);
+    free(keep);
+    free(text);
+    settings_defaults(&back);
+    settings_from_text(&back, "[display]\nfoveated = on\n", &info);
+    CHECK(back.cpu_all_cores == 1);
+    settings_from_text(&back, "[display]\ncpu_all_cores = sometimes\n", &info);
+    CHECK(back.cpu_all_cores == 1 && info.bad == 1);
+    settings_from_text(&back, "[display]\ncpu_all_cores = off\n", &info);
+    CHECK(back.cpu_all_cores == 0 && info.bad == 0);
+    CHECK(settings_find("display.cpu_all_cores") != NULL);
+}
+
 int main(void) {
     test_aspect_ratio();
     test_surroundings();
@@ -2251,6 +2297,7 @@ int main(void) {
     test_depth_source_default();
     test_foveated();
     test_mouse_switching();
+    test_cpu_all_cores();
     test_keep_file();
     test_files();
     test_sliders();

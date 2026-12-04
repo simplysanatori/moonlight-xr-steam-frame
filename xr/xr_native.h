@@ -68,6 +68,9 @@
 // Native (lane flatvr-140): the Picture tab's Start streams in and Flat window (flatvr.ini, app/main.c)
 #define SETTING_FLATVR_START 54
 #define SETTING_FLAT_WINDOW 55
+// Native (1.4.0): the Picture tab's Use all CPU cores row, its cell (0 Off, 1 On), [display] cpu_all_cores; the
+// hook (XrAppHooks.cpuCores) applies it to the process's threads at once
+#define SETTING_CPU_CORES 56
 // Not upstream's: the knob's name for xr_display.c's log lines
 #define PROP_REFRESH "the refresh knob"
 

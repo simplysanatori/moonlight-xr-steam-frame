@@ -69,6 +69,8 @@
     X(START_VR, "native_start_vr", "VR") \
     X(START_FLAT, "native_start_flat", "Flat") \
     X(ROW_FLAT_WINDOW, "native_row_flat_window", "Flat window") \
+    /* native (1.4.0): the Picture tab's Use all CPU cores row (PROPOSED text) */ \
+    X(ROW_CPU_CORES, "native_row_cpu_cores", "Use all CPU cores") \
     X(STATS_FULL, "native_stats_full", "Full") \
     X(STATS_COMPACT, "native_stats_compact", "Compact") \
     X(STATS_MINIMAL, "native_stats_minimal", "Minimal") \

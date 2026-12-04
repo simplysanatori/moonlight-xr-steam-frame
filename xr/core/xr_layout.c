@@ -554,6 +554,7 @@ static const CogRow DISPLAY_ROWS[COG_PICTURE_ROW_COUNT] = {
     [COG_PICTURE_ROW_NOTICES] = OPTION(COG_OPTION_NOTICES, COG_NOTICES_CELLS),
     [COG_PICTURE_ROW_START_IN] = OPTION(COG_OPTION_START_IN, COG_START_IN_CELLS),
     [COG_PICTURE_ROW_FLAT_WINDOW] = OPTION(COG_OPTION_FLAT_WINDOW, COG_FLAT_WINDOW_CELLS),
+    [COG_PICTURE_ROW_CPU_CORES] = OPTION(COG_OPTION_CPU_CORES, COG_CPU_CORES_CELLS),
 };
 
 // The tenths of a percent the depth is kept in, whole percent of convergence,
@@ -612,7 +613,7 @@ static const CogTab TABS[COG_TAB_COUNT] = {
     [COG_TAB_ROOM] = { ROOM_ROWS, COG_ROOM_ROW_COUNT, COG_ROOM_ROW_V0, COG_ROOM_ROW_STEP, COG_ROOM_ROW_HALF,
                        COG_ROOM_CELL_HALF, 0.07f, 1 },
     [COG_TAB_PICTURE] = { DISPLAY_ROWS, COG_PICTURE_ROW_COUNT, COG_PICTURE_ROW_V0, COG_PICTURE_ROW_STEP,
-                          COG_PICTURE_ROW_HALF, COG_PICTURE_CELL_HALF, 0.06f, 1 },
+                          COG_PICTURE_ROW_HALF, COG_PICTURE_CELL_HALF, 0.055f, 1 },
     [COG_TAB_3D] = { DEPTH_ROWS, COG_ROW3D_COUNT, COG_3D_ROW_V0, COG_3D_ROW_STEP, COG_3D_ROW_HALF, COG_3D_CELL_HALF,
                      0.06f, 1 },
     [COG_TAB_CONTROLS] = { CONTROLS_ROWS, COG_CONTROLS_ROW_COUNT, COG_CONTROLS_ROW_V0, COG_CONTROLS_ROW_STEP,
@@ -686,6 +687,10 @@ int cogRowWhy(const CogState* state, int tab, int row) {
                     ? COG_LIVE : COG_DEAD_BY_ROOM;
         }
         return row == COG_SLIDER_CURVE && !state->curveOk ? COG_DEAD_NO_CURVE : COG_LIVE;
+    }
+    if (tab == COG_TAB_PICTURE) {
+        // Native (1.4.0): Use all CPU cores, only where the session left out some of the CPUs
+        return row == COG_PICTURE_ROW_CPU_CORES && state->cpuAllAlready ? COG_DEAD_HIDDEN : COG_LIVE;
     }
     if (tab == COG_TAB_ROOM) {
         return row >= COG_ROOM_ROW_BRIGHTNESS && !state->inRoom ? COG_DEAD_ONLY_IN_ROOM : COG_LIVE;

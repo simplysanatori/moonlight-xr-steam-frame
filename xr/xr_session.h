@@ -88,6 +88,9 @@ typedef struct XrAppHooks {
     // Native (lane flatvr-140): the Picture tab's Start streams in (0 Last used, 1 VR, 2 Flat) or Flat window changed;
     // the hook writes flatvr.ini. Frame loop. May be NULL.
     void (*flatVrPrefs)(void* user, int start, int window);
+    // Native (1.4.0): the Picture tab's Use all CPU cores changed (already in config.ini); the hook moves the
+    // process's threads to every CPU (1) or the session's (0). Frame loop. May be NULL.
+    void (*cpuCores)(void* user, int allCores);
     // Native (1.4.0): the flat window's keys that type nothing (a Windows virtual key going down 1 or up 0, with
     // Moonlight's MODIFIER_ bits) and its text (UTF-8), SteamVR's keyboard among them. The flat loop. May be NULL.
     void (*flatKey)(void* user, int vk, int down, int mods);
@@ -123,6 +126,9 @@ void xr_app_switch_clear(void);
 // presenter); a run that finds the device can't have them sets it back to 0. 0: a 1.3.4 run.
 void xr_app_set_flat_capable(int on);
 int xr_app_flat_capable(void);
+// Native (1.4.0): before the first run: 1 when the session gave the client every CPU, which hides the Picture tab's
+// Use all CPU cores row (0, the default, shows it)
+void xr_app_set_cpu_all_already(int on);
 // The flat presenter: an SDL window on the device of the run, the stream's picture fitted in it. Returns
 // 0 quit, 1 failed (no window or device), XR_APP_SWITCH_VR.
 int xr_flat_run(const XrAppConfig* cfg);

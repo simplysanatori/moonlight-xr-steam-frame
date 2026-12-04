@@ -791,6 +791,54 @@ static void flatVrRows(void) {
     scene_free(sc);
 }
 
+// Native (1.4.0): the Picture tab's Use all CPU cores row (Off, On): applied, stored and read back; shown (live, in
+// the art and the hit test) only where the session left out some of the CPUs
+static void cpuCoresRow(void) {
+    Scene* sc = scene_new();
+    XrCtx* c = sc->ctx;
+    Settings s;
+    settings_defaults(&s);
+    xrApplySettings(c, &s);
+    int tab = -1, row = -1;
+    CHECK(cogOptionRow(COG_OPTION_CPU_CORES, &tab, &row) && tab == COG_TAB_PICTURE && row == COG_PICTURE_ROW_CPU_CORES);
+    CHECK(cogOptionCells(COG_OPTION_CPU_CORES) == 2);
+    CHECK(c->cpuAllCores == 1 && cogOptionValue(c, COG_OPTION_CPU_CORES, 0) == 1);
+    float out[IN_SLOTS];
+    for (int cell = 0; cell < 2; cell++) {
+        memset(out, 0, sizeof(out));
+        out[IN_SETTING] = -1;
+        scene_press_option(c, COG_OPTION_CPU_CORES, cell, out);
+        CHECK((int)out[IN_SETTING] == SETTING_CPU_CORES && (int)out[IN_SETTING_VALUE] == cell);
+        CHECK(xrStoreSetting(c, &s, (int)out[IN_SETTING], (int)out[IN_SETTING_VALUE]) == 1);
+        CHECK(s.cpu_all_cores == cell && c->cpuAllCores == cell);
+        CHECK(cogOptionValue(c, COG_OPTION_CPU_CORES, 0) == cell);
+        CHECK(settings_option_cell(&s, &(SessionToggles){ 0 }, COG_OPTION_CPU_CORES) == cell);
+        Settings back;
+        settings_defaults(&back);
+        xrSettingsFromCtx(c, &back);
+        CHECK(back.cpu_all_cores == cell);
+        c->cpuAllCores = !cell;
+        xrApplySettings(c, &back);
+        CHECK(c->cpuAllCores == cell);
+    }
+    // the session gave every CPU: the row is hidden, for the hit test and the panel's art alike; the rest stay live
+    c->cogOpen = 1;
+    c->cogTab = COG_TAB_PICTURE;
+    c->cogPose = cogPanelPose(c, &c->cogW, &c->cogH);
+    for (int all = 0; all < 2; all++) {
+        c->cpuAllAlready = all;
+        scene_frame(sc, NULL);
+        const UiView* v = xrPanelsLastView(c);
+        CHECK(v != NULL);
+        for (int r = 0; r < COG_PICTURE_ROW_COUNT; r++) {
+            int live = !(all && r == COG_PICTURE_ROW_CPU_CORES);
+            CHECK(cogRowLive(c, COG_TAB_PICTURE, r) == live);
+            if (v) CHECK(ui_cog_row_live(v, COG_TAB_PICTURE, r) == live);
+        }
+    }
+    scene_free(sc);
+}
+
 // The Picture tab's Notices row (All / Important / Off): applied to the
 // board, stored, round-tripped, and what it silences (the Hz toast, #42)
 static void noticesRow(void) {
@@ -1251,6 +1299,7 @@ int main(void) {
     passthroughSheets();
     clickSteadyRow();
     mouseSwitchRow();
+    cpuCoresRow();
     controllerModelRow();
     cogTabKept();
     restingBeam();

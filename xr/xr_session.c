@@ -123,6 +123,8 @@ int xr_app_switch_pending(void) { return atomic_load(&g_switchTo); }
 void xr_app_switch_clear(void) { atomic_store(&g_switchTo, 0); }
 void xr_app_set_flat_capable(int on) { g_flatCapable = on; }
 int xr_app_flat_capable(void) { return g_flatCapable; }
+static int g_cpuAllAlready;   // native (1.4.0)
+void xr_app_set_cpu_all_already(int on) { g_cpuAllAlready = on != 0; }
 
 #define VK_OK(call, what) ((call) == VK_SUCCESS ? 1 : (LOGE("%s failed", what), 0))
 
@@ -2092,6 +2094,8 @@ static void dispatchInput(Host* h, XrUiEvents* ev) {
         if (xrStoreSetting(ctx, s, setting, (int)in[IN_SETTING_VALUE])) {
             saveSettings(h, "panel");
         }
+        // Native (1.4.0): Use all CPU cores applies at once
+        if (setting == SETTING_CPU_CORES && h->cfg->hooks.cpuCores) h->cfg->hooks.cpuCores(h->cfg->hooks.user, s->cpu_all_cores);
     }
     // The launcher's list took a press
     if (ctx->launcherPressHit >= 0) {
@@ -2686,6 +2690,7 @@ int xr_app_run(const XrAppConfig* cfg) {
     // layer), so the Screen tab's Curve row is live
     ctx->cylinderSupported = 1;
     ctx->flatAvailable = g_flatCapable; // native (lane flatvr-140): Switch to Flat on the exit prompt
+    ctx->cpuAllAlready = g_cpuAllAlready; // native (1.4.0): hides the Picture tab's Use all CPU cores
     // M6: the depth model's engine (when the depth library is built in) and
     // where its model files are, both before the settings pick the 3D mode
 #ifdef MLXR_HAVE_DEPTH

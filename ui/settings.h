@@ -175,6 +175,7 @@ typedef struct Settings {
     int glow_level;        // percent, five percent steps
     int glow_spread;       // native (issue #7): Room tab Glow spread, the glow's reach, percent of its most (GLOW_SPREAD_)
     int foveated;          // native (1.3.4): Foveated rendering, FOVEATED_AUTO (never chosen), ON or OFF
+    int cpu_all_cores;     // native (1.4.0): Use all CPU cores, the client widens its CPUs to every online one (app/cpu_cores.h)
     // Native (lane flatvr-140): flatvr.ini's start_mode (0 Last used, 1 VR, 2 Flat) and flat_window, for the
     // Picture tab's rows. Not config.ini keys (an older version would drop them on save): app/main.c fills
     // them from flatvr.ini and writes that file when a row changes them.

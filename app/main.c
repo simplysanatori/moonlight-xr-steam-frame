@@ -96,6 +96,7 @@
 #include "../ui/flatvr_mode.h"
 #include "../ui/flat_ui.h"
 #include "launcher.h"
+#include "cpu_cores.h"
 #include "../xr/xr_report.h"
 #include "collect.h"
 #include "crash.h"
@@ -2393,33 +2394,55 @@ static void openLog(void) {
 
 
 // Native (1.4.0): SteamOS 0.5.11 starts every Steam app on CPUs 0-4 only (systemd CPUAffinity), leaving out the
-// faster cores 5-7. It is only an inherited mask (no cpuset), so the client widens it to every online CPU before
-// it starts its threads; they inherit it (the depth model still sets its own). MLXR_CPU_AFFINITY=keep leaves it.
-static void widenCpuAffinity(void) {
-    const char* keep = getenv("MLXR_CPU_AFFINITY");
-    cpu_set_t was, want;
-    CPU_ZERO(&was);
-    if (sched_getaffinity(0, sizeof was, &was) != 0) return;
+// faster cores 5-7. It is only an inherited mask (no cpuset), so the client widens it to every online CPU, or keeps
+// the session's: the Picture tab's Use all CPU cores ([display] cpu_all_cores, on by default), at the start and at
+// once when the row changes; MLXR_CPU_AFFINITY=keep or =all overrides it (app/cpu_cores.h). Threads with CPUs of
+// their own (the depth model's, 3-6 by default) are left alone.
+static cpu_set_t g_cpuSession;   // the CPUs the session gave, recorded at the start
+static int g_cpuOnline;          // 0: unknown, nothing is moved
+
+static void applyCpuCores(int settingOn, const char* when) {
+    if (g_cpuOnline <= 0) return;
+    char text[64];
+    cpuCoresText(&g_cpuSession, g_cpuOnline, text, sizeof text);
+    if (!cpuCoresLimited(&g_cpuSession, g_cpuOnline)) {
+        MLOG_I("cpu: all %d CPUs allowed already (%s)", g_cpuOnline, text);
+        return;
+    }
+    const char* why = "";
+    int all = cpuCoresWantAll(getenv("MLXR_CPU_AFFINITY"), settingOn, &why);
+    int changed = 0, own = 0, failed = 0;
+    cpuCoresApply(all, &g_cpuSession, g_cpuOnline, &changed, &own, &failed);
+    MLOG_I("cpu: %s: %s, by %s (the session allowed CPUs %s of %d); %d threads moved, %d with CPUs of their own left, %d failed",
+           when, all ? "every CPU" : "the session's CPUs", why, text, g_cpuOnline, changed, own, failed);
+}
+
+// Before any thread of the stream: the session's CPUs (carried over the client's own restart in MLXR_SESSION_CPUS,
+// since this process may have widened them), whether the row shows, then the setting
+static void startCpuCores(int settingOn) {
+    cpu_set_t now;
+    CPU_ZERO(&now);
     long online = sysconf(_SC_NPROCESSORS_ONLN);
-    if (online <= 0 || online > CPU_SETSIZE) return;
-    char wasText[64] = "", *w = wasText;
-    for (int c = 0; c < online && w < wasText + sizeof wasText - 4; c++)
-        if (CPU_ISSET(c, &was)) w += snprintf(w, (size_t)(wasText + sizeof wasText - w), "%s%d", w == wasText ? "" : ",", c);
-    if (CPU_COUNT(&was) >= online) {
-        MLOG_I("cpu: all %ld CPUs allowed already (%s)", online, wasText);
+    if (sched_getaffinity(0, sizeof now, &now) != 0 || online <= 0 || online > CPU_SETSIZE) {
+        MLOG_W("cpu: the CPUs allowed could not be read; left as they are");
+        xr_app_set_cpu_all_already(1);
         return;
     }
-    if (keep && strcmp(keep, "keep") == 0) {
-        MLOG_I("cpu: CPUs %s of %ld kept as the session gave them (MLXR_CPU_AFFINITY=keep)", wasText, online);
-        return;
-    }
-    CPU_ZERO(&want);
-    for (int c = 0; c < online; c++) CPU_SET(c, &want);
-    if (sched_setaffinity(0, sizeof want, &want) == 0)
-        MLOG_I("cpu: the session allowed CPUs %s of %ld; widened to all %ld (MLXR_CPU_AFFINITY=keep leaves it)", wasText,
-               online, online);
-    else
-        MLOG_W("cpu: the session allowed CPUs %s of %ld; widening to all failed", wasText, online);
+    g_cpuOnline = (int)online;
+    int carried = cpuCoresSession(getenv(CPU_CORES_SESSION_ENV), &now, g_cpuOnline, &g_cpuSession);
+    int limited = cpuCoresLimited(&g_cpuSession, g_cpuOnline);
+    char text[64];
+    cpuCoresText(&g_cpuSession, g_cpuOnline, text, sizeof text);
+    if (carried) MLOG_I("cpu: the session's CPUs %s, carried over the restart (" CPU_CORES_SESSION_ENV ")", text);
+    else if (limited) setenv(CPU_CORES_SESSION_ENV, text, 1);
+    xr_app_set_cpu_all_already(!limited);   // the Picture tab's row only where the session left CPUs out
+    applyCpuCores(settingOn, "at the start");
+}
+
+// The Picture tab's row changed (config.ini already has it)
+static void cpuCoresHook(void* user, int allCores) {
+    (void)user;
+    applyCpuCores(allCores, "from the headset");
 }
 
 int main(int argc, char** argv) {
@@ -2566,7 +2589,7 @@ int main(int argc, char** argv) {
     MLOG_I("== moonlight-xr starting; config %s: %s (%d set, %d unknown, %d unreadable, %d from config.keep.ini)", cfgPath,
            lr == 0 ? "read" : lr == 1 ? "not there yet, defaults" : "read error", info.applied, info.unknown, info.bad,
            info.kept);
-    widenCpuAffinity();
+    startCpuCores(g_settings.cpu_all_cores);
     if (lr == 1) settings_save(&g_settings, NULL); // a file to edit, every setting commented with its default
     {
         char args[512] = "";
@@ -2679,6 +2702,7 @@ int main(int argc, char** argv) {
     cfg.hooks.hostAction = hostActionHook;   // Native (lane wave4-apollo)
     cfg.hooks.presenterShown = presenterShownHook; // native (lane flatvr-140)
     cfg.hooks.flatVrPrefs = flatVrPrefsHook;
+    cfg.hooks.cpuCores = cpuCoresHook;   // native (1.4.0)
     cfg.hooks.flatKey = flatKeyHook;   // native (1.4.0)
     cfg.hooks.flatText = flatTextHook;
 

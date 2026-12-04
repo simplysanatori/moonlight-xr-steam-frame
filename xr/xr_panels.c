@@ -758,6 +758,7 @@ static void buildView(XrCtx* ctx, const Settings* live, UiView* v) {
     v->pt_hides = (xrPassthroughHidesModels(ctx) ? UI_PT_HIDES_CONTROLLERS : 0u)
                 | (xrPassthroughHidesGlow(ctx) ? UI_PT_HIDES_GLOW : 0u);   // native (1.3.4)
     v->gun = ctx->lightgun.active;   // native (1.3.4): the light gun sets the pointer's rows
+    v->cpu_all_already = ctx->cpuAllAlready;   // native (1.4.0)
     v->pad = ctx->padLive;   // Native (lane wave3-cards): the pad card, and the first-run card's wording
     v->access_eyes = xrAccessEyes(ctx);   // Native (lane a11y-tab): the Accessibility tab's eye line
     v->access_row = xrAccessHoverRow(ctx);   // Native (lane a11y-2): and the row its footer describes
@@ -811,6 +812,7 @@ typedef struct {
     int accessEyes;
     int accessRow;
     int accessCal, eyecalStep;
+    int cpuAll;         // native (1.4.0): Use all CPU cores hidden
 } CogKey;
 _Static_assert(sizeof(CogKey) <= KEY_MAX, "the cog's key is compared whole");
 
@@ -836,6 +838,7 @@ static void updateCog(XrCtx* ctx, XrPanels* p, const UiView* base) {
     k.accessRow = v.access_row;
     k.accessCal = v.access_cal;
     k.eyecalStep = v.eyecal_step;
+    k.cpuAll = v.cpu_all_already;
     if (!keyChanged(p, UI_PANEL_COG, &k, sizeof(k))) {
         return;
     }

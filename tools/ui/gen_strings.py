@@ -99,6 +99,7 @@ MAP = [
     ("native_start_vr", NATIVE),
     ("native_start_flat", NATIVE),
     ("native_row_flat_window", NATIVE),
+    ("native_row_cpu_cores", NATIVE),  # native (1.4.0): the Picture tab's Use all CPU cores row
     ("native_scroll_speed", NATIVE),
     ("native_stats_full", NATIVE),
     ("native_stats_compact", NATIVE),

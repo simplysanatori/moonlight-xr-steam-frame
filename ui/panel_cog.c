@@ -242,6 +242,7 @@ static const struct {
     [COG_OPTION_MOUSE_SWITCH] = { UIS_ROW_MOUSE_SWITCH, OPT_OFF_ON },   // native (lane laser-mouse)
     [COG_OPTION_START_IN] = { UIS_ROW_START_IN, OPT_START_IN },
     [COG_OPTION_FLAT_WINDOW] = { UIS_ROW_FLAT_WINDOW, OPT_OFF_ON },
+    [COG_OPTION_CPU_CORES] = { UIS_ROW_CPU_CORES, OPT_OFF_ON },   // native (1.4.0)
 };
 
 static const char* row_name(int tab, int row) {
@@ -391,6 +392,7 @@ static void tab_picture(Dc* dc) {
     static const int DEF[PICTURE_VALUES] = { PICTURE_BRIGHTNESS_DEFAULT, PICTURE_CONTRAST_DEFAULT, PICTURE_GAMMA_DEFAULT,
                                              PICTURE_SATURATION_DEFAULT };
     for (int row = 0; row < COG_PICTURE_ROW_COUNT; row++) {
+        if (row_why(dc->v, COG_TAB_PICTURE, row) == COG_DEAD_HIDDEN) continue;   // native (1.4.0): not drawn
         if (cogRowOption(COG_TAB_PICTURE, row) >= 0) {
             option_row(dc, COG_TAB_PICTURE, row);
             continue;

@@ -266,6 +266,7 @@ static const SettingDesc TABLE[] = {
     DI("display", "glow_level", glow_level, 0, 100, GLOW_LEVEL_DEFAULT, "Room tab: glow level, percent in 5 percent steps (seekbar_vr_ambilight_level)"),
     DI("display", "glow_spread", glow_spread, GLOW_SPREAD_MIN, GLOW_SPREAD_MAX, GLOW_SPREAD_DEFAULT, "native: Room tab Glow spread, how far the glow reaches, percent of its most (about half the screen's longer side)"),
     DE("display", "foveated", foveated, FOVEATED_NAMES, FOVEATED_AUTO, "native: Foveated rendering: on (Valve's fdm_injection layer: full detail in the middle of your view, less at the edges) or off; auto is off in this version. From the next stream; MLXR_FDM_LAYER=0 turns it off whatever this says"),
+    DB("display", "cpu_all_cores", cpu_all_cores, 1, "native: Picture tab Use all CPU cores: SteamOS starts apps on some of the CPUs only (CPUs 0-4 of the Frame's 8); on, the client's threads use every online CPU, off they keep the session's. The headset's row applies at once; MLXR_CPU_AFFINITY=keep or all overrides it"),
     DB("display", "screen_light", screen_light, 1, "Room tab: screen light in rooms (checkbox_vr_room_light)"),
     DE("display", "cog_tab", cog_tab, COGTAB_NAMES, 0, "native: the tab the cog opens on, the one it was last left on: screen (Room is kept as this), display (Controls is kept as this; opens Picture), 3d, picture, accessibility or about"),
     // 3d
@@ -1030,6 +1031,7 @@ int settings_save(const Settings* s, const char* path) {
 // never had, or its value there (the one config.ini keeps) would be overruled.
 static const struct { const char* section; const char* key; } KEEP_KEYS[] = {
     { "vr", "mouse_switching" },
+    { "display", "cpu_all_cores" },   // native (1.4.0)
 };
 #define KEEP_COUNT ((int)(sizeof KEEP_KEYS / sizeof KEEP_KEYS[0]))
 
@@ -1580,6 +1582,7 @@ int settings_option_cell(const Settings* s, const SessionToggles* t, int option)
     case COG_OPTION_MOUSE_SWITCH: return s->mouse_switching != 0;   // native (lane laser-mouse): Off, On
     case COG_OPTION_START_IN: return clamp_int(s->flatvr_start, 0, 2);   // native (lane flatvr-140)
     case COG_OPTION_FLAT_WINDOW: return s->flatvr_window != 0;
+    case COG_OPTION_CPU_CORES: return s->cpu_all_cores != 0;   // native (1.4.0): Off, On
     default: return -1;
     }
 }

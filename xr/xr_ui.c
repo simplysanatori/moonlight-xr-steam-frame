@@ -135,6 +135,7 @@ static CogState cogStateOf(XrCtx* ctx) {
         .stereoOk = ctx->stereoMode != DEPTH_MODE_OFF,
         .stereoSource = ctx->stereoSource,
         .gun = ctx->lightgun.active,
+        .cpuAllAlready = ctx->cpuAllAlready,   // native (1.4.0)
     };
     return state;
 }
@@ -1100,6 +1101,7 @@ int cogOptionValue(XrCtx* ctx, int option, int headLocked) {
     }
     if (option == COG_OPTION_START_IN) return ctx->flatvrStart;   // native (lane flatvr-140)
     if (option == COG_OPTION_FLAT_WINDOW) return ctx->flatvrWindow ? 1 : 0;
+    if (option == COG_OPTION_CPU_CORES) return ctx->cpuAllCores ? 1 : 0;   // native (1.4.0)
     return -1;
 }
 
@@ -1131,6 +1133,12 @@ int cogApplyOption(XrCtx* ctx, int option, int cell) {
         else ctx->flatvrWindow = cell != 0;
         LOGEV("%s %d from the panel", option == COG_OPTION_START_IN ? "start streams in" : "flat window", cell);
         return option == COG_OPTION_START_IN ? SETTING_FLATVR_START : SETTING_FLAT_WINDOW;
+    }
+    if (option == COG_OPTION_CPU_CORES) {
+        // Native (1.4.0): at once, the session's hook (app/main.c) moves the process's threads
+        ctx->cpuAllCores = cell != 0;
+        LOGEV("use all cpu cores %s from the panel", cell != 0 ? "on" : "off");
+        return SETTING_CPU_CORES;
     }
     if (option == COG_OPTION_MOUSE_MODE) {
         // Native (1.3.4): from the next frame's motion
