@@ -46,8 +46,12 @@
 // asks of the network (serverinfo, applist, launch, quit) and starts and
 // stops the stream. Leaving a stream ends the host's session (the owner's
 // rule) and comes back to the app list; quitting the app does the same first.
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE // sched_getaffinity, CPU_SET
+#endif
 #include <arpa/inet.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdarg.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -2385,6 +2389,37 @@ static void openLog(void) {
     xrSetFileLog(path, g_settings.file_log);
 }
 
+
+// Native (1.4.0): SteamOS 0.5.11 starts every Steam app on CPUs 0-4 only (systemd CPUAffinity), leaving out the
+// faster cores 5-7. It is only an inherited mask (no cpuset), so the client widens it to every online CPU before
+// it starts its threads; they inherit it (the depth model still sets its own). MLXR_CPU_AFFINITY=keep leaves it.
+static void widenCpuAffinity(void) {
+    const char* keep = getenv("MLXR_CPU_AFFINITY");
+    cpu_set_t was, want;
+    CPU_ZERO(&was);
+    if (sched_getaffinity(0, sizeof was, &was) != 0) return;
+    long online = sysconf(_SC_NPROCESSORS_ONLN);
+    if (online <= 0 || online > CPU_SETSIZE) return;
+    char wasText[64] = "", *w = wasText;
+    for (int c = 0; c < online && w < wasText + sizeof wasText - 4; c++)
+        if (CPU_ISSET(c, &was)) w += snprintf(w, (size_t)(wasText + sizeof wasText - w), "%s%d", w == wasText ? "" : ",", c);
+    if (CPU_COUNT(&was) >= online) {
+        MLOG_I("cpu: all %ld CPUs allowed already (%s)", online, wasText);
+        return;
+    }
+    if (keep && strcmp(keep, "keep") == 0) {
+        MLOG_I("cpu: CPUs %s of %ld kept as the session gave them (MLXR_CPU_AFFINITY=keep)", wasText, online);
+        return;
+    }
+    CPU_ZERO(&want);
+    for (int c = 0; c < online; c++) CPU_SET(c, &want);
+    if (sched_setaffinity(0, sizeof want, &want) == 0)
+        MLOG_I("cpu: the session allowed CPUs %s of %ld; widened to all %ld (MLXR_CPU_AFFINITY=keep leaves it)", wasText,
+               online, online);
+    else
+        MLOG_W("cpu: the session allowed CPUs %s of %ld; widening to all failed", wasText, online);
+}
+
 int main(int argc, char** argv) {
     memset(&g_args, 0, sizeof(g_args));
     g_args.startOnce = -1;
@@ -2529,6 +2564,7 @@ int main(int argc, char** argv) {
     MLOG_I("== moonlight-xr starting; config %s: %s (%d set, %d unknown, %d unreadable, %d from config.keep.ini)", cfgPath,
            lr == 0 ? "read" : lr == 1 ? "not there yet, defaults" : "read error", info.applied, info.unknown, info.bad,
            info.kept);
+    widenCpuAffinity();
     if (lr == 1) settings_save(&g_settings, NULL); // a file to edit, every setting commented with its default
     {
         char args[512] = "";
