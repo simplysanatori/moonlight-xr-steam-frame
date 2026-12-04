@@ -547,7 +547,12 @@ static uint32_t hwColour(const mlxr_vframe* f, float* peak) {
 static int hwVideoOf(const XrVk* vk, Video* vd, MlxrPasses* passes, const mlxr_vkimp_image* img, const mlxr_vframe* f,
                      MlxrVideo* mv) {
     memset(mv, 0, sizeof(*mv));
-    if (!img) return 0;
+    if (!img) {
+        // A 10-bit picture that could not be imported: the stream starts again, in 8-bit (10-bit is off for the run)
+        if ((f->drm_format == MLXR_FOURCC_Q10C || f->drm_format == MLXR_FOURCC_P010) && mlxr_vkimp_ten_bit_has_failed())
+            hw_video_fail(hw_video_current(), "a 10-bit picture could not be shown");
+        return 0;
+    }
     mv->width = f->width;
     mv->height = f->height;
     if (img->ten_bit) {

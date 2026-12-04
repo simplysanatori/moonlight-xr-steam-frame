@@ -65,6 +65,9 @@ void hw_video_set_idr_on_corrupt(HwVideo* v, bool on);
 // (E_FATAL, or I/O errors that do not clear). Set before frames flow.
 void hw_video_set_on_fatal(HwVideo* v, void (*onFatal)(void));
 bool hw_video_failed(HwVideo* v);
+// Native (lane hdr10): the renderer could not show this decoder's pictures (a 10-bit import that failed): marks it
+// failed and calls onFatal once, as a decoder error does, so the session retries the stream (then in 8-bit)
+void hw_video_fail(HwVideo* v, const char* why);
 // Frame loop: newest decoded frame, if one arrived since the last take
 // (older queued ones go back to the decoder, counted as skipped).
 bool hw_video_take(HwVideo* v, mlxr_vframe* out);

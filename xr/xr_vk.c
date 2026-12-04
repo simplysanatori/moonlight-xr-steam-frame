@@ -253,6 +253,15 @@ static int create(XrInstance instance, XrSystemId system, const char* const* ext
                   XrVk* vk) {
     int r = createIn(instance, system, extraDeviceExts, nExtra, vk);
     if (r != 0) xr_vk_destroy(vk);
+    // Native (lane hdr10): never worse than without 10-bit: a device that would not take its extension is made again
+    // without it (10-bit stays off this run)
+    if (r != 0 && g_wantTenBit) {
+        MLOG_W("vulkan: no device with 10-bit video's extension; again without it");
+        g_wantTenBit = 0;
+        r = createIn(instance, system, extraDeviceExts, nExtra, vk);
+        if (r != 0) xr_vk_destroy(vk);
+        g_wantTenBit = 1;
+    }
     return r;
 }
 

@@ -344,6 +344,11 @@ int hw_video_refuse_au(HwVideo* v) {
 void hw_video_set_idr_on_corrupt(HwVideo* v, bool on) { v->idrOnCorrupt = on; }
 void hw_video_set_on_fatal(HwVideo* v, void (*onFatal)(void)) { v->onFatal = onFatal; }
 bool hw_video_failed(HwVideo* v) { return v && atomic_load(&v->failed); }
+void hw_video_fail(HwVideo* v, const char* why) {
+    if (!v || atomic_exchange(&v->failed, 1)) return;
+    MLOG_E("video: %s; asking for a reconnect", why ? why : "the pictures cannot be shown");
+    if (v->onFatal) v->onFatal();
+}
 void hw_video_set_thread_priority(HwVideo* v, int mode) { atomic_store(&v->prioMode, mode); }
 
 bool hw_video_take(HwVideo* v, mlxr_vframe* out) {
