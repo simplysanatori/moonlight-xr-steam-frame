@@ -1,6 +1,7 @@
 // Moonlight XR Native (lane flatvr-140): the flat window (flat_window.h). From the flat spike (app/flat_spike.c,
 // phase 0.5). GPLv3.
 #include "flat_window.h"
+#include "flat_mode.h"
 
 #include <SDL.h>
 #include <SDL_vulkan.h>
@@ -372,8 +373,7 @@ void flatwin_pump(FlatWinEvents* ev) {
             }
             if (fixOn && g.window) {
                 int ww = 0, wh = 0, ow = 1920, oh = 1080;
-                const char* o = getenv("MLXR_FLAT_OUTPUT");
-                if (o) sscanf(o, "%dx%d", &ow, &oh);
+                flatmode_output(&ow, &oh);
                 SDL_GetWindowSize(g.window, &ww, &wh);
                 int rx = mx, ry = my;
                 flatui_pointer_fix(ww, wh, ow, oh, &mx, &my);

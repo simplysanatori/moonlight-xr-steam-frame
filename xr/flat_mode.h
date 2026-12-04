@@ -10,3 +10,6 @@
 void flatmode_set(int width, int height);
 // What was there before (else 1920x1080): when Flat ends, and at exit. Nothing when nothing was set.
 void flatmode_restore(void);
+// gamescope's output size (MLXR_FLAT_OUTPUT=WxH, else server 0's screen once it was found); *w, *h left as they are
+// (1920x1080 by the callers) when unknown
+void flatmode_output(int* w, int* h);

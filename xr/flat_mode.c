@@ -31,6 +31,9 @@ static struct {
     long prev[4];
     int set;                        // a value of ours is there now
     int w, h;
+    int (*dispW)(Display*, int);
+    int (*dispH)(Display*, int);
+    int outW, outH;                 // gamescope's output, read from server 0's screen (0: unknown)
 } g;
 
 // GAMESCOPE_XWAYLAND_SERVER_ID on a display's root, -1 when it has none
@@ -67,6 +70,8 @@ static int load(void) {
         g.change = (int (*)(Display*, Window, Atom, Atom, int, int, const unsigned char*, int))dlsym(g.lib, "XChangeProperty");
         g.flush = (int (*)(Display*))dlsym(g.lib, "XFlush");
         g.xfree = (int (*)(void*))dlsym(g.lib, "XFree");
+        g.dispW = (int (*)(Display*, int))dlsym(g.lib, "XDisplayWidth");
+        g.dispH = (int (*)(Display*, int))dlsym(g.lib, "XDisplayHeight");
     }
     if (!g.lib || !g.open || !g.close || !g.root || !g.atom || !g.get || !g.change || !g.flush || !g.xfree) {
         g.off = 1;
@@ -109,6 +114,13 @@ static int load(void) {
     }
     g.ctl = ds[pick];
     snprintf(g.ctlName, sizeof(g.ctlName), "%s", names[pick]);
+    // Native (1.4.0): gamescope's output size, as Steam's own Xwayland (server 0) has it; SteamOS starts gamescope at
+    // 1920x1080, but a larger output lets a fitted screen be larger
+    if (g.dispW && g.dispH) {
+        g.outW = g.dispW(g.ctl, 0);
+        g.outH = g.dispH(g.ctl, 0);
+        MLOG_I("flat: gamescope's output read as %dx%d (server 0's screen)", g.outW, g.outH);
+    }
     // What was there before, put back at the end
     Atom type = None;
     int format = 0;
@@ -143,8 +155,7 @@ void flatmode_set(int width, int height) {
     int askW = width, askH = height;
     if (fit) {
         int ow = 1920, oh = 1080;
-        const char* o = getenv("MLXR_FLAT_OUTPUT");
-        if (o) sscanf(o, "%dx%d", &ow, &oh);
+        flatmode_output(&ow, &oh);
         if (flatui_mode_same_shape(width, height, ow, oh)) {
             fit = 0; // the output's own shape (16:9): its own size, full detail, and the panel is that shape anyway
         } else if (!flatui_mode_fit(width, height, ow, oh, &width, &height)) {
@@ -178,4 +189,18 @@ void flatmode_restore(void) {
     g.set = 0;
     MLOG_I("flat: gamescope: GAMESCOPE_XWAYLAND_MODE_CONTROL on %s back to %ld,%ld,%ld,%ld", g.ctlName, v[0], v[1], v[2],
            v[3]);
+}
+
+void flatmode_output(int* w, int* h) {
+    const char* o = getenv("MLXR_FLAT_OUTPUT");
+    int ow = 0, oh = 0;
+    if (o && sscanf(o, "%dx%d", &ow, &oh) == 2 && ow >= 320 && oh >= 240) {
+        *w = ow;
+        *h = oh;
+        return;
+    }
+    if (load() && g.outW >= 320 && g.outH >= 240) {
+        *w = g.outW;
+        *h = g.outH;
+    }
 }
