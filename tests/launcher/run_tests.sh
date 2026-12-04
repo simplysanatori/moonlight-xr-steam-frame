@@ -1964,14 +1964,14 @@ PY
     else
         echo "skip: Use all CPU cores (no taskset, or one CPU)"
     fi
-    # lane flatfix2: Turn off adapter hotspot while streaming, on by default: a click writes [network] hotspot_off =
+    # lane flatfix2: Pause Wireless Adapter hotspot, on by default: a click writes [network] hotspot_off =
     # false, then true; the client reads it; an older version's save keeps Off through config.keep.ini
     hsini="$t/hotspot"; mkdir -p "$hsini"
     printf '[vr]\nnotices = off\n' > "$hsini/config.ini"
     MLXR_CONFIG_DIR="$hsini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
         MLXR_LAUNCHER_INVOKE='setSearch:hotspot;saveAll' MLXR_LAUNCHER_SCREENSHOT="$t/hs0.png@3000" "$RUN" >"$t/hs0.out" 2>&1
     uiout "$t/hs0.out" "adapter hotspot row"
-    expect "Adapter hotspot: the row shows" "$(grep 'text="hotspot"' "$t/hs0.out")" "titles=Turn off adapter hotspot while streaming"
+    expect "Adapter hotspot: the row shows" "$(grep 'text="hotspot"' "$t/hs0.out")" "titles=Pause Wireless Adapter hotspot"
     refute "Adapter hotspot: left alone writes nothing" "$(cat "$hsini/config.ini")" "hotspot_off"
     for want in false true; do
         MLXR_CONFIG_DIR="$hsini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
