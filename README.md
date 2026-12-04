@@ -12,13 +12,14 @@ Play games and the desktop from your PC on a virtual screen on the Valve Steam F
 - Point and click with your head or eyes
 - Wi-Fi, Steam Frame Wireless Adapter or USB cable
 - Custom aspect ratios up to 32:9, with bitrate scaled to the picture's size
+- Flat and VR: switch to SteamVR's flat theatre window and back, even mid-stream
+- 10-bit video and HDR
+- [Full Keyboard](https://github.com/TaiKeid/steam-frame-full-keyboard) support (in the flat window)
 
 ## Planned features
 
-- Switch between flat and VR mid-stream, or stream only in the flat window
 - 3D at full frame rate (144 Hz)
 - Optimized foveated rendering
-- Automatic crash reports and Suggest a Feature
 - Mouse and keyboard as a laser pointer, also in passthrough
 - Automatic side-by-side 3D detection
 - Hand tracking
@@ -39,7 +40,7 @@ Play games and the desktop from your PC on a virtual screen on the Valve Steam F
 
 ## Install
 
-1. Download `moonlight-xr-steam-frame-1.3.4-linux-arm64.tar.gz` and `SHA256SUMS` from [Releases](https://github.com/simplysanatori/moonlight-xr-steam-frame/releases), then check them:
+1. Download `moonlight-xr-steam-frame-1.4.0-linux-arm64.tar.gz` and `SHA256SUMS` from [Releases](https://github.com/simplysanatori/moonlight-xr-steam-frame/releases), then check them:
 
    ```sh
    sha256sum -c --ignore-missing SHA256SUMS
@@ -48,7 +49,7 @@ Play games and the desktop from your PC on a virtual screen on the Valve Steam F
 2. Unpack it and run the installer:
 
    ```sh
-   tar xzf moonlight-xr-steam-frame-1.3.4-linux-arm64.tar.gz
+   tar xzf moonlight-xr-steam-frame-1.4.0-linux-arm64.tar.gz
    cd MoonlightXRNative
    ./install.sh
    ```

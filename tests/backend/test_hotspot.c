@@ -269,7 +269,7 @@ static void test_flow(void)
 
     // Setting off: nothing queried
     reset(STATE_FREE);
-    mlxr_hotspot_begin(&g, "192.168.0.12", false);
+    mlxr_hotspot_begin(&g, "192.168.1.10", false);
     CHECK(!g.active);
     CHECK_EQ_STR(g_srv.cmds, "");
 
