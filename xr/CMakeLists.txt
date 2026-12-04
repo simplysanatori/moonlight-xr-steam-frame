@@ -59,3 +59,18 @@ endif()
 
 # the About tab shows the release version (top-level VERSION)
 set_property(SOURCE xr_panels.c APPEND PROPERTY COMPILE_DEFINITIONS MLXR_VERSION="${MLXR_VERSION}")
+
+# Native (1.4.0, lane flat-laser): the window's laser worked out by the client. flat_laser.c: the rules (no OpenVR,
+# no SDL); flat_laser_vr.cpp: SteamVR's libopenvr_api loaded at run time; flat_laser_run.c: the two for flat_window.c
+add_library(mlxr_flatlaser STATIC flat_laser.c)
+target_include_directories(mlxr_flatlaser PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(mlxr_flatlaser PUBLIC m)
+add_library(mlxr_flatlaser_vr STATIC flat_laser_vr.cpp)
+target_include_directories(mlxr_flatlaser_vr PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${PROJECT_SOURCE_DIR}/third_party/openvr)
+target_link_libraries(mlxr_flatlaser_vr PUBLIC ${CMAKE_DL_LIBS})
+set_target_properties(mlxr_flatlaser_vr PROPERTIES CXX_STANDARD 17 POSITION_INDEPENDENT_CODE ON)
+target_sources(mlxr_xr PRIVATE flat_laser_run.c)
+target_link_libraries(mlxr_xr PUBLIC mlxr_flatlaser mlxr_flatlaser_vr)
+if(EXISTS ${PROJECT_SOURCE_DIR}/tests/flatlaser/CMakeLists.txt)
+  add_subdirectory(${PROJECT_SOURCE_DIR}/tests/flatlaser ${CMAKE_CURRENT_BINARY_DIR}/tests_flatlaser)
+endif()
