@@ -249,7 +249,7 @@
 // nothing. Every frame. As many as COG_OPTION_COUNT below, which the native
 // side checks when it builds.
 #define IN_MARKS    (IN_CLICK + 1)
-#define MARK_VALUES 22
+#define MARK_VALUES 23
 // 1 while the settings panel is up, fading out included, so Java keeps the
 // clock line over it up to the minute
 #define IN_COG_OPEN (IN_MARKS + MARK_VALUES)
@@ -788,14 +788,17 @@
 #define COG_HDR_BLACK_UNIT_MAX 10
 #define COG_HDR_SAT_UNIT_MIN 0       // HDR saturation's: 0..30 x 5 %
 #define COG_HDR_SAT_UNIT_MAX 30
+// Native (lane flatfix2): the Wi-Fi adapter hotspot off while streaming (Off, On; [network] hotspot_off, from the
+// next stream)
+#define COG_PICTURE_ROW_HOTSPOT 16
 // Native (1.4.0): Use all CPU cores, last so that where it is hidden (the session gave every CPU) it leaves no gap
-#define COG_PICTURE_ROW_CPU_CORES 16
-#define COG_PICTURE_ROW_COUNT 17
-// Seventeen rows over the reset button, closer than the 3D tab's eleven. The last row's band ends at 0.857.
+#define COG_PICTURE_ROW_CPU_CORES 17
+#define COG_PICTURE_ROW_COUNT 18
+// Eighteen rows over the reset button, closer than the 3D tab's eleven. The last row's band ends at 0.857.
 #define COG_PICTURE_ROW_V0 0.184f
-#define COG_PICTURE_ROW_STEP 0.0408f
-#define COG_PICTURE_ROW_HALF 0.0204f
-#define COG_PICTURE_CELL_HALF 0.0178f
+#define COG_PICTURE_ROW_STEP 0.0384f
+#define COG_PICTURE_ROW_HALF 0.0192f
+#define COG_PICTURE_CELL_HALF 0.0168f
 
 // Controls tab rows, in the order they are drawn: Mode (Pointer or Gamepad,
 // what the controllers are, the bar's button for the session), what the ray
@@ -865,7 +868,9 @@
 // Native (lane hdr10): 10-bit video and HDR (Off, On): [stream] ten_bit and hdr, from the app's next start
 #define COG_OPTION_TEN_BIT 20
 #define COG_OPTION_HDR 21
-#define COG_OPTION_COUNT   22
+// Native (lane flatfix2): the Wi-Fi adapter hotspot off while streaming (Off, On): [network] hotspot_off
+#define COG_OPTION_HOTSPOT 22
+#define COG_OPTION_COUNT   23
 #define COG_SHARPEN_CELLS 3
 #define COG_SUPERSAMPLE_CELLS 3
 // Off, then the stats window's styles: Full, Compact, Minimal (stats_style full, hud, lite)
@@ -893,6 +898,7 @@
 #define COG_FLAT_WINDOW_CELLS 2
 #define COG_CPU_CORES_CELLS 2
 #define COG_TEN_BIT_CELLS 2
+#define COG_HOTSPOT_CELLS 2   // native (lane flatfix2): Off, On
 #define COG_HDR_CELLS 2
 // The time and the battery on a strip just over the panel's top edge, drawn
 // in Java when the minute or the battery moves. Half the panel's width.

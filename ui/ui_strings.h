@@ -71,6 +71,8 @@
     X(ROW_FLAT_WINDOW, "native_row_flat_window", "Flat window") \
     /* native (1.4.0): the Picture tab's Use all CPU cores row (PROPOSED text) */ \
     X(ROW_CPU_CORES, "native_row_cpu_cores", "Use all CPU cores") \
+    /* native (lane flatfix2): the Picture tab's Wireless Adapter hotspot row */ \
+    X(ROW_HOTSPOT, "native_row_hotspot", "Pause Wireless Adapter hotspot") \
     /* native (lane hdr10): the Picture tab's 10-bit video and HDR rows and HDR's own three (PROPOSED text) */ \
     X(ROW_TEN_BIT, "native_row_ten_bit", "10-bit video") \
     X(ROW_HDR, "native_row_hdr", "HDR") \

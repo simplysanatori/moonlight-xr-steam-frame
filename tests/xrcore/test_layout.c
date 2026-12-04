@@ -588,7 +588,7 @@ static void testThePresetAccent(void) {
 // bands apart and every cell drawn inside its own band, clear of the reset
 // button where there is one and with a gap between neighbouring thumbs
 static void testTheRowsFit(void) {
-    static const int COUNTS[COG_TAB_COUNT] = { 10, 7, 17, 11, 12, 5, 0 };
+    static const int COUNTS[COG_TAB_COUNT] = { 10, 7, 18, 11, 12, 5, 0 };
     static const int RESET[COG_TAB_COUNT] = { 1, 1, 1, 1, 0, 0, 0 };
     for (int tab = 0; tab < COG_TAB_COUNT; tab++) {
         CHECK(cogTabRowCount(tab) == COUNTS[tab]);
@@ -626,7 +626,8 @@ static void testTheRowsFit(void) {
         { COG_TAB_PICTURE, 10, COG_OPTION_FLAT_WINDOW, 2 },
         { COG_TAB_PICTURE, 11, COG_OPTION_TEN_BIT, 2 },   // native (lane hdr10)
         { COG_TAB_PICTURE, 12, COG_OPTION_HDR, 2 },
-        { COG_TAB_PICTURE, 16, COG_OPTION_CPU_CORES, 2 },
+        { COG_TAB_PICTURE, 16, COG_OPTION_HOTSPOT, 2 },   // native (lane flatfix2)
+        { COG_TAB_PICTURE, 17, COG_OPTION_CPU_CORES, 2 },
         { COG_TAB_CONTROLS, 0, COG_OPTION_GAMEPAD, 2 },
         { COG_TAB_CONTROLS, 1, COG_OPTION_MOUSE_MODE, 2 },
         { COG_TAB_CONTROLS, 2, COG_OPTION_CONTROLLERS, 3 },
@@ -670,7 +671,8 @@ static void testTheRowsFit(void) {
     CHECK(PICTURE_VALUES == 4 && COG_PICTURE_ROW_SHARPEN == PICTURE_VALUES);
     CHECK(COG_PICTURE_ROW_FOVEATED == 6 && COG_PICTURE_ROW_FLAT_WINDOW == 10 && COG_PICTURE_ROW_TEN_BIT == 11
           && COG_PICTURE_ROW_HDR == 12 && COG_PICTURE_ROW_HDR_WHITE == 13 && COG_PICTURE_ROW_HDR_BLACK == 14
-          && COG_PICTURE_ROW_HDR_SATURATION == 15 && COG_PICTURE_ROW_CPU_CORES == 16 && COG_PICTURE_ROW_COUNT == 17);
+          && COG_PICTURE_ROW_HDR_SATURATION == 15 && COG_PICTURE_ROW_HOTSPOT == 16
+          && COG_PICTURE_ROW_CPU_CORES == 17 && COG_PICTURE_ROW_COUNT == 18);
     CHECK(COG_ROW3D_SWITCH == 0 && COG_ROW3D_SOURCE == 1 && COG_ROW3D_MODEL == 2 && COG_ROW3D_PRESET == 3
           && COG_ROW3D_SEPARATION == 4 && COG_ROW3D_CONVERGENCE == 5 && COG_ROW3D_EDGE == 6 && COG_ROW3D_BALANCE == 10);
     CHECK(COG_CONTROLS_ROW_SCROLL == 7 && COG_CONTROLS_ROW_MOUSE_SWITCH == 8 && COG_CONTROLS_ROW_HEAD_AIM == 9

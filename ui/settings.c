@@ -173,6 +173,8 @@ static const SettingDesc TABLE[] = {
     DI("stream", "hdr_white", hdr_white, 0, HDR_WHITE_MAX, HDR_WHITE_AUTO, "native: Picture tab HDR brightness: paper white in nits as games use it, 80 to 480, higher brighter (200 is the reference); 0 Auto: the PC's SDR white is measured from the picture (the level a Windows HDR desktop draws SDR content at) and shown where 200 nits is. At once"),
     DI("stream", "hdr_black", hdr_black, HDR_BLACK_MIN, HDR_BLACK_MAX, 0, "native: Picture tab Black level for HDR: -50 crushes shadows, +50 lifts them (a smooth toe, -5 to +5 gentle), black and white stay. At once"),
     DI("stream", "hdr_saturation", hdr_saturation, HDR_SATURATION_MIN, HDR_SATURATION_MAX, HDR_SATURATION_DEFAULT, "native: Picture tab HDR saturation, percent (0 to 150), keeping hue (after the gamut compression). At once"),
+    // network (native, lane flatfix2)
+    DB("network", "hotspot_off", hotspot_off, 1, "native: Picture tab Wi-Fi adapter hotspot off while streaming: when a stream goes over a Wi-Fi network and nothing is connected to the Frame's hotspot (the Steam Frame Wireless Adapter's), it is turned off for the stream and back on when the stream ends; it shares the Wi-Fi radio and makes the picture stall"),
     // TODO(PLAN 6.4): auto_desktop (open the host's Desktop app without the app list) comes
     // back when something reads it. Dropped with vr_mode, check_updates, language and
     // doff_grace, which were written with descriptions and read by nothing; old files that
@@ -1037,6 +1039,7 @@ int settings_save(const Settings* s, const char* path) {
 static const struct { const char* section; const char* key; } KEEP_KEYS[] = {
     { "vr", "mouse_switching" },
     { "display", "cpu_all_cores" },   // native (1.4.0)
+    { "network", "hotspot_off" },     // native (lane flatfix2)
     { "stream", "ten_bit" },          // native (lane hdr10)
     { "stream", "hdr" },              // native (lane hdr10)
     { "stream", "hdr_white" },        // native (lane hdr10)
@@ -1593,6 +1596,7 @@ int settings_option_cell(const Settings* s, const SessionToggles* t, int option)
     case COG_OPTION_START_IN: return clamp_int(s->flatvr_start, 0, 2);   // native (lane flatvr-140)
     case COG_OPTION_FLAT_WINDOW: return s->flatvr_window != 0;
     case COG_OPTION_CPU_CORES: return s->cpu_all_cores != 0;   // native (1.4.0): Off, On
+    case COG_OPTION_HOTSPOT: return s->hotspot_off != 0;   // native (lane flatfix2): Off, On
     case COG_OPTION_TEN_BIT: return s->ten_bit || s->hdr;   // native (lane hdr10): Off, On (On while HDR is)
     case COG_OPTION_HDR: return s->hdr != 0;
     default: return -1;

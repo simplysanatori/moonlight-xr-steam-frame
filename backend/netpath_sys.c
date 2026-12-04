@@ -515,11 +515,17 @@ static void read_small(const char *path, char *out, size_t cap)
 static bool run_capture(const char *name, char *const argv[], char *out, size_t cap, int timeout_ms)
 {
     static const char *const dirs[] = { "/usr/bin", "/usr/sbin", "/bin", "/sbin" };
-    char path[96] = "";
-    for (size_t k = 0; k < sizeof dirs / sizeof dirs[0]; k++) {
-        snprintf(path, sizeof path, "%s/%s", dirs[k], name);
-        if (access(path, X_OK) == 0) break;
-        path[0] = 0;
+    char path[512] = "";
+    /* native (lane flatfix2): a name with a slash is the tool's own path (tests' stand-ins) */
+    if (strchr(name, '/')) {
+        if (access(name, X_OK) == 0) mlxr_strlcpy(path, name, sizeof path);
+    }
+    else {
+        for (size_t k = 0; k < sizeof dirs / sizeof dirs[0]; k++) {
+            snprintf(path, sizeof path, "%s/%s", dirs[k], name);
+            if (access(path, X_OK) == 0) break;
+            path[0] = 0;
+        }
     }
     if (!path[0]) return false;
     int pfd[2];
@@ -567,6 +573,11 @@ static bool run_capture(const char *name, char *const argv[], char *out, size_t 
     if (!ok) kill(pid, SIGKILL);
     waitpid(pid, &st, 0);
     return ok && WIFEXITED(st) && WEXITSTATUS(st) == 0;
+}
+
+bool mlxr_net_run_tool(const char *name, char *const argv[], char *out, size_t cap, int timeout_ms)
+{
+    return run_capture(name, argv, out, cap, timeout_ms);
 }
 
 /* Wi-Fi power save through iw (netdiag.h): a read-only get, and a set that needs CAP_NET_ADMIN */

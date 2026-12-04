@@ -873,6 +873,7 @@ typedef struct XrCtx {
     // Native (lane hdr10): [stream] ten_bit, hdr, hdr_white, hdr_black and hdr_saturation as the Picture tab's rows have
     // them
     int tenBitOn, hdrOn, hdrWhite, hdrBlack, hdrSaturation;
+    int hotspotOff;   // native (lane flatfix2): [network] hotspot_off as the Picture tab's row has it
     // Native (1.3.4): whether Foveated rendering was on as this stream's settings were first read, once
     // known (foveatedStartKnown), so a change back to it says nothing about the next stream
     int foveatedStartOn;

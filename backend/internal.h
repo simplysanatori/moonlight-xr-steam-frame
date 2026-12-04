@@ -26,6 +26,10 @@ bool mlxr_random(void *buf, size_t n);
 /* strings */
 char *mlxr_strdup(const char *s);
 size_t mlxr_strlcpy(char *dst, const char *src, size_t cap);
+/* Native (lane flatfix2): a system tool run as the user, no shell (netpath_sys.c): `name` looked up in /usr/bin,
+ * /usr/sbin, /bin, /sbin, or a path when it has a slash; stdout into out (NUL-terminated), stderr dropped, the Steam
+ * runtime's LD_LIBRARY_PATH and LD_PRELOAD left out. True when it ran and exited 0 within timeout_ms. */
+bool mlxr_net_run_tool(const char *name, char *const argv[], char *out, size_t cap, int timeout_ms);
 void mlxr_trim(char *s);
 
 /* files */

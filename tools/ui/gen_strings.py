@@ -100,6 +100,7 @@ MAP = [
     ("native_start_flat", NATIVE),
     ("native_row_flat_window", NATIVE),
     ("native_row_cpu_cores", NATIVE),  # native (1.4.0): the Picture tab's Use all CPU cores row
+    ("native_row_hotspot", NATIVE),  # native (lane flatfix2): the Picture tab's adapter hotspot row
     ("native_row_ten_bit", NATIVE),  # native (lane hdr10): the Picture tab's 10-bit video row
     ("native_row_hdr", NATIVE),  # its HDR row
     ("native_row_hdr_white", NATIVE),  # HDR's tracks: HDR brightness, Black level, HDR saturation

@@ -98,6 +98,7 @@ typedef struct Settings {
     int hdr_white;         // native (lane hdr10): HDR brightness, paper white in nits as games use it (80..480), 0 Auto
     int hdr_black;         // native (lane hdr10): Black level, -50..+50 (shadows crushed or lifted, black kept)
     int hdr_saturation;    // native (lane hdr10): HDR saturation, percent (0..150)
+    int hotspot_off;       // native (lane flatfix2): 1 = the Wi-Fi adapter hotspot off while a stream goes over Wi-Fi (backend/hotspot.h)
 
     // [vr] VR Settings table
     int pointer;           // Controllers as a mouse

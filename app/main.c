@@ -71,6 +71,7 @@
 #include "../backend/backend_limelight.h"
 #include "../backend/clipseal.h"
 #include "../backend/netdiag.h"
+#include "../backend/hotspot.h"
 #include "../backend/netpath.h"
 #include "../backend/opentrack.h"
 #include "../stream/evdev_keyboard.h"
@@ -229,6 +230,9 @@ static pthread_mutex_t g_netLock = PTHREAD_MUTEX_INITIALIZER;
 // Native (lane wave1-net): Wi-Fi power save turned off for the stream (netdiag.h), and the kernel UDP
 // counters at the last latency line (under g_netLock)
 static mlxr_wifi_ps_guard g_psGuard;
+// Native (lane flatfix2): the Wi-Fi adapter hotspot turned off for the stream ([network] hotspot_off, hotspot.h)
+static mlxr_hotspot_guard g_hotspotGuard;
+static void hotspotAtExit(void) { mlxr_hotspot_end(&g_hotspotGuard); }
 static mlxr_udp_counters g_udpPrev;
 static char g_netSummary[200]; // the stats line says which link carried the session
 // Native (lane wave4c-usb): the last choice was the USB cable, and what the 10 s rescan saw of it (worker thread only)
@@ -1679,6 +1683,7 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
     // Native (lane wave1-net): Wi-Fi power save read, and turned off if the user may; rmem_max and the kernel's
     // UDP receive-buffer overflow counter at the start (the latency line reports the change per window)
     mlxr_wifi_ps_begin(&g_psGuard, n->address[pc]);
+    mlxr_hotspot_begin(&g_hotspotGuard, n->address[pc], g_settings.hotspot_off != 0); // native (lane flatfix2)
     long long rmemMax = mlxr_rmem_max_read();
     if (rmemMax >= 0)
         MLOG_I("net: net.core.rmem_max is %lld bytes (the stream's UDP receive buffer request is clamped to it)", rmemMax);
@@ -1689,6 +1694,7 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
     pthread_mutex_unlock(&g_netLock);
     if (stream_start(&host, &g_job.cfg, &g_slot, &g_job.audio, &g_job.audioCfg) != 0) {
         mlxr_wifi_ps_end(&g_psGuard);
+        mlxr_hotspot_end(&g_hotspotGuard);
         stream_stop();
         xr_app_release_video();
         stream_close_video();
@@ -1762,6 +1768,8 @@ static void stopStream(Net* n, int quitHost) {
         xr_app_release_video();
         stream_close_video();
     }
+    // Always restore the hotspot if this stream turned it off (even when ending after linkDown)
+    mlxr_hotspot_end(&g_hotspotGuard);
     atomic_store(&g_linkDown, 0);
     int pc = n->streamPc;
     if (quitHost && pc >= 0 && n->srv[pc]) {
@@ -1798,6 +1806,8 @@ static void teardownForRetry(Net* n, mlxr_hostapp_why why) {
                                    nf.rttMs, 0);
     stream_stop();
     mlxr_wifi_ps_end(&g_psGuard);
+    // Keep the hotspot off across a drop/rate reconnect so the radio does not flap; restore on failover
+    if (why == MLXR_HOSTAPP_WHY_FAILOVER) mlxr_hotspot_end(&g_hotspotGuard);
     xr_app_release_video();
     stream_close_video();
 }
@@ -2712,6 +2722,9 @@ int main(int argc, char** argv) {
            lr == 0 ? "read" : lr == 1 ? "not there yet, defaults" : "read error", info.applied, info.unknown, info.bad,
            info.kept);
     startCpuCores(g_settings.cpu_all_cores);
+    // Native (lane flatfix2): a hotspot a crashed run left off is created again; this run's at any exit
+    mlxr_hotspot_recover();
+    atexit(hotspotAtExit);
     // Native (lane hdr10): the GPU device gets what 10-bit needs (VK_EXT_descriptor_buffer) only when a 10-bit setting
     // or MLXR_TEN_BIT asks at the start; a setting turned on later takes effect at the next start
     xr_vk_want_ten_bit(stream_ten_bit_mode(g_settings.ten_bit, g_settings.hdr, getenv("MLXR_TEN_BIT"), 0, 1, 0) > 0);

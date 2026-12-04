@@ -18,6 +18,8 @@ mlxr_backend_test(backend_test_identity test_identity.c)
 mlxr_backend_test(backend_test_flow test_flow.c fake_host.c)
 mlxr_backend_test(backend_test_netpath test_netpath.c fake_host.c)
 mlxr_backend_test(backend_test_netdiag test_netdiag.c)
+# Lane flatfix2: the Wi-Fi adapter hotspot off while streaming (backend/hotspot.h)
+mlxr_backend_test(backend_test_hotspot test_hotspot.c)
 # Lane wave1-failover: the path failover policy
 mlxr_backend_test(backend_test_failover test_failover.c)
 mlxr_backend_test(backend_test_opentrack test_opentrack.c)

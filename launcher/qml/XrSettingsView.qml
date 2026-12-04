@@ -1539,6 +1539,13 @@ Flickable {
             visible: searchHit && MlxrPrefs.cpuLimited
         }
 
+        // Native (lane flatfix2): the headset's Wireless Adapter hotspot row (Picture tab), [network] hotspot_off
+        VrSwitch {
+            key: "network.hotspot_off"
+            title: qsTr("Pause Wireless Adapter hotspot")
+            tip: qsTr("Turns off the Steam Frame Wireless Adapter hotspot during Wi-Fi streams when nothing is connected to it, preventing stalls. Turns it back on when the stream ends.")
+        }
+
         PrefSwitch {
             objectName: "virtualDisplayRow"
             title: qsTr("Use virtual display")

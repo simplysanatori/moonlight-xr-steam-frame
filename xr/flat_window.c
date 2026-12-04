@@ -65,6 +65,7 @@ static struct {
 } g = { .cursor = -1, .kbFocus = -1, .rawX = -1, .rawY = -1 };
 
 static void textInputOn(const char* why);
+static int screenKeyboardOff(void);
 
 int flatwin_is_open(void) { return g.window != NULL && g.surface != VK_NULL_HANDLE; }
 
@@ -168,7 +169,20 @@ int flatwin_open(const XrVk* vk, int streamW, int streamH) {
         gamepadsSdlEnv();
         // From here on this thread pumps SDL's events; the pad thread only takes the controllers' from the queue
         gamepadsSdlWindowPumps(1);
-        if (SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
+        // Native (lane flatfix2): no Steam on-screen keyboard from SDL, set before the video starts (see
+        // screenKeyboardOff); SteamDeck=0 only while it does
+        const char* deck = getenv("SteamDeck");
+        char deckWas[16] = "";
+        int deckSet = screenKeyboardOff() && deck;
+        // SDL_setenv: SDL 3 reads its own copy of the environment, made when it first looked (sdl2-compat's
+        // SDL_setenv sets both)
+        if (deckSet) {
+            snprintf(deckWas, sizeof(deckWas), "%s", deck);
+            SDL_setenv("SteamDeck", "0", 1);
+        }
+        int videoOk = SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS) == 0;
+        if (deckSet) SDL_setenv("SteamDeck", deckWas, 1);
+        if (!videoOk) {
             MLOG_E("flat: SDL video could not start: %s", SDL_GetError());
             gamepadsSdlWindowPumps(0);
             return -1;
@@ -405,24 +419,34 @@ void flatwin_take_input_counts(unsigned* keys, unsigned* texts) {
 
 int flatwin_has_focus(void) { return g.window && (SDL_GetWindowFlags(g.window) & SDL_WINDOW_INPUT_FOCUS) != 0; }
 
-// Native (lane flatbtn): text input on without Steam's on-screen keyboard. SDL 3 (sdl2-compat on SteamOS) shows the
-// screen keyboard with every SDL_StartTextInput when SDL_ENABLE_SCREEN_KEYBOARD is unset and Steam's SteamDeck=1 is in
-// the environment (SDL_video.c AutoShowingScreenKeyboard); its X11 driver then opens
+// Native (lane flatbtn): text input on without Steam's on-screen keyboard. SDL 3 (3.4.2 under sdl2-compat 2.32.64 on
+// SteamOS) shows the screen keyboard with every SDL_StartTextInput when SDL_ENABLE_SCREEN_KEYBOARD is unset and
+// Steam's SteamDeck=1 is in the environment (SDL_video.c AutoShowingScreenKeyboard); its X11 driver then opens
 // steam://open/keyboard?XPosition=0&YPosition=0&Width=0&Height=0&Mode=1 (SDL_x11keyboard.c X11_ShowScreenKeyboard),
-// which Steam answers with its keyboard, or Full Keyboard in its place, each time the window gets the focus. The hint
-// stops only that: text input stays on, so gamescope's input method (SteamVR's keyboard, Full Keyboard) still types.
-// MLXR_FLAT_SCREEN_KEYBOARD=1: SDL's own choice, as before. Any request SDL made is logged.
-static void textInputOn(const char* why) {
-    static int hintSet = -1;
-    if (hintSet < 0) {
+// which Steam answers with its keyboard, or Full Keyboard in its place. The hint stops only that: text input stays
+// on, so gamescope's input method (SteamVR's keyboard, Full Keyboard) still types.
+// Native (lane flatfix2): Dev 17 set the hint at the first textInputOn, after the window was made, and the keyboard
+// still came up: sdl2-compat turns text input on with the video (as SDL 2 did) and, in 2.32.64, starts it again on
+// every new window (FinishWindowCreation -> SDL3_StartTextInputWithProperties) with the hint still unset. So it is set
+// before SDL's video starts, and SteamDeck reads 0 while the video starts (SDL 3's X11 driver takes is_steam_deck
+// from it then: no Steam keyboard support at all for this process); it is back as it was right after, for anything
+// this process starts. MLXR_FLAT_SCREEN_KEYBOARD=1: SDL's own choice, as before. Any request SDL made is logged.
+static int screenKeyboardOff(void) {
+    static int off = -1;
+    if (off < 0) {
         const char* e = getenv("MLXR_FLAT_SCREEN_KEYBOARD");
-        hintSet = !(e && e[0] == '1');
-        if (hintSet) SDL_SetHintWithPriority("SDL_ENABLE_SCREEN_KEYBOARD", "0", SDL_HINT_OVERRIDE); // over an env var too
+        off = !(e && e[0] == '1');
+        if (off) SDL_SetHintWithPriority("SDL_ENABLE_SCREEN_KEYBOARD", "0", SDL_HINT_OVERRIDE); // over an env var too
         const char* deck = getenv("SteamDeck");
-        MLOG_I("flat: text input without Steam's on-screen keyboard: %s (SteamDeck=%s)",
-               hintSet ? "SDL_ENABLE_SCREEN_KEYBOARD=0" : "off, SDL's own choice (MLXR_FLAT_SCREEN_KEYBOARD=1)",
-               deck ? deck : "unset");
+        MLOG_I("flat: text input without Steam's on-screen keyboard: %s (SteamDeck=%s%s)",
+               off ? "SDL_ENABLE_SCREEN_KEYBOARD=0 before SDL's video starts" : "off, SDL's own choice (MLXR_FLAT_SCREEN_KEYBOARD=1)",
+               deck ? deck : "unset", off && deck ? ", read as 0 while SDL's video starts" : "");
     }
+    return off;
+}
+
+static void textInputOn(const char* why) {
+    screenKeyboardOff();
     SDL_StartTextInput();
     if (g.window && SDL_IsScreenKeyboardShown(g.window))
         MLOG_I("flat: keyboard request: SDL asked Steam for its on-screen keyboard (steam://open/keyboard) when text input "

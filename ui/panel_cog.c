@@ -27,7 +27,12 @@ static void label_flush(Dc* dc, float right) {
     if (!text) return;
     dc->label_text = NULL;
     float room = right - LABEL_X * dc->nw;
-    float size = ui_text_fit_size(dc->font, UI_WEIGHT_REGULAR, LABEL_SIZE * dc->k, LABEL_MIN_SIZE * dc->k, text,
+    float maxSize = LABEL_SIZE;
+    if (dc->v->cog_tab == COG_TAB_PICTURE) {
+        float rowPx = (cogRowV(COG_TAB_PICTURE, 1) - cogRowV(COG_TAB_PICTURE, 0)) * dc->nh;
+        if (maxSize > rowPx * 0.72f) maxSize = rowPx * 0.72f;
+    }
+    float size = ui_text_fit_size(dc->font, UI_WEIGHT_REGULAR, maxSize * dc->k, LABEL_MIN_SIZE * dc->k, text,
                                   room * dc->k) / dc->k;
     dc_text_left_mid(dc, UI_WEIGHT_REGULAR, size, LABEL_X * dc->nw, dc->label_y, dc->label_live ? WHITE : DIM, text);
 }
@@ -244,6 +249,7 @@ static const struct {
     [COG_OPTION_FLAT_WINDOW] = { UIS_ROW_FLAT_WINDOW, OPT_OFF_ON },
     [COG_OPTION_CPU_CORES] = { UIS_ROW_CPU_CORES, OPT_OFF_ON },   // native (1.4.0)
     [COG_OPTION_TEN_BIT] = { UIS_ROW_TEN_BIT, OPT_OFF_ON },   // native (lane hdr10)
+    [COG_OPTION_HOTSPOT] = { UIS_ROW_HOTSPOT, OPT_OFF_ON },   // native (lane flatfix2)
     [COG_OPTION_HDR] = { UIS_ROW_HDR, OPT_OFF_ON },
 };
 

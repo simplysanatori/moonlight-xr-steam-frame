@@ -2151,16 +2151,16 @@ static void test_keep_file(void) {
     CHECK(settings_keep_from_text(&back, old, keep) == 1 && back.mouse_switching == 0);
     // config.ini set: it wins over the keep file. (1.4.0: these texts have no line for cpu_all_cores, the other kept
     // key, so the keep file's copy of it, at its default, is taken too: one more each; lane hdr10: and [stream]
-    // ten_bit, hdr, hdr_white, hdr_black and hdr_saturation, five more)
+    // ten_bit, hdr, hdr_white, hdr_black and hdr_saturation, five more; lane flatfix2: [network] hotspot_off, one more)
     settings_defaults(&back);
     settings_from_text(&back, "[vr]\nmouse_switching = true\n", NULL);
-    CHECK(settings_keep_from_text(&back, "[vr]\nmouse_switching = true\n", keep) == 6 && back.mouse_switching == 1);
+    CHECK(settings_keep_from_text(&back, "[vr]\nmouse_switching = true\n", keep) == 7 && back.mouse_switching == 1);
     // commented out at its default (the user turned it back on in 1.4.0): config.ini wins too
     settings_defaults(&back);
-    CHECK(settings_keep_from_text(&back, "[vr]\n#mouse_switching = true\n", keep) == 6 && back.mouse_switching == 1);
-    CHECK(settings_keep_from_text(&back, "[vr]\n  ;  MOUSE_SWITCHING= true\n", keep) == 6 && back.mouse_switching == 1);
+    CHECK(settings_keep_from_text(&back, "[vr]\n#mouse_switching = true\n", keep) == 7 && back.mouse_switching == 1);
+    CHECK(settings_keep_from_text(&back, "[vr]\n  ;  MOUSE_SWITCHING= true\n", keep) == 7 && back.mouse_switching == 1);
     // a doc line that only names it in its text is no line for it
-    CHECK(settings_keep_from_text(&back, "[vr]\n# mouse_switching: off pins the mouse\n", keep) == 7 && back.mouse_switching == 0);
+    CHECK(settings_keep_from_text(&back, "[vr]\n# mouse_switching: off pins the mouse\n", keep) == 8 && back.mouse_switching == 0);
     CHECK(back.cpu_all_cores == 1);
     // nothing to take: no keep file, an empty one, a bad value, the key in the wrong section
     settings_defaults(&back);
@@ -2257,6 +2257,35 @@ static void test_cpu_all_cores(void) {
     CHECK(settings_find("display.cpu_all_cores") != NULL);
 }
 
+// Native (lane flatfix2): [network] hotspot_off, on by default, kept beside config.ini for 1.3.3 / 1.3.4 saves
+static void test_hotspot_off(void) {
+    Settings s, back;
+    settings_defaults(&s);
+    CHECK(s.hotspot_off == 1 && !settings_keep_needed(&s));
+    char* text = settings_to_text(&s);
+    CHECK(text != NULL && strstr(text, "\n[network]\n") != NULL && strstr(text, "\n#hotspot_off = true\n") != NULL);
+    free(text);
+    s.hotspot_off = 0;
+    CHECK(settings_keep_needed(&s));
+    text = settings_to_text(&s);
+    CHECK(text != NULL && strstr(text, "\nhotspot_off = false\n") != NULL);
+    settings_defaults(&back);
+    SettingsLoadInfo info;
+    settings_from_text(&back, text, &info);
+    CHECK(back.hotspot_off == 0 && info.bad == 0 && info.unknown == 0);
+    char* keep = settings_keep_to_text(&s);
+    CHECK(keep != NULL && strstr(keep, "\n[network]\nhotspot_off = false\n") != NULL);
+    char* old = without_lines(text, "hotspot_off");
+    settings_defaults(&back);
+    settings_from_text(&back, old, NULL);
+    CHECK(back.hotspot_off == 1);
+    CHECK(settings_keep_from_text(&back, old, keep) >= 1 && back.hotspot_off == 0);
+    CHECK(settings_find("network.hotspot_off") != NULL);
+    free(old);
+    free(keep);
+    free(text);
+}
+
 // Native (lane hdr10): [stream] ten_bit and hdr, off by default, kept beside config.ini for 1.3.3 / 1.3.4 saves
 static void test_ten_bit_keys(void) {
     Settings s, back;
@@ -2309,6 +2338,7 @@ static void test_ten_bit_keys(void) {
 
 int main(void) {
     test_ten_bit_keys();
+    test_hotspot_off();
     test_aspect_ratio();
     test_surroundings();
     test_follow_and_lock_settings();

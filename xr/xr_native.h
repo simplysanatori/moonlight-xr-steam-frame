@@ -79,6 +79,8 @@
 #define SETTING_HDR_WHITE 72
 #define SETTING_HDR_BLACK 73
 #define SETTING_HDR_SATURATION 74
+// Native (lane flatfix2): the Picture tab's adapter hotspot row, its cell (0 Off, 1 On), [network] hotspot_off
+#define SETTING_HOTSPOT 75
 // Not upstream's: the knob's name for xr_display.c's log lines
 #define PROP_REFRESH "the refresh knob"
 

@@ -89,6 +89,8 @@ const VrKey kVrKeys[] = {
     { "display.foveated", 'e', 0, 0, 2, "auto|on|off" },
     // Native (1.4.0): Use all CPU cores, as ui/settings.c (kept in config.keep.ini too, kKeepKeys)
     { "display.cpu_all_cores", 'b', 1, 0, 1, nullptr },
+    // Native (lane flatfix2): the Wi-Fi adapter hotspot off while streaming, as ui/settings.c (kept in config.keep.ini)
+    { "network.hotspot_off", 'b', 1, 0, 1, nullptr },
     { "display.picture_filter", 'b', 1, 0, 1, nullptr },
     { "display.chroma_from_luma", 'b', 1, 0, 1, nullptr },
     { "display.stats_style", 'e', 0, 0, 2, "full|hud|lite" },
@@ -111,7 +113,7 @@ static bool isKeepKey(const QString& id)
     return id == QLatin1String("vr.mouse_switching") || id == QLatin1String("display.cpu_all_cores") ||
            id == QLatin1String("stream.ten_bit") || id == QLatin1String("stream.hdr") ||
            id == QLatin1String("stream.hdr_white") || id == QLatin1String("stream.hdr_black") ||
-           id == QLatin1String("stream.hdr_saturation");
+           id == QLatin1String("stream.hdr_saturation") || id == QLatin1String("network.hotspot_off");
 }
 
 const VrKey* findVrKey(const QString& id)

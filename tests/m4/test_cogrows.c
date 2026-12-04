@@ -315,7 +315,8 @@ static void cellMakes(const World* w, int tab, int row, int cell, Settings* s, T
     case COG_TAB_PICTURE * 100 + 10: s->flatvr_window = cell; break;
     case COG_TAB_PICTURE * 100 + 11: s->ten_bit = cell; break;   // native (lane hdr10)
     case COG_TAB_PICTURE * 100 + 12: s->hdr = cell; break;
-    case COG_TAB_PICTURE * 100 + 16: s->cpu_all_cores = cell; break;   // native (1.4.0)
+    case COG_TAB_PICTURE * 100 + 16: s->hotspot_off = cell; break;   // native (lane flatfix2)
+    case COG_TAB_PICTURE * 100 + 17: s->cpu_all_cores = cell; break;   // native (1.4.0)
     case COG_TAB_3D * 100 + 0: t->stereoLive = cell; break;
     case COG_TAB_3D * 100 + 1: s->stereo_source = cell; break;
     case COG_TAB_3D * 100 + 2:

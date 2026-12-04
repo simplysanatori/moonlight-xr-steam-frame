@@ -1964,6 +1964,29 @@ PY
     else
         echo "skip: Use all CPU cores (no taskset, or one CPU)"
     fi
+    # lane flatfix2: Turn off adapter hotspot while streaming, on by default: a click writes [network] hotspot_off =
+    # false, then true; the client reads it; an older version's save keeps Off through config.keep.ini
+    hsini="$t/hotspot"; mkdir -p "$hsini"
+    printf '[vr]\nnotices = off\n' > "$hsini/config.ini"
+    MLXR_CONFIG_DIR="$hsini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
+        MLXR_LAUNCHER_INVOKE='setSearch:hotspot;saveAll' MLXR_LAUNCHER_SCREENSHOT="$t/hs0.png@3000" "$RUN" >"$t/hs0.out" 2>&1
+    uiout "$t/hs0.out" "adapter hotspot row"
+    expect "Adapter hotspot: the row shows" "$(grep 'text="hotspot"' "$t/hs0.out")" "titles=Turn off adapter hotspot while streaming"
+    refute "Adapter hotspot: left alone writes nothing" "$(cat "$hsini/config.ini")" "hotspot_off"
+    for want in false true; do
+        MLXR_CONFIG_DIR="$hsini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
+            MLXR_LAUNCHER_CLICK=network.hotspot_off MLXR_LAUNCHER_INVOKE='saveAll' MLXR_LAUNCHER_SCREENSHOT="$t/hs.png@3000" \
+            "$RUN" >"$t/hs.out" 2>&1
+        expect "Adapter hotspot: a click writes $want" "$(cat "$hsini/config.ini")" "hotspot_off = $want"
+        if [ -n "${MLXR_SETTINGS_DUMP:-}" ] && [ -x "$MLXR_SETTINGS_DUMP" ]; then
+            expect "VR client reads network.hotspot_off = $want" "$("$MLXR_SETTINGS_DUMP" "$hsini/config.ini")" "network.hotspot_off = $want"
+        fi
+    done
+    expect "Adapter hotspot: the other settings stay" "$(cat "$hsini/config.ini")" "notices = off"
+    printf '[vr]\nnotices = off\n' > "$hsini/config.ini"; printf '[network]\nhotspot_off = false\n' > "$hsini/config.keep.ini"
+    if [ -n "${MLXR_SETTINGS_DUMP:-}" ] && [ -x "$MLXR_SETTINGS_DUMP" ]; then
+        expect "VR client takes config.keep.ini's hotspot_off" "$("$MLXR_SETTINGS_DUMP" "$hsini/config.ini")" "network.hotspot_off = false"
+    fi
     # lane hdr10: 10-bit video and HDR write [stream] ten_bit and hdr; with HDR on, 10-bit video is greyed and HDR's three
     # rows show; an older version's save keeps them through config.keep.ini
     hdini="$t/hdr10"; mkdir -p "$hdini"
