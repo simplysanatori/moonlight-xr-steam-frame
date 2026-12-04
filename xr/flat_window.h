@@ -27,7 +27,7 @@ typedef struct FlatWinEvents {
     int resized;
     int focus;               // -1 no change, 0 lost, 1 gained
     int mouseMoved;          // the pointer moved over the window (x, y below)
-    int x, y;                // the pointer's last position, window pixels
+    int x, y;                // the pointer's last position, window pixels, moves and buttons alike (laser or corrected)
     int buttonDown[4];       // left, middle, right (1..3) went down this frame
     int buttonUp[4];
     int wheel;               // notches, positive up
