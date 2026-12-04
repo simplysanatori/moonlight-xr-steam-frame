@@ -36,49 +36,89 @@ int flatui_cursor_shown(int menuOpen, int x, int y, int fx, int fy, int fw, int 
 int64_t flatui_pace_next(int64_t lastDeadlineNs, int64_t nowNs, int hz);
 
 // ---- the Quick Menu -----------------------------------------------------------------------------------------------
-// A card over the dimmed picture: Switch to VR, PC Keys, Disconnect, Quit App, Cancel; PC Keys has its own page. The
-// controller opens it with Moonlight's own Start+Select+L1+R1 (Disconnect chosen), and the chord again while it is
-// open disconnects at once; in it the D-pad or the left stick moves, A chooses and B goes back (each on its release,
-// so the PC never gets the press); the keys Up, Down, Enter and Esc and the mouse do the same.
-enum { FLATUI_ROW_VR = 0, FLATUI_ROW_PCKEYS, FLATUI_ROW_DISCONNECT, FLATUI_ROW_QUIT, FLATUI_ROW_CANCEL, FLATUI_ROWS };
-enum { FLATUI_CLOSED = 0, FLATUI_QUICK = 1, FLATUI_PCKEYS = 2 };
+// A card over the dimmed picture, modelled on Artemis's (only what makes sense for the Frame): Disconnect, Quit App,
+// Switch to VR, Keyboard, PC Keys, Clipboard and Server Commands (both Apollo only, as the headset's Host sheet has
+// them), Stats (cycles in place). PC Keys, Clipboard and Server Commands have pages of their own (each ending in
+// Back), and a server command asks before it runs. The controller opens it with Moonlight's own Start+Select+L1+R1
+// (Disconnect chosen), and the chord again while it is open disconnects at once; in it the D-pad or the left stick
+// moves, A chooses and B goes back (each on its release, so the PC never gets the press); the keys Up, Down, Enter
+// and Esc and the mouse do the same. The keyboard is a page of its own too (FLATUI_KEYBOARD): the D-pad and the
+// left stick move between its keys, A presses one (down and up with the button), B hides it, and the chord opens
+// the Quick Menu.
+// The Quick Menu's rows, by what they are (the rows shown are a list of these, flatui_menu_set_quick)
+enum {
+    FLATUI_ROW_DISCONNECT = 0, FLATUI_ROW_QUIT, FLATUI_ROW_VR, FLATUI_ROW_KEYBOARD, FLATUI_ROW_PCKEYS,
+    FLATUI_ROW_CLIPBOARD, FLATUI_ROW_COMMANDS, FLATUI_ROW_STATS, FLATUI_ROW_IDS
+};
+// The pages
+enum {
+    FLATUI_CLOSED = 0, FLATUI_QUICK, FLATUI_PCKEYS, FLATUI_CLIPBOARD, FLATUI_COMMANDS, FLATUI_CONFIRM,
+    FLATUI_KEYBOARD, FLATUI_PAGES
+};
+// The Clipboard page's rows (Back last)
+enum { FLATUI_CLIP_PASTE = 0, FLATUI_CLIP_SEND, FLATUI_CLIP_BACK, FLATUI_CLIP_ROWS };
+// The confirmation's rows (a server command: its name is the title)
+enum { FLATUI_CONFIRM_RUN = 0, FLATUI_CONFIRM_BACK, FLATUI_CONFIRM_ROWS };
 // SDL_GameControllerButton's numbers (flat_window.c checks them against SDL's), as bits of the pad's buttons
 enum {
     FLATUI_BTN_A = 0, FLATUI_BTN_B = 1, FLATUI_BTN_BACK = 4, FLATUI_BTN_START = 6, FLATUI_BTN_LB = 9, FLATUI_BTN_RB = 10,
-    FLATUI_BTN_UP = 11, FLATUI_BTN_DOWN = 12,
+    FLATUI_BTN_UP = 11, FLATUI_BTN_DOWN = 12, FLATUI_BTN_LEFT = 13, FLATUI_BTN_RIGHT = 14,
 };
 #define FLATUI_CHORD ((1u << FLATUI_BTN_START) | (1u << FLATUI_BTN_BACK) | (1u << FLATUI_BTN_LB) | (1u << FLATUI_BTN_RB))
 
 typedef struct FlatUiMenu {
-    int page;            // FLATUI_CLOSED, _QUICK or _PCKEYS
-    int sel;             // the highlighted row of the page
-    int pcKeyRows;       // rows on the PC Keys page (its last one is Back)
+    int page;            // FLATUI_CLOSED, _QUICK, ...
+    int sel;             // the highlighted row of the page (on the keyboard: unused, the caller keeps the key)
+    int rows[FLATUI_PAGES]; // rows of each list page but the Quick Menu's (Back included where there is one)
+    int quick[FLATUI_ROW_IDS]; // the Quick Menu's rows, FLATUI_ROW_ ids in order
+    int quickCount;
+    int confirmFrom;     // the Server Commands row the confirmation came from
     unsigned padWas;     // the pad's buttons last seen
     int chordHeld;       // the chord is held since it last acted (let go of all four to arm it again)
     int pressed;         // A or B went down in the menu (FLATUI_BTN_), acted on as it comes up; -1 none
     int stickDir;        // the left stick held up (-1) or down (1), 0 neither
+    int stickXDir;       // and left (-1) or right (1)
     int64_t stickNextMs; // when a held stick moves again
+    int dx, dy;          // FLATUI_ACT_MOVE's step (the keyboard) or FLATUI_ACT_CYCLE's (dx: -1 or 1)
 } FlatUiMenu;
 
 typedef enum FlatUiAct {
     FLATUI_ACT_NONE = 0,
     FLATUI_ACT_OPENED,         // the chord opened the Quick Menu (Disconnect chosen)
     FLATUI_ACT_REDRAW,         // the selection or the page changed
-    FLATUI_ACT_CLOSE,          // B or Esc on the Quick Menu: closed with nothing chosen
-    FLATUI_ACT_CHOOSE,         // the row (*row) chosen: the caller acts on it (and closes or changes the page)
-    FLATUI_ACT_DISCONNECT_NOW, // the chord again while the menu is open
+    FLATUI_ACT_CLOSE,          // B or Esc on the Quick Menu or the keyboard: closed with nothing chosen
+    FLATUI_ACT_CHOOSE,         // the row (*row) of the page chosen: the caller acts on it (and closes or changes the page)
+    FLATUI_ACT_DISCONNECT_NOW, // the chord again while a menu page is open
+    FLATUI_ACT_CYCLE,          // left or right on the Stats row (*row): its choice steps by dx
+    FLATUI_ACT_MOVE,           // the keyboard: the D-pad or the stick moved by dx, dy
+    FLATUI_ACT_KEY_DOWN,       // the keyboard: A went down (the key with the focus goes down)
+    FLATUI_ACT_KEY_UP,         // and came up
 } FlatUiAct;
 
+// pcKeyRows: rows on the PC Keys page (its last one is Back). The Quick Menu starts without the Apollo rows.
 void flatui_menu_init(FlatUiMenu* m, int pcKeyRows);
+// The Quick Menu's rows for the PC streaming: Clipboard and Server Commands only with Apollo. An open Quick Menu
+// keeps the row it has chosen. commandRows: the Server Commands page's rows (the commands, or one line saying why
+// there are none, and Back).
+void flatui_menu_set_quick(FlatUiMenu* m, int apollo, int commandRows);
+// The rows the page now shown has (0 for the keyboard and closed)
 int flatui_menu_rows(const FlatUiMenu* m);
-// Opens a page (the Quick Menu with sel as its row, or PC Keys at its first row), or closes it (FLATUI_CLOSED).
-// buttons: the pad's buttons now, which do nothing until they change
+// The Quick Menu's row i as a FLATUI_ROW_ id (-1 none); and the row an id is at (-1 not shown)
+int flatui_menu_quick_id(const FlatUiMenu* m, int i);
+int flatui_menu_quick_row(const FlatUiMenu* m, int id);
+// Opens a page with sel as its row (the Quick Menu and the confirmation keep it, the other pages start at their
+// first), or closes it (FLATUI_CLOSED). buttons: the pad's buttons now, which do nothing until they change
 void flatui_menu_set_page(FlatUiMenu* m, int page, int sel, unsigned buttons);
+// Back from the page shown: a page to the Quick Menu on its own row, the confirmation to Server Commands,
+// the Quick Menu and the keyboard closed. FLATUI_ACT_REDRAW or FLATUI_ACT_CLOSE.
+FlatUiAct flatui_menu_back(FlatUiMenu* m);
 // The pad, every frame (buttons: SDL_CONTROLLER_BUTTON_ bits held now; presses: those that went down since the last
-// frame, a tap already let go included; leftY: SDL's left stick y, down positive). *row gets the row of
-// FLATUI_ACT_CHOOSE.
-FlatUiAct flatui_menu_pad(FlatUiMenu* m, unsigned buttons, unsigned presses, int leftY, int64_t nowMs, int* row);
-// A key that types nothing (Windows virtual key) going down while the menu is open
+// frame, a tap already let go included; leftX, leftY: SDL's left stick, right and down positive). *row gets the row
+// of FLATUI_ACT_CHOOSE and _CYCLE.
+FlatUiAct flatui_menu_pad(FlatUiMenu* m, unsigned buttons, unsigned presses, int leftX, int leftY, int64_t nowMs,
+                          int* row);
+// A key that types nothing (Windows virtual key) going down while a list page is open (not the keyboard's: its
+// window keys go to the PC)
 FlatUiAct flatui_menu_key(FlatUiMenu* m, int vk, int* row);
 
 // Where the card and its rows are in a window of w x h: drawn at the window's own pixel size (crisp at any size),
@@ -93,6 +133,43 @@ void flatui_menu_layout(int winW, int winH, int rows, FlatUiMenuLayout* out);
 // The row at a window point, -1 none (outside the card or on its title)
 int flatui_menu_row_at(const FlatUiMenuLayout* l, int x, int y);
 int flatui_menu_inside(const FlatUiMenuLayout* l, int x, int y);
+
+// The Stats row: the headset's setting (Settings.stats on or off, stats_style) as its four choices, Off, Full,
+// Compact, Minimal (0..3, the settings panel's cells), and back. Off keeps the style for the next time.
+int flatui_stats_choice(int on, int style);
+void flatui_stats_set(int choice, int* on, int* style);
+// The choice dir steps from it, round the four
+int flatui_stats_step(int choice, int dir);
+
+// ---- the keyboard -------------------------------------------------------------------------------------------------
+// The headset's Full keyboard (xr/core/xr_kbfull.h: its keys, its key maps, its modifier rules) over the lower part
+// of the flat window, the picture above it as it was. Its layout key is Hide here. Keys are the Full keyboard's
+// indexes (kbfKey), on the key map the headset's Keyboard layout setting chose.
+typedef struct FlatUiKbLayout {
+    int x, y, w, h;       // the keyboard, window pixels
+} FlatUiKbLayout;
+// As wide as the window (to a shape no wider than 4:1), 46 % of its height, at its bottom
+void flatui_kb_layout(int winW, int winH, FlatUiKbLayout* out);
+int flatui_kb_inside(const FlatUiKbLayout* l, int x, int y);
+// The key at a window point, -1 none (off the keyboard, or between keys)
+int flatui_kb_key_at(const FlatUiKbLayout* l, int map, int x, int y);
+// The key the D-pad goes to from key `from` by dx, dy (-1, 0, 1): the nearest whose middle is that way, `from`
+// when none is
+int flatui_kb_move(int map, int from, int dx, int dy);
+// Where the D-pad starts: Q's key
+int flatui_kb_first(int map);
+// The Hide key (the Full keyboard's layout key)
+int flatui_kb_is_hide(int key);
+
+// ---- the overlays' copies -----------------------------------------------------------------------------------------
+// The overlays go into the window's image as copies (no blending), so a rounded card's corners are left out: the
+// rows of an RGBA picture (w x h) as rectangles of their drawn pixels (alpha above 0), runs of rows that have the
+// same first and last drawn pixel in one. Returns how many (at most max; past it the rest are one rectangle each
+// spanning the widest run). A row with nothing drawn has none.
+typedef struct FlatUiSpan {
+    int x, y, w, h;
+} FlatUiSpan;
+int flatui_spans(const uint8_t* rgba, int w, int h, FlatUiSpan* out, int max);
 
 // ---- gamescope's mode for the flat window -------------------------------------------------------------------
 // gamescope runs Steam's Xwayland (server 0, its display :0) and the games' (this app's, server 1): the games' X

@@ -5,6 +5,8 @@
 
 #include "check.h"
 #include "flat_ui.h"
+#include "xr_hud.h"
+#include "xr_kbfull.h"
 
 #define SK(sc) ((int32_t)((sc) | (1 << 30)))
 
@@ -103,82 +105,368 @@ static void testMenuChord(void) {
     flatui_menu_init(&m, 10);
     int row = -1;
     // Closed: the pad's buttons are the PC's, nothing here
-    CHECK(flatui_menu_pad(&m, B(A), 0, 0, 0, &row) == FLATUI_ACT_NONE && m.page == FLATUI_CLOSED);
-    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, &row) == FLATUI_ACT_NONE);
+    CHECK(flatui_menu_pad(&m, B(A), 0, 0, 0, 0, &row) == FLATUI_ACT_NONE && m.page == FLATUI_CLOSED);
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, 0, &row) == FLATUI_ACT_NONE);
     // The chord built up a button at a time: only all four, exactly, open it, with Disconnect chosen
-    CHECK(flatui_menu_pad(&m, B(START), 0, 0, 0, &row) == FLATUI_ACT_NONE);
-    CHECK(flatui_menu_pad(&m, B(START) | B(BACK) | B(LB), 0, 0, 0, &row) == FLATUI_ACT_NONE);
-    CHECK(flatui_menu_pad(&m, FLATUI_CHORD | B(A), 0, 0, 0, &row) == FLATUI_ACT_NONE); // an extra button: not the chord
-    CHECK(flatui_menu_pad(&m, FLATUI_CHORD, 0, 0, 0, &row) == FLATUI_ACT_OPENED);
+    CHECK(flatui_menu_pad(&m, B(START), 0, 0, 0, 0, &row) == FLATUI_ACT_NONE);
+    CHECK(flatui_menu_pad(&m, B(START) | B(BACK) | B(LB), 0, 0, 0, 0, &row) == FLATUI_ACT_NONE);
+    CHECK(flatui_menu_pad(&m, FLATUI_CHORD | B(A), 0, 0, 0, 0, &row) == FLATUI_ACT_NONE); // an extra button: not the chord
+    CHECK(flatui_menu_pad(&m, FLATUI_CHORD, 0, 0, 0, 0, &row) == FLATUI_ACT_OPENED);
     CHECK(m.page == FLATUI_QUICK && m.sel == FLATUI_ROW_DISCONNECT);
     // Still held, or partly let go: nothing more
-    CHECK(flatui_menu_pad(&m, FLATUI_CHORD, 0, 0, 0, &row) == FLATUI_ACT_NONE);
-    CHECK(flatui_menu_pad(&m, B(START) | B(LB), 0, 0, 0, &row) == FLATUI_ACT_NONE);
-    CHECK(flatui_menu_pad(&m, FLATUI_CHORD, 0, 0, 0, &row) == FLATUI_ACT_NONE); // not let go of all four yet
+    CHECK(flatui_menu_pad(&m, FLATUI_CHORD, 0, 0, 0, 0, &row) == FLATUI_ACT_NONE);
+    CHECK(flatui_menu_pad(&m, B(START) | B(LB), 0, 0, 0, 0, &row) == FLATUI_ACT_NONE);
+    CHECK(flatui_menu_pad(&m, FLATUI_CHORD, 0, 0, 0, 0, &row) == FLATUI_ACT_NONE); // not let go of all four yet
     // All let go, then the chord again: disconnect at once
-    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, &row) == FLATUI_ACT_NONE);
-    CHECK(flatui_menu_pad(&m, FLATUI_CHORD, 0, 0, 0, &row) == FLATUI_ACT_DISCONNECT_NOW);
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, 0, &row) == FLATUI_ACT_NONE);
+    CHECK(flatui_menu_pad(&m, FLATUI_CHORD, 0, 0, 0, 0, &row) == FLATUI_ACT_DISCONNECT_NOW);
     // An A held across the chord is not a choice
     flatui_menu_init(&m, 10);
-    flatui_menu_pad(&m, FLATUI_CHORD, 0, 0, 0, &row);
-    CHECK(flatui_menu_pad(&m, B(A), 0, 0, 0, &row) == FLATUI_ACT_NONE); // A goes down in the menu...
-    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, &row) == FLATUI_ACT_CHOOSE && row == FLATUI_ROW_DISCONNECT); // ...acts coming up
+    flatui_menu_pad(&m, FLATUI_CHORD, 0, 0, 0, 0, &row);
+    CHECK(flatui_menu_pad(&m, B(A), 0, 0, 0, 0, &row) == FLATUI_ACT_NONE); // A goes down in the menu...
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, 0, &row) == FLATUI_ACT_CHOOSE && row == FLATUI_ROW_DISCONNECT); // ...acts coming up
 }
 
 static void testMenuNavigation(void) {
     FlatUiMenu m;
     flatui_menu_init(&m, 10);
     int row = -1;
-    flatui_menu_set_page(&m, FLATUI_QUICK, FLATUI_ROW_VR, B(A)); // opened by the mouse with A held: not a press
-    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, &row) == FLATUI_ACT_NONE);
+    // Not Apollo: six rows
+    CHECK(m.quickCount == 6);
+    flatui_menu_set_page(&m, FLATUI_QUICK, 2, B(A)); // opened with A held: not a press
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, 0, &row) == FLATUI_ACT_NONE);
+    CHECK(flatui_menu_quick_id(&m, m.sel) == FLATUI_ROW_VR);
     // The D-pad moves and wraps
-    CHECK(flatui_menu_pad(&m, B(UP), 0, 0, 0, &row) == FLATUI_ACT_REDRAW && m.sel == FLATUI_ROW_CANCEL);
-    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, &row) == FLATUI_ACT_NONE);
-    CHECK(flatui_menu_pad(&m, B(DOWN), 0, 0, 0, &row) == FLATUI_ACT_REDRAW && m.sel == FLATUI_ROW_VR);
-    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, &row) == FLATUI_ACT_NONE);
+    flatui_menu_set_page(&m, FLATUI_QUICK, 0, 0);
+    CHECK(flatui_menu_pad(&m, B(UP), 0, 0, 0, 0, &row) == FLATUI_ACT_REDRAW && flatui_menu_quick_id(&m, m.sel) == FLATUI_ROW_STATS);
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, 0, &row) == FLATUI_ACT_NONE);
+    CHECK(flatui_menu_pad(&m, B(DOWN), 0, 0, 0, 0, &row) == FLATUI_ACT_REDRAW && m.sel == 0);
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, 0, &row) == FLATUI_ACT_NONE);
     // The left stick: a step as it leaves the middle, again after 400 ms, then every 150 ms
-    CHECK(flatui_menu_pad(&m, 0, 0, 30000, 1000, &row) == FLATUI_ACT_REDRAW && m.sel == FLATUI_ROW_PCKEYS);
-    CHECK(flatui_menu_pad(&m, 0, 0, 30000, 1300, &row) == FLATUI_ACT_NONE);
-    CHECK(flatui_menu_pad(&m, 0, 0, 30000, 1400, &row) == FLATUI_ACT_REDRAW && m.sel == FLATUI_ROW_DISCONNECT);
-    CHECK(flatui_menu_pad(&m, 0, 0, 30000, 1500, &row) == FLATUI_ACT_NONE);
-    CHECK(flatui_menu_pad(&m, 0, 0, 30000, 1550, &row) == FLATUI_ACT_REDRAW && m.sel == FLATUI_ROW_QUIT);
-    CHECK(flatui_menu_pad(&m, 0, 0, 12000, 1600, &row) == FLATUI_ACT_NONE);  // between: still held
-    CHECK(flatui_menu_pad(&m, 0, 0, 0, 1700, &row) == FLATUI_ACT_NONE);      // back in the middle
-    CHECK(flatui_menu_pad(&m, 0, 0, -30000, 1710, &row) == FLATUI_ACT_REDRAW && m.sel == FLATUI_ROW_DISCONNECT);
-    flatui_menu_pad(&m, 0, 0, 0, 1800, &row);
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 30000, 1000, &row) == FLATUI_ACT_REDRAW && m.sel == 1);
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 30000, 1300, &row) == FLATUI_ACT_NONE);
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 30000, 1400, &row) == FLATUI_ACT_REDRAW && m.sel == 2);
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 30000, 1500, &row) == FLATUI_ACT_NONE);
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 30000, 1550, &row) == FLATUI_ACT_REDRAW && m.sel == 3);
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 12000, 1600, &row) == FLATUI_ACT_NONE);  // between: still held
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, 1700, &row) == FLATUI_ACT_NONE);      // back in the middle
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, -30000, 1710, &row) == FLATUI_ACT_REDRAW && m.sel == 2);
+    flatui_menu_pad(&m, 0, 0, 0, 0, 1800, &row);
+    // Sideways does nothing on a plain row
+    CHECK(flatui_menu_pad(&m, B(RIGHT), 0, 0, 0, 0, &row) == FLATUI_ACT_NONE);
+    flatui_menu_pad(&m, 0, 0, 0, 0, 0, &row);
     // B on the Quick Menu closes it, as it comes up
-    CHECK(flatui_menu_pad(&m, B(B), 0, 0, 0, &row) == FLATUI_ACT_NONE);
-    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, &row) == FLATUI_ACT_CLOSE);
+    CHECK(flatui_menu_pad(&m, B(B), 0, 0, 0, 0, &row) == FLATUI_ACT_NONE);
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, 0, &row) == FLATUI_ACT_CLOSE);
     // PC Keys: its own rows, from the first; B goes back to the Quick Menu on PC Keys
     flatui_menu_set_page(&m, FLATUI_PCKEYS, 5, 0);
     CHECK(flatui_menu_rows(&m) == 10 && m.sel == 0);
-    CHECK(flatui_menu_pad(&m, B(UP), 0, 0, 0, &row) == FLATUI_ACT_REDRAW && m.sel == 9);
-    flatui_menu_pad(&m, B(B), 0, 0, 0, &row);
-    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, &row) == FLATUI_ACT_REDRAW && m.page == FLATUI_QUICK && m.sel == FLATUI_ROW_PCKEYS);
+    CHECK(flatui_menu_pad(&m, B(UP), 0, 0, 0, 0, &row) == FLATUI_ACT_REDRAW && m.sel == 9);
+    flatui_menu_pad(&m, B(B), 0, 0, 0, 0, &row);
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, 0, &row) == FLATUI_ACT_REDRAW && m.page == FLATUI_QUICK
+          && flatui_menu_quick_id(&m, m.sel) == FLATUI_ROW_PCKEYS);
     // The keys
-    CHECK(flatui_menu_key(&m, 0x28, &row) == FLATUI_ACT_REDRAW && m.sel == FLATUI_ROW_DISCONNECT);
-    CHECK(flatui_menu_key(&m, 0x26, &row) == FLATUI_ACT_REDRAW && m.sel == FLATUI_ROW_PCKEYS);
-    CHECK(flatui_menu_key(&m, 0x0D, &row) == FLATUI_ACT_CHOOSE && row == FLATUI_ROW_PCKEYS);
+    int pck = m.sel;
+    CHECK(flatui_menu_key(&m, 0x28, &row) == FLATUI_ACT_REDRAW && m.sel == pck + 1);
+    CHECK(flatui_menu_key(&m, 0x26, &row) == FLATUI_ACT_REDRAW && m.sel == pck);
+    CHECK(flatui_menu_key(&m, 0x0D, &row) == FLATUI_ACT_CHOOSE && row == pck);
     CHECK(flatui_menu_key(&m, 0x1B, &row) == FLATUI_ACT_CLOSE);
     CHECK(flatui_menu_key(&m, 0x70, &row) == FLATUI_ACT_NONE); // F1 does nothing here
     // Taps that came and went between two frames (a slow frame): still a move, and still a choice
-    flatui_menu_set_page(&m, FLATUI_QUICK, FLATUI_ROW_VR, 0);
-    CHECK(flatui_menu_pad(&m, 0, B(DOWN), 0, 0, &row) == FLATUI_ACT_REDRAW && m.sel == FLATUI_ROW_PCKEYS);
-    CHECK(flatui_menu_pad(&m, 0, B(A), 0, 0, &row) == FLATUI_ACT_CHOOSE && row == FLATUI_ROW_PCKEYS);
-    CHECK(flatui_menu_pad(&m, B(A), B(A), 0, 0, &row) == FLATUI_ACT_NONE); // held: waits for its release
-    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, &row) == FLATUI_ACT_CHOOSE);
+    flatui_menu_set_page(&m, FLATUI_QUICK, 0, 0);
+    CHECK(flatui_menu_pad(&m, 0, B(DOWN), 0, 0, 0, &row) == FLATUI_ACT_REDRAW && m.sel == 1);
+    CHECK(flatui_menu_pad(&m, 0, B(A), 0, 0, 0, &row) == FLATUI_ACT_CHOOSE && row == 1);
+    CHECK(flatui_menu_pad(&m, B(A), B(A), 0, 0, 0, &row) == FLATUI_ACT_NONE); // held: waits for its release
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, 0, &row) == FLATUI_ACT_CHOOSE);
     flatui_menu_set_page(&m, FLATUI_CLOSED, 0, 0);
     CHECK(flatui_menu_key(&m, 0x0D, &row) == FLATUI_ACT_NONE);
+}
+
+static void testMenuRowsPerHost(void) {
+    FlatUiMenu m;
+    flatui_menu_init(&m, 14);
+    // Not Apollo (Sunshine, or no stream): no Clipboard, no Server Commands; Disconnect first, Stats last
+    static const int PLAIN[] = { FLATUI_ROW_DISCONNECT, FLATUI_ROW_QUIT, FLATUI_ROW_VR, FLATUI_ROW_KEYBOARD,
+                                 FLATUI_ROW_PCKEYS, FLATUI_ROW_STATS };
+    CHECK(m.quickCount == 6);
+    for (int i = 0; i < 6; i++) CHECK(flatui_menu_quick_id(&m, i) == PLAIN[i]);
+    CHECK(flatui_menu_quick_row(&m, FLATUI_ROW_CLIPBOARD) == -1 && flatui_menu_quick_row(&m, FLATUI_ROW_COMMANDS) == -1);
+    CHECK(flatui_menu_quick_id(&m, 6) == -1 && flatui_menu_quick_id(&m, -1) == -1);
+    // Apollo: all eight, in order
+    flatui_menu_set_quick(&m, 1, 4);
+    CHECK(m.quickCount == 8);
+    for (int i = 0; i < 8; i++) CHECK(flatui_menu_quick_id(&m, i) == i);
+    // The chord opens it on Disconnect whatever the host
+    int row = -1;
+    CHECK(flatui_menu_pad(&m, FLATUI_CHORD, 0, 0, 0, 0, &row) == FLATUI_ACT_OPENED && m.sel == 0);
+    flatui_menu_pad(&m, 0, 0, 0, 0, 0, &row);
+    // An open Quick Menu keeps its row when the PC changes (Stats: row 7 with Apollo, 5 without)
+    flatui_menu_set_page(&m, FLATUI_QUICK, 7, 0);
+    flatui_menu_set_quick(&m, 0, 1);
+    CHECK(m.quickCount == 6 && flatui_menu_quick_id(&m, m.sel) == FLATUI_ROW_STATS);
+    // Its row gone (Clipboard chosen, then not Apollo): the first
+    flatui_menu_set_quick(&m, 1, 4);
+    flatui_menu_set_page(&m, FLATUI_QUICK, 5, 0);
+    CHECK(flatui_menu_quick_id(&m, m.sel) == FLATUI_ROW_CLIPBOARD);
+    flatui_menu_set_quick(&m, 0, 1);
+    CHECK(m.sel == 0);
+    // A page that needs Apollo, shown when the PC changes: the Quick Menu
+    flatui_menu_set_quick(&m, 1, 4);
+    flatui_menu_set_page(&m, FLATUI_COMMANDS, 0, 0);
+    flatui_menu_set_quick(&m, 0, 1);
+    CHECK(m.page == FLATUI_QUICK);
+}
+
+static void testMenuSubPages(void) {
+    FlatUiMenu m;
+    flatui_menu_init(&m, 14);
+    flatui_menu_set_quick(&m, 1, 3); // two commands and Back
+    int row = -1;
+    // Clipboard: Paste from PC, Send to PC, Back; Back (and B, Esc) to the Quick Menu on Clipboard
+    flatui_menu_set_page(&m, FLATUI_CLIPBOARD, 2, 0);
+    CHECK(flatui_menu_rows(&m) == FLATUI_CLIP_ROWS && m.sel == 0);
+    CHECK(flatui_menu_key(&m, 0x1B, &row) == FLATUI_ACT_REDRAW && m.page == FLATUI_QUICK
+          && flatui_menu_quick_id(&m, m.sel) == FLATUI_ROW_CLIPBOARD);
+    // Server Commands: its rows; a command's confirmation (Run, Back) and back to that command
+    flatui_menu_set_page(&m, FLATUI_COMMANDS, 0, 0);
+    CHECK(flatui_menu_rows(&m) == 3);
+    m.sel = 1;
+    m.confirmFrom = 1;
+    flatui_menu_set_page(&m, FLATUI_CONFIRM, FLATUI_CONFIRM_BACK, 0);
+    CHECK(flatui_menu_rows(&m) == FLATUI_CONFIRM_ROWS && m.sel == FLATUI_CONFIRM_BACK);
+    CHECK(flatui_menu_back(&m) == FLATUI_ACT_REDRAW && m.page == FLATUI_COMMANDS && m.sel == 1);
+    CHECK(flatui_menu_back(&m) == FLATUI_ACT_REDRAW && m.page == FLATUI_QUICK
+          && flatui_menu_quick_id(&m, m.sel) == FLATUI_ROW_COMMANDS);
+    CHECK(flatui_menu_back(&m) == FLATUI_ACT_CLOSE);
+    // The chord on a sub-page disconnects, as on the Quick Menu
+    flatui_menu_set_page(&m, FLATUI_PCKEYS, 0, 0);
+    CHECK(flatui_menu_pad(&m, FLATUI_CHORD, 0, 0, 0, 0, &row) == FLATUI_ACT_DISCONNECT_NOW);
+    flatui_menu_pad(&m, 0, 0, 0, 0, 0, &row);
+    // Stats: left and right step its choice in place; A chooses it (the caller steps it on)
+    flatui_menu_set_page(&m, FLATUI_QUICK, flatui_menu_quick_row(&m, FLATUI_ROW_STATS), 0);
+    CHECK(flatui_menu_pad(&m, B(RIGHT), 0, 0, 0, 0, &row) == FLATUI_ACT_CYCLE && m.dx == 1 && row == m.sel);
+    flatui_menu_pad(&m, 0, 0, 0, 0, 0, &row);
+    CHECK(flatui_menu_pad(&m, B(LEFT), 0, 0, 0, 0, &row) == FLATUI_ACT_CYCLE && m.dx == -1);
+    flatui_menu_pad(&m, 0, 0, 0, 0, 0, &row);
+    CHECK(flatui_menu_pad(&m, 0, 0, -30000, 0, 0, &row) == FLATUI_ACT_CYCLE && m.dx == -1); // the stick too
+    flatui_menu_pad(&m, 0, 0, 0, 0, 0, &row);
+    CHECK(flatui_menu_key(&m, 0x27, &row) == FLATUI_ACT_CYCLE && m.dx == 1);
+    CHECK(flatui_menu_key(&m, 0x25, &row) == FLATUI_ACT_CYCLE && m.dx == -1);
+    // The choices: Off, Full, Compact, Minimal round; Off keeps the style
+    CHECK(flatui_stats_choice(0, STATS_STYLE_LITE) == 0 && flatui_stats_choice(1, STATS_STYLE_FULL) == 1);
+    CHECK(flatui_stats_choice(1, STATS_STYLE_HUD) == 2 && flatui_stats_choice(1, STATS_STYLE_LITE) == 3);
+    CHECK(flatui_stats_choice(1, 9) == 1);
+    CHECK(flatui_stats_step(3, 1) == 0 && flatui_stats_step(0, -1) == 3 && flatui_stats_step(1, 1) == 2);
+    int on = 1, style = STATS_STYLE_HUD;
+    flatui_stats_set(0, &on, &style);
+    CHECK(on == 0 && style == STATS_STYLE_HUD);
+    flatui_stats_set(3, &on, &style);
+    CHECK(on == 1 && style == STATS_STYLE_LITE);
+}
+
+static void testKeyboardPad(void) {
+    FlatUiMenu m;
+    flatui_menu_init(&m, 14);
+    int row = -1;
+    flatui_menu_set_page(&m, FLATUI_KEYBOARD, 0, 0);
+    CHECK(flatui_menu_rows(&m) == 0);
+    // A down: the key goes down; A up: up
+    CHECK(flatui_menu_pad(&m, B(A), 0, 0, 0, 0, &row) == FLATUI_ACT_KEY_DOWN);
+    CHECK(flatui_menu_pad(&m, B(A), 0, 0, 0, 0, &row) == FLATUI_ACT_NONE);
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, 0, &row) == FLATUI_ACT_KEY_UP);
+    // A tap between two frames: down now, up on the next
+    CHECK(flatui_menu_pad(&m, 0, B(A), 0, 0, 0, &row) == FLATUI_ACT_KEY_DOWN);
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, 0, &row) == FLATUI_ACT_KEY_UP);
+    // The D-pad and the stick move both ways
+    CHECK(flatui_menu_pad(&m, B(RIGHT), 0, 0, 0, 0, &row) == FLATUI_ACT_MOVE && m.dx == 1 && m.dy == 0);
+    flatui_menu_pad(&m, 0, 0, 0, 0, 0, &row);
+    CHECK(flatui_menu_pad(&m, B(UP), 0, 0, 0, 0, &row) == FLATUI_ACT_MOVE && m.dx == 0 && m.dy == -1);
+    flatui_menu_pad(&m, 0, 0, 0, 0, 0, &row);
+    CHECK(flatui_menu_pad(&m, 0, 0, -30000, 0, 100, &row) == FLATUI_ACT_MOVE && m.dx == -1);
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, 200, &row) == FLATUI_ACT_NONE);
+    // The keys of the window are the PC's, not the page's
+    CHECK(flatui_menu_key(&m, 0x1B, &row) == FLATUI_ACT_NONE);
+    // B hides it
+    flatui_menu_pad(&m, B(B), 0, 0, 0, 0, &row);
+    CHECK(flatui_menu_pad(&m, 0, 0, 0, 0, 0, &row) == FLATUI_ACT_CLOSE);
+    // The chord on the keyboard opens the Quick Menu (Disconnect chosen), not a disconnect
+    flatui_menu_set_page(&m, FLATUI_KEYBOARD, 0, 0);
+    CHECK(flatui_menu_pad(&m, FLATUI_CHORD, 0, 0, 0, 0, &row) == FLATUI_ACT_OPENED && m.page == FLATUI_QUICK
+          && m.sel == 0);
+}
+
+static int keyOf(int map, int vk) {
+    for (int i = 0; i < kbfKeyCountFor(map); i++)
+        if (kbfKey(i)->vk == vk && kbfKey(i)->kind != KBF_LAYOUT) return i;
+    return -1;
+}
+
+// The middle of a key in the window
+static void keyMid(const FlatUiKbLayout* l, int map, int key, int* x, int* y) {
+    float r[4];
+    kbfKeyRectFor(map, key, r);
+    *x = l->x + (int)((r[0] + r[2]) * 0.5f * (float)l->w);
+    *y = l->y + (int)((r[1] + r[3]) * 0.5f * (float)l->h);
+}
+
+static void testKeyboardLayout(void) {
+    FlatUiKbLayout l;
+    // 1920x1080: the whole width, 46 % of the height, at the bottom
+    flatui_kb_layout(1920, 1080, &l);
+    CHECK(l.w == 1920 && l.h == 497 && l.x == 0 && l.y + l.h == 1080);
+    // An ultrawide window: no wider than 4:1, centred
+    flatui_kb_layout(3440, 1080, &l);
+    CHECK(l.w == (int)(4.0f * 497 + 0.5f) && l.x == (3440 - l.w) / 2);
+    flatui_kb_layout(0, 1080, &l);
+    CHECK(l.w == 0 && !flatui_kb_inside(&l, 0, 0));
+    // Every key of every map is found at its own middle, and the window above the keyboard is no key
+    flatui_kb_layout(1920, 1080, &l);
+    for (int map = 0; map < KB_MAP_COUNT; map++) {
+        for (int i = 0; i < kbfKeyCountFor(map); i++) {
+            int x, y;
+            keyMid(&l, map, i, &x, &y);
+            CHECK(flatui_kb_key_at(&l, map, x, y) == i);
+        }
+    }
+    CHECK(flatui_kb_key_at(&l, KB_MAP_QWERTY, 960, l.y - 1) == -1);
+    CHECK(flatui_kb_key_at(&l, KB_MAP_QWERTY, 1, l.y + 1) == -1);   // the sheet's edge, between keys
+    // The keys the brief lists are all there
+    static const int WANT[] = { 0x1B, 0x70, 0x7B, 0x2D, 0x2E, 0xC0, 0x31, 0x30, 0xBD, 0xBB, 0x08, 0x09, 0x51,
+                                0x50, 0xDB, 0xDD, 0xDC, 0x14, 0x41, 0x4C, 0xBA, 0xDE, 0x0D, 0xA0, 0x5A, 0xBF,
+                                0x26, 0xA2, 0x5B, 0xA4, 0x20, 0x24, 0x23, 0x21, 0x22, 0x25, 0x28, 0x27 };
+    for (size_t i = 0; i < sizeof(WANT) / sizeof(WANT[0]); i++) CHECK(keyOf(KB_MAP_QWERTY, WANT[i]) >= 0);
+    // Hide is the layout key
+    int hide = -1;
+    for (int i = 0; i < kbfKeyCountFor(0); i++)
+        if (flatui_kb_is_hide(i)) hide = i;
+    CHECK(hide >= 0 && !flatui_kb_is_hide(keyOf(0, 0x20)));
+    // The ISO key only where the map has one
+    CHECK(kbfKeyCountFor(KB_MAP_AZERTY) == kbfKeyCountFor(KB_MAP_QWERTY) + 1);
+    // The D-pad: Q right is W, W left is Q, Q up is 1 (or 2), A down is Z (or the ISO key on AZERTY's own map)
+    int q = flatui_kb_first(0), w = keyOf(0, 0x57), a = keyOf(0, 0x41), z = keyOf(0, 0x5A);
+    CHECK(q == keyOf(0, 0x51));
+    CHECK(flatui_kb_move(0, q, 1, 0) == w && flatui_kb_move(0, w, -1, 0) == q);
+    int up = flatui_kb_move(0, q, 0, -1);
+    CHECK(up == keyOf(0, 0x31) || up == keyOf(0, 0x32));
+    CHECK(flatui_kb_move(0, a, 0, 1) == z || flatui_kb_move(0, a, 0, 1) == keyOf(0, 0xA0));
+    // At an edge: stays
+    int esc = keyOf(0, 0x1B);
+    CHECK(flatui_kb_move(0, esc, -1, 0) == esc && flatui_kb_move(0, esc, 0, -1) == esc);
+    CHECK(flatui_kb_move(0, q, 0, 0) == q && flatui_kb_move(0, -1, 1, 0) == -1);
+    // Every key is reached from Q by the D-pad (no key the pad can't get to)
+    for (int map = 0; map < KB_MAP_COUNT; map++) {
+        int n = kbfKeyCountFor(map), seen[KBF_KEY_COUNT_MAX] = { 0 }, queue[KBF_KEY_COUNT_MAX], qh = 0, qt = 0;
+        queue[qt++] = flatui_kb_first(map);
+        seen[queue[0]] = 1;
+        while (qh < qt) {
+            int k = queue[qh++];
+            static const int D[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+            for (int d = 0; d < 4; d++) {
+                int to = flatui_kb_move(map, k, D[d][0], D[d][1]);
+                if (to >= 0 && !seen[to]) {
+                    seen[to] = 1;
+                    queue[qt++] = to;
+                }
+            }
+        }
+        CHECK(qt == n);
+    }
+}
+
+static void testKeyboardLatching(void) {
+    // The headset's Full keyboard rules, through the flat keyboard's keys (a click is a press and a release)
+    FlatUiKbLayout l;
+    flatui_kb_layout(1920, 1080, &l);
+    KbFull k;
+    kbfInit(&k);
+    KbfEvent ev;
+    int x, y;
+    int shift = keyOf(0, 0xA0), ctrl = keyOf(0, 0xA2), alt = keyOf(0, 0xA4), win = keyOf(0, 0x5B);
+    int a = keyOf(0, 0x41), caps = keyOf(0, 0x14);
+    // Shift tapped: lit for the next key only
+    keyMid(&l, 0, shift, &x, &y);
+    kbfPress(&k, flatui_kb_key_at(&l, 0, x, y), 0, 0, &ev);
+    CHECK(ev.kind == KBF_EV_NONE);
+    kbfRelease(&k, 100000000LL, &ev);
+    CHECK(kbfDownMods(&k) == KBF_LSHIFT);
+    CHECK(!strcmp(kbfLabelFor(0, a, kbfDownMods(&k), k.caps), "A"));
+    kbfPress(&k, a, 0, 200000000LL, &ev);
+    CHECK(ev.kind == KBF_EV_DOWN && ev.vk == 0x41 && (ev.mods & KBF_LSHIFT));
+    kbfRelease(&k, 300000000LL, &ev);
+    CHECK(ev.kind == KBF_EV_UP && kbfDownMods(&k) == 0);
+    kbfPress(&k, a, 0, 400000000LL, &ev);
+    CHECK(ev.kind == KBF_EV_DOWN && ev.mods == 0);
+    kbfRelease(&k, 500000000LL, &ev);
+    // Ctrl, Alt and Win together for one key (Ctrl+Alt+Del's way), then all down again
+    kbfPress(&k, ctrl, 0, 0, &ev);
+    kbfRelease(&k, 1, &ev);
+    kbfPress(&k, alt, 0, 2, &ev);
+    kbfRelease(&k, 3, &ev);
+    kbfPress(&k, win, 0, 4, &ev);
+    kbfRelease(&k, 5, &ev);
+    CHECK(kbfModifierByte(kbfDownMods(&k)) == (0x02 | 0x04 | 0x08));
+    kbfPress(&k, a, 0, 6, &ev);
+    CHECK(ev.kind == KBF_EV_DOWN && kbfModifierByte(ev.mods) == 0x0E);
+    kbfRelease(&k, 7, &ev);
+    CHECK(kbfDownMods(&k) == 0);
+    // A lit one tapped again: off, nothing sent with the next key
+    kbfPress(&k, shift, 0, 0, &ev);
+    kbfRelease(&k, 1, &ev);
+    kbfPress(&k, shift, 0, 2, &ev);
+    kbfRelease(&k, 3, &ev);
+    CHECK(kbfDownMods(&k) == 0);
+    // Held past the hold time: locked through the keys after it
+    kbfPress(&k, shift, 0, 0, &ev);
+    kbfTick(&k, KBF_HOLD_NS_DEFAULT + 1, &ev);
+    kbfRelease(&k, KBF_HOLD_NS_DEFAULT + 2, &ev);
+    for (int i = 0; i < 2; i++) {
+        kbfPress(&k, a, 0, 0, &ev);
+        kbfRelease(&k, 1, &ev);
+        CHECK(kbfDownMods(&k) == KBF_LSHIFT);
+    }
+    // Caps toggles: the key goes to the PC, and the letters' labels follow
+    kbfReleaseAll(&k, &ev);
+    kbfPress(&k, caps, 0, 0, &ev);
+    CHECK(ev.kind == KBF_EV_DOWN && ev.vk == 0x14 && k.caps == 1);
+    kbfRelease(&k, 1, &ev);
+    CHECK(ev.kind == KBF_EV_UP && !strcmp(kbfLabelFor(0, a, 0, k.caps), "A"));
+    kbfPress(&k, caps, 0, 2, &ev);
+    kbfRelease(&k, 3, &ev);
+    CHECK(k.caps == 0 && !strcmp(kbfLabelFor(0, a, 0, k.caps), "a"));
+    // AZERTY's labels on the same keys (the PC's layout makes the character)
+    CHECK(!strcmp(kbfLabelFor(KB_MAP_AZERTY, keyOf(KB_MAP_AZERTY, 0x51), 0, 0), "a"));
+    CHECK(!strcmp(kbfLabelFor(KB_MAP_QWERTZ, keyOf(KB_MAP_QWERTZ, 0x59), 0, 0), "z"));
+}
+
+static void testSpans(void) {
+    // A 6x5 picture: a rounded card (the corners' pixels not drawn), one empty row
+    enum { W = 6, H = 5 };
+    uint8_t px[W * H * 4];
+    memset(px, 0, sizeof(px));
+    static const char* ROWS[H] = { ".####.", "######", "######", "......", "..##.." };
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++)
+            if (ROWS[y][x] == '#') px[(y * W + x) * 4 + 3] = 255;
+    FlatUiSpan s[8];
+    int n = flatui_spans(px, W, H, s, 8);
+    CHECK(n == 3);
+    CHECK(s[0].x == 1 && s[0].y == 0 && s[0].w == 4 && s[0].h == 1);
+    CHECK(s[1].x == 0 && s[1].y == 1 && s[1].w == 6 && s[1].h == 2);
+    CHECK(s[2].x == 2 && s[2].y == 4 && s[2].w == 2 && s[2].h == 1);
+    // No room: the last one grows over the rest (rows 1..4, the widest run)
+    n = flatui_spans(px, W, H, s, 2);
+    CHECK(n == 2 && s[1].x == 0 && s[1].y == 1 && s[1].w == 6 && s[1].h == 4);
+    CHECK(flatui_spans(NULL, W, H, s, 8) == 0 && flatui_spans(px, W, H, s, 0) == 0);
 }
 
 static void testMenuLayout(void) {
     FlatUiMenuLayout l;
     // 720 tall: scale 1
-    flatui_menu_layout(1280, 720, FLATUI_ROWS, &l);
-    CHECK(l.scale > 0.99f && l.scale < 1.01f && l.w == 560 && l.h == 88 + 64 * FLATUI_ROWS + 16);
+    flatui_menu_layout(1280, 720, 8, &l);
+    CHECK(l.scale > 0.99f && l.scale < 1.01f && l.w == 560 && l.h == 88 + 64 * 8 + 16);
     CHECK(l.x == (1280 - 560) / 2 && l.y == (720 - l.h) / 2);
     // 3440x1440: twice the size, still the window's own pixels
-    flatui_menu_layout(3440, 1440, FLATUI_ROWS, &l);
+    flatui_menu_layout(3440, 1440, 8, &l);
     CHECK(l.scale > 1.99f && l.scale < 2.01f && l.w == 1120 && l.h <= 1440);
     // PC Keys' ten rows fit a 1440 tall window, and a 1080 one
     flatui_menu_layout(3440, 1440, 10, &l);
@@ -186,17 +474,17 @@ static void testMenuLayout(void) {
     flatui_menu_layout(1920, 1080, 10, &l);
     CHECK(l.h <= (int)(0.93f * 1080) && l.y >= 0 && l.x >= 0);
     // A 4K window: no bigger than 2.5
-    flatui_menu_layout(3840, 2160, FLATUI_ROWS, &l);
+    flatui_menu_layout(3840, 2160, 8, &l);
     CHECK(l.scale <= 2.5f && l.w == 1400);
     // A narrow window: it fits the width
-    flatui_menu_layout(400, 1080, FLATUI_ROWS, &l);
+    flatui_menu_layout(400, 1080, 8, &l);
     CHECK(l.w <= 360 && l.x >= 0);
     // Rows by point: the title is none, each row its own, outside none
-    flatui_menu_layout(1280, 720, FLATUI_ROWS, &l);
+    flatui_menu_layout(1280, 720, 8, &l);
     CHECK(flatui_menu_row_at(&l, l.x + 10, l.y + 10) == -1);
     CHECK(flatui_menu_row_at(&l, l.x + 10, l.y + l.titleH) == 0);
     CHECK(flatui_menu_row_at(&l, l.x + 10, l.y + l.titleH + l.rowH * 2 + 1) == 2);
-    CHECK(flatui_menu_row_at(&l, l.x + 10, l.y + l.titleH + l.rowH * FLATUI_ROWS + 1) == -1); // the bottom pad
+    CHECK(flatui_menu_row_at(&l, l.x + 10, l.y + l.titleH + l.rowH * 8 + 1) == -1); // the bottom pad
     CHECK(flatui_menu_row_at(&l, l.x - 1, l.y + l.titleH) == -1);
     CHECK(flatui_menu_inside(&l, l.x, l.y) && !flatui_menu_inside(&l, l.x + l.w, l.y));
 }
@@ -287,6 +575,12 @@ int main(void) {
     testPace();
     testMenuChord();
     testMenuNavigation();
+    testMenuRowsPerHost();
+    testMenuSubPages();
+    testKeyboardPad();
+    testKeyboardLayout();
+    testKeyboardLatching();
+    testSpans();
     testMenuLayout();
     testModeControl();
     testCharKey();
