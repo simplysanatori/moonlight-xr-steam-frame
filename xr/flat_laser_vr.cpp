@@ -276,16 +276,40 @@ int flvr_rays(uint64_t handle, FlvrRay* out, int max, uint32_t* primary, int* ho
     return n;
 }
 
-int flvr_pump_events(int* quit) {
+// Native (lane flatfix2): the event types seen so far (for the log's first sighting of each)
+static uint32_t s_seenTypes[128];
+static int s_seenN;
+
+int flvr_pump_events(int* quit, FlvrEvents* ev) {
     *quit = 0;
+    if (ev) memset(ev, 0, sizeof(*ev));
     if (!g.up) return 0;
     int n = 0;
     vr::VREvent_t e;
     while (n < 256 && g.sys->PollNextEvent(&e, sizeof(e))) {
         n++;
         if (e.eventType == vr::VREvent_Quit) *quit = 1;
+        if (!ev) continue;
+        if (e.eventType == vr::VREvent_ButtonPress && e.data.controller.button == vr::k_EButton_Grip) {
+            ev->gripPresses++;
+            ev->gripDevice = e.trackedDeviceIndex;
+        }
+        int seen = 0;
+        for (int i = 0; i < s_seenN && !seen; i++) seen = s_seenTypes[i] == e.eventType;
+        if (!seen && s_seenN < (int)(sizeof(s_seenTypes) / sizeof(s_seenTypes[0]))) {
+            s_seenTypes[s_seenN++] = e.eventType;
+            if (ev->newTypes < FLVR_NEW_TYPES) ev->newType[ev->newTypes++] = e.eventType;
+        }
     }
     return n;
+}
+
+const char* flvr_event_name(uint32_t type) {
+    static char buf[32];
+    const char* name = g.sys ? g.sys->GetEventTypeNameFromEnum((vr::EVREventType)type) : nullptr;
+    if (name && *name) return name;
+    snprintf(buf, sizeof(buf), "VREvent_%u", type);
+    return buf;
 }
 
 } // extern "C"

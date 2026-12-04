@@ -1397,21 +1397,30 @@ static const char* flatPadButtonName(int b) {
     return b == FLATPADKB_A ? "A" : b == FLATPADKB_B ? "B" : b == FLATPADKB_X ? "X" : b == FLATPADKB_Y ? "Y" : "none";
 }
 
+_Static_assert(FLATPADKB_TRIGGER == GPSDL_FLAT_TRIGGER, "the pad thread's trigger button");
+
+// Native (lane flatfix2): an age for the log ("never" for -1)
+static const char* flatAgeText(int64_t ago, char* buf, size_t cap) {
+    if (ago < 0 || ago == FLATLASER_HOVER_NEVER) snprintf(buf, cap, "never");
+    else snprintf(buf, cap, "%lld ms ago", (long long)ago);
+    return buf;
+}
+
 static int flatPadKbHook(void* user, int button, int down) {
     (void)user;
-    int64_t ago = flatlaser_hover_ago();
+    FlatPadKbLaser las;
+    flatlaser_mode_ages(&las.hoverAgoMs, &las.pointerAgoMs, &las.gripAgoMs);
     int why = 0;
-    int r = flatpadkb_button(&g_padKb, button, down, g_padKbButton, flatNowMs(), ago, &why);
-    if (r == FLATPADKB_TOGGLE) {
-        atomic_fetch_add(&g_padKbToggles, 1);
-        LOGEV("flat: the pad's %s shows or hides the keyboard (%s, %lld ms ago); kept from the PC",
-              flatPadButtonName(button), flatpadkb_why(why), (long long)ago);
+    int r = flatpadkb_button(&g_padKb, button, down, g_padKbButton, flatNowMs(), &las, &why);
+    // every press of the keyboard's button, with what decided it (the hover, gamescope's pointer, the last grip)
+    if (down && button == g_padKbButton) {
+        char h[32], p[32], gr[32];
+        LOGEV("flat: the pad's %s %s (%s; SteamVR's laser over the window %s, gamescope's pointer moved %s, last grip "
+              "press %s)", flatPadButtonName(button), r == FLATPADKB_TOGGLE ? "shows or hides the keyboard, kept from the PC"
+              : "goes to the PC", flatpadkb_why(why), flatAgeText(las.hoverAgoMs, h, sizeof(h)),
+              flatAgeText(las.pointerAgoMs, p, sizeof(p)), flatAgeText(las.gripAgoMs, gr, sizeof(gr)));
     }
-    else if (down && button == g_padKbButton) {
-        if (ago == FLATLASER_HOVER_NEVER) LOGEV("flat: the pad's %s goes to the PC (%s: never said so)", flatPadButtonName(button), flatpadkb_why(why));
-        else LOGEV("flat: the pad's %s goes to the PC (%s; SteamVR's laser over the window %lld ms ago)",
-                   flatPadButtonName(button), flatpadkb_why(why), (long long)ago);
-    }
+    if (r == FLATPADKB_TOGGLE) atomic_fetch_add(&g_padKbToggles, 1);
     return r != FLATPADKB_PC;
 }
 
@@ -1429,9 +1438,10 @@ static void flatPadKbStart(void) {
         gamepadsSdlSetFlatButtonHook(NULL, NULL);
         return;
     }
-    LOGEV("flat: the Frame's pad's %s shows or hides the keyboard while SteamVR's laser is over the window (no other face "
-          "button from the pad in the last %d s); otherwise it is the PC's", flatPadButtonName(g_padKbButton),
-          FLATPADKB_GAMEPAD_MS / 1000);
+    LOGEV("flat: the Frame's pad's %s shows or hides the keyboard in SteamVR's laser mode: its laser over the window, "
+          "gamescope's pointer moved in the last %d s and since the last grip press, nothing but %s or Start from the pad "
+          "in the last %d s; otherwise it is the PC's", flatPadButtonName(g_padKbButton), FLATPADKB_POINTER_MS / 1000,
+          flatPadButtonName(g_padKbButton), FLATPADKB_GAMEPAD_MS / 1000);
     gamepadsSdlSetFlatButtonHook(flatPadKbHook, NULL);
 }
 
@@ -2461,11 +2471,11 @@ int xr_flat_run(const XrAppConfig* cfg) {
             flatThreadCpus(cpus, sizeof(cpus));
             double secs = (double)(now - lastStats) / 1000.0;
             LOGEV("flat: timing avg/max ms: %s; overlays' worker: %s, keyboard uploads %u parts %u whole; laser thread: "
-                  "%s%.0f turns/s, %.1f ray reads/s, %.1f intersections/s, %.1f events/s, slowest turn %lld ms; "
+                  "%s%.0f turns/s, %.1f ray reads/s, %.1f intersections/s, %.1f events/s, %u grip presses, slowest turn %lld ms; "
                   "presenter on CPUs %s",
                   tt, wt, kbUploadsParts, kbUploadsFull,
                   ls.joined > 0 ? "" : ls.joined < 0 ? "(SteamVR not joined) " : "(not started) ", ls.ticks / secs,
-                  ls.rayReads / secs, ls.intersections / secs, ls.events / secs, (long long)ls.worstMs, cpus);
+                  ls.rayReads / secs, ls.intersections / secs, ls.events / secs, ls.grips, (long long)ls.worstMs, cpus);
             // the stream's side as VR logs it (losses, IDR requests, socket and Wi-Fi drops, the receive thread's
             // wait for a CPU), so Flat and VR compare in one log
             if (atomic_load(&g_streaming) && cfg->hooks.latency) {

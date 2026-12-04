@@ -54,7 +54,19 @@ int flvr_rays(uint64_t handle, FlvrRay* out, int max, uint32_t* primary, int* ho
 int flvr_hover(uint64_t handle);
 // SteamVR's events for this client drained (a client that never reads them lets its queue fill); *quit when SteamVR
 // asks its apps to quit (the caller then leaves). The count read.
-int flvr_pump_events(int* quit);
+// Native (lane flatfix2): what the drained events said, for the pad's keyboard button (xr/flat_padkb.h): grip presses
+// (VREvent_ButtonPress, k_EButton_Grip, any device: the owner's switch between SteamVR's laser and gamepad modes),
+// and the event types this call saw that no call before it did (for the log), up to FLVR_NEW_TYPES
+#define FLVR_NEW_TYPES 8
+typedef struct FlvrEvents {
+    int gripPresses;
+    uint32_t gripDevice;          // the last grip press's device
+    int newTypes;
+    uint32_t newType[FLVR_NEW_TYPES];
+} FlvrEvents;
+int flvr_pump_events(int* quit, FlvrEvents* ev);
+// An event type's name for the log (OpenVR's, "VREvent_<n>" for one it doesn't name)
+const char* flvr_event_name(uint32_t type);
 
 #ifdef __cplusplus
 }

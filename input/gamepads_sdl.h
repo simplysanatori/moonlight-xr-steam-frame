@@ -53,6 +53,9 @@ void gamepadsSdlEnv(void);
 // Native (1.4.0, flat window): a button of the Frame's own pad (SDL_CONTROLLER_BUTTON_*) going down or up while the
 // flat window shows, asked on the pad thread before the PC (and the window's own menu) get it: 1 on a down keeps that
 // press and its release from both (the window's on-screen keyboard button, xr/flat_padkb.h). NULL: none. Any thread.
+// Native (lane flatfix2): a trigger of the Frame's pad going past half comes as button GPSDL_FLAT_TRIGGER, down only
+// (its answer is ignored: the trigger stays the PC's).
+#define GPSDL_FLAT_TRIGGER 64
 typedef int (*GpSdlFlatButtonHook)(void* user, int button, int down);
 void gamepadsSdlSetFlatButtonHook(GpSdlFlatButtonHook hook, void* user);
 

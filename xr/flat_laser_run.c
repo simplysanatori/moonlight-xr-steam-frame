@@ -70,6 +70,10 @@ static struct {
     uint32_t primary;
     int hover;
     int64_t hoverTrueMs;            // native (lane flat-click): SteamVR last said its laser is over the panel (0 never)
+    // native (lane flatfix2): for the pad's keyboard button, laser mode or gamepad mode (xr/flat_padkb.h)
+    int64_t gripMs;                 // SteamVR's events said a grip went down (0 never)
+    int64_t pointerMs;              // gamescope's pointer moved or clicked over the window (0 never)
+    unsigned grips;                 // grip presses since the last stats
     // counts for the stats line (taken by flatlaser_take_stats)
     unsigned ticks, rayReads, intersections, events;
     int64_t worstMs;                // the longest tick's OpenVR calls
@@ -148,8 +152,9 @@ static void resetFlat(void) {
     S.seq = 0;
     S.atMs = 0;
     S.hoverTrueMs = 0;
+    S.gripMs = S.pointerMs = 0;
     S.n = 0;
-    S.ticks = S.rayReads = S.intersections = S.events = 0;
+    S.ticks = S.rayReads = S.intersections = S.events = S.grips = 0;
     S.worstMs = 0;
     pthread_mutex_unlock(&S.lock);
 }
@@ -243,7 +248,19 @@ static int laserTickSide(int64_t now) {
     }
     if (!flvr_up()) return 0;
     int quit = 0;
-    int ev = flvr_pump_events(&quit);
+    FlvrEvents fe;
+    int ev = flvr_pump_events(&quit, &fe);
+    // Native (lane flatfix2): each event type's first sighting (what SteamVR tells a background app), and the grips
+    for (int i = 0; i < fe.newTypes; i++)
+        MLOG_I("flat laser: SteamVR event %s (%u) seen for the first time", flvr_event_name(fe.newType[i]), fe.newType[i]);
+    if (fe.gripPresses) {
+        MLOG_I("flat laser: a grip press (device %u%s): laser or gamepad mode may have switched; the pad's Y is the "
+               "PC's until gamescope's pointer moves again", fe.gripDevice, fe.gripPresses > 1 ? ", more than one" : "");
+        pthread_mutex_lock(&S.lock);
+        S.gripMs = now;
+        S.grips += (unsigned)fe.gripPresses;
+        pthread_mutex_unlock(&S.lock);
+    }
     if (quit) {
         flvr_shutdown();
         MLOG_I("flat laser: SteamVR asked its apps to quit: left it (gamescope's pointer, corrected, from now on)");
@@ -380,6 +397,8 @@ int flatlaser_frame(const FlatLaserInput* in, int64_t nowMs, int* x, int* y) {
     pthread_mutex_lock(&S.lock);
     S.winW = in->winW;
     S.winH = in->winH;
+    // Native (lane flatfix2): gamescope's pointer moves (or clicks) only while SteamVR's laser mouse is on: laser mode
+    if (in->activity) S.pointerMs = monoMs();
     pthread_mutex_unlock(&S.lock);
     if (L.sync && !laserTickSide(nowMs)) return 0;
     pthread_mutex_lock(&S.lock);
@@ -535,6 +554,19 @@ int64_t flatlaser_hover_ago(void) {
     return ago < -1 ? 0 : ago;
 }
 
+void flatlaser_mode_ages(int64_t* hoverAgoMs, int64_t* pointerAgoMs, int64_t* gripAgoMs) {
+    int64_t now = monoMs();
+    pthread_mutex_lock(&S.lock);
+    int up = S.state > 0 && S.handle;
+    int64_t hover = !up ? -1 : S.hoverTrueMs ? now - S.hoverTrueMs : FLATLASER_HOVER_NEVER;
+    int64_t pointer = S.pointerMs ? now - S.pointerMs : -1;
+    int64_t grip = S.gripMs ? now - S.gripMs : -1;
+    pthread_mutex_unlock(&S.lock);
+    if (hoverAgoMs) *hoverAgoMs = hover < -1 ? 0 : hover;
+    if (pointerAgoMs) *pointerAgoMs = pointer < -1 ? 0 : pointer;
+    if (gripAgoMs) *gripAgoMs = grip < -1 ? 0 : grip;
+}
+
 void flatlaser_take_stats(FlatLaserStats* st) {
     memset(st, 0, sizeof(*st));
     pthread_mutex_lock(&S.lock);
@@ -542,9 +574,10 @@ void flatlaser_take_stats(FlatLaserStats* st) {
     st->rayReads = S.rayReads;
     st->intersections = S.intersections;
     st->events = S.events;
+    st->grips = S.grips;
     st->worstMs = S.worstMs;
     st->joined = S.state;
-    S.ticks = S.rayReads = S.intersections = S.events = 0;
+    S.ticks = S.rayReads = S.intersections = S.events = S.grips = 0;
     S.worstMs = 0;
     pthread_mutex_unlock(&S.lock);
 }

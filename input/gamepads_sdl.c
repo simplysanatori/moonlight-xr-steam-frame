@@ -167,6 +167,13 @@ static void flatTriggerLog(SDL_JoystickID id, int axis, int value) {
     else g.trig[slot].down &= (unsigned char)~bit;
     MLOG_I("flat pad: %s (id %d%s) trigger %s %s", padNameOf(id), (int)id, isFramePad(id) ? ", the Frame's" : "",
            bit == 1 ? "lefttrigger" : "righttrigger", now ? "down" : "up");
+    // Native (lane flatfix2): a trigger past half on the Frame's pad is told to the flat window's hook as button
+    // GPSDL_FLAT_TRIGGER (only gamepad mode sends it: xr/flat_padkb.h); it stays the PC's either way
+    if (now && isFramePad(id)) {
+        pthread_mutex_lock(&g_hookLock);
+        if (g_flatHook) (void)g_flatHook(g_flatHookUser, GPSDL_FLAT_TRIGGER, 1);
+        pthread_mutex_unlock(&g_hookLock);
+    }
 }
 
 // Every controller event that says something about the pads, while the flat window shows

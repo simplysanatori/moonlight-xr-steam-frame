@@ -103,6 +103,7 @@ typedef struct FlatLaserStats {
     unsigned rayReads;       // pose reads (one a turn while the rays are wanted)
     unsigned intersections;  // ComputeOverlayIntersection calls
     unsigned events;         // SteamVR's events drained
+    unsigned grips;          // grip presses among them (native lane flatfix2)
     int64_t worstMs;         // the longest turn's OpenVR calls
     int joined;              // 1 SteamVR joined, 0 not yet, -1 not (or left)
 } FlatLaserStats;
@@ -113,3 +114,7 @@ void flatlaser_take_stats(FlatLaserStats* st);
 // Any thread.
 #define FLATLASER_HOVER_NEVER ((int64_t)1 << 40)
 int64_t flatlaser_hover_ago(void);
+// Native (lane flatfix2): laser mode or gamepad mode, for the pad's keyboard button (xr/flat_padkb.h), as ages in ms:
+// SteamVR's laser over the panel (as flatlaser_hover_ago), gamescope's pointer moved or clicked over the window (-1
+// never this Flat), SteamVR's last grip press event (-1 none this Flat). No OpenVR call. Any thread; NULLs allowed.
+void flatlaser_mode_ages(int64_t* hoverAgoMs, int64_t* pointerAgoMs, int64_t* gripAgoMs);

@@ -42,6 +42,7 @@ static void (*fakeCounts)(int[6]);
 static int (*fakeExpect)(int, float*, float*);
 static void (*fakeCounts2)(int[4]);
 static void (*fakeQuit)(void);
+static void (*fakeGrip)(int);
 
 static void loadFake(void) {
     void* h = dlopen(FAKE_OPENVR_SO, RTLD_NOW | RTLD_LOCAL);
@@ -61,6 +62,7 @@ static void loadFake(void) {
     fakeExpect = (int (*)(int, float*, float*))dlsym(h, "fake_laser_expect");
     fakeCounts2 = (void (*)(int[4]))dlsym(h, "fake_laser_counts2");
     fakeQuit = (void (*)(void))dlsym(h, "fake_laser_quit");
+    fakeGrip = (void (*)(int))dlsym(h, "fake_laser_grip");
     CHECK(fakeCounts2 && fakeQuit);
     CHECK(fakePose && fakeValid && fakeTrigger && fakePrimary && fakeDeny && fakeNoTip && fakeHover && fakeCounts && fakeExpect);
 }
@@ -131,9 +133,17 @@ static void testVr(void) {
     CHECK(rays[0].asked == 1 && rays[1].asked == 1 && rays[0].hit == 1);
     // the events drained; SteamVR's quit said
     int quit = 1;
-    CHECK(flvr_pump_events(&quit) == 0 && quit == 0);
+    FlvrEvents fe;
+    CHECK(flvr_pump_events(&quit, &fe) == 0 && quit == 0 && fe.gripPresses == 0);
     fakeQuit();
-    CHECK(flvr_pump_events(&quit) == 1 && quit == 1);
+    CHECK(flvr_pump_events(&quit, NULL) == 1 && quit == 1);
+    // native (lane flatfix2): grip presses counted, each event type's first sighting said once
+    fakeGrip(2);
+    CHECK(flvr_pump_events(&quit, &fe) == 2 && quit == 0 && fe.gripPresses == 2 && fe.gripDevice == 2);
+    CHECK(fe.newTypes == 1 && fe.newType[0] == 200 && strcmp(flvr_event_name(200), "VREvent_ButtonPress") == 0);
+    fakeGrip(1);
+    CHECK(flvr_pump_events(&quit, &fe) == 1 && fe.gripPresses == 1 && fe.newTypes == 0);
+    CHECK(strcmp(flvr_event_name(9999), "VREvent_9999") == 0);
     fakeHover(0);
     fakeTrigger(1, 0);
     fakePrimary(0xFFFFFFFFu);
@@ -418,6 +428,20 @@ static void testThread(void) {
     int64_t ago = flatlaser_hover_ago();
     printf("idle, laser over the panel: SteamVR said so %lld ms ago\n", (long long)ago);
     CHECK(ago >= 0 && ago <= 400);
+    // native (lane flatfix2): laser or gamepad mode for the pad's Y: gamescope's pointer quiet since the follow
+    // stopped, no grip yet; a grip press from SteamVR's events is timed and said
+    int64_t hv = -2, pt = -2, gp = -2;
+    flatlaser_mode_ages(&hv, &pt, &gp);
+    printf("idle: hover %lld, pointer %lld, grip %lld ms ago\n", (long long)hv, (long long)pt, (long long)gp);
+    CHECK(hv >= 0 && hv <= 400 && pt >= 1000 && gp == -1);
+    fakeGrip(1);
+    pumpFor(400, 0, &ones, NULL);
+    flatlaser_mode_ages(&hv, &pt, &gp);
+    CHECK(gp >= 0 && gp <= 400 && pt >= 1400);
+    CHECK(logHas("a grip press (device 2)"));
+    pumpFor(50, 1, &ones, NULL);
+    flatlaser_mode_ages(&hv, &pt, &gp);
+    CHECK(pt >= 0 && pt < 60 && gp >= pt);
     fakeHover(0);
     pumpFor(700, 0, &ones, NULL);
     ago = flatlaser_hover_ago();

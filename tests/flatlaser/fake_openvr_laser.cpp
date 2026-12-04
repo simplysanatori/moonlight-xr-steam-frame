@@ -48,6 +48,8 @@ int g_inits = 0, g_shutdowns = 0, g_sdkSet = 0, g_appType = -1;
 int g_intersections = 0, g_finds = 0;
 // Native (lane flat-perf): what the laser thread asks, for the rate checks; a quit event to hand out
 int g_poseReads = 0, g_controllerStates = 0, g_polls = 0, g_quitPending = 0;
+// Native (lane flatfix2): grip presses to hand out (VREvent_ButtonPress, k_EButton_Grip, device 2)
+int g_gripPending = 0;
 int g_deny = 0;               // ComputeOverlayIntersection always says no (another process's overlay)
 int g_noTip = 0;              // the render models have no tip
 int g_hover = 0;              // IsHoverTargetOverlay's answer for the panel
@@ -116,11 +118,23 @@ bool sysControllerState(void*, TrackedDeviceIndex_t dev, VRControllerState_t* st
 
 bool sysPollEvent(void*, VREvent_t* e, uint32_t size) {
     g_polls++;
-    if (!g_quitPending || size != sizeof(VREvent_t)) return false;
+    if (size != sizeof(VREvent_t)) return false;
+    if (g_gripPending) {
+        g_gripPending--;
+        memset(e, 0, sizeof(*e));
+        e->eventType = VREvent_ButtonPress;
+        e->trackedDeviceIndex = 2;
+        e->data.controller.button = k_EButton_Grip;
+        return true;
+    }
+    if (!g_quitPending) return false;
     g_quitPending = 0;
     memset(e, 0, sizeof(*e));
     e->eventType = VREvent_Quit;
     return true;
+}
+const char* sysEventName(void*, EVREventType t) {
+    return t == VREvent_ButtonPress ? "VREvent_ButtonPress" : t == VREvent_Quit ? "VREvent_Quit" : "";
 }
 
 // ---- IVROverlay ----
@@ -202,6 +216,7 @@ void buildTables() {
     put(g_sysTable, &IVRSystem::GetStringTrackedDeviceProperty, sysStringProp);
     put(g_sysTable, &IVRSystem::GetControllerState, sysControllerState);
     put(g_sysTable, &IVRSystem::PollNextEvent, sysPollEvent);
+    put(g_sysTable, &IVRSystem::GetEventTypeNameFromEnum, sysEventName);
     put(g_ovlTable, &IVROverlay::FindOverlay, ovlFind);
     put(g_ovlTable, &IVROverlay::GetOverlayErrorNameFromEnum, ovlErrName);
     put(g_ovlTable, &IVROverlay::GetOverlayMouseScale, ovlMouseScale);
@@ -303,6 +318,8 @@ __attribute__((visibility("default"))) void fake_laser_counts2(int out[4]) {
     out[2] = g_polls;
     out[3] = g_intersections;
 }
+// Native (lane flatfix2): n grip presses on the right controller (device 2) for the next polls
+__attribute__((visibility("default"))) void fake_laser_grip(int n) { g_gripPending += n; }
 // SteamVR asks its apps to quit (one VREvent_Quit)
 __attribute__((visibility("default"))) void fake_laser_quit(void) { g_quitPending = 1; }
 // Where a ray from device dev's tip meets the panel, as UV (what the test expects), 0 when it misses
