@@ -220,28 +220,35 @@ int flvr_shape(uint64_t handle, float* mouseW, float* mouseH, float bounds[4], c
     return 0;
 }
 
-int flvr_rays(uint64_t handle, FlvrRay* out, int max, uint32_t* primary, int* hover, int allowPose) {
+int flvr_rays(uint64_t handle, FlvrRay* out, int max, uint32_t* primary, int* hover, int allowPose, int onlyPrimary) {
     *primary = vr::k_unTrackedDeviceIndexInvalid;
     *hover = 0;
     if (!g.up || max <= 0) return 0;
+    // One pose read for every device; the laser owner and the hover are SteamVR's own answers
     g.sys->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding, 0.0f, g.poses, vr::k_unMaxTrackedDeviceCount);
     *primary = g.ovl->GetPrimaryDashboardDevice();
     *hover = g.ovl->IsHoverTargetOverlay(handle) ? 1 : 0;
     const vr::ETrackedControllerRole roles[2] = { vr::TrackedControllerRole_LeftHand, vr::TrackedControllerRole_RightHand };
+    vr::TrackedDeviceIndex_t devs[2];
+    int primaryIsHand = 0;
+    for (int r = 0; r < 2; r++) {
+        devs[r] = g.sys->GetTrackedDeviceIndexForControllerRole(roles[r]);
+        if (devs[r] < vr::k_unMaxTrackedDeviceCount && devs[r] == *primary) primaryIsHand = 1;
+    }
     int n = 0;
     for (int r = 0; r < 2 && n < max; r++) {
-        vr::TrackedDeviceIndex_t dev = g.sys->GetTrackedDeviceIndexForControllerRole(roles[r]);
+        vr::TrackedDeviceIndex_t dev = devs[r];
         if (dev >= vr::k_unMaxTrackedDeviceCount) continue;
         FlvrRay* ray = &out[n++];
         memset(ray, 0, sizeof(*ray));
         ray->device = dev;
         ray->role = r + 1;
+        // Native (lane flat-perf): only the laser owner's ray when SteamVR names a hand (the one gamescope's pointer
+        // follows); the legacy controller state is no longer read (a background app asking for it may count as a
+        // legacy input app to SteamVR), so trigger stays 0
+        if (onlyPrimary && primaryIsHand && dev != *primary) continue;
         const vr::TrackedDevicePose_t& p = g.poses[dev];
         if (!p.bPoseIsValid || !p.bDeviceIsConnected) continue;
-        vr::VRControllerState_t cs;
-        memset(&cs, 0, sizeof(cs));
-        if (g.sys->GetControllerState(dev, &cs, sizeof(cs)))
-            ray->trigger = (cs.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Trigger)) != 0;
         const Tip& t = tipOf(dev);
         if (t.origin == FLVR_ORIGIN_NONE && !allowPose) continue;
         ray->origin = t.origin != FLVR_ORIGIN_NONE ? t.origin : FLVR_ORIGIN_POSE;
@@ -253,12 +260,25 @@ int flvr_rays(uint64_t handle, FlvrRay* out, int max, uint32_t* primary, int* ho
         params.vDirection = { { -m.m[0][2], -m.m[1][2], -m.m[2][2] } };
         vr::VROverlayIntersectionResults_t res;
         memset(&res, 0, sizeof(res));
+        ray->asked = 1;
         if (g.ovl->ComputeOverlayIntersection(handle, &params, &res)) {
             ray->hit = 1;
             ray->u = res.vUVs.v[0];
             ray->v = res.vUVs.v[1];
             ray->dist = res.fDistance;
         }
+    }
+    return n;
+}
+
+int flvr_pump_events(int* quit) {
+    *quit = 0;
+    if (!g.up) return 0;
+    int n = 0;
+    vr::VREvent_t e;
+    while (n < 256 && g.sys->PollNextEvent(&e, sizeof(e))) {
+        n++;
+        if (e.eventType == vr::VREvent_Quit) *quit = 1;
     }
     return n;
 }

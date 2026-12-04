@@ -73,7 +73,8 @@ typedef struct FlatLaserCheck {
 // Returns the new state when this pair decided it, else -1.
 int flatlaser_check_add(FlatLaserCheck* c, int x, int y, int yFlipped, int gx, int gy, int tol);
 
-// ---- xr/flat_laser_run.c: the rules with SteamVR, for xr/flat_window.c (the flat presenter's thread only) ----
+// ---- xr/flat_laser_run.c: the rules with SteamVR, for xr/flat_window.c (the flat presenter's thread; SteamVR is
+// read on a thread of its own) ----
 
 // One pump of the window's events, as gamescope gave them
 typedef struct FlatLaserInput {
@@ -92,5 +93,17 @@ typedef struct FlatLaserInput {
 // MLXR_FLAT_LASER_V=down reads v from the top, MLXR_FLAT_LASER_RAY=pose lets a controller without a tip point along
 // its pose, MLXR_FLAT_LASER_CHECK=0 never checks against gamescope's pointer.
 int flatlaser_frame(const FlatLaserInput* in, int64_t nowMs, int* x, int* y);
-// Flat ends (or the window goes): SteamVR left, the state cleared for the next Flat. Nothing when not joined.
+// Flat ends (or the window goes): the laser thread stopped, SteamVR left, the state cleared for the next Flat.
+// Nothing when not joined.
 void flatlaser_end(const char* why);
+
+// Native (lane flat-perf): what the laser thread did since the last call (for the flat presenter's 5 s line)
+typedef struct FlatLaserStats {
+    unsigned ticks;          // the thread's turns (idle ones too)
+    unsigned rayReads;       // pose reads (one a turn while the rays are wanted)
+    unsigned intersections;  // ComputeOverlayIntersection calls
+    unsigned events;         // SteamVR's events drained
+    int64_t worstMs;         // the longest turn's OpenVR calls
+    int joined;              // 1 SteamVR joined, 0 not yet, -1 not (or left)
+} FlatLaserStats;
+void flatlaser_take_stats(FlatLaserStats* st);

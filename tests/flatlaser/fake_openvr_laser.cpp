@@ -46,6 +46,8 @@ FakeObj g_sys = { g_sysTable }, g_ovl = { g_ovlTable }, g_rm = { g_rmTable };
 bool g_up = false;
 int g_inits = 0, g_shutdowns = 0, g_sdkSet = 0, g_appType = -1;
 int g_intersections = 0, g_finds = 0;
+// Native (lane flat-perf): what the laser thread asks, for the rate checks; a quit event to hand out
+int g_poseReads = 0, g_controllerStates = 0, g_polls = 0, g_quitPending = 0;
 int g_deny = 0;               // ComputeOverlayIntersection always says no (another process's overlay)
 int g_noTip = 0;              // the render models have no tip
 int g_hover = 0;              // IsHoverTargetOverlay's answer for the panel
@@ -80,6 +82,7 @@ EVRInitError sysSdk(void*, uint32_t, uint32_t, uint32_t) {
 }
 const char* sysRuntime(void*) { return "fake-2.15.6"; }
 void sysPoses(void*, ETrackingUniverseOrigin origin, float, TrackedDevicePose_t* poses, uint32_t n) {
+    g_poseReads++;
     for (uint32_t i = 0; i < n; i++) {
         memset(&poses[i], 0, sizeof(poses[i]));
         if (i < 3 && origin == TrackingUniverseStanding) {
@@ -104,9 +107,19 @@ uint32_t sysStringProp(void*, TrackedDeviceIndex_t dev, ETrackedDeviceProperty p
     return (uint32_t)strlen(s) + 1;
 }
 bool sysControllerState(void*, TrackedDeviceIndex_t dev, VRControllerState_t* st, uint32_t size) {
+    g_controllerStates++;
     if (size != sizeof(VRControllerState_t) || dev > 2) return false;
     memset(st, 0, sizeof(*st));
     if (g_trigger[dev]) st->ulButtonPressed = ButtonMaskFromId(k_EButton_SteamVR_Trigger);
+    return true;
+}
+
+bool sysPollEvent(void*, VREvent_t* e, uint32_t size) {
+    g_polls++;
+    if (!g_quitPending || size != sizeof(VREvent_t)) return false;
+    g_quitPending = 0;
+    memset(e, 0, sizeof(*e));
+    e->eventType = VREvent_Quit;
     return true;
 }
 
@@ -188,6 +201,7 @@ void buildTables() {
     put(g_sysTable, &IVRSystem::GetTrackedDeviceIndexForControllerRole, sysRoleIndex);
     put(g_sysTable, &IVRSystem::GetStringTrackedDeviceProperty, sysStringProp);
     put(g_sysTable, &IVRSystem::GetControllerState, sysControllerState);
+    put(g_sysTable, &IVRSystem::PollNextEvent, sysPollEvent);
     put(g_ovlTable, &IVROverlay::FindOverlay, ovlFind);
     put(g_ovlTable, &IVROverlay::GetOverlayErrorNameFromEnum, ovlErrName);
     put(g_ovlTable, &IVROverlay::GetOverlayMouseScale, ovlMouseScale);
@@ -279,6 +293,15 @@ __attribute__((visibility("default"))) void fake_laser_counts(int out[6]) {
     out[4] = g_intersections;
     out[5] = g_finds;
 }
+// Pose reads, legacy controller state reads, event polls, intersections
+__attribute__((visibility("default"))) void fake_laser_counts2(int out[4]) {
+    out[0] = g_poseReads;
+    out[1] = g_controllerStates;
+    out[2] = g_polls;
+    out[3] = g_intersections;
+}
+// SteamVR asks its apps to quit (one VREvent_Quit)
+__attribute__((visibility("default"))) void fake_laser_quit(void) { g_quitPending = 1; }
 // Where a ray from device dev's tip meets the panel, as UV (what the test expects), 0 when it misses
 __attribute__((visibility("default"))) int fake_laser_expect(int dev, float* u, float* v) {
     RenderModel_ComponentState_t cs;

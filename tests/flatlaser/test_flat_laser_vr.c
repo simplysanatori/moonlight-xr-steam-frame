@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "check.h"
 #include "flat_laser.h"
@@ -39,6 +40,8 @@ static void (*fakeNoTip)(int);
 static void (*fakeHover)(int);
 static void (*fakeCounts)(int[6]);
 static int (*fakeExpect)(int, float*, float*);
+static void (*fakeCounts2)(int[4]);
+static void (*fakeQuit)(void);
 
 static void loadFake(void) {
     void* h = dlopen(FAKE_OPENVR_SO, RTLD_NOW | RTLD_LOCAL);
@@ -56,6 +59,9 @@ static void loadFake(void) {
     fakeHover = (void (*)(int))dlsym(h, "fake_laser_hover");
     fakeCounts = (void (*)(int[6]))dlsym(h, "fake_laser_counts");
     fakeExpect = (int (*)(int, float*, float*))dlsym(h, "fake_laser_expect");
+    fakeCounts2 = (void (*)(int[4]))dlsym(h, "fake_laser_counts2");
+    fakeQuit = (void (*)(void))dlsym(h, "fake_laser_quit");
+    CHECK(fakeCounts2 && fakeQuit);
     CHECK(fakePose && fakeValid && fakeTrigger && fakePrimary && fakeDeny && fakeNoTip && fakeHover && fakeCounts && fakeExpect);
 }
 
@@ -94,7 +100,7 @@ static void testVr(void) {
     FlvrRay rays[4];
     uint32_t primary = 0;
     int hover = 1;
-    int n = flvr_rays(7, rays, 4, &primary, &hover, 0);
+    int n = flvr_rays(7, rays, 4, &primary, &hover, 0, 0);
     CHECK(n == 2 && primary == 0xFFFFFFFFu && hover == 0);
     float eu = 0, ev = 0;
     CHECK(fakeExpect(1, &eu, &ev) == 1);
@@ -105,23 +111,40 @@ static void testVr(void) {
     CHECK(ev < 0.05f);                               // near the panel's bottom (UV from the bottom)
     CHECK_NEAR(rays[0].dist, 1.45, 0.02);
     CHECK(rays[1].device == 2 && rays[1].role == 2 && rays[1].hit == 0);
-    // SteamVR's laser owner and a trigger come through
+    // SteamVR's laser owner comes through; the legacy controller state is never read (trigger 0)
+    int c2[4], d2[4];
+    fakeCounts2(c2);
     fakePrimary(2);
     fakeTrigger(1, 1);
     fakeHover(1);
-    n = flvr_rays(7, rays, 4, &primary, &hover, 0);
-    CHECK(primary == 2 && hover == 1 && rays[0].trigger == 1 && rays[1].trigger == 0);
+    n = flvr_rays(7, rays, 4, &primary, &hover, 0, 0);
+    CHECK(primary == 2 && hover == 1 && rays[0].trigger == 0 && rays[1].trigger == 0);
+    CHECK(rays[0].asked == 1 && rays[1].asked == 1);
+    // only the owner's ray (the right hand) tested: one pose read, one intersection
+    n = flvr_rays(7, rays, 4, &primary, &hover, 0, 1);
+    fakeCounts2(d2);
+    CHECK(n == 2 && rays[0].asked == 0 && rays[0].hit == 0 && rays[1].asked == 1);
+    CHECK(d2[0] - c2[0] == 2 && d2[1] == c2[1] && d2[3] - c2[3] == 3);
+    // an owner that is not a hand: both tested
+    fakePrimary(0);
+    n = flvr_rays(7, rays, 4, &primary, &hover, 0, 1);
+    CHECK(rays[0].asked == 1 && rays[1].asked == 1 && rays[0].hit == 1);
+    // the events drained; SteamVR's quit said
+    int quit = 1;
+    CHECK(flvr_pump_events(&quit) == 0 && quit == 0);
+    fakeQuit();
+    CHECK(flvr_pump_events(&quit) == 1 && quit == 1);
     fakeHover(0);
     fakeTrigger(1, 0);
     fakePrimary(0xFFFFFFFFu);
     // A pose SteamVR doesn't trust: no ray
     fakeValid(1, 0);
-    n = flvr_rays(7, rays, 4, &primary, &hover, 0);
+    n = flvr_rays(7, rays, 4, &primary, &hover, 0, 0);
     CHECK(rays[0].hit == 0 && rays[0].origin == FLVR_ORIGIN_NONE);
     fakeValid(1, 1);
     // ComputeOverlayIntersection refused (another process's overlay): no hit, nothing else to tell
     fakeDeny(1);
-    n = flvr_rays(7, rays, 4, &primary, &hover, 0);
+    n = flvr_rays(7, rays, 4, &primary, &hover, 0, 0);
     CHECK(n == 2 && rays[0].hit == 0 && rays[0].origin == FLVR_ORIGIN_TIP);
     fakeDeny(0);
     flvr_shutdown();
@@ -131,12 +154,12 @@ static void testVr(void) {
     // A model with no tip: no ray, unless the pose's -Z is allowed (which here points 40 degrees up, over the panel)
     fakeNoTip(1);
     CHECK(flvr_init(why, sizeof(why)) == 0);
-    n = flvr_rays(7, rays, 4, &primary, &hover, 0);
+    n = flvr_rays(7, rays, 4, &primary, &hover, 0, 0);
     CHECK(rays[0].origin == FLVR_ORIGIN_NONE && rays[0].hit == 0);
-    n = flvr_rays(7, rays, 4, &primary, &hover, 1);
+    n = flvr_rays(7, rays, 4, &primary, &hover, 1, 0);
     CHECK(rays[0].origin == FLVR_ORIGIN_POSE && rays[0].hit == 0);
     fakePose(1, -0.3f, 1.10f, -0.5f, 0, 0); // held level, the pose's -Z meets it
-    n = flvr_rays(7, rays, 4, &primary, &hover, 1);
+    n = flvr_rays(7, rays, 4, &primary, &hover, 1, 0);
     CHECK(rays[0].origin == FLVR_ORIGIN_POSE && rays[0].hit == 1);
     flvr_shutdown();
     fakeNoTip(0);
@@ -323,6 +346,95 @@ static void testFrame(void) {
     flatlaser_end("test");
 }
 
+// Native (lane flat-perf): the laser thread for real: SteamVR read on it only while the laser is used, at most about
+// 60 times a second, less once nothing changes, not at all when idle; the legacy controller state never; its quit
+static int64_t realMs(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static void pumpFor(int ms, int activity, int* ones, int* lastX) {
+    int64_t end = realMs() + ms;
+    int k = 0;
+    while (realMs() < end) {
+        FlatLaserInput in = input(activity, 900 + (k++ & 1), 500);
+        int x = 0, y = 0;
+        if (flatlaser_frame(&in, realMs(), &x, &y)) {
+            (*ones)++;
+            if (lastX) *lastX = x;
+        }
+        struct timespec ts = { 0, 11000000 }; // a 90 Hz pump
+        nanosleep(&ts, NULL);
+    }
+}
+
+static void testThread(void) {
+    setenv("SteamAppId", "4242", 1);
+    logClear();
+    fakePrimary(1);
+    fakePose(2, 0.3f, 1.1f, -0.5f, 180, 40);
+    aimLeft(-0.2f, 1.5f);
+    int a[4], b[4], ones = 0, lx = -1;
+    fakeCounts2(a);
+    // in use: gamescope's pointer active for a second, the laser moving
+    int64_t t0 = realMs();
+    for (int i = 0; i < 10; i++) {
+        aimLeft(-0.2f + i * 0.01f, 1.5f);
+        pumpFor(100, 1, &ones, &lx);
+    }
+    int64_t spent = realMs() - t0;
+    fakeCounts2(b);
+    int poses = b[0] - a[0], isects = b[3] - a[3];
+    printf("in use %lld ms: %d pointer moves, %d pose reads, %d intersections, %d polls\n", (long long)spent, ones, poses,
+           isects, b[2] - a[2]);
+    CHECK(logHas("its own thread reads SteamVR"));
+    CHECK(ones >= 10);
+    CHECK(poses >= 20 && poses <= (int)(spent * 62 / 1000) + 3);
+    CHECK(isects == poses);          // only the owner's ray (the left hand)
+    CHECK(b[1] == a[1]);             // never the legacy controller state
+    CHECK(b[2] > a[2]);              // the events drained
+    FlatLaserStats st;
+    flatlaser_take_stats(&st);
+    CHECK(st.joined == 1 && st.rayReads >= 20 && st.intersections == st.rayReads);
+    // still: gamescope's pointer still active, the laser not moving: down to 20 a second after half a second
+    pumpFor(600, 1, &ones, NULL);
+    fakeCounts2(a);
+    pumpFor(1000, 1, &ones, NULL);
+    fakeCounts2(b);
+    printf("still 1 s: %d pose reads\n", b[0] - a[0]);
+    CHECK(b[0] - a[0] <= 24);
+    // idle: nothing from gamescope for longer than FLATLASER_FOLLOW_MS: no reads at all
+    pumpFor(FLATLASER_FOLLOW_MS + 400, 0, &ones, NULL);
+    fakeCounts2(a);
+    pumpFor(700, 0, &ones, NULL);
+    fakeCounts2(b);
+    printf("idle 0.7 s: %d pose reads, %d polls\n", b[0] - a[0], b[2] - a[2]);
+    CHECK(b[0] == a[0] && b[3] == a[3]);
+    CHECK(b[2] - a[2] <= 5);
+    // in use again: read again at once
+    ones = 0;
+    aimLeft(0.1f, 1.4f);
+    pumpFor(200, 1, &ones, NULL);
+    CHECK(ones >= 1);
+    // SteamVR quits: the thread leaves it, gamescope's pointer from then on
+    fakeQuit();
+    pumpFor(400, 1, &ones, NULL);
+    CHECK(logHas("SteamVR asked its apps to quit"));
+    ones = 0;
+    pumpFor(100, 1, &ones, NULL);
+    CHECK(ones == 0);
+    flatlaser_end("test");
+    // a second Flat: joined again, and Flat's end leaves it from the thread
+    logClear();
+    ones = 0;
+    pumpFor(300, 1, &ones, NULL);
+    CHECK(ones >= 1);
+    flatlaser_end("test");
+    CHECK(logHas("SteamVR left (test;"));
+    fakePrimary(0xFFFFFFFFu);
+}
+
 static void testOff(void) {
     int c[6];
     FlatLaserInput in = input(1, 900, 500);
@@ -341,6 +453,13 @@ int main(int argc, char** argv) {
         return checksDone("flatlaser_vr_off");
     }
     unsetenv("MLXR_FLAT_LASER");
+    if (argc > 1 && strcmp(argv[1], "thread") == 0) {
+        unsetenv("MLXR_FLAT_LASER_SYNC");
+        setenv("MLXR_FLAT_LASER_CHECK", "0", 1); // gamescope's pointer here is nowhere near the laser
+        testThread();
+        return checksDone("flatlaser_vr_thread");
+    }
+    setenv("MLXR_FLAT_LASER_SYNC", "1", 1); // the rules' timing driven by the test's clock
     testVr();
     testFrame();
     return checksDone("flatlaser_vr");

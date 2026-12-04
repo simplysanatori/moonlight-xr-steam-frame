@@ -5,7 +5,8 @@
 // IVROverlay::ComputeOverlayIntersection. The laser starts where SteamVR's does: the controller's render model "tip"
 // component (on the Frame's controllers it points about 40 degrees below the pose's -Z, as Frametop found), else its
 // "openxr_aim"; a controller with neither has no ray unless the caller allows the pose's -Z. One thread only (the flat
-// presenter's). Nothing is allocated per call. GPLv3.
+// presenter's; native lane flat-perf: the laser thread's, flat_laser_run.c). Only reads: nothing here sets any
+// state of SteamVR's or of gamescope's overlay. Nothing is allocated per call. GPLv3.
 #pragma once
 
 #include <stddef.h>
@@ -24,7 +25,8 @@ typedef struct FlvrRay {
     int hit;          // ComputeOverlayIntersection said yes
     float u, v;       // its UVs, as SteamVR gives them
     float dist;       // metres
-    int trigger;      // the trigger held (SteamVR's legacy controller state; often 0 under SteamVR Input)
+    int trigger;      // 0 (the legacy controller state is no longer read: kept for the rules' tests)
+    int asked;        // ComputeOverlayIntersection was asked for this ray
 } FlvrRay;
 
 // Joins SteamVR as a background application (VR_InitInternal2, then IVRSystem::SetSDKVersion as VR_Init does).
@@ -44,8 +46,12 @@ int flvr_shape(uint64_t handle, float* mouseW, float* mouseH, float bounds[4], c
 // The hand controllers' lasers against the overlay: up to max rays (left, then right), the count returned. *primary:
 // the device that owns SteamVR's laser (IVROverlay::GetPrimaryDashboardDevice; 0xFFFFFFFF none). *hover: SteamVR's
 // laser was last over this overlay (IVROverlay::IsHoverTargetOverlay; it may say no for another process's overlay).
-// allowPose: a controller with no tip or aim component points along its pose's -Z.
-int flvr_rays(uint64_t handle, FlvrRay* out, int max, uint32_t* primary, int* hover, int allowPose);
+// allowPose: a controller with no tip or aim component points along its pose's -Z. onlyPrimary: when the laser owner
+// is one of the hands, only its ray is tested (the other comes back with hit 0, asked 0). One pose read per call.
+int flvr_rays(uint64_t handle, FlvrRay* out, int max, uint32_t* primary, int* hover, int allowPose, int onlyPrimary);
+// SteamVR's events for this client drained (a client that never reads them lets its queue fill); *quit when SteamVR
+// asks its apps to quit (the caller then leaves). The count read.
+int flvr_pump_events(int* quit);
 
 #ifdef __cplusplus
 }
