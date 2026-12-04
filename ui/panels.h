@@ -337,7 +337,9 @@ void ui_draw_flat_menu(UiCanvas* cv, const UiFlatMenu* m);
 // whole canvas, wider than its own shape: its keys stretch sideways, its type and corners follow the height
 void ui_draw_flat_keyboard(UiCanvas* cv, const UiView* v);
 // The stats lines (split by '\n') in a dark box at the canvas's top left, type scaled by scale (720 px tall is
-// 1); the box's size in *w, *h
+// 1); the box's size in *w, *h. The box is see-through (UI_FLAT_STATS_SHEET, premultiplied), the text opaque with a
+// shadow: it is blended over the picture
+#define UI_FLAT_STATS_SHEET 0x80141416u
 void ui_draw_flat_stats(UiCanvas* cv, const char* text, float scale, int* w, int* h);
 
 // ---- helpers for the orchestrator -----------------------------------------------------------------------

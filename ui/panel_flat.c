@@ -202,9 +202,14 @@ void ui_draw_flat_stats(UiCanvas* cv, const char* text, float scale, int* outW, 
     int w = (int)ceilf(widest + 2.0f * pad), h = (int)ceilf((float)n * lh + 2.0f * pad - size * 0.35f);
     if (w > cv->w) w = cv->w;
     if (h > cv->h) h = cv->h;
-    ui_fill_rrect(cv, 0.0f, 0.0f, (float)w, (float)h, 12.0f * (scale > 0.0f ? scale : 1.0f), 0xD0000000u);
+    // Native (1.4.0): blended over the picture like the keyboard: a sheet at about half, the text opaque with the
+    // keyboard's label shadow for bright pictures
+    float sc = scale > 0.0f ? scale : 1.0f;
+    ui_fill_rrect(cv, 0.0f, 0.0f, (float)w, (float)h, 12.0f * sc, UI_FLAT_STATS_SHEET);
     float y = pad + size;
     for (int i = 0; i < n && y < (float)h; i++) {
+        ui_text_draw(cv, font, UI_WEIGHT_REGULAR, size, pad + 1.5f * sc, y + 1.5f * sc, UI_ALIGN_LEFT, 0xC0000000u, lines[i],
+                     lens[i]);
         ui_text_draw(cv, font, UI_WEIGHT_REGULAR, size, pad, y, UI_ALIGN_LEFT, 0xFFFFFFFFu, lines[i], lens[i]);
         y += lh;
     }

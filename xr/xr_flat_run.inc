@@ -86,6 +86,16 @@ typedef struct FlatKbSig {
     char composeText[64];
 } FlatKbSig;
 
+// Native (1.4.0): an overlay blended over the picture (premultiplied, drawn by the panel pass): its pixels go up from
+// the staging buffer into an image of its own
+typedef struct FlatOvImg {
+    VkImage img;
+    VkDeviceMemory mem;
+    VkImageView view;
+    int w, h;
+    VkImageLayout layout;
+} FlatOvImg;
+
 typedef struct FlatUi {
     UiFont* font;
     float toastScale;           // window height / 720
@@ -101,13 +111,9 @@ typedef struct FlatUi {
     VkDeviceMemory stagingMem;
     uint8_t* stagingPtr;
     VkDeviceSize stagingSize;
-    // Native (1.4.0): the keyboard is blended over the stream (it shows through): its pixels go up into an image
-    // of their own, which the panel pass draws over the picture
-    VkImage kbImg;
-    VkDeviceMemory kbMem;
-    VkImageView kbView;
-    int kbImgW, kbImgH;
-    VkImageLayout kbImgLayout;
+    // Native (1.4.0): the keyboard and the stats box are blended over the stream (it shows through): their pixels go
+    // up into images of their own, which the panel pass draws over the picture
+    FlatOvImg kbI, statsI;
     // The window's keys held on the PC (Windows virtual keys), let go when the menu opens and when Flat ends
     uint8_t keyHeld[32];
     const XrAppConfig* cfg;
@@ -315,21 +321,37 @@ static void flatMenuPlace(FlatUi* u) {
     m->dirty = 1;
 }
 
-static void flatKbImageDrop(const XrVk* vk, FlatUi* u) {
-    if (u->kbView) vkDestroyImageView(vk->device, u->kbView, NULL);
-    if (u->kbImg) vkDestroyImage(vk->device, u->kbImg, NULL);
-    if (u->kbMem) vkFreeMemory(vk->device, u->kbMem, NULL);
-    u->kbView = VK_NULL_HANDLE;
-    u->kbImg = VK_NULL_HANDLE;
-    u->kbMem = VK_NULL_HANDLE;
-    u->kbImgW = u->kbImgH = 0;
+// The rectangle around the spans (none: empty)
+static FlatUiRect flatSpansBounds(const FlatUiSpan* sp, int n) {
+    FlatUiRect b = { 0, 0, 0, 0 };
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    for (int k = 0; k < n; k++) {
+        if (sp[k].w <= 0 || sp[k].h <= 0) continue;
+        if (b.w == 0 || sp[k].x < x0) x0 = sp[k].x;
+        if (b.w == 0 || sp[k].y < y0) y0 = sp[k].y;
+        if (b.w == 0 || sp[k].x + sp[k].w > x1) x1 = sp[k].x + sp[k].w;
+        if (b.w == 0 || sp[k].y + sp[k].h > y1) y1 = sp[k].y + sp[k].h;
+        b.w = 1;
+    }
+    if (b.w) b = (FlatUiRect){ x0, y0, x1 - x0, y1 - y0 };
+    return b;
 }
 
-// The keyboard's image at its region's size (made again when the window's size changes it). 0 ok.
-static int flatKbImageEnsure(const XrVk* vk, FlatUi* u, int w, int h) {
-    if (u->kbImg && u->kbImgW == w && u->kbImgH == h) return 0;
+static void flatOvImageDrop(const XrVk* vk, FlatOvImg* o) {
+    if (o->view) vkDestroyImageView(vk->device, o->view, NULL);
+    if (o->img) vkDestroyImage(vk->device, o->img, NULL);
+    if (o->mem) vkFreeMemory(vk->device, o->mem, NULL);
+    o->view = VK_NULL_HANDLE;
+    o->img = VK_NULL_HANDLE;
+    o->mem = VK_NULL_HANDLE;
+    o->w = o->h = 0;
+}
+
+// An overlay's image at its region's size (made again when the window's size changes it). 0 ok.
+static int flatOvImageEnsure(const XrVk* vk, FlatOvImg* o, int w, int h) {
+    if (o->img && o->w == w && o->h == h) return 0;
     vkDeviceWaitIdle(vk->device);
-    flatKbImageDrop(vk, u);
+    flatOvImageDrop(vk, o);
     if (w <= 0 || h <= 0) return 0;
     VkImageCreateInfo ii = { VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
     ii.imageType = VK_IMAGE_TYPE_2D;
@@ -341,24 +363,74 @@ static int flatKbImageEnsure(const XrVk* vk, FlatUi* u, int w, int h) {
     ii.tiling = VK_IMAGE_TILING_OPTIMAL;
     ii.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    if (vkCreateImage(vk->device, &ii, NULL, &u->kbImg) != VK_SUCCESS) return -1;
+    if (vkCreateImage(vk->device, &ii, NULL, &o->img) != VK_SUCCESS) return -1;
     VkMemoryRequirements req;
-    vkGetImageMemoryRequirements(vk->device, u->kbImg, &req);
+    vkGetImageMemoryRequirements(vk->device, o->img, &req);
     VkMemoryAllocateInfo ai = { VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO };
     ai.allocationSize = req.size;
     ai.memoryTypeIndex = xr_vk_memory_type(vk, req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    if (vkAllocateMemory(vk->device, &ai, NULL, &u->kbMem) != VK_SUCCESS) return -1;
-    vkBindImageMemory(vk->device, u->kbImg, u->kbMem, 0);
+    if (vkAllocateMemory(vk->device, &ai, NULL, &o->mem) != VK_SUCCESS) return -1;
+    vkBindImageMemory(vk->device, o->img, o->mem, 0);
     VkImageViewCreateInfo vi = { VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
-    vi.image = u->kbImg;
+    vi.image = o->img;
     vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
     vi.format = ii.format;
     vi.subresourceRange = (VkImageSubresourceRange){ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    if (vkCreateImageView(vk->device, &vi, NULL, &u->kbView) != VK_SUCCESS) return -1;
-    u->kbImgW = w;
-    u->kbImgH = h;
-    u->kbImgLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (vkCreateImageView(vk->device, &vi, NULL, &o->view) != VK_SUCCESS) return -1;
+    o->w = w;
+    o->h = h;
+    o->layout = VK_IMAGE_LAYOUT_UNDEFINED;
     return 0;
+}
+
+// The overlay's parts that landed (rects in its region, rows r->w long in the staging buffer) up into its image,
+// then the image's (sx, sy, sw, sh) blended over the target at (x, y)
+static void flatOvDraw(VkCommandBuffer cmd, VkBuffer staging, FlatOvImg* o, const FlatRegion* r, const FlatUiRect* up,
+                       int nUp, VkImageView target, VkFormat format, int sx, int sy, int sw, int sh) {
+    if (nUp > 0) {
+        xr_vk_image_barrier(cmd, o->img, o->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                            o->layout == VK_IMAGE_LAYOUT_UNDEFINED ? 0 : VK_ACCESS_SHADER_READ_BIT,
+                            VK_ACCESS_TRANSFER_WRITE_BIT,
+                            o->layout == VK_IMAGE_LAYOUT_UNDEFINED ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
+                                                                   : VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                            VK_PIPELINE_STAGE_TRANSFER_BIT);
+        VkBufferImageCopy c[FLAT_KB_RECTS];
+        if (nUp > FLAT_KB_RECTS) nUp = FLAT_KB_RECTS;
+        for (int k = 0; k < nUp; k++) {
+            const FlatUiRect* q = &up[k];
+            VkBufferImageCopy one = { r->off + ((VkDeviceSize)q->y * (VkDeviceSize)r->w + (VkDeviceSize)q->x) * 4,
+                                      (uint32_t)r->w, 0, { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                                      { q->x, q->y, 0 }, { (uint32_t)q->w, (uint32_t)q->h, 1 } };
+            c[k] = one;
+        }
+        vkCmdCopyBufferToImage(cmd, staging, o->img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, (uint32_t)nUp, c);
+        xr_vk_image_barrier(cmd, o->img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                            VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+        o->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    }
+    if (o->layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL || sw <= 0 || sh <= 0 || o->w <= 0 || o->h <= 0) return;
+    MlxrTarget kt;
+    memset(&kt, 0, sizeof(kt));
+    kt.view = target;
+    kt.format = format;
+    kt.rect = (VkRect2D){ { r->x + sx, r->y + sy }, { (uint32_t)sw, (uint32_t)sh } };
+    MlxrPanelParams kp;
+    memset(&kp, 0, sizeof(kp));
+    kp.src = o->view;
+    kp.eyes = 1;
+    // A flat 1 x 1 surface filling the rectangle: clip x = 2x, y = 2y (GL style)
+    float m[16] = { 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    memcpy(kp.mvp[0], m, sizeof(m));
+    kp.eyeRect[0] = kt.rect;
+    kp.uvRect[0][0] = (float)sx / (float)o->w;
+    kp.uvRect[0][1] = (float)sy / (float)o->h;
+    kp.uvRect[0][2] = (float)sw / (float)o->w;
+    kp.uvRect[0][3] = (float)sh / (float)o->h;
+    kp.width = kp.height = 1.0f;
+    kp.segments = 1;
+    kp.color[0] = kp.color[1] = kp.color[2] = kp.color[3] = 1.0f;
+    mlxr_pass_panel(g_core.passes, cmd, &kt, &kp);
 }
 
 static VkDeviceSize flatBytes(int w, int h) {
@@ -417,9 +489,13 @@ static int flatLayout(const XrVk* vk, FlatUi* u, VkExtent2D ext) {
         off += sizes[i];
     }
     flatMenuPlace(u);
-    if (flatKbImageEnsure(vk, u, k->w, k->h) != 0) {
+    if (flatOvImageEnsure(vk, &u->kbI, k->w, k->h) != 0) {
         LOGW("flat: the keyboard's image could not be made: no keyboard");
-        flatKbImageDrop(vk, u);
+        flatOvImageDrop(vk, &u->kbI);
+    }
+    if (flatOvImageEnsure(vk, &u->statsI, st->w, st->h) != 0) {
+        LOGW("flat: the stats box's image could not be made: no stats");
+        flatOvImageDrop(vk, &u->statsI);
     }
     return 0;
 }
@@ -531,7 +607,8 @@ static void flatJobDraw(FlatJob* j, FlatWorkRegion* wr, int full) {
     }
     // What is drawn of it (a rounded card's corners and the stats' empty room left out), in the swapchain's order
     wr->nSpans = flatui_spans(wr->px, wr->w, wr->h, wr->spans, FLAT_SPANS);
-    flatSwizzleSpans(wr->px, wr->w, wr->spans, wr->nSpans, j->format);
+    // the stats box goes into an RGBA image of its own (blended), the others straight into the swapchain's
+    if (j->region != FLAT_R_STATS) flatSwizzleSpans(wr->px, wr->w, wr->spans, wr->nSpans, j->format);
 }
 
 static void* flatWorker(void* arg) {
@@ -732,7 +809,7 @@ static void flatLand(FlatUi* u) {
         r->nUp = r->upFull = 0;
         if (!wr->hasDone || wr->busy || wr->gen != u->gen || wr->w != r->w || wr->h != r->h || !r->px) continue;
         if (i == FLAT_R_KB) {
-            int full = wr->doneFull || !r->valid || u->kbImgLayout == VK_IMAGE_LAYOUT_UNDEFINED;
+            int full = wr->doneFull || !r->valid || u->kbI.layout == VK_IMAGE_LAYOUT_UNDEFINED;
             FlatUiRect all = { 0, 0, r->w, r->h };
             const FlatUiRect* list = full ? &all : wr->done;
             int n = full ? 1 : wr->nDone;
@@ -756,6 +833,15 @@ static void flatLand(FlatUi* u) {
                     size_t o = ((size_t)y * (size_t)r->w + (size_t)q->x) * 4;
                     memcpy(r->px + o, wr->px + o, (size_t)q->w * 4);
                 }
+            }
+            if (i == FLAT_R_STATS && r->nSpans > 0) {
+                // the stats box goes up whole (its rounded corners' clear pixels too, over an older box's)
+                FlatUiRect q = flatSpansBounds(r->spans, r->nSpans);
+                for (int y = q.y; y < q.y + q.h; y++) {
+                    size_t o = ((size_t)y * (size_t)r->w + (size_t)q.x) * 4;
+                    memcpy(r->px + o, wr->px + o, (size_t)q.w * 4);
+                }
+                r->nUp = 1;
             }
         }
         r->valid = 1;
@@ -1926,8 +2012,8 @@ int xr_flat_run(const XrAppConfig* cfg) {
         flatLand(&u);
         u.r[FLAT_R_TOAST].on = u.toast[0] && now < u.toastUntilMs && u.r[FLAT_R_TOAST].w > 0;
         u.r[FLAT_R_MENU].on = u.menu.page != FLATUI_CLOSED && u.menu.page != FLATUI_KEYBOARD && u.r[FLAT_R_MENU].w > 0;
-        u.r[FLAT_R_KB].on = u.menu.page == FLATUI_KEYBOARD && u.r[FLAT_R_KB].w > 0 && u.kbView;
-        u.r[FLAT_R_STATS].on = u.statsText[0] && u.r[FLAT_R_STATS].w > 0;
+        u.r[FLAT_R_KB].on = u.menu.page == FLATUI_KEYBOARD && u.r[FLAT_R_KB].w > 0 && u.kbI.view;
+        u.r[FLAT_R_STATS].on = u.statsText[0] && u.r[FLAT_R_STATS].w > 0 && u.statsI.view;
         int anyOverlay = 0;
         for (int i = 0; i < FLAT_REGIONS; i++) {
             FlatRegion* r = &u.r[i];
@@ -1936,55 +2022,27 @@ int xr_flat_run(const XrAppConfig* cfg) {
                 flatAsk(&u, i);
                 r->dirty = 0;
             }
-            if (i != FLAT_R_KB && r->valid && r->nSpans > 0) anyOverlay = 1;
+            if (i != FLAT_R_KB && i != FLAT_R_STATS && r->valid && r->nSpans > 0) anyOverlay = 1;
         }
-        // The keyboard over the picture, the picture showing through it (premultiplied, blended by the panel pass)
+        // The stats box over the picture (under the keyboard), the picture showing through it: its box (the spans'
+        // bounds) goes up when a new drawing landed, and only the box is blended
+        if (u.r[FLAT_R_STATS].on && u.r[FLAT_R_STATS].valid && u.r[FLAT_R_STATS].nSpans > 0) {
+            FlatRegion* r = &u.r[FLAT_R_STATS];
+            FlatUiRect box = flatSpansBounds(r->spans, r->nSpans);
+            flatOvDraw(cmd, u.staging, &u.statsI, r, &box, r->nUp > 0 ? 1 : 0, w.views[idx], w.format, box.x, box.y,
+                       box.w, box.h);
+            r->nUp = 0;
+        }
+        // The keyboard over the picture, the picture showing through it (premultiplied, blended by the panel pass); only
+        // its parts drawn again go up
         if (u.r[FLAT_R_KB].on && u.r[FLAT_R_KB].valid) {
             FlatRegion* r = &u.r[FLAT_R_KB];
             if (r->nUp > 0) {
-                // only its parts drawn again go up
-                xr_vk_image_barrier(cmd, u.kbImg, u.kbImgLayout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                    u.kbImgLayout == VK_IMAGE_LAYOUT_UNDEFINED ? 0 : VK_ACCESS_SHADER_READ_BIT,
-                                    VK_ACCESS_TRANSFER_WRITE_BIT,
-                                    u.kbImgLayout == VK_IMAGE_LAYOUT_UNDEFINED ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
-                                                                               : VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                                    VK_PIPELINE_STAGE_TRANSFER_BIT);
-                VkBufferImageCopy c[FLAT_KB_RECTS];
-                for (int k = 0; k < r->nUp; k++) {
-                    const FlatUiRect* q = &r->up[k];
-                    VkBufferImageCopy one = { r->off + ((VkDeviceSize)q->y * (VkDeviceSize)r->w + (VkDeviceSize)q->x) * 4,
-                                              (uint32_t)r->w, 0, { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
-                                              { q->x, q->y, 0 }, { (uint32_t)q->w, (uint32_t)q->h, 1 } };
-                    c[k] = one;
-                }
-                vkCmdCopyBufferToImage(cmd, u.staging, u.kbImg, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, (uint32_t)r->nUp, c);
-                xr_vk_image_barrier(cmd, u.kbImg, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
-                                    VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
-                u.kbImgLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
                 if (r->upFull) kbUploadsFull++;
                 else kbUploadsParts++;
-                r->nUp = 0;
             }
-            MlxrTarget kt;
-            memset(&kt, 0, sizeof(kt));
-            kt.view = w.views[idx];
-            kt.format = w.format;
-            kt.rect = (VkRect2D){ { r->x, r->y }, { (uint32_t)r->w, (uint32_t)r->h } };
-            MlxrPanelParams kp;
-            memset(&kp, 0, sizeof(kp));
-            kp.src = u.kbView;
-            kp.eyes = 1;
-            // A flat 1 x 1 surface filling the keyboard's rectangle: clip x = 2x, y = 2y (GL style)
-            float m[16] = { 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
-            memcpy(kp.mvp[0], m, sizeof(m));
-            kp.eyeRect[0] = kt.rect;
-            kp.uvRect[0][2] = kp.uvRect[0][3] = 1.0f;
-            kp.width = kp.height = 1.0f;
-            kp.segments = 1;
-            kp.color[0] = kp.color[1] = kp.color[2] = kp.color[3] = 1.0f;
-            mlxr_pass_panel(g_core.passes, cmd, &kt, &kp);
+            flatOvDraw(cmd, u.staging, &u.kbI, r, r->up, r->nUp, w.views[idx], w.format, 0, 0, r->w, r->h);
+            r->nUp = 0;
         }
         part[FLATUI_T_UI] = (double)(nowNs() - tUi) / 1e6;
         VkImageLayout layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -1995,10 +2053,11 @@ int xr_flat_run(const XrAppConfig* cfg) {
             // Bottom to top (the stats under the card and the keyboard, the toast over all), each region's copies
             // after the one before it is written (they may overlap)
             static const int ORDER[FLAT_REGIONS] = { FLAT_R_STATS, FLAT_R_KB, FLAT_R_MENU, FLAT_R_TOAST };
+            // (the keyboard and the stats are blended above, not copied)
             int copied = 0;
             for (int o = 0; o < FLAT_REGIONS; o++) {
                 FlatRegion* r = &u.r[ORDER[o]];
-                if (!r->on || !r->valid || r->nSpans <= 0 || ORDER[o] == FLAT_R_KB) continue;
+                if (!r->on || !r->valid || r->nSpans <= 0 || ORDER[o] == FLAT_R_KB || ORDER[o] == FLAT_R_STATS) continue;
                 if (copied++)
                     xr_vk_image_barrier(cmd, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                         VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
@@ -2151,7 +2210,8 @@ done:
     if (fence) vkDestroyFence(vk->device, fence, NULL);
     if (pool) vkDestroyCommandPool(vk->device, pool, NULL);
     flatWorkerStop();
-    flatKbImageDrop(vk, &u);
+    flatOvImageDrop(vk, &u.kbI);
+    flatOvImageDrop(vk, &u.statsI);
     if (u.staging) vkDestroyBuffer(vk->device, u.staging, NULL);
     if (u.stagingMem) vkFreeMemory(vk->device, u.stagingMem, NULL);
     LOGEV("flat: presenter down (%s; %llu frames; held frame %s)",

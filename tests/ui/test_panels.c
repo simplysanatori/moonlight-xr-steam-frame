@@ -1831,6 +1831,17 @@ static void test_flat_overlays(void) {
                  "Audio: 2ch, 40 ms buffered");
         ui_draw_flat_stats(&cv, text, (float)H / 720.0f, &bw, &bh);
         CHECK(guard_ok(&g) && premultiplied_ok(&g) && bw > 0 && bh > 0 && bw <= g.w && bh <= g.h);
+        // Native (1.4.0): see-through like the keyboard: the sheet at about half (a pixel in its left margin), the text
+        // opaque (some pixel of it), nothing drawn outside the box
+        {
+            const uint8_t* m = g.px + ((size_t)(bh / 2) * (size_t)g.w + 4) * 4;
+            CHECK(m[3] == (UI_FLAT_STATS_SHEET >> 24) && m[3] >= 0x66 && m[3] <= 0x99);
+            int opaque = 0;
+            for (int yy = 0; yy < bh && !opaque; yy++)
+                for (int xx = 0; xx < bw && !opaque; xx++) opaque = g.px[((size_t)yy * (size_t)g.w + (size_t)xx) * 4 + 3] == 0xFF;
+            CHECK(opaque);
+            CHECK(g.px[((size_t)(bh + 2) * (size_t)g.w + 4) * 4 + 3] == 0 && g.px[((size_t)2 * (size_t)g.w + (size_t)bw + 2) * 4 + 3] == 0);
+        }
         ui_draw_flat_stats(&cv, "", 1.0f, &bw, &bh);
         CHECK(bw == 0 && bh == 0);
         free(g.base);
