@@ -48,7 +48,7 @@ The basic install is in the [README](../README.md#install). This section has the
 
 `./install.sh --help` lists its options. You can run it again at any time.
 
-From 1.1.0 on, releases also carry the same files as a `.zip` (`moonlight-xr-steam-frame-<version>-linux-arm64.zip`). [Frametanium](https://github.com/Cogential/frametanium) installs the release from the `.tar.gz` and runs `install.sh` without a terminal. FrameDrop uses its own zip (see [Installing with FrameDrop](#installing-with-framedrop)). If Steam is not running then, the files are installed and the Steam shortcut is skipped; the installer says so (the last lines of its output, and `~/Games/MoonlightXRNative/install.log`), and running `install.sh` again with Steam up adds it.
+From 1.1.0 on, releases also carry the same files as a `.zip` (`moonlight-xr-steam-frame-<version>-linux-arm64.zip`). [Frametanium Plus](https://github.com/simplysanatori/FrametaniumPlus) installs the release from the `.tar.gz` and runs `install.sh` without a terminal. FrameDrop uses its own zip (see [Installing with FrameDrop](#installing-with-framedrop)). If Steam is not running then, the files are installed and the Steam shortcut is skipped; the installer says so (the last lines of its output, and `~/Games/MoonlightXRNative/install.log`), and running `install.sh` again with Steam up adds it.
 
 The icon in the SteamVR dock stays grey until Steam has been restarted once after the first install.
 

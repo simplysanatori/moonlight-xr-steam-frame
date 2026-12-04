@@ -56,7 +56,7 @@ Play games and the desktop from your PC on a virtual screen on the Valve Steam F
 
 3. Start **Moonlight XR for Frame** from the Steam library.
 
-No terminal? Use [Frametanium](https://github.com/Cogential/frametanium), or [Install with FrameDrop](https://framedropvr.com/install?manifest=https%3A%2F%2Fgithub.com%2Fsimplysanatori%2Fmoonlight-xr-steam-frame%2Freleases%2Flatest%2Fdownload%2Fmoonlight-xr-steam-frame.framedrop.json). More options: [user guide](docs/USER_GUIDE.md#installing).
+No terminal? Use [Frametanium Plus](https://github.com/simplysanatori/FrametaniumPlus), or [Install with FrameDrop](https://framedropvr.com/install?manifest=https%3A%2F%2Fgithub.com%2Fsimplysanatori%2Fmoonlight-xr-steam-frame%2Freleases%2Flatest%2Fdownload%2Fmoonlight-xr-steam-frame.framedrop.json). More options: [user guide](docs/USER_GUIDE.md#installing).
 
 ## First run
 
