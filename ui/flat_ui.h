@@ -110,6 +110,14 @@ int flatui_mode_control_display(const int* ids, int n);
 // largest size that fits the output unscaled (never larger than the stream), even sizes. A window that fills such a
 // screen is shown by gamescope at scale 1, so SteamVR's panel takes its shape (no 16:9 backing). 0 for bad sizes.
 int flatui_mode_fit(int sw, int sh, int ow, int oh, int* w, int* h);
+// Native (1.4.0): gamescope's OpenVR backend turns the laser into a pointer as if the panel were its whole output
+// (ow x oh): for a window of ww x wh shown at scale 1 inside it (the fitted screen above), the pointer lands
+// (oh - wh) / 2 too low and (ow - ww) / 2 too far left. The window's pointer (x, y) moved back under the laser,
+// clamped to the window. Nothing changes when the window fills the output.
+void flatui_pointer_fix(int ww, int wh, int ow, int oh, int* x, int* y);
+// 1 when a stream of sw x sh has the output's shape (within 1 %), so it keeps its own size (full detail) rather than
+// being fitted
+int flatui_mode_same_shape(int sw, int sh, int ow, int oh);
 
 // Native (1.4.0): a typed character as the key a US keyboard presses for it. SteamVR's keyboard reaches the flat
 // window as text; sent as text, Windows' sign-in screen and many games ignore it, so plain characters go as key

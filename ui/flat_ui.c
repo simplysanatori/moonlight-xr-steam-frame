@@ -287,3 +287,20 @@ int flatui_mode_fit(int sw, int sh, int ow, int oh, int* w, int* h) {
     *h = fh;
     return 1;
 }
+
+void flatui_pointer_fix(int ww, int wh, int ow, int oh, int* x, int* y) {
+    if (ww <= 0 || wh <= 0 || ww > ow || wh > oh || (ww == ow && wh == oh)) return;
+    int nx = *x + (ow - ww) / 2, ny = *y - (oh - wh) / 2;
+    if (nx < 0) nx = 0;
+    if (ny < 0) ny = 0;
+    if (nx > ww - 1) nx = ww - 1;
+    if (ny > wh - 1) ny = wh - 1;
+    *x = nx;
+    *y = ny;
+}
+
+int flatui_mode_same_shape(int sw, int sh, int ow, int oh) {
+    if (sw <= 0 || sh <= 0 || ow <= 0 || oh <= 0) return 0;
+    double a = (double)sw / sh, b = (double)ow / oh;
+    return a > b * 0.99 && a < b * 1.01;
+}

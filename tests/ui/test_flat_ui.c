@@ -259,6 +259,26 @@ static void testModeFit(void) {
     CHECK(!flatui_mode_fit(0, 1440, 1920, 1080, &w, &h));
 }
 
+static void testPointerFix(void) {
+    int x = 100, y = 500;
+    flatui_pointer_fix(1920, 804, 1920, 1080, &x, &y);   // 21:9 in 1920x1080: 138 px too low
+    CHECK(x == 100 && y == 362);
+    x = 5; y = 50;
+    flatui_pointer_fix(1920, 804, 1920, 1080, &x, &y);   // above the top: clamped
+    CHECK(x == 5 && y == 0);
+    x = 10; y = 300;
+    flatui_pointer_fix(486, 1080, 1920, 1080, &x, &y);   // portrait: 717 px too far left, clamped to the width
+    CHECK(x == 485 && y == 300);
+    x = 700; y = 700;
+    flatui_pointer_fix(1920, 1080, 1920, 1080, &x, &y);  // fills the output: as it is
+    CHECK(x == 700 && y == 700);
+    x = 700; y = 700;
+    flatui_pointer_fix(2560, 1440, 1920, 1080, &x, &y);  // larger (full detail): as it is
+    CHECK(x == 700 && y == 700);
+    CHECK(flatui_mode_same_shape(2560, 1440, 1920, 1080) && flatui_mode_same_shape(1920, 1080, 1920, 1080));
+    CHECK(!flatui_mode_same_shape(3440, 1440, 1920, 1080) && !flatui_mode_same_shape(1920, 1200, 1920, 1080));
+}
+
 int main(void) {
     testKeys();
     testText();
@@ -271,5 +291,6 @@ int main(void) {
     testModeControl();
     testCharKey();
     testModeFit();
+    testPointerFix();
     return checksDone("ui_flat_ui");
 }

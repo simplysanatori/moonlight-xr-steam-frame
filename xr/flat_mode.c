@@ -145,7 +145,9 @@ void flatmode_set(int width, int height) {
         int ow = 1920, oh = 1080;
         const char* o = getenv("MLXR_FLAT_OUTPUT");
         if (o) sscanf(o, "%dx%d", &ow, &oh);
-        if (!flatui_mode_fit(width, height, ow, oh, &width, &height)) {
+        if (flatui_mode_same_shape(width, height, ow, oh)) {
+            fit = 0; // the output's own shape (16:9): its own size, full detail, and the panel is that shape anyway
+        } else if (!flatui_mode_fit(width, height, ow, oh, &width, &height)) {
             width = askW;
             height = askH;
             fit = 0;

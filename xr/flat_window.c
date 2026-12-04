@@ -4,6 +4,7 @@
 
 #include <SDL.h>
 #include <SDL_vulkan.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -359,11 +360,32 @@ void flatwin_pump(FlatWinEvents* ev) {
             if (g.keymaps <= 20 || g.keymaps % 100 == 0)
                 MLOG_I("flat: keymap changed (%lu so far)%s", g.keymaps, g.keymaps == 20 ? "; from now on every 100th" : "");
             break;
-        case SDL_MOUSEMOTION:
+        case SDL_MOUSEMOTION: {
             ev->mouseMoved = 1;
-            ev->x = e.motion.x;
-            ev->y = e.motion.y;
+            int mx = e.motion.x, my = e.motion.y;
+            // Native (1.4.0): under gamescope's OpenVR backend the laser's pointer is off when the window is smaller
+            // than its 1920x1080 output (the fitted screen); moved back under the laser (MLXR_FLAT_POINTER_FIX=0: off)
+            static int fixOn = -1;
+            if (fixOn < 0) {
+                const char* f = getenv("MLXR_FLAT_POINTER_FIX");
+                fixOn = !(f && strcmp(f, "0") == 0);
+            }
+            if (fixOn && g.window) {
+                int ww = 0, wh = 0, ow = 1920, oh = 1080;
+                const char* o = getenv("MLXR_FLAT_OUTPUT");
+                if (o) sscanf(o, "%dx%d", &ow, &oh);
+                SDL_GetWindowSize(g.window, &ww, &wh);
+                int rx = mx, ry = my;
+                flatui_pointer_fix(ww, wh, ow, oh, &mx, &my);
+                static unsigned long moves;
+                if ((rx != mx || ry != my) && (++moves <= 5 || moves % 300 == 0))
+                    MLOG_I("flat: pointer %d,%d moved under the laser to %d,%d (window %dx%d in %dx%d)", rx, ry, mx, my,
+                           ww, wh, ow, oh);
+            }
+            ev->x = mx;
+            ev->y = my;
             break;
+        }
         case SDL_MOUSEBUTTONDOWN:
         case SDL_MOUSEBUTTONUP:
             if (e.button.button >= 1 && e.button.button <= 3) {
