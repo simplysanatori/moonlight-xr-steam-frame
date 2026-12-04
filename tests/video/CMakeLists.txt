@@ -1,6 +1,6 @@
 # Moonlight XR Native - lane V test harness and ctest entries.
 # Copyright (C) 2026 Moonlight XR Native contributors. GPLv3, see LICENSE.txt.
-glsl_to_c(mlxr-decode-test DECODE_TEST_SPV nv12_to_rgba.comp)
+glsl_to_c(mlxr-decode-test DECODE_TEST_SPV nv12_to_rgba.comp p010_to_rgba.comp)
 add_executable(mlxr-decode-test decode_test.c ${DECODE_TEST_SPV})
 target_include_directories(mlxr-decode-test PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(mlxr-decode-test PRIVATE mlxr_video m)

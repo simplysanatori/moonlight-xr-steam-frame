@@ -31,6 +31,12 @@
 //                            feeding at AU 0 (the IDR), like an IDR recovery
 //     --drop-au N            never submit AU N (simulates a lost frame)
 //     --probe-modifiers      list Turnip's DRM modifiers for NV12 and exit
+//     --ten-bit              (lane hdr10) a 10-bit stream: CAPTURE Q10C (else P010), the Vulkan device
+//                            made with VK_EXT_descriptor_buffer, the Q10C conversion; prints the
+//                            CAPTURE formats listed and taken, fails on an 8-bit picture
+//     --check-yuv10 F.yuv    with --check-frame N: frame N's 10-bit codes must equal F (one
+//                            yuv420p10le frame of the visible size, ffmpeg -f rawvideo) within --check-tol
+//     --check-tol N          largest code difference allowed (default 0: bit exact)
 //     -v                     verbose decoder/import logs
 // Exit status 0 = all checks passed.
 
@@ -49,12 +55,17 @@
 #include <unistd.h>
 
 #include <vulkan/vulkan.h>
+#include <linux/videodev2.h>
 
+#include "q10c.h"
 #include "v4l2_decoder.h"
 #include "vk_import.h"
 
 static const uint32_t k_comp_spv[] =
 #include "nv12_to_rgba.comp.inc"
+	;
+static const uint32_t k_comp10_spv[] =
+#include "p010_to_rgba.comp.inc"
 	;
 
 #define SLOTS 4
@@ -374,11 +385,23 @@ typedef struct {
 	VkDescriptorPool dpool;
 	VkShaderModule shader;
 	float ts_period;     // ns per timestamp tick
+	// lane hdr10: the 10-bit pass (two plain sampled planes, the output, the codes buffer)
+	bool ten_bit;
+	VkDescriptorSetLayout dsl10;
+	VkPipelineLayout pl10;
+	VkPipeline pipe10;
+	VkDescriptorPool dpool10;
+	VkSampler nearest;
+	VkBuffer codes;
+	VkDeviceMemory codes_mem;
+	void *codes_map;
+	VkDeviceSize codes_size;
 } vk_t;
 
 typedef struct {
 	VkCommandBuffer cmd;
 	VkDescriptorSet set;
+	VkDescriptorSet set10; // lane hdr10
 	VkImage out;
 	VkDeviceMemory out_mem;
 	VkImageView out_view;
@@ -403,7 +426,7 @@ static uint32_t find_mem(vk_t *vk, uint32_t bits, VkMemoryPropertyFlags want)
 	exit(3);
 }
 
-static void vk_init(vk_t *vk, bool probe_only)
+static void vk_init(vk_t *vk, bool probe_only, bool ten_bit)
 {
 	VkApplicationInfo app = { .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
 				  .pApplicationName = "mlxr-decode-test",
@@ -454,14 +477,34 @@ static void vk_init(vk_t *vk, bool probe_only)
 					.queueCount = 1,
 					.pQueuePriorities = &prio };
 	uint32_t next;
-	const char *const *exts = mlxr_vkimp_device_extensions(&next);
+	const char *const *exts0 = mlxr_vkimp_device_extensions(&next);
+	const char *exts[16];
+	for (uint32_t i = 0; i < next && i < 15; i++)
+		exts[i] = exts0[i];
 	VkPhysicalDeviceVulkan12Features f12 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
 						 .timelineSemaphore = VK_TRUE };
 	VkPhysicalDeviceVulkan11Features f11 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
 						 .pNext = &f12,
 						 .samplerYcbcrConversion = VK_TRUE };
+	// lane hdr10: what the Q10C conversion needs, as xr_vk.c asks for it
+	VkPhysicalDeviceDescriptorBufferFeaturesEXT fdb = {
+		.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_FEATURES_EXT, .descriptorBuffer = VK_TRUE };
+	VkPhysicalDeviceFeatures2 f2 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &f11 };
+	if (ten_bit) {
+		bool ok = mlxr_q10c_device_supported(vk->phys);
+		printf("10-bit: Turnip with descriptor buffers, buffer device address, extended storage formats: %s\n",
+		       ok ? "yes" : "NO");
+		if (ok) {
+			exts[next++] = VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME;
+			fdb.pNext = f12.pNext;
+			f12.pNext = &fdb;
+			f12.bufferDeviceAddress = VK_TRUE;
+			f2.features.shaderStorageImageExtendedFormats = VK_TRUE;
+			vk->ten_bit = true;
+		}
+	}
 	VkDeviceCreateInfo dci = { .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
-				   .pNext = &f11,
+				   .pNext = &f2,
 				   .queueCreateInfoCount = 1,
 				   .pQueueCreateInfos = &qci,
 				   .enabledExtensionCount = next,
@@ -483,6 +526,147 @@ static void vk_init(vk_t *vk, bool probe_only)
 	VkPhysicalDeviceProperties pp;
 	vkGetPhysicalDeviceProperties(vk->phys, &pp);
 	vk->ts_period = qp[vk->qf].timestampValidBits ? pp.limits.timestampPeriod : 0.0f;
+	if (vk->ten_bit) {
+		bool ok = mlxr_vkimp_probe_ten_bit(vk->phys, vk->dev, vk->qf);
+		printf("10-bit: the Q10C conversion's check (FramePlayerX's 1080p reference layout): %s\n",
+		       ok ? "PASS" : "FAIL");
+	}
+}
+
+// lane hdr10: the 10-bit pass, its sets and the codes buffer (room for 8192x4320)
+static void build_pipeline10(vk_t *vk, slot_t *slots)
+{
+	VkSamplerCreateInfo si = { .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+				   .magFilter = VK_FILTER_NEAREST,
+				   .minFilter = VK_FILTER_NEAREST,
+				   .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+				   .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+				   .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
+	VKCHECK(vkCreateSampler(vk->dev, &si, NULL, &vk->nearest));
+	VkDescriptorSetLayoutBinding b[4] = {
+		{ .binding = 0, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1,
+		  .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT },
+		{ .binding = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1,
+		  .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT },
+		{ .binding = 2, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .descriptorCount = 1,
+		  .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT },
+		{ .binding = 3, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1,
+		  .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT },
+	};
+	VkDescriptorSetLayoutCreateInfo dli = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+						.bindingCount = 4,
+						.pBindings = b };
+	VKCHECK(vkCreateDescriptorSetLayout(vk->dev, &dli, NULL, &vk->dsl10));
+	VkPushConstantRange pcr = { VK_SHADER_STAGE_COMPUTE_BIT, 0, 16 };
+	VkPipelineLayoutCreateInfo pli = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+					   .setLayoutCount = 1,
+					   .pSetLayouts = &vk->dsl10,
+					   .pushConstantRangeCount = 1,
+					   .pPushConstantRanges = &pcr };
+	VKCHECK(vkCreatePipelineLayout(vk->dev, &pli, NULL, &vk->pl10));
+	VkShaderModuleCreateInfo smi = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+					 .codeSize = sizeof(k_comp10_spv),
+					 .pCode = k_comp10_spv };
+	VkShaderModule mod;
+	VKCHECK(vkCreateShaderModule(vk->dev, &smi, NULL, &mod));
+	VkComputePipelineCreateInfo cpi = {
+		.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+		.stage = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+			   .stage = VK_SHADER_STAGE_COMPUTE_BIT,
+			   .module = mod,
+			   .pName = "main" },
+		.layout = vk->pl10,
+	};
+	VKCHECK(vkCreateComputePipelines(vk->dev, VK_NULL_HANDLE, 1, &cpi, NULL, &vk->pipe10));
+	vkDestroyShaderModule(vk->dev, mod, NULL);
+	VkDescriptorPoolSize ps[3] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, SLOTS * 2 },
+				       { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, SLOTS },
+				       { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, SLOTS } };
+	VkDescriptorPoolCreateInfo dpi = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+					   .maxSets = SLOTS,
+					   .poolSizeCount = 3,
+					   .pPoolSizes = ps };
+	VKCHECK(vkCreateDescriptorPool(vk->dev, &dpi, NULL, &vk->dpool10));
+	for (int i = 0; i < SLOTS; i++) {
+		VkDescriptorSetAllocateInfo dai = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+						    .descriptorPool = vk->dpool10,
+						    .descriptorSetCount = 1,
+						    .pSetLayouts = &vk->dsl10 };
+		VKCHECK(vkAllocateDescriptorSets(vk->dev, &dai, &slots[i].set10));
+	}
+	vk->codes_size = (VkDeviceSize)8192 * 4320 * 2 * 4;
+	VkBufferCreateInfo bci = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+				   .size = vk->codes_size,
+				   .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT };
+	VKCHECK(vkCreateBuffer(vk->dev, &bci, NULL, &vk->codes));
+	VkMemoryRequirements req;
+	vkGetBufferMemoryRequirements(vk->dev, vk->codes, &req);
+	VkMemoryAllocateInfo mai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+				     .allocationSize = req.size,
+				     .memoryTypeIndex = find_mem(vk, req.memoryTypeBits,
+								 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+									 VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) };
+	VKCHECK(vkAllocateMemory(vk->dev, &mai, NULL, &vk->codes_mem));
+	VKCHECK(vkBindBufferMemory(vk->dev, vk->codes, vk->codes_mem, 0));
+	VKCHECK(vkMapMemory(vk->dev, vk->codes_mem, 0, VK_WHOLE_SIZE, 0, &vk->codes_map));
+}
+
+static void destroy_pipeline10(vk_t *vk)
+{
+	if (vk->pipe10)
+		vkDestroyPipeline(vk->dev, vk->pipe10, NULL);
+	if (vk->pl10)
+		vkDestroyPipelineLayout(vk->dev, vk->pl10, NULL);
+	if (vk->dsl10)
+		vkDestroyDescriptorSetLayout(vk->dev, vk->dsl10, NULL);
+	if (vk->dpool10)
+		vkDestroyDescriptorPool(vk->dev, vk->dpool10, NULL);
+	if (vk->nearest)
+		vkDestroySampler(vk->dev, vk->nearest, NULL);
+	if (vk->codes)
+		vkDestroyBuffer(vk->dev, vk->codes, NULL);
+	if (vk->codes_mem)
+		vkFreeMemory(vk->dev, vk->codes_mem, NULL);
+}
+
+// lane hdr10: frame N's codes against a yuv420p10le frame (planar Y, Cb, Cr)
+static bool check_codes(const uint32_t *codes, uint32_t w, uint32_t h, const char *path, int tol)
+{
+	uint32_t cw = (w + 1) / 2, ch = (h + 1) / 2;
+	size_t n = (size_t)w * h + (size_t)cw * ch * 2;
+	uint16_t *ref = malloc(n * 2);
+	FILE *fp = fopen(path, "rb");
+	size_t got = fp ? fread(ref, 2, n, fp) : 0;
+	if (fp)
+		fclose(fp);
+	if (got != n) {
+		printf("check-yuv10: %s has %zu of the %zu samples of a %ux%u frame\n", path, got, n, w, h);
+		free(ref);
+		return false;
+	}
+	int worst[3] = { 0, 0, 0 };
+	size_t over = 0;
+	for (size_t i = 0; i < (size_t)w * h; i++) {
+		int d = abs((int)codes[i] - (int)ref[i]);
+		if (d > worst[0])
+			worst[0] = d;
+		over += d > tol;
+	}
+	const uint32_t *c = codes + (size_t)w * h;
+	const uint16_t *u = ref + (size_t)w * h, *v = u + (size_t)cw * ch;
+	for (size_t i = 0; i < (size_t)cw * ch; i++) {
+		int du = abs((int)c[2 * i] - (int)u[i]), dv = abs((int)c[2 * i + 1] - (int)v[i]);
+		if (du > worst[1])
+			worst[1] = du;
+		if (dv > worst[2])
+			worst[2] = dv;
+		over += (du > tol) + (dv > tol);
+	}
+	// A decoder that clamps 10-bit samples to 8 bits shows up as differences of hundreds
+	printf("check-yuv10: largest code difference Y %d, Cb %d, Cr %d; %zu samples over %d (of %zu)\n", worst[0],
+	       worst[1], worst[2], over, tol, n);
+	free(ref);
+	return over == 0;
 }
 
 static void destroy_pipeline(vk_t *vk)
@@ -646,6 +830,9 @@ typedef struct {
 	bool verbose;
 	bool probe;
 	bool q08c;
+	bool ten_bit;            // lane hdr10
+	const char *check_yuv10; // lane hdr10
+	int check_tol;
 	long reset_after;
 	long drop_au;
 } opts_t;
@@ -749,6 +936,9 @@ int main(int argc, char **argv)
 		else if (!strcmp(a, "--progress")) o.progress = atof(ARG());
 		else if (!strcmp(a, "--probe-modifiers")) o.probe = true;
 		else if (!strcmp(a, "--q08c")) o.q08c = true;
+		else if (!strcmp(a, "--ten-bit")) o.ten_bit = true;
+		else if (!strcmp(a, "--check-yuv10")) o.check_yuv10 = ARG();
+		else if (!strcmp(a, "--check-tol")) o.check_tol = atoi(ARG());
 		else if (!strcmp(a, "--reset-after")) o.reset_after = atol(ARG());
 		else if (!strcmp(a, "--drop-au")) o.drop_au = atol(ARG());
 		else if (!strcmp(a, "-v")) o.verbose = true;
@@ -757,7 +947,7 @@ int main(int argc, char **argv)
 	}
 	vk_t vk = { 0 };
 	if (o.probe) {
-		vk_init(&vk, true);
+		vk_init(&vk, true, false);
 		mlxr_vkimp_print_modifiers(vk.phys, stdout);
 		vkDestroyInstance(vk.inst, NULL);
 		return 0;
@@ -794,7 +984,16 @@ int main(int argc, char **argv)
 
 	if (o.split_only)
 		return 0;
-	vk_init(&vk, false);
+	vk_init(&vk, false, o.ten_bit);
+	if (o.ten_bit) {
+		// lane hdr10: what the device lists (before any bitstream the list may lack the 10-bit formats)
+		uint32_t fcc[32];
+		int nf = mlxr_vdec_probe_capture(o.codec, fcc, 32);
+		printf("CAPTURE formats listed before the stream:");
+		for (int i = 0; i < nf; i++)
+			printf(" %.4s", (const char *)&fcc[i]);
+		printf("%s\n", nf < 0 ? " (device not available)" : "");
+	}
 
 	mlxr_vdec_config dc;
 	mlxr_vdec_config_defaults(&dc);
@@ -802,6 +1001,7 @@ int main(int argc, char **argv)
 	dc.capture_buffers = o.capture_buffers;
 	dc.verbose = o.verbose;
 	dc.ubwc = o.q08c;
+	dc.ten_bit = o.ten_bit;
 	mlxr_vdec *dec;
 	int r = mlxr_vdec_open(&dc, &dec);
 	if (r) {
@@ -815,7 +1015,8 @@ int main(int argc, char **argv)
 				 .release = release_cb,
 				 .release_user = &rc,
 				 .linear_filter = true,
-				 .verbose = o.verbose };
+				 .verbose = o.verbose,
+				 .ten_bit = vk.ten_bit };
 	mlxr_vkimp *imp;
 	if (mlxr_vkimp_create(&ic, &imp)) {
 		fprintf(stderr, "mlxr_vkimp_create failed\n");
@@ -844,6 +1045,10 @@ int main(int argc, char **argv)
 
 	samples_t lat = { 0 };
 	uint64_t frames = 0, decode_errors = 0, format_changes = 0, import_null = 0, lockstep_stalls = 0;
+	uint64_t frames8 = 0, frames10 = 0; // lane hdr10
+	bool said_format = false, check10_done = false, check10_ok = true;
+	if (vk.ten_bit)
+		build_pipeline10(&vk, slots);
 	uint64_t t_start = now_ns(), t_last_progress = t_start, t_last_frame = t_start;
 	size_t progress_from = 0;
 	uint32_t slot_i = 0;
@@ -960,12 +1165,26 @@ int main(int argc, char **argv)
 			if (mlxr_vkimp_import_all(imp, bufs, nb))
 				fprintf(stderr, "import_all: failures\n");
 		}
+		if (!said_format) {
+			said_format = true;
+			printf("CAPTURE taken: %s %ux%u (visible %ux%u), pitch %u, UV at %u, %llu bytes; V4L2 colour: "
+			       "colorspace %u, ycbcr_enc %u, quantization %u, xfer_func %u\n",
+			       f.drm_format == MLXR_FOURCC_Q10C ? "Q10C" : f.drm_format == MLXR_FOURCC_P010 ? "P010"
+			       : f.drm_modifier ? "Q08C" : "NV12",
+			       f.coded_width, f.coded_height, f.width, f.height, f.pitch[0], f.offset[1],
+			       (unsigned long long)f.object_size, f.v4l2_colorspace, f.v4l2_ycbcr_enc, f.v4l2_quantization,
+			       f.v4l2_xfer_func);
+		}
 		const mlxr_vkimp_image *img = mlxr_vkimp_get(imp, &f);
 		if (!img) {
 			import_null++;
 			mlxr_vdec_release(dec, &f);
 			continue;
 		}
+		if (img->ten_bit)
+			frames10++;
+		else
+			frames8++;
 		uint32_t serial;
 		VkSampler smp = mlxr_vkimp_sampler(imp, &serial);
 		slot_t *sl = &slots[slot_i];
@@ -980,7 +1199,7 @@ int main(int argc, char **argv)
 				push(&gpu, (double)(ts[1] - ts[0]) * vk.ts_period / 1e6);
 			sl->qp_valid = false;
 		}
-		if (serial != vk.sampler_serial) {
+		if (!img->ten_bit && serial != vk.sampler_serial) {
 			vkQueueWaitIdle(vk.queue);
 			build_pipeline(&vk, smp, serial, slots);
 		}
@@ -988,7 +1207,8 @@ int main(int argc, char **argv)
 		long fidx = f.pts >= 0 ? (long)(f.pts % s.n_aus) : -1;
 		bool want_check = o.check_ref && !check_done && fidx == o.check_frame;
 		bool want_dump = o.dump_every > 0 && o.dump_dir && (frames - 1) % (uint64_t)o.dump_every == 0;
-		sl->readback = want_check || want_dump;
+		bool want_check10 = o.check_yuv10 && img->ten_bit && !check10_done && fidx == o.check_frame;
+		sl->readback = want_check || want_dump || want_check10;
 		sl->pts = f.pts;
 		sl->w = f.width;
 		sl->h = f.height;
@@ -1002,7 +1222,29 @@ int main(int argc, char **argv)
 			{ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = sl->set, .dstBinding = 1,
 			  .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &dst },
 		};
-		vkUpdateDescriptorSets(vk.dev, 2, w, 0, NULL);
+		if (img->ten_bit) {
+			// lane hdr10: the two planes with a plain sampler, and the codes buffer
+			VkDescriptorImageInfo py = { .sampler = vk.nearest, .imageView = img->view,
+						     .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+			VkDescriptorImageInfo pc2 = { .sampler = vk.nearest, .imageView = img->view_uv,
+						      .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+			VkDescriptorBufferInfo cb = { .buffer = vk.codes, .range = VK_WHOLE_SIZE };
+			VkWriteDescriptorSet w10[4] = {
+				{ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = sl->set10, .dstBinding = 0,
+				  .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+				  .pImageInfo = &py },
+				{ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = sl->set10, .dstBinding = 1,
+				  .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+				  .pImageInfo = &pc2 },
+				{ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = sl->set10, .dstBinding = 2,
+				  .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &dst },
+				{ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = sl->set10, .dstBinding = 3,
+				  .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &cb },
+			};
+			vkUpdateDescriptorSets(vk.dev, 4, w10, 0, NULL);
+		} else {
+			vkUpdateDescriptorSets(vk.dev, 2, w, 0, NULL);
+		}
 
 		VkCommandBuffer cmd = sl->cmd;
 		VKCHECK(vkResetCommandBuffer(cmd, 0));
@@ -1023,13 +1265,24 @@ int main(int argc, char **argv)
 					    .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
 		vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0,
 				     NULL, 0, NULL, 1, &ob);
-		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, vk.pipe);
-		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, vk.pl, 0, 1, &sl->set, 0, NULL);
-		struct {
-			float uv[2];
-			int32_t size[2];
-		} pc = { { img->uv_scale[0], img->uv_scale[1] }, { (int32_t)f.width, (int32_t)f.height } };
-		vkCmdPushConstants(cmd, vk.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+		if (img->ten_bit) {
+			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, vk.pipe10);
+			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, vk.pl10, 0, 1, &sl->set10, 0, NULL);
+			struct {
+				int32_t size[2];
+				uint32_t codes, wide;
+			} pc10 = { { (int32_t)f.width, (int32_t)f.height }, want_check10 ? 1u : 0u,
+				   f.v4l2_colorspace == V4L2_COLORSPACE_BT2020 ? 1u : 0u };
+			vkCmdPushConstants(cmd, vk.pl10, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc10), &pc10);
+		} else {
+			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, vk.pipe);
+			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, vk.pl, 0, 1, &sl->set, 0, NULL);
+			struct {
+				float uv[2];
+				int32_t size[2];
+			} pc = { { img->uv_scale[0], img->uv_scale[1] }, { (int32_t)f.width, (int32_t)f.height } };
+			vkCmdPushConstants(cmd, vk.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+		}
 		vkCmdDispatch(cmd, (f.width + 15) / 16, (f.height + 15) / 16, 1);
 		mlxr_vkimp_cmd_release(imp, cmd, img, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
 		vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, sl->qp, 1);
@@ -1072,6 +1325,10 @@ int main(int argc, char **argv)
 			if (want_check) {
 				check_done = true;
 				check_ok = check_picture(sl->rb_map, f.width * 4, f.width, f.height, o.check_ref);
+			}
+			if (want_check10) {
+				check10_done = true;
+				check10_ok = check_codes(vk.codes_map, f.width, f.height, o.check_yuv10, o.check_tol);
 			}
 			if (want_dump) {
 				char path[512];
@@ -1119,7 +1376,11 @@ int main(int argc, char **argv)
 	print_lat("decode latency submit->dequeue, all frames", &lat, 0, NULL);
 	// Steady state: skip the start-up backlog (AUs queued before CAPTURE existed).
 	print_lat("decode latency submit->dequeue, steady (frame 30+)", &lat, lat.n > 30 ? 30 : lat.n, &p99);
-	print_lat("GPU NV12->RGBA compute pass (sampling the import)", &gpu, 0, NULL);
+	print_lat(o.ten_bit ? "GPU Q10C->P010 conversion + P010->RGBA pass" : "GPU NV12->RGBA compute pass (sampling the import)",
+		  &gpu, 0, NULL);
+	if (o.ten_bit)
+		printf("10-bit pictures %llu, 8-bit pictures %llu\n", (unsigned long long)frames10,
+		       (unsigned long long)frames8);
 	printf("AUs in flight max %u%s\n", ds.in_flight_max,
 	       lockstep ? (lockstep_stalls ? " (lockstep STALLED)" : " (lockstep: 1 AU in -> 1 frame out)") : "");
 	printf("CAPTURE allocations %llu, CAPTURE buffers %llu, EXPBUF %llu, Vulkan imports %llu, import failures %llu\n",
@@ -1149,6 +1410,11 @@ int main(int argc, char **argv)
 		     (unsigned long long)ds.source_changes);
 	if (o.check_ref && (!check_done || !check_ok))
 		FAIL("colour check %s", check_done ? "failed" : "frame never decoded");
+	if (o.ten_bit && (frames8 || !frames10))
+		FAIL("a 10-bit stream gave %llu 8-bit pictures and %llu 10-bit ones", (unsigned long long)frames8,
+		     (unsigned long long)frames10);
+	if (o.check_yuv10 && (!check10_done || !check10_ok))
+		FAIL("10-bit code check %s", check10_done ? "failed" : "frame never decoded");
 	if (o.max_p99 > 0 && p99 > o.max_p99)
 		FAIL("p99 latency %.2f ms > %.2f ms", p99, o.max_p99);
 	if (lockstep && lockstep_stalls)
@@ -1167,6 +1433,7 @@ int main(int argc, char **argv)
 	}
 	free(gpu.v);
 	destroy_pipeline(&vk);
+	destroy_pipeline10(&vk);
 	vkDestroyShaderModule(vk.dev, vk.shader, NULL);
 	vkDestroySemaphore(vk.dev, vk.timeline, NULL);
 	vkDestroyCommandPool(vk.dev, vk.pool, NULL);

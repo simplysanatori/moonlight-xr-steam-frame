@@ -1,0 +1,38 @@
+// Moonlight XR Native (lane hdr10) - test pass: a 10-bit frame's P010 planes (Q10C converted, or P010 imported)
+// to RGBA8 (BT.709 or BT.2020 limited range, no transfer: for the PPM dumps and colour checks) and, when asked,
+// the 10-bit codes into a buffer (Y, then Cb Cr pairs) for the exact check against a software decode.
+// Copyright (C) 2026 Moonlight XR Native contributors. GPLv3, see LICENSE.txt.
+#version 450
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(set = 0, binding = 0) uniform sampler2D ty;
+layout(set = 0, binding = 1) uniform sampler2D tc;
+layout(set = 0, binding = 2, rgba8) uniform writeonly image2D dst;
+layout(set = 0, binding = 3, std430) writeonly buffer Codes { uint codes[]; };
+layout(push_constant) uniform PC {
+	ivec2 size;      // visible size
+	uint writeCodes; // 1: fill the buffer
+	uint wide;       // 1: BT.2020 matrix
+} pc;
+void main()
+{
+	ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+	if (p.x >= pc.size.x || p.y >= pc.size.y)
+		return;
+	float y = round(texelFetch(ty, p, 0).r * 65535.0 / 64.0);
+	vec2 c = round(texelFetch(tc, p / 2, 0).rg * 65535.0 / 64.0);
+	if (pc.writeCodes != 0u) {
+		uint w = uint(pc.size.x), cw = (w + 1u) / 2u;
+		codes[uint(p.y) * w + uint(p.x)] = uint(y);
+		if ((p.x & 1) == 0 && (p.y & 1) == 0) {
+			uint base = w * uint(pc.size.y) + ((uint(p.y) / 2u) * cw + uint(p.x) / 2u) * 2u;
+			codes[base] = uint(c.x);
+			codes[base + 1u] = uint(c.y);
+		}
+	}
+	float Y = (y - 64.0) / 876.0;
+	vec2 C = (c - 512.0) / 896.0;
+	float kr = pc.wide != 0u ? 0.2627 : 0.2126, kb = pc.wide != 0u ? 0.0593 : 0.0722;
+	float r = Y + 2.0 * (1.0 - kr) * C.y, b = Y + 2.0 * (1.0 - kb) * C.x;
+	float g = (Y - kr * r - kb * b) / (1.0 - kr - kb);
+	imageStore(dst, p, vec4(clamp(vec3(r, g, b), 0.0, 1.0), 1.0));
+}
