@@ -42,9 +42,10 @@ int flvr_find(const char* key, uint64_t* handle, char* err, size_t errCap);
 // not (the error named in err: a permission error says the overlay is another process's to read)
 int flvr_shape(uint64_t handle, float* mouseW, float* mouseH, float bounds[4], char* err, size_t errCap);
 // The hand controllers' lasers against the overlay: up to max rays (left, then right), the count returned. *primary:
-// the device that owns SteamVR's laser (IVROverlay::GetPrimaryDashboardDevice; 0xFFFFFFFF none). allowPose: a
-// controller with no tip or aim component points along its pose's -Z.
-int flvr_rays(uint64_t handle, FlvrRay* out, int max, uint32_t* primary, int allowPose);
+// the device that owns SteamVR's laser (IVROverlay::GetPrimaryDashboardDevice; 0xFFFFFFFF none). *hover: SteamVR's
+// laser was last over this overlay (IVROverlay::IsHoverTargetOverlay; it may say no for another process's overlay).
+// allowPose: a controller with no tip or aim component points along its pose's -Z.
+int flvr_rays(uint64_t handle, FlvrRay* out, int max, uint32_t* primary, int* hover, int allowPose);
 
 #ifdef __cplusplus
 }

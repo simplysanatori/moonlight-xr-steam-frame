@@ -29,7 +29,8 @@ struct Tip {
     char model[128];
     vr::HmdMatrix34_t offset;
     int origin;          // FLVR_ORIGIN_TIP / _AIM, NONE when the model has neither (asked again after 5 s)
-    int64_t askedMs;
+    int64_t askedMs;     // the components asked
+    int64_t modelMs;     // the model's name read (once a second)
     bool asked;
 };
 
@@ -72,13 +73,15 @@ vr::HmdMatrix34_t mul(const vr::HmdMatrix34_t& a, const vr::HmdMatrix34_t& b) {
 }
 
 // The device's laser offset from its pose: the render model's tip, else its OpenXR aim; asked again when the model
-// changes, and every 5 s while it has neither (a model SteamVR hasn't loaded yet)
+// changes (its name read once a second), and every 5 s while it has neither (a model SteamVR hasn't loaded yet)
 const Tip& tipOf(vr::TrackedDeviceIndex_t dev) {
     Tip& t = g.tips[dev];
+    int64_t now = nowMs();
+    if (t.asked && now - t.modelMs < 1000) return t;
+    t.modelMs = now;
     char model[sizeof(t.model)] = "";
     vr::ETrackedPropertyError pe = vr::TrackedProp_Success;
     g.sys->GetStringTrackedDeviceProperty(dev, vr::Prop_RenderModelName_String, model, sizeof(model), &pe);
-    int64_t now = nowMs();
     if (t.asked && strcmp(t.model, model) == 0 && (t.origin != FLVR_ORIGIN_NONE || now - t.askedMs < 5000)) return t;
     snprintf(t.model, sizeof(t.model), "%s", model);
     t.asked = true;
@@ -217,11 +220,13 @@ int flvr_shape(uint64_t handle, float* mouseW, float* mouseH, float bounds[4], c
     return 0;
 }
 
-int flvr_rays(uint64_t handle, FlvrRay* out, int max, uint32_t* primary, int allowPose) {
+int flvr_rays(uint64_t handle, FlvrRay* out, int max, uint32_t* primary, int* hover, int allowPose) {
     *primary = vr::k_unTrackedDeviceIndexInvalid;
+    *hover = 0;
     if (!g.up || max <= 0) return 0;
     g.sys->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding, 0.0f, g.poses, vr::k_unMaxTrackedDeviceCount);
     *primary = g.ovl->GetPrimaryDashboardDevice();
+    *hover = g.ovl->IsHoverTargetOverlay(handle) ? 1 : 0;
     const vr::ETrackedControllerRole roles[2] = { vr::TrackedControllerRole_LeftHand, vr::TrackedControllerRole_RightHand };
     int n = 0;
     for (int r = 0; r < 2 && n < max; r++) {

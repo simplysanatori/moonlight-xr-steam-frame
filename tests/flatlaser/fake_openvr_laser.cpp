@@ -48,6 +48,7 @@ int g_inits = 0, g_shutdowns = 0, g_sdkSet = 0, g_appType = -1;
 int g_intersections = 0, g_finds = 0;
 int g_deny = 0;               // ComputeOverlayIntersection always says no (another process's overlay)
 int g_noTip = 0;              // the render models have no tip
+int g_hover = 0;              // IsHoverTargetOverlay's answer for the panel
 uint32_t g_primary = k_unTrackedDeviceIndexInvalid;
 float g_scaleW = 1920, g_scaleH = 804;
 char g_key[128] = "valve.steam.desktopgame.4242";
@@ -140,6 +141,7 @@ EVROverlayError ovlBounds(void*, VROverlayHandle_t h, VRTextureBounds_t* b) {
     return VROverlayError_None;
 }
 TrackedDeviceIndex_t ovlPrimary(void*) { return g_primary; }
+bool ovlHover(void*, VROverlayHandle_t h) { return h == kPanel && g_hover; }
 bool ovlIntersect(void*, VROverlayHandle_t h, const VROverlayIntersectionParams_t* p, VROverlayIntersectionResults_t* r) {
     g_intersections++;
     if (h != kPanel || g_deny || p->eOrigin != TrackingUniverseStanding) return false;
@@ -191,6 +193,7 @@ void buildTables() {
     put(g_ovlTable, &IVROverlay::GetOverlayMouseScale, ovlMouseScale);
     put(g_ovlTable, &IVROverlay::GetOverlayTextureBounds, ovlBounds);
     put(g_ovlTable, &IVROverlay::GetPrimaryDashboardDevice, ovlPrimary);
+    put(g_ovlTable, &IVROverlay::IsHoverTargetOverlay, ovlHover);
     put(g_ovlTable, &IVROverlay::ComputeOverlayIntersection, ovlIntersect);
     put(g_rmTable, &IVRRenderModels::GetComponentState, rmComponent);
 }
@@ -262,6 +265,7 @@ __attribute__((visibility("default"))) void fake_laser_trigger(int dev, int on) 
 __attribute__((visibility("default"))) void fake_laser_primary(uint32_t dev) { g_primary = dev; }
 __attribute__((visibility("default"))) void fake_laser_deny(int on) { g_deny = on; }
 __attribute__((visibility("default"))) void fake_laser_no_tip(int on) { g_noTip = on; }
+__attribute__((visibility("default"))) void fake_laser_hover(int on) { g_hover = on; }
 __attribute__((visibility("default"))) void fake_laser_scale(float w, float h) {
     g_scaleW = w;
     g_scaleH = h;

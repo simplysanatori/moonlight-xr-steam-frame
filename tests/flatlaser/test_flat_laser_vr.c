@@ -36,6 +36,7 @@ static void (*fakeTrigger)(int, int);
 static void (*fakePrimary)(uint32_t);
 static void (*fakeDeny)(int);
 static void (*fakeNoTip)(int);
+static void (*fakeHover)(int);
 static void (*fakeCounts)(int[6]);
 static int (*fakeExpect)(int, float*, float*);
 
@@ -52,9 +53,10 @@ static void loadFake(void) {
     fakePrimary = (void (*)(uint32_t))dlsym(h, "fake_laser_primary");
     fakeDeny = (void (*)(int))dlsym(h, "fake_laser_deny");
     fakeNoTip = (void (*)(int))dlsym(h, "fake_laser_no_tip");
+    fakeHover = (void (*)(int))dlsym(h, "fake_laser_hover");
     fakeCounts = (void (*)(int[6]))dlsym(h, "fake_laser_counts");
     fakeExpect = (int (*)(int, float*, float*))dlsym(h, "fake_laser_expect");
-    CHECK(fakePose && fakeValid && fakeTrigger && fakePrimary && fakeDeny && fakeNoTip && fakeCounts && fakeExpect);
+    CHECK(fakePose && fakeValid && fakeTrigger && fakePrimary && fakeDeny && fakeNoTip && fakeHover && fakeCounts && fakeExpect);
 }
 
 // The left hand pitched up 40 degrees, so its tip (40 degrees below the pose) points straight at the panel: aimed at
@@ -91,8 +93,9 @@ static void testVr(void) {
     fakePose(2, 0.3f, 1.1f, -0.5f, 180, 40);
     FlvrRay rays[4];
     uint32_t primary = 0;
-    int n = flvr_rays(7, rays, 4, &primary, 0);
-    CHECK(n == 2 && primary == 0xFFFFFFFFu);
+    int hover = 1;
+    int n = flvr_rays(7, rays, 4, &primary, &hover, 0);
+    CHECK(n == 2 && primary == 0xFFFFFFFFu && hover == 0);
     float eu = 0, ev = 0;
     CHECK(fakeExpect(1, &eu, &ev) == 1);
     CHECK(rays[0].device == 1 && rays[0].role == 1 && rays[0].origin == FLVR_ORIGIN_TIP && rays[0].hit == 1);
@@ -105,18 +108,20 @@ static void testVr(void) {
     // SteamVR's laser owner and a trigger come through
     fakePrimary(2);
     fakeTrigger(1, 1);
-    n = flvr_rays(7, rays, 4, &primary, 0);
-    CHECK(primary == 2 && rays[0].trigger == 1 && rays[1].trigger == 0);
+    fakeHover(1);
+    n = flvr_rays(7, rays, 4, &primary, &hover, 0);
+    CHECK(primary == 2 && hover == 1 && rays[0].trigger == 1 && rays[1].trigger == 0);
+    fakeHover(0);
     fakeTrigger(1, 0);
     fakePrimary(0xFFFFFFFFu);
     // A pose SteamVR doesn't trust: no ray
     fakeValid(1, 0);
-    n = flvr_rays(7, rays, 4, &primary, 0);
+    n = flvr_rays(7, rays, 4, &primary, &hover, 0);
     CHECK(rays[0].hit == 0 && rays[0].origin == FLVR_ORIGIN_NONE);
     fakeValid(1, 1);
     // ComputeOverlayIntersection refused (another process's overlay): no hit, nothing else to tell
     fakeDeny(1);
-    n = flvr_rays(7, rays, 4, &primary, 0);
+    n = flvr_rays(7, rays, 4, &primary, &hover, 0);
     CHECK(n == 2 && rays[0].hit == 0 && rays[0].origin == FLVR_ORIGIN_TIP);
     fakeDeny(0);
     flvr_shutdown();
@@ -126,12 +131,12 @@ static void testVr(void) {
     // A model with no tip: no ray, unless the pose's -Z is allowed (which here points 40 degrees up, over the panel)
     fakeNoTip(1);
     CHECK(flvr_init(why, sizeof(why)) == 0);
-    n = flvr_rays(7, rays, 4, &primary, 0);
+    n = flvr_rays(7, rays, 4, &primary, &hover, 0);
     CHECK(rays[0].origin == FLVR_ORIGIN_NONE && rays[0].hit == 0);
-    n = flvr_rays(7, rays, 4, &primary, 1);
+    n = flvr_rays(7, rays, 4, &primary, &hover, 1);
     CHECK(rays[0].origin == FLVR_ORIGIN_POSE && rays[0].hit == 0);
     fakePose(1, -0.3f, 1.10f, -0.5f, 0, 0); // held level, the pose's -Z meets it
-    n = flvr_rays(7, rays, 4, &primary, 1);
+    n = flvr_rays(7, rays, 4, &primary, &hover, 1);
     CHECK(rays[0].origin == FLVR_ORIGIN_POSE && rays[0].hit == 1);
     flvr_shutdown();
     fakeNoTip(0);
@@ -194,6 +199,21 @@ static void testFrame(void) {
     expectedPointer(&ex, &ey);
     CHECK(x == ex && y == ey);
     CHECK(logHas("button 1: gamescope's pointer 650,803 (corrected 650,665), the laser on the panel"));
+    // SteamVR says when its laser is over the panel: between gamescope's events a ray on the panel while the laser is
+    // elsewhere (SteamVR's keyboard in front) moves nothing; gamescope's next event does
+    in.held = 0;
+    in.buttonEvent = 0;
+    fakeHover(1);
+    CHECK(flatlaser_frame(&in, 20010, &x, &y) == 1);
+    CHECK(logHas("SteamVR says when its laser is over gamescope's panel"));
+    fakeHover(0);
+    aimLeft(-0.25f, 1.3f);
+    in = input(0, 650, 700);
+    CHECK(flatlaser_frame(&in, 20020, &x, &y) == 0);
+    in = input(1, 650, 700);
+    CHECK(flatlaser_frame(&in, 20030, &x, &y) == 1);
+    expectedPointer(&ex, &ey);
+    CHECK(x == ex && y == ey);
     // The laser leaves the panel (the right hand's ray never meets it): gamescope's pointer from then on
     fakePose(1, -0.3f, 1.09f, -0.5f, 180, 40);
     in = input(1, 650, 700);
@@ -208,7 +228,7 @@ static void testFrame(void) {
         CHECK(flatlaser_frame(&in, 30000 + i * 10, &x, &y) == 1);
         CHECK(x == ex && y == ey);
     }
-    CHECK(logHas("30 of 30 agree, "));   // (near the middle, v read the other way agrees too)
+    CHECK(logHas(" of 30 agree, ")); // (one pair from the hover test above disagrees; near the middle v either way agrees)
     CHECK(logHas("(within 48 px): the laser's pointer is used"));
     flatlaser_end("test");
     CHECK(logHas("SteamVR left (test;"));

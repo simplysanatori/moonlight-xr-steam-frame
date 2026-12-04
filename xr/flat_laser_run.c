@@ -34,6 +34,7 @@ static struct {
     unsigned hitsLogged, buttonsLogged;
     unsigned noHitEvents, hits;
     int noHitSaid;
+    int hoverWorks;                 // IsHoverTargetOverlay said yes once: from then on it says when the laser left
     int lastX, lastY;
     FlvrRay rays[LASER_RAYS];
     FlatLaserRay picks[LASER_RAYS];
@@ -74,6 +75,7 @@ static void resetFlat(void) {
     L.hitsLogged = L.buttonsLogged = 0;
     L.noHitEvents = L.hits = 0;
     L.noHitSaid = 0;
+    L.hoverWorks = 0;
     L.lastX = L.lastY = -1;
 }
 
@@ -166,7 +168,13 @@ int flatlaser_frame(const FlatLaserInput* in, int64_t nowMs, int* x, int* y) {
     if (!flatlaser_follow(&L.follow, in->activity, in->held, edge, nowMs)) return 0;
 
     uint32_t primary = 0xFFFFFFFFu;
-    int n = flvr_rays(L.handle, L.rays, LASER_RAYS, &primary, L.allowPose);
+    int hover = 0;
+    int n = flvr_rays(L.handle, L.rays, LASER_RAYS, &primary, &hover, L.allowPose);
+    if (hover && !L.hoverWorks) {
+        L.hoverWorks = 1;
+        MLOG_I("flat laser: SteamVR says when its laser is over gamescope's panel (IsHoverTargetOverlay): between "
+               "gamescope's events the laser is followed only while it is");
+    }
     for (int i = 0; i < n; i++) {
         L.picks[i].device = L.rays[i].device;
         L.picks[i].hit = L.rays[i].hit;
@@ -175,6 +183,9 @@ int flatlaser_frame(const FlatLaserInput* in, int64_t nowMs, int* x, int* y) {
         L.picks[i].trigger = L.rays[i].trigger;
     }
     int idx = flatlaser_pick(&L.pick, L.picks, n, primary, nowMs);
+    // Between gamescope's events, a ray on the panel while SteamVR's laser is on something else (its keyboard in
+    // front, say) moves nothing
+    if (idx >= 0 && L.hoverWorks && !hover && !in->activity && !in->held) idx = -1;
     flatlaser_follow_result(&L.follow, idx >= 0, in->held);
 
     if (in->buttonEvent && L.buttonsLogged < LASER_BUTTONS_LOGGED) {
