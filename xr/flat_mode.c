@@ -135,18 +135,37 @@ static void put(const long v[4]) {
 
 void flatmode_set(int width, int height) {
     if (!load() || (g.set && width == g.w && height == g.h)) return;
+    // Native (1.4.0): by default the screen is the stream's shape fitted unscaled inside gamescope's 1920x1080 output
+    // (SteamOS starts it so), so SteamVR's panel takes that shape; MLXR_FLAT_MODE=stream gives the stream's own size
+    // (sharper inside a 16:9 panel); MLXR_FLAT_OUTPUT=WxH names another output size
+    const char* pol = getenv("MLXR_FLAT_MODE");
+    int fit = !(pol && strcmp(pol, "stream") == 0);
+    int askW = width, askH = height;
+    if (fit) {
+        int ow = 1920, oh = 1080;
+        const char* o = getenv("MLXR_FLAT_OUTPUT");
+        if (o) sscanf(o, "%dx%d", &ow, &oh);
+        if (!flatui_mode_fit(width, height, ow, oh, &width, &height)) {
+            width = askW;
+            height = askH;
+            fit = 0;
+        }
+    }
+    if (g.set && width == g.w && height == g.h) return;
     long v[4];
     if (!flatui_mode_value(v, g.server, width, height)) {
         MLOG_W("flat: gamescope: %dx%d can't be a mode, left as it is", width, height);
         return;
     }
+    if (fit) v[3] = 0; // inside the output: no super resolution, so gamescope shows it at scale 1
     if (!g.set) atexit(flatmode_restore);
     put(v);
     g.set = 1;
     g.w = width;
     g.h = height;
-    MLOG_I("flat: gamescope: GAMESCOPE_XWAYLAND_MODE_CONTROL on %s set to %ld,%ld,%ld,%ld (the stream's size)", g.ctlName,
-           v[0], v[1], v[2], v[3]);
+    MLOG_I("flat: gamescope: GAMESCOPE_XWAYLAND_MODE_CONTROL on %s set to %ld,%ld,%ld,%ld (%s %dx%d)", g.ctlName,
+           v[0], v[1], v[2], v[3], fit ? "the stream's shape fitted unscaled in the output, from" : "the stream's size",
+           askW, askH);
 }
 
 void flatmode_restore(void) {

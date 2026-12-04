@@ -271,3 +271,19 @@ int flatui_char_key(unsigned char c, int* vk, int* shift) {
     }
     return 0;
 }
+
+int flatui_mode_fit(int sw, int sh, int ow, int oh, int* w, int* h) {
+    if (sw <= 0 || sh <= 0 || ow <= 0 || oh <= 0) return 0;
+    double k = (double)ow / sw;
+    if ((double)oh / sh < k) k = (double)oh / sh;
+    if (k > 1.0) k = 1.0;
+    int fw = (int)(sw * k + 0.5), fh = (int)(sh * k + 0.5);
+    fw &= ~1;
+    fh &= ~1;
+    if (fw > ow) fw = ow & ~1;
+    if (fh > oh) fh = oh & ~1;
+    if (fw < 2 || fh < 2) return 0;
+    *w = fw;
+    *h = fh;
+    return 1;
+}

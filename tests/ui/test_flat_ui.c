@@ -248,6 +248,17 @@ static void testCharKey(void) {
     CHECK(!flatui_char_key(0x01, &vk, &sh));
 }
 
+static void testModeFit(void) {
+    int w, h;
+    CHECK(flatui_mode_fit(3440, 1440, 1920, 1080, &w, &h) && w == 1920 && h == 804);   // 21:9
+    CHECK(flatui_mode_fit(2560, 1440, 1920, 1080, &w, &h) && w == 1920 && h == 1080);  // 16:9 fills it
+    CHECK(flatui_mode_fit(5120, 1440, 1920, 1080, &w, &h) && w == 1920 && h == 540);   // 32:9
+    CHECK(flatui_mode_fit(1080, 2400, 1920, 1080, &w, &h) && w == 486 && h == 1080);   // a portrait phone
+    CHECK(flatui_mode_fit(1600, 1200, 1920, 1080, &w, &h) && w == 1440 && h == 1080);  // 4:3
+    CHECK(flatui_mode_fit(1280, 720, 1920, 1080, &w, &h) && w == 1280 && h == 720);    // smaller: as it is
+    CHECK(!flatui_mode_fit(0, 1440, 1920, 1080, &w, &h));
+}
+
 int main(void) {
     testKeys();
     testText();
@@ -259,5 +270,6 @@ int main(void) {
     testMenuLayout();
     testModeControl();
     testCharKey();
+    testModeFit();
     return checksDone("ui_flat_ui");
 }
