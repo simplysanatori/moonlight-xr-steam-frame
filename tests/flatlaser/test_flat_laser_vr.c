@@ -221,7 +221,7 @@ static void testFrame(void) {
 
     // The check: in the part gamescope reaches, its corrected pointer on the laser's; confirmed
     logClear();
-    for (int i = 0; i < FLATLASER_CHECK_SAMPLES; i++) {
+    for (int i = 0; i <= FLATLASER_CHECK_SAMPLES; i++) { // (the first pair: no earlier point to say it is slow)
         aimLeft(-0.5f + i * 0.02f, 1.5f + i * 0.005f);
         expectedPointer(&ex, &ey);
         in = input(1, ex + 3, ey + 138 - 4);
@@ -236,7 +236,7 @@ static void testFrame(void) {
     // A second Flat where gamescope's pointer says v counts from the top: flipped after the check
     logClear();
     int fx = 0, fy = 0;
-    for (int i = 0; i < FLATLASER_CHECK_SAMPLES; i++) {
+    for (int i = 0; i <= FLATLASER_CHECK_SAMPLES; i++) { // (the first pair: no earlier point to say it is slow)
         aimLeft(-0.5f + i * 0.02f, 1.2f + i * 0.004f);
         float u = 0, v = 0;
         fakeExpect(1, &u, &v);
@@ -254,9 +254,16 @@ static void testFrame(void) {
     CHECK(flatlaser_frame(&in, 41000, &x, &y) == 1 && x == fx && y == fy);
     flatlaser_end("test");
 
-    // A third where gamescope's pointer is somewhere else entirely: the laser's pointer is given up
+    // A third: a laser swept fast (gamescope's events trail it) is not checked; then gamescope's pointer somewhere
+    // else entirely while it moves slowly: the laser's pointer is given up
     logClear();
-    for (int i = 0; i < FLATLASER_CHECK_SAMPLES; i++) {
+    for (int i = 0; i < 40; i++) {
+        aimLeft(i % 2 ? -0.6f : 0.6f, 1.5f);
+        in = input(1, 1800, 200);
+        CHECK(flatlaser_frame(&in, 45000 + i * 10, &x, &y) == 1);
+    }
+    CHECK(!logHas("checked against"));
+    for (int i = 0; i <= FLATLASER_CHECK_SAMPLES; i++) { // (the first pair: no earlier point to say it is slow)
         aimLeft(-0.5f + i * 0.02f, 1.5f);
         in = input(1, 1800, 200);
         flatlaser_frame(&in, 50000 + i * 10, &x, &y);

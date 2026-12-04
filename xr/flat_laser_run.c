@@ -36,6 +36,8 @@ static struct {
     int noHitSaid;
     int hoverWorks;                 // IsHoverTargetOverlay said yes once: from then on it says when the laser left
     int lastX, lastY;
+    int prevX, prevY;               // the laser's point at the last pump that had one
+    int64_t prevMs;
     FlvrRay rays[LASER_RAYS];
     FlatLaserRay picks[LASER_RAYS];
 } L;
@@ -77,6 +79,8 @@ static void resetFlat(void) {
     L.noHitSaid = 0;
     L.hoverWorks = 0;
     L.lastX = L.lastY = -1;
+    L.prevX = L.prevY = -1;
+    L.prevMs = 0;
 }
 
 // gamescope's overlay for this app: valve.steam.desktopgame.<app id> (its PerAppId virtual connectors; the app id is
@@ -232,11 +236,16 @@ int flatlaser_frame(const FlatLaserInput* in, int64_t nowMs, int* x, int* y) {
                px, py, where == 2 ? " (off the window, held at its edge)" : "", in->rawX, in->rawY, in->fixX, in->fixY,
                in->rawFresh ? "" : " (not moved this pump)");
     }
-    // The check, where gamescope's pointer reaches (not held at the window's edge)
-    if (L.checkOn && L.check.state == FLATLASER_CHECKING && in->rawFresh && in->fixX >= 0 && !edge && where == 1) {
+    // The check, where gamescope's pointer reaches (not held at the window's edge), while the laser moves slowly
+    // (gamescope's event trails the pose read here by a frame or so)
+    int tol = in->winW / 40 > 32 ? in->winW / 40 : 32;
+    int slow = L.prevX >= 0 && nowMs - L.prevMs <= 100 && abs(px - L.prevX) <= tol / 2 && abs(py - L.prevY) <= tol / 2;
+    L.prevX = px;
+    L.prevY = py;
+    L.prevMs = nowMs;
+    if (L.checkOn && L.check.state == FLATLASER_CHECKING && in->rawFresh && in->fixX >= 0 && !edge && where == 1 && slow) {
         int qx = 0, qy = 0;
         flatlaser_uv_to_window(r->u, r->v, !vDown, L.msW, L.msH, in->winW, in->winH, &qx, &qy);
-        int tol = in->winW / 40 > 32 ? in->winW / 40 : 32;
         int st = flatlaser_check_add(&L.check, px, py, qy, in->fixX, in->fixY, tol);
         if (st >= 0) {
             MLOG_I("flat laser: checked against gamescope's pointer where it is right: %d of %d agree, %d with v the "
