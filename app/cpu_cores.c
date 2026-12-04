@@ -32,11 +32,66 @@ int cpuCoresWantAll(const char* env, int settingOn, const char** why) {
     return all;
 }
 
-int cpuCoresThreadAction(const cpu_set_t* now, const cpu_set_t* session, const cpu_set_t* all, int wantAll) {
-    const cpu_set_t* want = wantAll ? all : session;
+int cpuCoresThreadAction(const cpu_set_t* now, const cpu_set_t* session, const cpu_set_t* wide, int wantAll) {
+    const cpu_set_t* want = wantAll ? wide : session;
     if (CPU_EQUAL(now, want)) return CPU_THREAD_LEAVE;
-    if (!CPU_EQUAL(now, session) && !CPU_EQUAL(now, all)) return CPU_THREAD_LEAVE;   // a mask of its own
+    if (!CPU_EQUAL(now, session) && !CPU_EQUAL(now, wide)) return CPU_THREAD_LEAVE;   // a mask of its own
     return wantAll ? CPU_THREAD_ALL : CPU_THREAD_SESSION;
+}
+
+static long readLong(const char* path) {
+    FILE* f = fopen(path, "r");
+    if (!f) return 0;
+    long v = 0;
+    if (fscanf(f, "%ld", &v) != 1 || v < 0) v = 0;
+    fclose(f);
+    return v;
+}
+
+int cpuCoresReadSpeeds(const char* root, int online, long* speed) {
+    if (!root) root = "/sys/devices/system/cpu";
+    static const char* const FILES[2] = { "cpufreq/cpuinfo_max_freq", "cpu_capacity" };
+    for (int k = 0; k < 2; k++) {
+        int all = online > 0;
+        for (int c = 0; c < online; c++) {
+            char path[256];
+            snprintf(path, sizeof path, "%s/cpu%d/%s", root, c, FILES[k]);
+            speed[c] = readLong(path);
+            if (speed[c] <= 0) all = 0;
+        }
+        if (all) return k == 0 ? CPU_SPEED_FREQ : CPU_SPEED_CAPACITY;
+    }
+    for (int c = 0; c < online; c++) speed[c] = 0;
+    return CPU_SPEED_NONE;
+}
+
+int cpuCoresFastSet(const cpu_set_t* session, const long* speed, int online, cpu_set_t* out) {
+    CPU_ZERO(out);
+    long slowestChip = 0, fastestChip = 0, slowestSession = 0;
+    int known = online > 0;
+    for (int c = 0; c < online && c < CPU_SETSIZE; c++) {
+        if (speed[c] <= 0) known = 0;
+        if (!slowestChip || speed[c] < slowestChip) slowestChip = speed[c];
+        if (speed[c] > fastestChip) fastestChip = speed[c];
+        if (CPU_ISSET(c, session) && (!slowestSession || speed[c] < slowestSession)) slowestSession = speed[c];
+    }
+    if (!known || !slowestSession) {
+        for (int c = 0; c < online && c < CPU_SETSIZE; c++) CPU_SET(c, out);
+        return -1;
+    }
+    int added = 0;
+    for (int c = 0; c < online && c < CPU_SETSIZE; c++) {
+        if (CPU_ISSET(c, session)) {
+            CPU_SET(c, out);
+            continue;
+        }
+        // the slowest cluster never, where the chip has more than one kind of core
+        if (speed[c] >= slowestSession && (speed[c] > slowestChip || slowestChip == fastestChip)) {
+            CPU_SET(c, out);
+            added++;
+        }
+    }
+    return added;
 }
 
 void cpuCoresText(const cpu_set_t* set, int online, char* out, int cap) {
@@ -105,10 +160,7 @@ int cpuCoresLimited(const cpu_set_t* session, int online) {
     return n > 0 && n < online;
 }
 
-void cpuCoresApply(int wantAll, const cpu_set_t* session, int online, int* changed, int* own, int* failed) {
-    cpu_set_t all;
-    CPU_ZERO(&all);
-    for (int c = 0; c < online && c < CPU_SETSIZE; c++) CPU_SET(c, &all);
+void cpuCoresApply(int wantAll, const cpu_set_t* session, const cpu_set_t* wide, int* changed, int* own, int* failed) {
     int nChanged = 0, nOwn = 0, nFailed = 0;
     // twice: a thread started while the first pass ran has its creator's mask, which the second pass finds
     for (int pass = 0; pass < 2; pass++) {
@@ -124,12 +176,12 @@ void cpuCoresApply(int wantAll, const cpu_set_t* session, int online, int* chang
             cpu_set_t now;
             CPU_ZERO(&now);
             if (sched_getaffinity(tid, sizeof now, &now) != 0) continue;   // gone meanwhile
-            int act = cpuCoresThreadAction(&now, session, &all, wantAll);
+            int act = cpuCoresThreadAction(&now, session, wide, wantAll);
             if (act == CPU_THREAD_LEAVE) {
-                if (pass == 1 && !CPU_EQUAL(&now, wantAll ? &all : session)) nOwn++;
+                if (pass == 1 && !CPU_EQUAL(&now, wantAll ? wide : session)) nOwn++;
                 continue;
             }
-            if (sched_setaffinity(tid, sizeof(cpu_set_t), act == CPU_THREAD_ALL ? &all : session) == 0) nChanged++;
+            if (sched_setaffinity(tid, sizeof(cpu_set_t), act == CPU_THREAD_ALL ? wide : session) == 0) nChanged++;
             else if (pass == 1) nFailed++;
         }
         closedir(d);

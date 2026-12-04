@@ -1,6 +1,7 @@
-// Moonlight XR Native (1.4.0): which CPUs the client's threads run on. SteamOS 0.5.11 starts every Steam app on
-// CPUs 0-4 only (systemd CPUAffinity), leaving out the faster cores 5-7. It is only an inherited mask (no cpuset),
-// so the client can widen it to every online CPU, and narrow it back to the session's. The Picture tab's Use All
+// Moonlight XR Native (1.4.0): which CPUs the client's threads run on. SteamOS starts every Steam app on some CPUs
+// only (systemd CPUAffinity: 0-4 under 0.5.11, 3-7 on a later Frame), leaving out others. It is only an inherited
+// mask (no cpuset), so the client can widen it, and narrow it back to the session's. Widened means the session's
+// CPUs and the fast ones it left out (cpuCoresFastSet: never the chip's slowest cluster). The Picture tab's Use All
 // CPU Cores row ([display] cpu_all_cores) picks, MLXR_CPU_AFFINITY=keep or =all overrides it. The decisions are
 // pure (tested in tests/m4/test_cpucores.c); cpuCoresApply walks /proc/self/task. GPLv3.
 #pragma once
@@ -18,11 +19,25 @@
 int cpuCoresWantAll(const char* env, int settingOn, const char** why);
 
 // What one thread gets, from its mask now: CPU_THREAD_LEAVE (already right, or a mask of its own, such as the depth
-// model's threads, which is neither the session's nor all), CPU_THREAD_ALL or CPU_THREAD_SESSION
+// model's threads, which is neither the session's nor the widened one), CPU_THREAD_ALL (the widened mask) or
+// CPU_THREAD_SESSION
 #define CPU_THREAD_LEAVE 0
 #define CPU_THREAD_ALL 1
 #define CPU_THREAD_SESSION 2
-int cpuCoresThreadAction(const cpu_set_t* now, const cpu_set_t* session, const cpu_set_t* all, int wantAll);
+int cpuCoresThreadAction(const cpu_set_t* now, const cpu_set_t* session, const cpu_set_t* wide, int wantAll);
+
+// Native (lane flat-perf): each CPU's speed, its highest clock (cpufreq's cpuinfo_max_freq, kHz) for every online
+// CPU, else the scheduler's cpu_capacity for every one, under root (NULL: /sys/devices/system/cpu). Returns
+// CPU_SPEED_FREQ, CPU_SPEED_CAPACITY or CPU_SPEED_NONE (speed all 0).
+#define CPU_SPEED_NONE 0
+#define CPU_SPEED_FREQ 1
+#define CPU_SPEED_CAPACITY 2
+int cpuCoresReadSpeeds(const char* root, int online, long* speed);
+// The widened mask: the session's CPUs and every online CPU it left out that is at least as fast as the session's
+// slowest, never one of the chip's slowest cluster (when the CPUs differ at all). speed[c] for each online CPU.
+// Returns the number of CPUs added (0: the session has every fast core already); -1 when a speed is unknown (0),
+// with out = every online CPU (the widening of 1.4.0 Dev 11).
+int cpuCoresFastSet(const cpu_set_t* session, const long* speed, int online, cpu_set_t* out);
 
 // "0-4,6" from a mask, the first `online` CPUs looked at
 void cpuCoresText(const cpu_set_t* set, int online, char* out, int cap);
@@ -35,6 +50,6 @@ int cpuCoresSession(const char* saved, const cpu_set_t* now, int online, cpu_set
 // Whether the session left out any online CPU, which is when the Picture tab and the Settings page show the row
 int cpuCoresLimited(const cpu_set_t* session, int online);
 
-// Every thread of this process to all CPUs (wantAll) or the session's, those with a mask of their own left alone.
-// Each list is read twice, for threads started meanwhile. Counts what it did (any may be NULL).
-void cpuCoresApply(int wantAll, const cpu_set_t* session, int online, int* changed, int* own, int* failed);
+// Every thread of this process to the widened mask (wantAll) or the session's, those with a mask of their own left
+// alone. Each list is read twice, for threads started meanwhile. Counts what it did (any may be NULL).
+void cpuCoresApply(int wantAll, const cpu_set_t* session, const cpu_set_t* wide, int* changed, int* own, int* failed);

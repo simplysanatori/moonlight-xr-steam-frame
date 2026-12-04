@@ -2393,35 +2393,64 @@ static void openLog(void) {
 }
 
 
-// Native (1.4.0): SteamOS 0.5.11 starts every Steam app on CPUs 0-4 only (systemd CPUAffinity), leaving out the
-// faster cores 5-7. It is only an inherited mask (no cpuset), so the client widens it to every online CPU, or keeps
-// the session's: the Picture tab's Use all CPU cores ([display] cpu_all_cores, on by default), at the start and at
-// once when the row changes; MLXR_CPU_AFFINITY=keep or =all overrides it (app/cpu_cores.h). Threads with CPUs of
-// their own (the depth model's, 3-6 by default) are left alone.
+// Native (1.4.0): SteamOS starts every Steam app on some CPUs only (systemd CPUAffinity: 0-4 under 0.5.11, 3-7 on a
+// later Frame). It is only an inherited mask (no cpuset), so the client widens it to the session's CPUs and the fast
+// ones it left out (never the chip's slowest cluster, app/cpu_cores.h cpuCoresFastSet), or keeps the session's: the
+// Picture tab's Use all CPU cores ([display] cpu_all_cores, on by default), at once when the row changes;
+// MLXR_CPU_AFFINITY=keep or =all overrides it. Native (lane flat-perf): applied again at each change of presenter;
+// MLXR_CPU_FLAT=session (a trial) keeps Flat on the session's CPUs whatever the setting. Threads with CPUs of their own (the depth model's, 3-6 by default) are left alone.
 static cpu_set_t g_cpuSession;   // the CPUs the session gave, recorded at the start
+static cpu_set_t g_cpuWide;      // the session's and the fast CPUs it left out
 static int g_cpuOnline;          // 0: unknown, nothing is moved
+static int g_cpuSetting;         // Use all CPU cores as last set
+static int g_cpuFlat = -1;       // the presenter: 1 Flat, 0 VR, -1 not yet running
 
-static void applyCpuCores(int settingOn, const char* when) {
-    if (g_cpuOnline <= 0) return;
-    char text[64];
+static void applyCpuCores(const char* when) {
+    if (g_cpuOnline <= 0 || CPU_EQUAL(&g_cpuWide, &g_cpuSession)) return; // said at the start
+    char text[64], wide[64];
     cpuCoresText(&g_cpuSession, g_cpuOnline, text, sizeof text);
-    if (!cpuCoresLimited(&g_cpuSession, g_cpuOnline)) {
-        MLOG_I("cpu: all %d CPUs allowed already (%s)", g_cpuOnline, text);
-        return;
-    }
+    cpuCoresText(&g_cpuWide, g_cpuOnline, wide, sizeof wide);
+    const char* env = getenv("MLXR_CPU_AFFINITY");
     const char* why = "";
-    int all = cpuCoresWantAll(getenv("MLXR_CPU_AFFINITY"), settingOn, &why);
+    int all = cpuCoresWantAll(env, g_cpuSetting, &why);
+    // Native (lane flat-perf): MLXR_CPU_FLAT=session keeps Flat on the session's CPUs (SteamVR's theater and
+    // gamescope draw the window on the rest), the setting then VR's alone; toggle (the default): the setting in both
+    const char* flatEnv = getenv("MLXR_CPU_FLAT");
+    if (g_cpuFlat == 1 && flatEnv && strcmp(flatEnv, "session") == 0
+        && !(env && (strcmp(env, "all") == 0 || strcmp(env, "keep") == 0))) {
+        all = 0;
+        why = "Flat (MLXR_CPU_FLAT=session)";
+    }
     int changed = 0, own = 0, failed = 0;
-    cpuCoresApply(all, &g_cpuSession, g_cpuOnline, &changed, &own, &failed);
-    MLOG_I("cpu: %s: %s, by %s (the session allowed CPUs %s of %d); %d threads moved, %d with CPUs of their own left, %d failed",
-           when, all ? "every CPU" : "the session's CPUs", why, text, g_cpuOnline, changed, own, failed);
+    cpuCoresApply(all, &g_cpuSession, &g_cpuWide, &changed, &own, &failed);
+    MLOG_I("cpu: %s: %s %s, by %s (the session allowed CPUs %s of %d); %d threads moved, %d with CPUs of their own left, %d failed",
+           when, all ? "the session's and the fast CPUs," : "the session's CPUs,", all ? wide : text, why, text,
+           g_cpuOnline, changed, own, failed);
+}
+
+// "0-1 2265, 2-4 3149, ..." from the speeds (MHz from kHz, or the capacities as they are)
+static void cpuSpeedsText(const long* speed, int online, int kind, char* out, size_t cap) {
+    size_t n = 0;
+    out[0] = 0;
+    for (int c = 0; c < online && n < cap; c++) {
+        int e = c;
+        while (e + 1 < online && speed[e + 1] == speed[c]) e++;
+        long v = kind == CPU_SPEED_FREQ ? (speed[c] + 500) / 1000 : speed[c];
+        int w = e > c ? snprintf(out + n, cap - n, "%s%d-%d %ld", n ? ", " : "", c, e, v)
+                      : snprintf(out + n, cap - n, "%s%d %ld", n ? ", " : "", c, v);
+        if (w < 0) break;
+        n += (size_t)w;
+        c = e;
+    }
 }
 
 // Before any thread of the stream: the session's CPUs (carried over the client's own restart in MLXR_SESSION_CPUS,
-// since this process may have widened them), whether the row shows, then the setting
+// since this process may have widened them), the CPUs' speeds and the widened set, whether the row shows, then the
+// setting (VR's, until a presenter says otherwise)
 static void startCpuCores(int settingOn) {
     cpu_set_t now;
     CPU_ZERO(&now);
+    g_cpuSetting = settingOn;
     long online = sysconf(_SC_NPROCESSORS_ONLN);
     if (sched_getaffinity(0, sizeof now, &now) != 0 || online <= 0 || online > CPU_SETSIZE) {
         MLOG_W("cpu: the CPUs allowed could not be read; left as they are");
@@ -2430,19 +2459,42 @@ static void startCpuCores(int settingOn) {
     }
     g_cpuOnline = (int)online;
     int carried = cpuCoresSession(getenv(CPU_CORES_SESSION_ENV), &now, g_cpuOnline, &g_cpuSession);
-    int limited = cpuCoresLimited(&g_cpuSession, g_cpuOnline);
-    char text[64];
+    char text[64], wide[64], speeds[256];
     cpuCoresText(&g_cpuSession, g_cpuOnline, text, sizeof text);
+    long speed[CPU_SETSIZE];
+    int kind = cpuCoresReadSpeeds(NULL, g_cpuOnline, speed);
+    int added = cpuCoresFastSet(&g_cpuSession, speed, g_cpuOnline, &g_cpuWide);
+    cpuCoresText(&g_cpuWide, g_cpuOnline, wide, sizeof wide);
+    cpuSpeedsText(speed, g_cpuOnline, kind, speeds, sizeof speeds);
+    if (added < 0)
+        MLOG_I("cpu: the CPUs' speeds unknown (no cpuinfo_max_freq or cpu_capacity): widened is every CPU, %s", wide);
+    else if (added == 0)
+        MLOG_I("cpu: %s %s; the session's CPUs %s hold every fast one already: Use all CPU cores changes nothing",
+               kind == CPU_SPEED_FREQ ? "highest clocks (MHz)" : "capacities", speeds, text);
+    else
+        MLOG_I("cpu: %s %s; widened: %s (the session's %s and %d at least as fast as its slowest, never the slowest "
+               "cluster)", kind == CPU_SPEED_FREQ ? "highest clocks (MHz)" : "capacities", speeds, wide, text, added);
+    int limited = !CPU_EQUAL(&g_cpuWide, &g_cpuSession);
     if (carried) MLOG_I("cpu: the session's CPUs %s, carried over the restart (" CPU_CORES_SESSION_ENV ")", text);
-    else if (limited) setenv(CPU_CORES_SESSION_ENV, text, 1);
-    xr_app_set_cpu_all_already(!limited);   // the Picture tab's row only where the session left CPUs out
-    applyCpuCores(settingOn, "at the start");
+    else if (cpuCoresLimited(&g_cpuSession, g_cpuOnline)) setenv(CPU_CORES_SESSION_ENV, text, 1);
+    if (!limited) MLOG_I("cpu: CPUs %s of %d kept (nothing to widen to)", text, g_cpuOnline);
+    xr_app_set_cpu_all_already(!limited);   // the Picture tab's row only where the session left fast CPUs out
+    applyCpuCores("at the start");
 }
 
 // The Picture tab's row changed (config.ini already has it)
 static void cpuCoresHook(void* user, int allCores) {
     (void)user;
-    applyCpuCores(allCores, "from the headset");
+    g_cpuSetting = allCores;
+    applyCpuCores("from the headset");
+}
+
+// Native (lane flat-perf): a presenter starts: its CPUs (the setting's, or with MLXR_CPU_FLAT=session the session's
+// in Flat); said each time, so one log compares both
+static void cpuCoresPresenter(int flat) {
+    if (g_cpuFlat == flat) return;
+    g_cpuFlat = flat;
+    applyCpuCores(flat ? "for Flat" : "for VR");
 }
 
 int main(int argc, char** argv) {
@@ -2767,6 +2819,7 @@ int main(int argc, char** argv) {
         evmouse_pin_hold(fvRun.flat);
         MLOG_I("flatvr: mouse %s", fvRun.flat ? "held pinned to the PC (flat window)" : "pin hold released (VR)");
         if (fvRun.flat) fvSay("to-flat");
+        cpuCoresPresenter(fvRun.flat);
         rc = fvRun.flat ? xr_flat_run(&cfg) : xr_app_run(&cfg);
         g_fvCapable = g_fvCapable && xr_app_flat_capable();
         if (!g_fvCapable && !fvRun.flat) break;
