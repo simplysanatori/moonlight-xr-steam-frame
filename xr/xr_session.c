@@ -23,6 +23,7 @@
 
 
 #include "../shaders/passes.h"
+#include "../shaders/hdr_peak.h"
 #include "../audio/click.h"
 #include "../stream/frame_slot.h"
 #include "../stream/hw_video.h"
@@ -279,6 +280,10 @@ typedef struct Video {
     float drawnSep, drawnConv;
     int drawnZoom[3];           // native (PLAN 4b.6): zoom percent and pan centre as last drawn
     uint64_t draws;
+    // Native (lane hdr10): the HDR scene peak's measurement (made with the first HDR picture)
+    MlxrHdrPeak* peak;
+    int peakFailed, peakOn;
+    uint64_t peakFrames;
 } Video;
 
 // Native (lane flatvr-140): what outlives one presenter in a run that can switch (g_flatCapable): the Vulkan
@@ -504,6 +509,14 @@ static void hwDestroy(const XrVk* vk, Video* vd) {
         vd->imp = NULL;
     }
     vd->src = NULL;
+    // Native (lane hdr10): the next stream measures its own peak (the GPU is idle here: hwDropImports waited)
+    if (vd->peak) {
+        vkDeviceWaitIdle(vk->device);
+        mlxr_hdr_peak_destroy(vd->peak);
+        vd->peak = NULL;
+    }
+    vd->peakFailed = vd->peakOn = 0;
+    vd->peakFrames = 0;
 }
 
 static void hwReleaseCb(void* user, const mlxr_vframe* f) { hw_video_release((HwVideo*)user, f); }
@@ -563,6 +576,9 @@ static int hwVideoOf(const XrVk* vk, Video* vd, MlxrPasses* passes, const mlxr_v
         mv->texWidth = img->coded_width;
         mv->texHeight = img->coded_height;
         mv->colour = hwColour(f, &mv->hdrPeak);
+        // the scene's peak as measured, once it is (else the PC's metadata, else the shader's 1000 nits)
+        float measured = vd->peak ? mlxr_hdr_peak_nits(vd->peak) : 0.0f;
+        if (measured > 0.0f && (mv->colour & (MLXR_COLOUR_PQ | MLXR_COLOUR_HLG))) mv->hdrPeak = measured;
         if (said != (int)mv->colour + 1) {
             said = (int)mv->colour + 1;
             LOGI("hardware video: 10-bit picture %ux%u, %s%s%s%s", f->width, f->height,
@@ -580,6 +596,32 @@ static int hwVideoOf(const XrVk* vk, Video* vd, MlxrPasses* passes, const mlxr_v
     mv->texWidth = f->coded_width;
     mv->texHeight = f->coded_height;
     return 1;
+}
+
+// Native (lane hdr10): an HDR picture's histogram for the scene peak (FramePlayerX's way, shaders/hdr_peak.h), recorded
+// after its acquire and before anything samples it; MLXR_HDR_PEAK=0 keeps the PC's metadata (or 1000 nits)
+static void hdrPeakMeasure(const XrVk* vk, Video* vd, VkCommandBuffer cmd, const MlxrVideo* mv) {
+    int hdr = mv->kind == MLXR_VIDEO_P010 && (mv->colour & (MLXR_COLOUR_PQ | MLXR_COLOUR_HLG));
+    if (!hdr) {
+        if (vd->peakOn) mlxr_hdr_peak_reset(vd->peak);
+        vd->peakOn = 0;
+        return;
+    }
+    const char* e = getenv("MLXR_HDR_PEAK");
+    if (e && e[0] == '0') return;
+    if (!vd->peak && !vd->peakFailed && mlxr_hdr_peak_create(vk->phys, vk->device, &vd->peak)) {
+        vd->peakFailed = 1;
+        LOGW("hdr: no scene peak measurement (its compute pass failed); the PC's metadata or 1000 nits");
+    }
+    if (!vd->peak) return;
+    vd->peakOn = 1;
+    mlxr_hdr_peak_record(vd->peak, cmd, mv);
+    if (vd->peakFrames++ % 600 == 0) {
+        float meta = 0.0f;
+        mlxr_vkimp_stream_colour(&meta);
+        LOGI("hdr: scene peak %.0f nits measured, %.0f from the PC's metadata, %.0f used", mlxr_hdr_peak_nits(vd->peak),
+             meta, mv->hdrPeak > 0.0f ? mv->hdrPeak : MLXR_HDR_DEFAULT_PEAK);
+    }
 }
 
 // ---- the curved picture -------------------------------------------------------------
@@ -3188,6 +3230,7 @@ int xr_app_run(const XrAppConfig* cfg) {
                     if (videoTarget(ctx, &vd, own, own != NULL, &videoIdx, &swapAcquired)) {
                         videoAcquired = 1;
                         mlxr_vkimp_cmd_acquire(vd.imp, cmd, img, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                        hdrPeakMeasure(&vk, &vd, cmd, &mv); // native (lane hdr10)
                         recordWarp(ctx, &vd, passes, cmd, videoIdx, &mv, own, 1, videoFrames);
                         if (ssNow) superRecord(ctx, &ss, passes, cmd, vd.format);
                         xrGpuTimeEnd(ctx, GPU_WARP);

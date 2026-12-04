@@ -2039,6 +2039,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
         if (have) {
             fit = flatFit(w.extent, (int)mv.width, (int)mv.height);
             if (himg) mlxr_vkimp_cmd_acquire(vd->imp, cmd, himg, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+            if (himg && hwNew) hdrPeakMeasure(vk, vd, cmd, &mv); // native (lane hdr10)
             MlxrTarget tg;
             memset(&tg, 0, sizeof(tg));
             tg.view = w.views[idx];

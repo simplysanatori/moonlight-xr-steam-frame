@@ -4,7 +4,7 @@
 // BT.2020, PQ, HLG, range), and the warp pass draws them. Checked, in 8x8 block means (the dither averages out):
 //   SDR: against FFmpeg's own conversion (swscale, accurate rounding; its full chroma interpolation gave rows of
 //   garbage into RGB48 with FFmpeg 8) to RGB48, which places chroma its own way (2.5/255 allowed),
-//   PQ / HLG: against the CPU maths (hdr_cpu.h) on the same samples.
+//   PQ / HLG / BT.2020 SDR (its gamut compression): against the CPU maths (hdr_cpu.h) on the same samples.
 //   mlxr-clip10-test FILE FRAME OUTDIR [--peak NITS] [--tol X]
 // Exit 0 pass, 1 fail, 77 no Vulkan device, no clip or no decoder for it. GPLv3.
 #include <libavcodec/avcodec.h>
@@ -94,7 +94,8 @@ int main(int argc, char** argv) {
     int hdr = (colour & (MLXR_COLOUR_PQ | MLXR_COLOUR_HLG)) != 0;
     printf("%s frame %s: %ux%u, %s%s%s%s\n", argv[1], argv[2], W, H, colour & MLXR_COLOUR_BT2020 ? "BT.2020" : "BT.709",
            colour & MLXR_COLOUR_PQ ? " PQ" : colour & MLXR_COLOUR_HLG ? " HLG" : " SDR",
-           colour & MLXR_COLOUR_FULL_RANGE ? " full" : " limited", hdr ? "" : " (against swscale)");
+           colour & MLXR_COLOUR_FULL_RANGE ? " full" : " limited",
+           hdr || (colour & MLXR_COLOUR_BT2020) ? "" : " (against swscale)");
 
     Vkh vk;
     int dev = vkh_init(&vk);
@@ -154,7 +155,7 @@ int main(int argc, char** argv) {
 
     // The reference, per pixel in 0..255
     float* ref = malloc((size_t)W * H * 3 * sizeof(float));
-    if (!hdr) {
+    if (!hdr && !(colour & MLXR_COLOUR_BT2020)) {
         struct SwsContext* sws = sws_getContext((int)W, (int)H, AV_PIX_FMT_YUV420P10LE, (int)W, (int)H, AV_PIX_FMT_RGB48LE,
                                                 SWS_BILINEAR | SWS_ACCURATE_RND, NULL, NULL, NULL);
         const int* coef = sws_getCoefficients(colour & MLXR_COLOUR_BT2020 ? SWS_CS_BT2020 : SWS_CS_ITU709);
@@ -165,14 +166,6 @@ int main(int argc, char** argv) {
         sws_scale(sws, (const uint8_t* const*)f->data, f->linesize, 0, (int)H, dst, ls);
         if (tol < 2.5) tol = 2.5;
         for (size_t i = 0; i < (size_t)W * H * 3; i++) ref[i] = rgb[i] / 257.0f;
-        if (colour & MLXR_COLOUR_BT2020) {
-            // BT.2020 SDR: into BT.709 as the shader does it, after swscale's matrix
-            for (size_t i = 0; i < (size_t)W * H; i++) {
-                double e[3] = {ref[i * 3] / 255.0, ref[i * 3 + 1] / 255.0, ref[i * 3 + 2] / 255.0}, o[3];
-                shownCpu(e, MLXR_COLOUR_BT2020, peak, o);
-                for (int k = 0; k < 3; k++) ref[i * 3 + k] = (float)(o[k] * 255.0);
-            }
-        }
         free(rgb);
         sws_freeContext(sws);
     }

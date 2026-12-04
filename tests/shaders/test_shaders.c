@@ -454,6 +454,7 @@ static void testGrade(void) {
 // ---- native (lane hdr10): the 10-bit (P010) kind ---------------------------------------------------------------
 
 #include "hdr_cpu.h"
+#include "hdr_peak.h"
 
 // 10-bit planes: codes per pixel (Y) and per chroma sample (Cb, Cr), uploaded as P010
 typedef struct {
@@ -676,6 +677,49 @@ static void testP010(void) {
             }
             note("%s, peak %.0f: %d patches within %d/255 of the CPU maths", run == 2 ? "HLG" : "PQ", peak, N, m);
             check(m <= tol, "%s peak %.0f patches within %d/255 (%d)", run == 2 ? "HLG" : "PQ", peak, tol, m);
+            if (run == 0) {
+                // The scene peak's histogram on the GPU (after four pictures the first one is read) against the
+                // CPU's: the brightest patch (4000-nit grey, the 99.99th percentile here) sets the peak
+                MlxrHdrPeak* hp = NULL;
+                check(mlxr_hdr_peak_create(vk.phys, vk.device, &hp) == 0, "peak pass");
+                for (int k = 0; hp && k <= MLXR_HDR_PEAK_SLOTS; k++) {
+                    VkCommandBuffer pc = vkh_begin(&vk);
+                    mlxr_hdr_peak_record(hp, pc, &d.v);
+                    vkh_submit(&vk);
+                }
+                uint32_t hist[MLXR_HDR_PEAK_BINS] = {0};
+                double top = 0;
+                for (int k = 0; k < N; k++) {
+                    double rgb[3], nits[3];
+                    ycbcr10ToRgb(codes[k][0], codes[k][1], codes[k][2], colour, rgb);
+                    for (int c = 0; c < 3; c++) nits[c] = pqToNits(rgb[c]);
+                    bt2020To709(nits);
+                    double m = fmax(fmax(nits[0], nits[1]), nits[2]);
+                    if (m > top) top = m;
+                }
+                int bin = (int)(nitsToPq(top) * MLXR_HDR_PEAK_BINS);
+                hist[bin > 127 ? 127 : bin] = 1;
+                MlxrPeakDetector det = {0};
+                mlxr_peak_detector_add(&det, hist);
+                float want = mlxr_peak_detector_nits(&det), got = hp ? mlxr_hdr_peak_nits(hp) : 0.0f;
+                note("scene peak: GPU histogram %.0f nits, CPU %.0f (brightest patch %.0f)", got, want, top);
+                check(fabsf(got - want) < 1.0f, "scene peak %.0f vs %.0f", got, want);
+                mlxr_hdr_peak_destroy(hp);
+                // The detector: a cut jumps, a small change follows over about 20 pictures
+                MlxrPeakDetector dd = {0};
+                uint32_t h1[MLXR_HDR_PEAK_BINS] = {0}, h2[MLXR_HDR_PEAK_BINS] = {0};
+                h1[60] = 1000;
+                h2[100] = 1000;
+                mlxr_peak_detector_add(&dd, h1);
+                check(fabsf(dd.peak - 61.0f / 128) < 1e-6f, "first picture sets the peak");
+                mlxr_peak_detector_add(&dd, h2);
+                check(fabsf(dd.peak - 101.0f / 128) < 1e-6f, "a scene cut jumps (%f)", dd.peak);
+                uint32_t h3[MLXR_HDR_PEAK_BINS] = {0};
+                h3[100] = 999;
+                h3[101] = 1;
+                mlxr_peak_detector_add(&dd, h3);
+                check(dd.peak > 101.0f / 128 && dd.peak < 102.0f / 128, "a small change follows slowly (%f)", dd.peak);
+            }
             char name[32];
             snprintf(name, sizeof(name), "p010_hdr%d", run);
             ppm(name, got, W, H);

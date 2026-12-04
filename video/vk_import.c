@@ -842,7 +842,9 @@ void mlxr_vkimp_cmd_acquire(mlxr_vkimp *imp, VkCommandBuffer cmd, const mlxr_vki
 				.image = imgs[i],
 				.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
 			};
-		vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, dst_stage, 0, 0, NULL, 0, NULL, 2, b);
+		// the compute stage too: the HDR peak's histogram reads the planes (shaders/hdr_peak.c)
+		vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, dst_stage | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0,
+				     NULL, 0, NULL, 2, b);
 		e->img.first_use = false;
 		return;
 	}

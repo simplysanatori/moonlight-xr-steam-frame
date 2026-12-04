@@ -1,0 +1,50 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// Moonlight XR Native (lane hdr10): counts the brightness of an HDR picture's samples (every `step`th luma texel
+// each way) into a histogram of the PQ-coded brightest channel, as video.glsl's 10-bit variant tone maps it;
+// shaders/hdr_peak.c reads it. Ported from FramePlayerX's shaders/peak.wgsl
+// (https://github.com/remotesojourner/frameplayerx), Copyright 2026 remotesojourner, Apache-2.0, a modified
+// version of FramePlayer, Copyright (c) 2026 yellkell. Changed: GLSL; P010 planes only, the colour as
+// MLXR_COLOUR_* bits. GPLv3 for the changes.
+layout(local_size_x = 16, local_size_y = 16) in;
+#include "hdr.glsl"
+layout(push_constant) uniform PC {
+    uint colour; // MLXR_COLOUR_* bits
+    uint step;   // grid step in luma texels
+} pc;
+layout(set = 0, binding = 0, std430) buffer Hist { uint hist[128]; };
+layout(set = 0, binding = 1) uniform sampler2D videoY;
+layout(set = 0, binding = 2) uniform sampler2D videoC;
+const uint BINS = 128u;
+shared uint local[BINS];
+const float P010_TO_CODE = 65535.0 / 65472.0;
+
+void main() {
+    uint li = gl_LocalInvocationIndex;
+    if (li < BINS) local[li] = 0u;
+    barrier();
+    ivec2 size = textureSize(videoY, 0);
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy) * int(pc.step) + ivec2(pc.step / 2u);
+    if (all(lessThan(p, size))) {
+        float y = texelFetch(videoY, p, 0).r * P010_TO_CODE;
+        vec2 c = texelFetch(videoC, min(p / 2, textureSize(videoC, 0) - 1), 0).rg * P010_TO_CODE;
+        float Y;
+        vec2 C;
+        if ((pc.colour & 1u) != 0u) {
+            Y = y;
+            C = c - 512.0 / 1023.0;
+        } else {
+            Y = (y * 1023.0 - 64.0) / 876.0;
+            C = (c * 1023.0 - 512.0) / 896.0;
+        }
+        bool wide = (pc.colour & 2u) != 0u;
+        float kr = wide ? 0.2627 : 0.2126, kb = wide ? 0.0593 : 0.0722;
+        float r = Y + 2.0 * (1.0 - kr) * C.y, b = Y + 2.0 * (1.0 - kb) * C.x;
+        vec3 rgb = vec3(r, (Y - kr * r - kb * b) / (1.0 - kr - kb), b);
+        vec3 nits = hdr_nits(rgb, (pc.colour & 4u) != 0u ? 1u : 2u, wide);
+        uint bin = min(uint(pq_oetf1(max3(nits)) * float(BINS)), BINS - 1u);
+        atomicAdd(local[bin], 1u);
+    }
+    barrier();
+    if (li < BINS && local[li] > 0u) atomicAdd(hist[li], local[li]);
+}
