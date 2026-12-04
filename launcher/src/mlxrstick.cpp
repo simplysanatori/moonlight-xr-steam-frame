@@ -8,7 +8,10 @@
 #include <QMetaObject>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QWheelEvent>
 #include <QtMath>
+
+#include <SDL.h>
 
 #include <cstdlib>
 
@@ -132,6 +135,43 @@ MlxrStick::MlxrStick()
     if (!m_inject.isEmpty()) {
         m_timer.start();
     }
+    m_wheelQuiet.setSingleShot(true);
+    m_wheelQuiet.setInterval(400);
+    connect(&m_wheelQuiet, &QTimer::timeout, this, &MlxrStick::wheelBurstEnd);
+    qApp->installEventFilter(this);
+}
+
+bool MlxrStick::eventFilter(QObject* o, QEvent* e)
+{
+    if (e->type() == QEvent::Wheel && o->isWindowType()) {
+        const QWheelEvent* w = static_cast<QWheelEvent*>(e);
+        if (m_wheelEvents == 0) {
+            m_wheelTarget = scrollTarget(qobject_cast<QQuickWindow*>(o));
+            m_wheelBefore = m_wheelTarget ? num(m_wheelTarget, "contentY") : 0.0;
+            m_wheelAngle = m_wheelPixels = 0;
+        }
+        m_wheelEvents++;
+        m_wheelAngle += w->angleDelta().y();
+        m_wheelPixels += w->pixelDelta().y();
+        m_wheelQuiet.start();
+    }
+    return false;
+}
+
+void MlxrStick::wheelBurstEnd()
+{
+    QString moved = "no scrollable item in front";
+    if (m_wheelTarget) {
+        moved = QString("%1 contentY %2 -> %3")
+                    .arg(m_wheelTarget->objectName().isEmpty() ? QString(m_wheelTarget->metaObject()->className())
+                                                               : m_wheelTarget->objectName())
+                    .arg(m_wheelBefore, 0, 'f', 0)
+                    .arg(num(m_wheelTarget, "contentY"), 0, 'f', 0);
+    }
+    qInfo().noquote() << QString("wheel: %1 event(s), angle %2, pixels %3: %4").arg(m_wheelEvents).arg(m_wheelAngle, 0, 'f', 0)
+                             .arg(m_wheelPixels, 0, 'f', 0).arg(moved);
+    m_wheelEvents = 0;
+    m_wheelTarget = nullptr;
 }
 
 double MlxrStick::scrollSpeed(int axis)
@@ -225,8 +265,34 @@ bool MlxrStick::listTakesVertical(QWindow* w, bool down)
     return false;
 }
 
+// The game controllers SDL lists to the flat window, logged when the list changes (at most every 2 s): whether the
+// Frame's controllers (Steam Input's pad, 28de:11ff, in SteamVR's theater gamepad mode) reach it at all
+void MlxrStick::logPads()
+{
+    const qint64 now = m_clock.elapsed();
+    if (now - m_lastPadLook < 2000) {
+        return;
+    }
+    m_lastPadLook = now;
+    QStringList pads;
+    const int n = SDL_NumJoysticks();
+    for (int i = 0; i < n; i++) {
+        if (SDL_IsGameController(i)) {
+            const char* name = SDL_GameControllerNameForIndex(i);
+            pads << QString("%1:%2 %3").arg(SDL_JoystickGetDeviceVendor(i), 4, 16, QChar('0'))
+                        .arg(SDL_JoystickGetDeviceProduct(i), 4, 16, QChar('0')).arg(name ? name : "?");
+        }
+    }
+    const QString list = pads.isEmpty() ? QString("none") : pads.join(", ");
+    if (list != m_pads) {
+        m_pads = list;
+        qInfo().noquote() << QString("gamepad: the flat window reads %1 pad(s): %2").arg(pads.size()).arg(list);
+    }
+}
+
 void MlxrStick::poll(int leftX, int leftY, int rightX, int rightY)
 {
+    logPads();
     m_lx = leftX;
     m_ly = leftY;
     m_rx = rightX;
@@ -243,8 +309,8 @@ void MlxrStick::reset()
 
 void MlxrStick::ensureTimer()
 {
-    const bool moved = std::abs(m_ry) > kDeadZone || std::abs(m_lx) > kNavThreshold || std::abs(m_ly) > kNavThreshold;
-    if ((moved || m_scrolled) && !m_timer.isActive()) {
+    const bool moved = std::abs(m_ry) > kGestureMin || std::abs(m_lx) > kGestureMin || std::abs(m_ly) > kGestureMin;
+    if ((moved || m_scrolled || m_gesture) && !m_timer.isActive()) {
         m_lastTick = -1;
         m_timer.start();
     }
@@ -335,6 +401,15 @@ void MlxrStick::settle(QQuickItem* f, bool down)
     }
 }
 
+void MlxrStick::gestureEnd()
+{
+    m_gesture = false;
+    qInfo().noquote() << QString("gamepad: stick gesture: left x peak %1, y peak %2 (a step past %3), right y peak %4 (scrolls "
+                                 "past %5): %6 focus step(s), scrolled %7 px; focus at the start %8, now %9")
+                             .arg(m_peakLx).arg(m_peakLy).arg(kNavThreshold).arg(m_peakRy).arg(kDeadZone).arg(m_gestureSteps)
+                             .arg(m_gestureScrolled, 0, 'f', 0).arg(m_gestureFocus, describeFocus());
+}
+
 void MlxrStick::tick()
 {
     const qint64 now = m_clock.elapsed();
@@ -368,6 +443,29 @@ void MlxrStick::tick()
         else if (in.axis == "ry") ry = in.value;
     }
 
+    // the gesture: starts past kGestureMin on any stick, ends 300 ms after all are back inside it
+    const bool pushed = std::abs(lx) > kGestureMin || std::abs(ly) > kGestureMin || std::abs(ry) > kGestureMin;
+    if (pushed && !m_gesture) {
+        m_gesture = true;
+        m_peakLx = m_peakLy = m_peakRy = m_gestureSteps = 0;
+        m_gestureScrolled = 0;
+        m_gestureFocus = describeFocus();
+    }
+    if (pushed) {
+        m_gestureQuietSince = -1;
+        if (std::abs(lx) > std::abs(m_peakLx)) m_peakLx = lx;
+        if (std::abs(ly) > std::abs(m_peakLy)) m_peakLy = ly;
+        if (std::abs(ry) > std::abs(m_peakRy)) m_peakRy = ry;
+    }
+    else if (m_gesture) {
+        if (m_gestureQuietSince < 0) {
+            m_gestureQuietSince = now;
+        }
+        else if (now - m_gestureQuietSince >= 300) {
+            gestureEnd();
+        }
+    }
+
     // left stick: focus moves, stock's thresholds and repeat
     if (now - m_lastNav >= kNavRepeatMs) {
         if (ly < -kNavThreshold || ly > kNavThreshold) {
@@ -379,10 +477,12 @@ void MlxrStick::tick()
                 sendKey(down ? Qt::Key_Down : Qt::Key_Up, false);
             }
             m_lastNav = now;
+            m_gestureSteps++;
         }
         else if (lx < -kNavThreshold || lx > kNavThreshold) {
             sendKey(lx > 0 ? Qt::Key_Right : Qt::Key_Left, false);
             m_lastNav = now;
+            m_gestureSteps++;
         }
     }
 
@@ -395,7 +495,7 @@ void MlxrStick::tick()
             m_scrolledFrom = num(f, "contentY");
         }
         if (f) {
-            scrollBy(f, v * dt);
+            m_gestureScrolled += std::abs(scrollBy(f, v * dt));
             m_scrolledDown = v > 0;
         }
     }
@@ -426,7 +526,7 @@ void MlxrStick::tick()
     }
 
     const bool active = std::abs(ry) > kDeadZone || std::abs(lx) > kNavThreshold || std::abs(ly) > kNavThreshold;
-    if (!active && !m_scrolled && !injecting) {
+    if (!active && !m_scrolled && !injecting && !m_gesture && !pushed) {
         m_timer.stop();
     }
 }

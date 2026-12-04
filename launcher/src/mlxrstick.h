@@ -51,6 +51,7 @@ public:
     static constexpr double kMaxSpeed = 2400.0;   // right stick: logical px/s at full deflection
     static constexpr int kNavThreshold = 30000;   // left stick: stock's
     static constexpr int kNavRepeatMs = 150;      // left stick: stock's AXIS_NAVIGATION_REPEAT_DELAY
+    static constexpr int kGestureMin = 4000;      // a stick past this starts a gesture, logged once it is let go
 
     // Pure parts. Scroll speed in px/s for a stick value (signed; 0 inside the dead zone, linear to kMaxSpeed)
     static double scrollSpeed(int axis);
@@ -59,14 +60,22 @@ public:
     // Moves a Flickable's contentY by dy within its bounds; the change made
     static double scrollBy(QQuickItem* flickable, double dy);
 
+protected:
+    // 1.4.0 (Dev 5): the wheel (SteamVR's thumbstick scroll on the overlay reaches the window as one, through
+    // gamescope) logged one line a burst: how many, how far, whether the page or list in front moved
+    bool eventFilter(QObject* o, QEvent* e) override;
+
 private:
     MlxrStick();
+    void wheelBurstEnd();
     void tick();
     void ensureTimer();
     void settle(QQuickItem* flickable, bool down);
     static QQuickWindow* window();
     static void sendKey(int key, bool shift);
     QString describeFocus() const;
+    void logPads();
+    void gestureEnd();
 
     struct Inject {
         QString axis;
@@ -85,6 +94,19 @@ private:
     int m_lx = 0, m_ly = 0, m_rx = 0, m_ry = 0;
     bool m_uiNav = false;
     QVector<Inject> m_inject;
+    // 1.4.0 (Dev 5): one line a stick gesture (the owner's "the thumbstick doesn't scroll the PC and app lists"
+    // could not be told apart from the log): how far each stick went, what that did, where the focus was
+    bool m_gesture = false;
+    qint64 m_gestureQuietSince = -1;
+    int m_peakLx = 0, m_peakLy = 0, m_peakRy = 0, m_gestureSteps = 0;
+    double m_gestureScrolled = 0;
+    QString m_gestureFocus;
+    qint64 m_lastPadLook = -100000;
+    QTimer m_wheelQuiet;
+    int m_wheelEvents = 0;
+    double m_wheelAngle = 0, m_wheelPixels = 0, m_wheelBefore = 0;
+    QPointer<QQuickItem> m_wheelTarget;
+    QString m_pads;
     // the Flickable the right stick is moving, until it is let go
     QPointer<QQuickItem> m_scrolled;
     double m_scrolledFrom = 0;

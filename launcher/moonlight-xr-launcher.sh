@@ -26,6 +26,11 @@ fi
 # when its stream window opens (SteamVR shows a visible one in front of the VR
 # picture); MLXR_LAUNCHER_HIDE_WINDOW=0 keeps it up
 export MLXR_LAUNCHER_HIDE_WINDOW="${MLXR_LAUNCHER_HIDE_WINDOW:-1}"
+# The Frame's controllers in SteamVR's theater gamepad mode are Steam Input's pad (28de:11ff), which SDL hides unless
+# this is set, and SDL 3 (sdl2-compat, the Frame's SDL) reads it from the environment only: the sticks and the d-pad
+# on the PC and app lists. Steam usually sets it for what it starts; the log says what was there.
+SDL_ENV_NOTE="SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD was ${SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD:-unset}, SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS was ${SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS:-unset}; both 1 now"
+export SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=1 SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
 # The VR client the launcher starts for a stream
 export MLXR_NATIVE_CLIENT="${MLXR_NATIVE_CLIENT:-$HERE/moonlight-xr}"
 
@@ -61,6 +66,7 @@ fi
 {
     echo "== $(date -Is) launching $BIN $* (SteamAppId=${SteamAppId:-none}, client $MLXR_NATIVE_CLIENT)"
     [ -n "$LOCKNOTE" ] && echo "== $LOCKNOTE"
+    echo "== $SDL_ENV_NOTE"
     "$BIN" "$@"
 } >"$LOGDIR/moonlight-launcher.log" 2>&1
 rc=$?

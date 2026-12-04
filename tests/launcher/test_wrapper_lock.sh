@@ -13,6 +13,7 @@ cp "$here/../../launcher/moonlight-xr-launcher.sh" "$app/"
 cat > "$app/moonlight-xr-launcher" <<'FAKE'
 #!/bin/bash
 [ -e "$HOME/.config/Moonlight XR Native/Moonlight XR Native.conf.lock" ] && echo lock > "$HOME/seen" || echo none > "$HOME/seen"
+echo "${SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD:-unset} ${SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS:-unset}" > "$HOME/sdl"
 FAKE
 chmod +x "$app/moonlight-xr-launcher"
 run() { # what the fake launcher saw; the wrapper's log in $t/log
@@ -45,5 +46,10 @@ for _ in $(seq 50); do [ "$(readlink /proc/$other/exe 2>/dev/null)" = "$t/other/
 : > "$L"
 [ "$(run)" = none ] && [ ! -e "$L" ] && ok "a launcher with another HOME does not keep it" || fail "kept for a launcher with another HOME"
 kill $other 2>/dev/null; wait $other 2>/dev/null
+# 1.4.0 (Dev 5): Steam Input's pad of the Frame's controllers is not hidden from the launcher's SDL
+rm -f "$L"; run >/dev/null
+[ "$(cat "$t/home/sdl")" = "1 1" ] && ok "SDL may see Steam Input's pad, with background events" || fail "SDL env: $(cat "$t/home/sdl")"
+grep -q "SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD was unset, SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS was unset; both 1 now" "$t/log" \
+    && ok "the log says what was there" || fail "no SDL line: $(cat "$t/log")"
 [ $fails = 0 ] && echo "all passed" || echo "$fails failed"
 exit $((fails > 0))
