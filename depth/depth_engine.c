@@ -300,7 +300,7 @@ static void* depthThread(void* arg) {
                 CPU_SET(c, &set);
             }
         }
-        // Before the model loads, so the XNNPACK pool's workers inherit it
+        // Before the model loads, so ncnn's worker threads inherit it
         pthread_setaffinity_np(pthread_self(), sizeof set, &set);
     }
 
@@ -323,6 +323,7 @@ static void* depthThread(void* arg) {
     }
     e->st.loadMs = mlxr_depth_model_load_ms(m);
     e->st.threads = mlxr_depth_model_threads(m);
+    e->st.gpu = mlxr_depth_model_gpu(m);
 
     int warm = e->cfg.warmupRuns < 0 ? 0 : (e->cfg.warmupRuns == 0 ? 3 : e->cfg.warmupRuns);
     float* input = mlxr_depth_model_input(m);

@@ -298,7 +298,7 @@ void ui_view_init(UiView* v, const Settings* s) {
     v->curve_ok = 1;
     // native (PLAN 4.3): a host-rendered pair needs no depth model
     v->stereo_source = s->stereo_source;
-    v->stereo_ok = s->depth_source != 2 || s->stereo_source != STEREO_SOURCE_DEPTH;
+    v->stereo_ok = s->depth_source != 1 || s->stereo_source != STEREO_SOURCE_DEPTH;
     v->env_selected = -1;
     v->bar_show_aim = s->head_locked;
     v->bar_show_stereo = v->stereo_ok;

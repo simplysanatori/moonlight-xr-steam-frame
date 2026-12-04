@@ -1,6 +1,6 @@
 // Moonlight XR Native: the real depth engine (depth/depth_engine.h, lane D)
 // behind xr_depth.c's table. Its own library (mlxr_xrdepth), built only when
-// LiteRT is, so only what runs the model links it. GPLv3.
+// ncnn is, so only what runs the model links it. GPLv3.
 #include "xr_depth.h"
 
 static const XrDepthEngineOps REAL_OPS = {

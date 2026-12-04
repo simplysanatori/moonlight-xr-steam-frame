@@ -1,5 +1,5 @@
 // Moonlight XR Native, tests/m6: the 3D pipeline (xr/xr_depth.c) on the
-// Frame's GPU, headless, with a fake depth engine in place of LiteRT.
+// Frame's GPU, headless, with a fake depth engine in place of ncnn.
 // Groups:
 //   pipeline  capture -> stage thread -> submit -> acquire -> texture, with
 //             frames kept in flight: every capture's pixels are the frame it
@@ -11,9 +11,9 @@
 //             display steps, the display never goes under 72 Hz, and the
 //             target reaches the engine
 //   settings  the 3D tab's rows through config.ini and back: depth_source
-//             (zipdepth, midas, zipdepth-int8, off, a missing model), the
+//             (zipdepth, off, a missing model), the
 //             remembered switch, presets, the depth and convergence tracks,
-//             reset, the models' separations (0.6 % / 0.5 %)
+//             reset, the model's separation (0.6 %)
 //   states    the 3D switch: the engine starts only when the 3D is first on,
 //             LOADING -> READY, off stops the captures, back on resets and
 //             waits for a fresh map; FAILED (and a thread that never starts)
@@ -73,10 +73,7 @@ struct MlxrDepthEngine {
 };
 
 static MlxrDepthModelSpec fakeSpecs[MLXR_DEPTH_MODEL_COUNT] = {
-    { MLXR_DEPTH_ZIPDEPTH_512x288_FP16, "zipdepth", "fake ZipDepth", "zipdepth_512x288_fp16.tflite", FAKE_W, FAKE_H, 6 },
-    { MLXR_DEPTH_ZIPDEPTH_256_INT8DR, "zipdepth-int8", "fake ZipDepth int8", "zipdepth_256_int8dr.tflite", FAKE_W,
-      FAKE_H, 6 },
-    { MLXR_DEPTH_MIDAS_256_FP16, "midas", "fake MiDaS", "midas_v21_small_256_fp16.tflite", FAKE_W, FAKE_H, 5 },
+    { MLXR_DEPTH_ZIPDEPTH_512x288, "zipdepth", "fake ZipDepth", "zipdepth_512x288.ncnn.param", FAKE_W, FAKE_H, 6 },
 };
 static int fakeStarts, fakeStops, fakeFailNext, fakeNullNext, fakeLoadPolls = 3;
 static MlxrDepthEngine* fakeLive;
@@ -481,17 +478,18 @@ static void testSettings(void) {
     snprintf(path, sizeof(path), "%s/config.ini", assets);
     Settings s;
     settings_defaults(&s);
-    // upstream's defaults: ZipDepth (native, 1.3.3: ZipDepth Light, the
-    // int8 one), its own 0.6 %, convergence 50, the 3D on (native:
-    // remembered as it was last left)
-    CHECK(s.depth_source == DEPTH_SOURCE_LIGHT && s.separation == -1 && s.convergence == -1 && s.stereo == 1);
+    // upstream's defaults: ZipDepth (native, 1.4.x: the one ZipDepth, on
+    // ncnn's GPU, fp16 where the driver has it), its own 0.6 %, convergence
+    // 50, the 3D on (native: remembered as it was last left)
+    CHECK(s.depth_source == DEPTH_SOURCE_FULL && s.separation == -1 && s.convergence == -1 && s.stereo == 1);
     CHECK(settings_separation_units(&s) == 6);
+    // the one model: its own pair whichever source is in force
     s.depth_source = 1;
-    CHECK(settings_separation_units(&s) == 5);
-    s.depth_source = 8;
+    CHECK(settings_separation_units(&s) == 6);
+    s.depth_source = 0;
     CHECK(settings_separation_units(&s) == 6);
     // round trip of every 3D row
-    s.depth_source = 8;
+    s.depth_source = 4;
     s.stereo = 1;
     s.separation = 4;
     s.convergence = 35;
@@ -500,7 +498,7 @@ static void testSettings(void) {
     Settings back;
     settings_defaults(&back);
     CHECK(settings_load(&back, path, NULL) == 0);
-    CHECK(back.depth_source == 8 && back.stereo == 1 && back.separation == 4 && back.convergence == 35
+    CHECK(back.depth_source == 4 && back.stereo == 1 && back.separation == 4 && back.convergence == 35
           && back.depth_rate == 15);
     CHECK(settings_equal(&s, &back));
     FILE* f = fopen(path, "r");
@@ -511,13 +509,14 @@ static void testSettings(void) {
         text[n] = '\0';
         fclose(f);
     }
-    CHECK(strstr(text, "depth_source = zipdepth-int8") != NULL);
+    CHECK(strstr(text, "\ndepth_source = blob") != NULL);   // not the default: written live
     CHECK(strstr(text, "stereo = true") != NULL);
     unlink(path);
 
     // into the context
+    back.depth_source = DEPTH_SOURCE_FULL;
     XrCtx* ctx = m6_ctx(&g, &FAKE, assets, &back);
-    CHECK(ctx->stereoMode == DEPTH_MODE_MODEL && ctx->depthModel == MLXR_DEPTH_ZIPDEPTH_256_INT8DR);
+    CHECK(ctx->stereoMode == DEPTH_MODE_MODEL && ctx->depthModel == MLXR_DEPTH_ZIPDEPTH_512x288);
     CHECK(ctx->stereoLive == 1);
     CHECK_NEAR(ctx->separationPref, 0.004, 1e-6);
     CHECK_NEAR(ctx->convergence, 0.35, 1e-6);
@@ -560,22 +559,22 @@ static void testSettings(void) {
     CHECK(back.separation == -1 && back.convergence == -1);
     m6_ctx_free(ctx);
 
-    // MiDaS's own pair; off; a test pattern; a model missing; no engine
+    // ZipDepth's own pair; off; a test pattern; a model missing; no engine
     Settings m;
     settings_defaults(&m);
-    m.depth_source = 1;
+    m.depth_source = 0;
     ctx = m6_ctx(&g, &FAKE, assets, &m);
-    CHECK(ctx->stereoMode == DEPTH_MODE_MODEL && ctx->depthModel == MLXR_DEPTH_MIDAS_256_FP16);
-    CHECK_NEAR(ctx->separationPref, 0.005, 1e-6);
+    CHECK(ctx->stereoMode == DEPTH_MODE_MODEL && ctx->depthModel == MLXR_DEPTH_ZIPDEPTH_512x288);
+    CHECK_NEAR(ctx->separationPref, 0.006, 1e-6);
     CHECK(ctx->stereoLive == 1);   // the 3D on by default
     m6_ctx_free(ctx);
-    m.depth_source = 2;
+    m.depth_source = 1;
     ctx = m6_ctx(&g, &FAKE, assets, &m);
     CHECK(ctx->stereoMode == DEPTH_MODE_OFF);
     CHECK(!cogRowLive(ctx, COG_TAB_3D, COG_ROW3D_SEPARATION));
     CHECK(strcmp(ctx->depthReason, ui_str(UIS_THREE_D_OFF_IN_SETTINGS)) == 0);
     m6_ctx_free(ctx);
-    m.depth_source = 5;
+    m.depth_source = 4;
     m.stereo = 1;
     ctx = m6_ctx(&g, &FAKE, assets, &m);
     CHECK(ctx->stereoMode == DEPTH_MODE_BLOB && ctx->stereoLive == 1);
@@ -1014,7 +1013,7 @@ static void testSbs(void) {
 
     // The model off in settings: the 3D tab is dead but for the source row,
     // which still brings the PC's pair, and the bar's button with it
-    s.depth_source = 2;
+    s.depth_source = 1;
     s.stereo_source = STEREO_SOURCE_DEPTH;
     ctx = m6_ctx(&g, &FAKE, assets, &s);
     CHECK(ctx->stereoMode == DEPTH_MODE_OFF && ctx->stereoLive == 0);
@@ -1125,10 +1124,9 @@ static void testBudget(void) {
     scene_free(s);
 }
 
-// ---- the 3D tab's Depth model row (native, 1.3.3, issue #6) -----------------------------------
-// ZipDepth Light (zipdepth-int8) or ZipDepth Full (zipdepth). Light at once; Full asks first on the
-// hint sheet, where Cancel keeps Light and I Understand switches and hands depth_source to the file.
-// The engine stops and starts again with the model chosen, the 3D flat until its first map.
+// ---- the 3D tab's Depth model row (native, 1.4.x) ---------------------------------------------
+// The one ZipDepth, the default. The row is a label; it stores nothing and the engine never
+// restarts. The 3D stays as it was.
 static void clearOut(float* out) {
     for (int i = 0; i < IN_SLOTS; i++) out[i] = -1.0f;
 }
@@ -1136,84 +1134,38 @@ static void clearOut(float* out) {
 static void testModelRow(void) {
     XrCtx* ctx = newCtx(DEPTH_SOURCE_DEFAULT, 1);
     uint64_t fid = 0;
-    CHECK(ctx->stereoMode == DEPTH_MODE_MODEL && ctx->depthModel == MLXR_DEPTH_ZIPDEPTH_256_INT8DR);
+    CHECK(ctx->stereoMode == DEPTH_MODE_MODEL && ctx->depthModel == MLXR_DEPTH_ZIPDEPTH_512x288);
     waitReady(ctx, &fid);
     int starts = fakeStarts, stops = fakeStops;
-    // the row: two cells, live with the depth model, Light in force
+    // the row: one cell, live with the depth model, ZipDepth in force
     CHECK(cogTabRowCount(COG_TAB_3D) == COG_ROW3D_COUNT && COG_ROW3D_MODEL == COG_ROW3D_SOURCE + 1);
     CHECK(!cogRowIsTrack(COG_TAB_3D, COG_ROW3D_MODEL) && cogRowCells(COG_TAB_3D, COG_ROW3D_MODEL) == COG_MODEL_CELLS);
     CHECK(cogRowLive(ctx, COG_TAB_3D, COG_ROW3D_MODEL));
-    CHECK(cogCellInForce(ctx, COG_TAB_3D, COG_ROW3D_MODEL) == COG_MODEL_LIGHT);
-    CHECK(xrDepthModelSource(ctx) == DEPTH_SOURCE_LIGHT);
-    // the pointer: the row's band below the source row's, Light on the left half of the cells
+    CHECK(cogCellInForce(ctx, COG_TAB_3D, COG_ROW3D_MODEL) == COG_MODEL_FULL);
+    CHECK(xrDepthModelSource(ctx) == DEPTH_SOURCE_FULL);
+    // the pointer: the row's band below the source row's, the one cell
     CHECK(cogRowV(COG_TAB_3D, COG_ROW3D_MODEL) - cogRowHalf(COG_TAB_3D)
           >= cogRowV(COG_TAB_3D, COG_ROW3D_SOURCE) + cogRowHalf(COG_TAB_3D) - 1e-5f);
-    CHECK(cogCellAt(COG_TRACK_L + (COG_TRACK_R - COG_TRACK_L) * 0.25f, COG_MODEL_CELLS) == COG_MODEL_LIGHT);
-    CHECK(cogCellAt(COG_TRACK_L + (COG_TRACK_R - COG_TRACK_L) * 0.75f, COG_MODEL_CELLS) == COG_MODEL_FULL);
+    CHECK(cogCellAt(COG_TRACK_L + (COG_TRACK_R - COG_TRACK_L) * 0.5f, COG_MODEL_CELLS) == COG_MODEL_FULL);
     float out[IN_SLOTS];
-    // Light again: nothing to do, nothing stored
+    // the press: a label, nothing to do, nothing stored
     clearOut(out);
-    cogApplyCell(ctx, COG_TAB_3D, COG_ROW3D_MODEL, COG_MODEL_LIGHT, out);
+    cogApplyCell(ctx, COG_TAB_3D, COG_ROW3D_MODEL, COG_MODEL_FULL, out);
     CHECK((int)out[IN_SETTING] == -1 && ctx->depthModelNext == 0 && !ctx->hintOpen);
-    // Full asks first: the panel makes way for the sheet, nothing changes yet
-    ctx->cogOpen = 1;
-    cogApplyCell(ctx, COG_TAB_3D, COG_ROW3D_MODEL, COG_MODEL_FULL, out);
-    CHECK(!ctx->cogOpen && ctx->hintOpen && ctx->hintKind == HINT_KIND_DEPTH_FULL);
-    CHECK((int)out[IN_SETTING] == -1 && ctx->depthModelNext == 0);
-    CHECK(ctx->hintW > 0.0f && ctx->hintH > 0.0f);
-    // its buttons where the hand hint has them: I Understand in OK's place, Cancel in the other's
-    CHECK(handHintZone((HINT_OK_L + HINT_OK_R) * 0.5f, (HINT_BTN_T + HINT_BTN_B) * 0.5f) == HINT_ZONE_OK);
-    CHECK(handHintZone((HINT_NEVER_L + HINT_NEVER_R) * 0.5f, (HINT_BTN_T + HINT_BTN_B) * 0.5f) == HINT_ZONE_NEVER);
-    // Cancel: Light stays, nothing stored or restarted, back on the panel
-    depthFullSheetAnswer(ctx, 0, out);
-    CHECK(!ctx->hintOpen && ctx->cogOpen);
-    CHECK((int)out[IN_SETTING] == -1 && ctx->depthModelNext == 0);
     frames(ctx, 3, &fid, 0);
-    CHECK(fakeStops == stops && fakeStarts == starts && ctx->depthModel == MLXR_DEPTH_ZIPDEPTH_256_INT8DR);
-    CHECK(cogCellInForce(ctx, COG_TAB_3D, COG_ROW3D_MODEL) == COG_MODEL_LIGHT);
-    // I Understand: Full, handed to the file, and the model starts again with it
-    cogApplyCell(ctx, COG_TAB_3D, COG_ROW3D_MODEL, COG_MODEL_FULL, out);
-    CHECK(ctx->hintOpen && ctx->hintKind == HINT_KIND_DEPTH_FULL);
-    depthFullSheetAnswer(ctx, 1, out);
-    CHECK(!ctx->hintOpen && ctx->cogOpen);
-    CHECK((int)out[IN_SETTING] == SETTING_DEPTH_SOURCE && (int)out[IN_SETTING_VALUE] == DEPTH_SOURCE_FULL);
+    CHECK(fakeStops == stops && fakeStarts == starts && ctx->depthModel == MLXR_DEPTH_ZIPDEPTH_512x288);
+    CHECK(cogCellInForce(ctx, COG_TAB_3D, COG_ROW3D_MODEL) == COG_MODEL_FULL);
+    // the row stores nothing else
     Settings file;
     settings_defaults(&file);
-    CHECK(xrStoreSetting(ctx, &file, (int)out[IN_SETTING], (int)out[IN_SETTING_VALUE]) == 1);
-    CHECK(file.depth_source == DEPTH_SOURCE_FULL);
-    char* text = settings_to_text(&file);
-    CHECK(text != NULL && strstr(text, "\ndepth_source = zipdepth\n") != NULL);
-    free(text);
-    // the row says Full at once, before the restart has come round
-    CHECK(cogCellInForce(ctx, COG_TAB_3D, COG_ROW3D_MODEL) == COG_MODEL_FULL);
-    frames(ctx, 1, &fid, 0);
-    CHECK(ctx->depthModelNext == 0 && ctx->depthModel == MLXR_DEPTH_ZIPDEPTH_512x288_FP16);
-    CHECK(fakeStops == stops + 1 && fakeStarts == starts + 1);
-    waitReady(ctx, &fid);
-    XrDepthInfo info;
-    xrDepthGetInfo(ctx, &info);
-    CHECK(info.engineState == MLXR_DEPTH_READY);
-    for (int i = 0; i < 30 && ctx->stereoWaiting; i++) {
-        frames(ctx, 1, &fid, 0);
-        usleep(5000);
-    }
-    CHECK(ctx->stereoWaiting == 0 && ctx->stereoLive == 1);
-    // Light back: at once, no question
-    clearOut(out);
-    cogApplyCell(ctx, COG_TAB_3D, COG_ROW3D_MODEL, COG_MODEL_LIGHT, out);
-    CHECK(!ctx->hintOpen);
-    CHECK((int)out[IN_SETTING] == SETTING_DEPTH_SOURCE && (int)out[IN_SETTING_VALUE] == DEPTH_SOURCE_LIGHT);
-    frames(ctx, 1, &fid, 0);
-    CHECK(ctx->depthModel == MLXR_DEPTH_ZIPDEPTH_256_INT8DR && fakeStops == stops + 2 && fakeStarts == starts + 2);
-    // only Light and Full are stored from the row
-    CHECK(xrStoreSetting(ctx, &file, SETTING_DEPTH_SOURCE, 2) == 0 && file.depth_source == DEPTH_SOURCE_FULL);
+    CHECK(xrStoreSetting(ctx, &file, SETTING_DEPTH_SOURCE, 1) == 0 && file.depth_source == DEPTH_SOURCE_FULL);
     // the PC's pair: the row is dead
     ctx->stereoSource = STEREO_SOURCE_SBS;
     CHECK(!cogRowLive(ctx, COG_TAB_3D, COG_ROW3D_MODEL));
     ctx->stereoSource = STEREO_SOURCE_DEPTH;
     m6_ctx_free(ctx);
     // the 3D off in the file: no model to change, the row dead
-    ctx = newCtx(2, 1);
+    ctx = newCtx(1, 1);
     CHECK(ctx->stereoMode == DEPTH_MODE_OFF);
     CHECK(!cogRowLive(ctx, COG_TAB_3D, COG_ROW3D_MODEL));
     CHECK(xrDepthChangeModel(ctx, DEPTH_SOURCE_FULL) == 0 && ctx->depthModelNext == 0);

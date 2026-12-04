@@ -62,7 +62,7 @@ static void test_defaults(void) {
     s.passthrough = 1;
     CHECK(settings_environment_id(&s) == ENV_ID_PASSTHROUGH);
     s.passthrough = 0;
-    CHECK(geti(&s, "depth_source") == DEPTH_SOURCE_LIGHT && DEPTH_SOURCE_LIGHT == 8);   // 1.3.3: ZipDepth Light
+    CHECK(geti(&s, "depth_source") == DEPTH_SOURCE_FULL && DEPTH_SOURCE_FULL == 0);   // 1.4.x: ZipDepth, the one model
     CHECK(geti(&s, "env_res") == ENV_RES_STANDARD);
     CHECK(geti(&s, "picture_brightness") == 0 && geti(&s, "picture_contrast") == 100);
     CHECK(geti(&s, "picture_gamma") == 100 && geti(&s, "picture_saturation") == 100);
@@ -81,7 +81,7 @@ static void test_defaults(void) {
     CHECK(geti(&s, "separation") == -1 && settings_separation_units(&s) == 6);   // ZipDepth's own
     CHECK(geti(&s, "convergence") == -1 && settings_convergence_percent(&s) == 50);
     s.depth_source = 1;
-    CHECK(settings_separation_units(&s) == 5);   // MiDaS
+    CHECK(settings_separation_units(&s) == 6);   // the one model: off streams flat, still its pair
     s.depth_source = DEPTH_SOURCE_DEFAULT;
     // where the picture hangs: 3 m away, 3 m wide, level
     CHECK(geti(&s, "distance_cm") == 300 && geti(&s, "width_cm") == 300);
@@ -747,7 +747,7 @@ static void test_stereo_source(void) {
     free(text);
     // the panel's view: the PC's pair needs no depth model, so the 3D rows
     // and the bar's button are there with the model off
-    s.depth_source = 2;
+    s.depth_source = 1;   // off
     UiView v;
     ui_view_init(&v, &s);
     CHECK(!v.stereo_ok && !v.bar_show_stereo && v.stereo_source == STEREO_SOURCE_DEPTH);
@@ -756,37 +756,39 @@ static void test_stereo_source(void) {
     CHECK(v.stereo_ok && v.bar_show_stereo && v.stereo_source == STEREO_SOURCE_SBS);
 }
 
-// Native (1.3.3, issue #6): ZipDepth Light (zipdepth-int8) is the default depth model. A file that never chose one
-// (1.3.2 wrote "#depth_source = zipdepth", commented out) takes it; a saved zipdepth (ZipDepth Full) stays, and is
-// written as an active line that 1.3.2 reads
+// Native (1.4.x): ZipDepth fp16 (zipdepth) is the default depth model. A file that never chose one
+// (1.3.2 wrote "#depth_source = zipdepth", commented out) takes it; a saved zipdepth stays, and is
+// written commented out (as is the default), so it follows the program's default
 static void test_depth_source_default(void) {
     Settings s;
     settings_defaults(&s);
-    CHECK(s.depth_source == DEPTH_SOURCE_LIGHT);
-    CHECK(settings_separation_units(&s) == 6);   // ZipDepth's own, Light or Full
+    CHECK(s.depth_source == DEPTH_SOURCE_FULL);
+    CHECK(settings_separation_units(&s) == 6);   // ZipDepth's own
     char* text = settings_to_text(&s);
-    CHECK(text != NULL && strstr(text, "\n#depth_source = zipdepth-int8\n") != NULL);
+    CHECK(text != NULL && strstr(text, "\n#depth_source = zipdepth\n") != NULL);
     free(text);
     Settings old;
     settings_defaults(&old);
     settings_from_text(&old, "[vr]\n#depth_source = zipdepth\n", NULL);
-    CHECK(old.depth_source == DEPTH_SOURCE_LIGHT);
-    // both names parse
+    CHECK(old.depth_source == DEPTH_SOURCE_FULL);
     Settings full;
     settings_defaults(&full);
     SettingsLoadInfo info;
     settings_from_text(&full, "[vr]\ndepth_source = zipdepth\n", &info);
     CHECK(full.depth_source == DEPTH_SOURCE_FULL && info.bad == 0);
-    Settings light;
-    settings_defaults(&light);
-    settings_from_text(&light, "[vr]\ndepth_source = zipdepth-int8\n", &info);
-    CHECK(light.depth_source == DEPTH_SOURCE_LIGHT && info.bad == 0);
     text = settings_to_text(&full);
-    CHECK(text != NULL && strstr(text, "\ndepth_source = zipdepth\n") != NULL);
+    CHECK(text != NULL && strstr(text, "\n#depth_source = zipdepth\n") != NULL);
     Settings back;
     settings_defaults(&back);
     settings_from_text(&back, text, NULL);
     CHECK(back.depth_source == DEPTH_SOURCE_FULL);
+    free(text);
+    // a non-default source is written active
+    Settings other;
+    settings_defaults(&other);
+    other.depth_source = 1;   // off
+    text = settings_to_text(&other);
+    CHECK(text != NULL && strstr(text, "\ndepth_source = off\n") != NULL);
     free(text);
 }
 
@@ -1394,7 +1396,7 @@ static void test_sliders(void) {
     t.pad_mode = 1;
     CHECK(settings_option_cell(&s, &t, COG_OPTION_GAMEPAD) == 1);
     CHECK(t.stereo_on == 1);   // the 3D on by default, as upstream
-    s.depth_source = 2;
+    s.depth_source = 1;   // off
     session_from_settings(&s, &t);
     CHECK(t.stereo_on == 0);
 }

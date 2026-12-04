@@ -114,7 +114,6 @@ Unpack the new release and run its installer:
 - **Blurry text**: rerun `./install.sh` ([details](docs/USER_GUIDE.md#for-the-sharpest-picture)).
 - **Stutter**: lower the bitrate in **Settings**.
 - **No Steam entry**: start Steam, rerun `./install.sh`.
-- **Headset hot in 3D**: set **Depth model** to ZipDepth Light (3D tab).
 
 More fixes: [user guide](docs/USER_GUIDE.md#troubleshooting).
 
@@ -146,7 +145,7 @@ For more Steam Frame ports, [buy me a coffee](https://ko-fi.com/sana748653).
 - [simplysanatori](https://github.com/simplysanatori): this port.
 - [Moonlight XR](https://github.com/Gilleece/moonlight-android-xr) by Sean Gilleece: in-headset app, logo, rooms.
 - [Moonlight](https://github.com/moonlight-stream): [moonlight-common-c](https://github.com/moonlight-stream/moonlight-common-c), [moonlight-qt](https://github.com/moonlight-stream/moonlight-qt).
-- [OpenXR-SDK](https://github.com/KhronosGroup/OpenXR-SDK), [LiteRT](https://github.com/tensorflow/tensorflow), [ZipDepth](https://github.com/fabiotosi92/ZipDepth), [MiDaS](https://github.com/isl-org/MiDaS): VR and 3D.
+- [OpenXR-SDK](https://github.com/KhronosGroup/OpenXR-SDK), [ncnn](https://github.com/Tencent/ncnn), [ZipDepth](https://github.com/fabiotosi92/ZipDepth): VR and 3D.
 - [Gun model](https://sketchfab.com/3d-models/g17-gen-5-handgun-olight-nsw-police-force-0200c248eba14385ad2bee8d4dc4e586) by [8sianDude](https://sketchfab.com/haoliu95), CC BY 4.0.
 
 Full list with licences: [CREDITS.md](CREDITS.md).

@@ -27,7 +27,7 @@ add_library(mlxr_xr STATIC xr_session.c)
 target_include_directories(mlxr_xr PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mlxr_xr PUBLIC mlxr_xrui PkgConfig::AV mlxr_video mlxr_passes mlxr_audio)
 
-# M6: the depth model behind the 3D, when lane D's LiteRT build is there
+# M6: the depth model behind the 3D, when lane D's ncnn build is there
 # (depth/CMakeLists.txt skips mlxr_depth otherwise and the 3D stays off)
 if(TARGET mlxr_depth)
   add_library(mlxr_xrdepth STATIC xr_depth_engine.c)

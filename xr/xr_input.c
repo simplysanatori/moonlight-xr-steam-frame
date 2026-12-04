@@ -3882,7 +3882,7 @@ static void updateHintOpening(XrCtx* ctx, InputFrame* f) {
     }
     ctx->hintOpen = 1;
     ctx->hintShown = 1;
-    ctx->hintKind = HINT_KIND_HANDS;   // native (1.3.3): the sheet may last have asked about ZipDepth Full
+    ctx->hintKind = HINT_KIND_HANDS;
     ctx->hintHoverZone = HINT_ZONE_NONE;
     ctx->hintPose = handHintPose(ctx, &ctx->hintW, &ctx->hintH);
     // The press that puts it away wants a ray to aim with
@@ -3933,12 +3933,7 @@ static void updateHandHint(XrCtx* ctx, InputFrame* f) {
     if (on != HINT_ZONE_NONE) {
         ctx->clickPending = 1;
     }
-    if (ctx->hintKind == HINT_KIND_DEPTH_FULL) {
-        // Native (1.3.3): ZipDepth Full's question. Only I Understand (the
-        // OK button's place) says yes; Cancel or a press anywhere else no.
-        depthFullSheetAnswer(ctx, on == HINT_ZONE_OK, f->out);
-    }
-    else if (ctx->hintKind == HINT_KIND_PT_CONTROLLERS || ctx->hintKind == HINT_KIND_PT_GLOW) {
+    if (ctx->hintKind == HINT_KIND_PT_CONTROLLERS || ctx->hintKind == HINT_KIND_PT_GLOW) {
         // Native (1.3.4): the passthrough questions, the same way
         ptSheetAnswer(ctx, on == HINT_ZONE_OK, f->out);
     }
@@ -5900,7 +5895,7 @@ static void padPutPanelsAway(XrCtx* ctx, float* out) {
     ctx->kbOpen = 0;
     ctx->exitConfirmOpen = 0;
     ctx->reportOpen = 0;
-    ctx->hintOpen = 0;   // native (1.3.3): a ZipDepth Full (1.3.4: or passthrough) question put away unanswered is a Cancel
+    ctx->hintOpen = 0;   // native (1.3.3): a question put away unanswered is a Cancel
     ctx->kofiOpen = 0;
     ctx->hostOpen = 0;
     ctx->buttonsDown = 0;
@@ -5993,7 +5988,7 @@ static void handBack(XrCtx* ctx, float* out) {
         // The next notice goes up once its turn comes and the splash has
         // gone, and Java draws it the same frame. Native (1.3.3 final): and
         // while SteamVR's own menu has the headset (not focused) it waits for
-        // the way back (retest 2026-11-15 03:17: a heat warning said behind it)
+        // the way back
         Notice up;
         int noticeHeld = ctx->splash.phase != SPLASH_GONE || ctx->sessionState != XR_SESSION_STATE_FOCUSED;
         if (noticeAdvance(&ctx->notices, nowNs(), noticeHeld, &up)) {

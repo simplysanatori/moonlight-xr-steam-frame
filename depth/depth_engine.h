@@ -31,7 +31,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "litert_backend.h"
+#include "ncnn_backend.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -54,7 +54,7 @@ void mlxr_depth_params_default(MlxrDepthParams* p);
 
 typedef struct MlxrDepthConfig {
     const char* modelPath;
-    int threads;          // XNNPACK threads including the depth thread (2 if <= 0)
+    int threads;          // CPU threads including the depth thread (2 if <= 0)
     unsigned flags;       // MLXR_DEPTH_FP16 ...
     int perSecond;        // starting rate, DEPTH_RATE_MIN..DEPTH_RATE_MAX; 0 unlimited
     uint64_t cpuMask;     // CPUs for the depth thread and its workers; 0 leaves it
@@ -89,6 +89,7 @@ typedef struct MlxrDepthResult {
 typedef struct MlxrDepthStats {
     MlxrDepthState state;
     int width, height, threads;
+    int gpu;              // the GPU is in force (0: the CPU path)
     float loadMs;         // read, build, allocate
     float warmupMs;       // all warmup runs
     uint64_t submitted;   // captures submitted
@@ -104,7 +105,7 @@ typedef struct MlxrDepthStats {
 
 typedef struct MlxrDepthEngine MlxrDepthEngine;
 
-// Starts the depth thread, which loads the model (its XNNPACK workers inherit
+// Starts the depth thread, which loads the model (its worker threads inherit
 // cpuMask) and warms it up. Does not wait: see mlxr_depth_state and
 // mlxr_depth_wait_ready. NULL only when the thread cannot start.
 MlxrDepthEngine* mlxr_depth_start(const MlxrDepthConfig* cfg);

@@ -110,10 +110,10 @@ mkdir -p "$ROOT/docs"
 for f in USER_GUIDE.md CHANGELOG.md BUILDING.md PRIVACY_AUDIT.md; do [ -f "docs/$f" ] && install -m644 "docs/$f" "$ROOT/docs/$f"; done
 [ -f "docs/RELEASE_NOTES_v$VER.md" ] && install -m644 "docs/RELEASE_NOTES_v$VER.md" "$ROOT/docs/"
 [ -z "$(find "$ROOT" -name 'frame_controller_*' -print -quit)" ] || { echo "a Steam Frame controller model got into the release"; exit 1; }
-# nothing private or machine-specific: config, pairing, keys, logs, reports, the LiteRT build
+# nothing private or machine-specific: config, pairing, keys, logs, reports, the ncnn build
 bad="$(find "$ROOT" \( -name 'config.ini' -o -name 'hosts.ini' -o -name 'uniqueid' -o -name '*.key' -o -name '*.pem' \
     -o -name 'servercerts' -o -name '*.log' -o -name '*.log.[0-9]' -o -name 'mlxr-report-*' -o \( -name '*.conf' ! -path "$ROOT/app/qt.conf" \) \
-    -o -name 'libmlxr_litert*' -o -name '*.a' -o -name '*.bak*' \) -print)"
+    -o -name 'libncnn*' -o -name '*.a' -o -name '*.bak*' \) -print)"
 [ -z "$bad" ] || { echo "private or build files would be shipped:"; echo "$bad"; exit 1; }
 echo "$VER" > "$ROOT/VERSION"; cp "$ROOT/VERSION" "$ROOT/app/VERSION"
 
