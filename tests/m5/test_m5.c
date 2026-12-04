@@ -213,10 +213,16 @@ static void roomGroup(void) {
     CHECK(again.room[0].brightness == b && again.room[0].screen == 60);
     free(d);
 
-    // Every row of the Picture tab is live
+    // Every row of the Picture tab is live (lane hdr10: HDR's three tracks only with HDR on)
     for (int row = 0; row < cogTabRowCount(COG_TAB_PICTURE); row++) {
-        CHECK(cogRowLive(c, COG_TAB_PICTURE, row));
+        int hdrTrack = row >= COG_PICTURE_ROW_HDR_WHITE && row <= COG_PICTURE_ROW_HDR_SATURATION;
+        CHECK(cogRowLive(c, COG_TAB_PICTURE, row) == (!hdrTrack || c->hdrOn));
     }
+    int hdrWas = c->hdrOn;
+    c->hdrOn = 1;
+    for (int row = COG_PICTURE_ROW_HDR_WHITE; row <= COG_PICTURE_ROW_HDR_SATURATION; row++)
+        CHECK(cogRowLive(c, COG_TAB_PICTURE, row));
+    c->hdrOn = hdrWas;
     // Every picker cell is live
     CHECK(c->pickerCells == ENV_CELL_COUNT);
     // The panel names the room up (UiView.room_env)
