@@ -745,13 +745,21 @@ static void flatStats(FlatUi* u, const XrAppConfig* cfg, int64_t now, int videoW
     }
     if (now < u->statsNextMs) return;
     double secs = u->statsAtMs > 0 && now > u->statsAtMs ? (double)(now - u->statsAtMs) / 1000.0 : 1.0;
-    int first = u->statsAtMs == 0 || u->statsNextMs == 0;
+    int first = u->statsNextMs == 0;
     u->statsAtMs = now;
     u->statsNextMs = now + 1000;
-    double fps = first ? 0.0 : (double)(u->pictures - u->statsPictures) / secs;
-    double hz = first ? 0.0 : (double)(u->presents - u->statsPresents) / secs;
+    double fps = (double)(u->pictures - u->statsPictures) / secs;
+    double hz = (double)(u->presents - u->statsPresents) / secs;
     u->statsPictures = u->pictures;
     u->statsPresents = u->presents;
+    if (first) {
+        // The rates need a second to count: the first look only starts them (and the stream's totals)
+        MlxrHudCum c0;
+        memset(&c0, 0, sizeof(c0));
+        u->hudPrev.valid = 0;
+        if (cfg->hooks.hud && cfg->hooks.hud(cfg->hooks.user, &c0) && c0.valid) u->hudPrev = c0;
+        return;
+    }
     MlxrHudCum cum;
     memset(&cum, 0, sizeof(cum));
     MlxrHudFigures fig;

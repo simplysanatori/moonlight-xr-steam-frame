@@ -941,19 +941,26 @@ A stream can show in VR or in a flat window, and switch between them while it ru
 | Go to Flat | Bar, Exit, then **Switch to Flat**. |
 | Go to VR | In the flat window, open the **Quick Menu** (Start+Select+L1+R1), then **Switch to VR**. |
 
-The flat window is the stream only: no rooms, 3D or glow, and nothing drawn over the picture until you open the Quick Menu. In Game Mode SteamVR shows it in Steam's theater, and the screen gamescope gives the app is set to the stream's size while the stream is in Flat (1920x1080 again afterwards), so the picture is drawn pixel for pixel. You can resize it on a desktop: the picture keeps its shape.
+The flat window is the stream only: no rooms, 3D or glow, and nothing drawn over the picture until you open the Quick Menu (or turn the stats on). In Game Mode SteamVR shows it in Steam's theater, and the screen gamescope gives the app is set to the stream's size while the stream is in Flat (1920x1080 again afterwards), so the picture is drawn pixel for pixel. You can resize it on a desktop: the picture keeps its shape.
 
 ### The Quick Menu
 
-Press **Start+Select+L1+R1** on a controller: Moonlight's disconnect chord opens the menu in Flat, with **Disconnect** chosen, and the chord again while it is open disconnects at once. In VR the chord still disconnects at once. The PC sees the controller at rest while you hold the chord. In the menu the D-pad or the left stick moves, A chooses and B goes back, each as you let go of it. The keyboard's Up, Down, Enter and Esc and the mouse work too. While it is open the picture dims and the controller and keys do not reach the PC.
+Press **Start+Select+L1+R1** on a controller: Moonlight's disconnect chord opens the menu in Flat, with **Disconnect** chosen, and the chord again while it is open disconnects at once. In VR the chord still disconnects at once. The PC sees the controller at rest while you hold the chord. In the menu the D-pad or the left stick moves, A chooses and B goes back, each as you let go of it. The keyboard's Up, Down, Enter and Esc and the mouse work too. B, Esc or a click outside the menu closes it. While it is open the picture dims and the controller and keys do not reach the PC.
 
 | Row | Does |
 | --- | --- |
-| Switch to VR | The stream goes back into the headset. |
-| PC Keys | A page of keys to send to the PC: Esc, Win, Alt+Enter, Alt+F4, Alt+Tab, Win+D, Win+G, F11, Ctrl+Shift+Esc. **Back** returns. |
 | Disconnect | Ends the stream and leaves the app running on the PC. |
 | Quit App | Quits the app on the PC and ends the stream. |
-| Cancel | Closes the menu. |
+| Switch to VR | The stream goes back into the headset. |
+| Keyboard | A PC keyboard over the lower part of the window (see below). |
+| PC Keys | A page of keys to send to the PC: Esc, Win, Alt+Enter, Alt+F4, Alt+Tab, Win+D, Win+G, F11, Ctrl+Shift+Esc, Ctrl+Alt+Tab, Shift+Tab, Win+Shift+Left, Ctrl+V. **Back** returns. |
+| Clipboard | Apollo only. **Paste from PC** types the PC's clipboard; **Send to PC** opens the keyboard to type text for the PC's clipboard (SteamVR's keyboard works too), Enter sends it, Esc gives up. As the headset's PC Keys sheet: see [Clipboard and PC commands](#clipboard-and-pc-commands-apollo). |
+| Server Commands | Apollo only. The commands set up on the PC; each asks **Run** or **Back** first. |
+| Stats | Off, Full, Compact or Minimal: the same setting as the cog's Stats row. A press (or left and right) changes it; the stats show in the window's top left corner. |
+
+#### The keyboard
+
+The headset's Full keyboard, with the letters **Headset keyboard layout** chose (QWERTY, AZERTY or QWERTZ; the PC must be on the matching Windows layout). The picture stays where it is above it, and the pointer over the picture is still the PC's. Point and click a key, or move with the D-pad or the left stick and press A. Every key goes to the PC as a real key press. Shift, Ctrl, Alt and Win light for the next key (hold one to keep it down, tap it again to let go); Caps toggles. **Hide** (or B) puts it away; Start+Select+L1+R1 opens the Quick Menu.
 
 ### Mouse, controllers and keyboard in Flat
 
@@ -961,7 +968,7 @@ The mouse is always the PC's: the laser pointer over the picture is the PC's poi
 
 Hold the grip to make the Frame controllers a gamepad (SteamVR's own gamepad mode): it goes to the PC as an Xbox controller, as a Bluetooth gamepad does, with **Flip face buttons** as set. Let go of the grip and they are the laser pointer again. In VR the controllers are the headset's own, as before.
 
-SteamVR's keyboard types into the stream: characters go to the PC as text, and Enter, Backspace, Tab, Esc, the arrows, Home, End, Page Up, Page Down, Delete and the F keys as keys. A Bluetooth or USB keyboard works as in VR.
+The Quick Menu's **Keyboard** is a PC keyboard of its own (above). SteamVR's keyboard types into the stream: characters go to the PC as text, and Enter, Backspace, Tab, Esc, the arrows, Home, End, Page Up, Page Down, Delete and the F keys as keys. A Bluetooth or USB keyboard works as in VR.
 
 ### Where a stream opens
 
