@@ -74,7 +74,8 @@ int64_t flatui_pace_next(int64_t lastDeadlineNs, int64_t nowNs, int hz);
 // ---- the Quick Menu -----------------------------------------------------------------------------------------------
 // A card over the dimmed picture, modelled on Artemis's (only what makes sense for the Frame): Disconnect, Quit App,
 // Switch to VR, Keyboard, PC Keys, Clipboard and Server Commands (both Apollo only, as the headset's Host sheet has
-// them), Stats (cycles in place). PC Keys, Clipboard and Server Commands have pages of their own (each ending in
+// them), Picture (native, lane qmpic: the headset's Picture tab's tracks, left and right move them), Stats (cycles
+// in place). PC Keys, Clipboard and Server Commands have pages of their own (each ending in
 // Back), and a server command asks before it runs. The controller opens it with Moonlight's own Start+Select+L1+R1
 // (Disconnect chosen), and the chord again while it is open disconnects at once; in it the D-pad or the left stick
 // moves, A chooses and B goes back (each on its release, so the PC never gets the press); the keys Up, Down, Enter

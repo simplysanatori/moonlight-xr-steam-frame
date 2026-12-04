@@ -4,8 +4,9 @@
 // The stream's picture fitted in the window (letterboxed: the window can be any shape, the picture keeps its own),
 // the toasts, the stats, and the Quick Menu modelled on Artemis's (ClassicOldSong/moonlight-android GameMenu.java,
 // only what makes sense for the Frame): Disconnect, Quit App, Switch to VR, Keyboard, PC Keys, Clipboard and Server
-// Commands (Apollo only), Stats; a card over the dimmed picture drawn at the window's own pixel size with the
-// headset's colours and the bar's button faces. Native (1.4.0): nothing is drawn over the picture until it is asked
+// Commands (Apollo only), Picture (native, lane qmpic: the headset's Picture tab's grade, Sharpen and HDR's tracks,
+// blended over the undimmed picture), Stats; a card over the dimmed picture drawn at the window's own pixel size with
+// the headset's colours and the bar's button faces. Native (1.4.0): nothing is drawn over the picture until it is asked
 // for: Moonlight's own Start+Select+L1+R1 opens the menu with Disconnect chosen, and the chord again while it is open
 // disconnects at once (in VR the chord still disconnects at once). Keyboard puts the headset's Full keyboard over the
 // lower part of the window (the picture stays as it is above it): its keys go to the PC as real key presses, its
@@ -1248,10 +1249,10 @@ static int flatChoose(FlatUi* u, const XrAppConfig* cfg, int row, XrUiEvents* ev
         int id = flatui_menu_pic_id(m, row);
         if (id == FLATUI_PIC_BACK) return flatBack(u);
         if (!s) return 0;
-        if (id == FLATUI_PIC_SHARPEN) flatPicChanged(u, id, flatui_pic_step(s, id, 1), "(A)");
+        if (id == FLATUI_PIC_SHARPEN) flatPicChanged(u, id, flatui_pic_step(s, id, 1), "(chosen)");
         else if (id == FLATUI_PIC_HDR_WHITE) {
             s->hdr_white = settings_hdr_white_nits(s->hdr_white) == HDR_WHITE_AUTO ? HDR_WHITE_REFERENCE : HDR_WHITE_AUTO;
-            flatPicChanged(u, id, 1, "(A)");
+            flatPicChanged(u, id, 1, "(chosen)");
         }
         else if (id == FLATUI_PIC_RESET && flatui_pic_reset(s)) {
             u->picSaveAtMs = flatNowMs();
