@@ -53,6 +53,9 @@ static struct {
     unsigned long keymaps;     // SDL_KEYMAPCHANGED events while the window was open
     unsigned keys, texts;      // key and text events since flatwin_take_input_counts (counted, never their contents)
     int dropShortcutText;      // the last event was a shortcut key's press: SDL's text for it is dropped (lane fullkb)
+    FlatWinInputSink idleSink;  // the VR side's keys and text (flatwin_set_idle_input), and what it holds down
+    void* idleUser;
+    uint8_t idleHeld[32];
     // Native (1.4.0, lane flat-laser): gamescope's pointer as SDL gave it (before the correction), the buttons held,
     // and how many touch and button events were logged (what SDL makes of gamescope's laser, for the headset)
     int rawX, rawY;
@@ -87,6 +90,50 @@ static void keyEventLog(const SDL_Event* e, int route, int vk, int mods) {
     else
         MLOG_I("flat keys: %s %s, held %s: %s", vk ? flatui_vk_name(vk, name, sizeof(name)) : "a key",
                down ? "down" : "up", held[0] ? held + 1 : "nothing", path);
+}
+
+// Native (1.4.0, lane fullkb): a key or text event as the window's input (*in), also from the VR side's pump.
+// Returns 1 if it makes one. Ctrl, Alt and Win as keys, and a printing key held with one of them as a shortcut key
+// (flatui_key_route); a text event SDL makes for a shortcut's key right after it is dropped.
+static int keyInput(const SDL_Event* e, FlatWinInput* in) {
+    if (e->type == SDL_KEYDOWN || e->type == SDL_KEYUP) {
+        g.keys++;
+        int vk = 0, down = e->type == SDL_KEYDOWN;
+        int route = flatui_key_route((int)e->key.keysym.scancode, (int32_t)e->key.keysym.sym, (int)e->key.keysym.mod, &vk);
+        int mods = flatui_key_mods(e->key.keysym.mod);
+        g.dropShortcutText = down && route == FLATUI_KEY_SHORTCUT && !e->key.repeat;
+        keyEventLog(e, route, vk, mods);
+        // The PC repeats a held key itself, as with the physical keyboard
+        if (!vk || route == FLATUI_KEY_SHIFT || e->key.repeat) return 0;
+        memset(in, 0, sizeof(*in));
+        in->vk = vk;
+        in->down = down;
+        in->mods = mods;
+        return 1;
+    }
+    if (e->type != SDL_TEXTINPUT) return 0;
+    g.texts++;
+    char clean[sizeof(e->text.text) + 1];
+    size_t n = flatui_text_clean(e->text.text, clean, sizeof(clean));
+    int drop = g.dropShortcutText;
+    g.dropShortcutText = 0;
+    if (g.keyLog) {
+        char hex[3 * sizeof(e->text.text) + 1];
+        size_t h = 0;
+        for (const unsigned char* p = (const unsigned char*)e->text.text; *p && h + 4 < sizeof(hex); p++)
+            h += (size_t)snprintf(hex + h, sizeof(hex) - h, "%02x ", *p);
+        hex[h] = 0;
+        MLOG_I("flat: text \"%s\" (%s)%s", clean, hex, drop ? ": dropped (its key went as a shortcut)" : n ? "" : ": nothing to send");
+    }
+    else {
+        // Dev build: every text event, its length only (never what was typed)
+        MLOG_I("flat keys: text event, %zu bytes: %s", n,
+               drop ? "dropped (its key went as a shortcut)" : n ? "to the PC as text" : "nothing to send");
+    }
+    if (!n || drop) return 0;
+    memset(in, 0, sizeof(*in));
+    snprintf(in->text, sizeof(in->text), "%s", clean);
+    return 1;
 }
 
 static const char* eventName(Uint8 e) {
@@ -497,52 +544,10 @@ void flatwin_pump(FlatWinEvents* ev) {
             ev->wheel += e.wheel.y;
             break;
         case SDL_KEYDOWN:
-        case SDL_KEYUP: {
-            g.keys++;
-            // Native (1.4.0, lane fullkb): Ctrl, Alt and Win as keys, and a printing key held with one of them as a
-            // shortcut key (flatui_key_route); a text event SDL makes for a shortcut's key right after it is dropped
-            int vk = 0, down = e.type == SDL_KEYDOWN;
-            int route = flatui_key_route((int)e.key.keysym.scancode, (int32_t)e.key.keysym.sym, (int)e.key.keysym.mod, &vk);
-            int mods = flatui_key_mods(e.key.keysym.mod);
-            g.dropShortcutText = down && route == FLATUI_KEY_SHORTCUT && !e.key.repeat;
-            keyEventLog(&e, route, vk, mods);
-            // The PC repeats a held key itself, as with the physical keyboard
-            if (vk && route != FLATUI_KEY_SHIFT && !e.key.repeat && ev->nInputs < FLATWIN_INPUTS) {
-                FlatWinInput* in = &ev->inputs[ev->nInputs++];
-                memset(in, 0, sizeof(*in));
-                in->vk = vk;
-                in->down = down;
-                in->mods = mods;
-            }
+        case SDL_KEYUP:
+        case SDL_TEXTINPUT:
+            if (ev->nInputs < FLATWIN_INPUTS && keyInput(&e, &ev->inputs[ev->nInputs])) ev->nInputs++;
             break;
-        }
-        case SDL_TEXTINPUT: {
-            g.texts++;
-            char clean[sizeof(e.text.text) + 1];
-            size_t n = flatui_text_clean(e.text.text, clean, sizeof(clean));
-            int drop = g.dropShortcutText;
-            g.dropShortcutText = 0;
-            if (g.keyLog) {
-                char hex[3 * sizeof(e.text.text) + 1];
-                size_t h = 0;
-                for (const unsigned char* p = (const unsigned char*)e.text.text; *p && h + 4 < sizeof(hex); p++)
-                    h += (size_t)snprintf(hex + h, sizeof(hex) - h, "%02x ", *p);
-                hex[h] = 0;
-                MLOG_I("flat: text \"%s\" (%s)%s", clean, hex,
-                       drop ? ": dropped (its key went as a shortcut)" : n ? "" : ": nothing to send");
-            }
-            else {
-                // Dev build (lane fullkb): every text event, its length only (never what was typed)
-                MLOG_I("flat keys: text event, %zu bytes: %s", n,
-                       drop ? "dropped (its key went as a shortcut)" : n ? "to the PC as text" : "nothing to send");
-            }
-            if (n && !drop && ev->nInputs < FLATWIN_INPUTS) {
-                FlatWinInput* in = &ev->inputs[ev->nInputs++];
-                memset(in, 0, sizeof(*in));
-                snprintf(in->text, sizeof(in->text), "%s", clean);
-            }
-            break;
-        }
         case SDL_TEXTEDITING:
             if (g.keyLog) MLOG_I("flat: text being composed \"%s\" (start %d, length %d): not sent", e.edit.text,
                                  e.edit.start, e.edit.length);
@@ -580,6 +585,28 @@ void flatwin_pump(FlatWinEvents* ev) {
     }
 }
 
+// Native (1.4.0, lane fullkb): every key the VR side's sink holds down is let go there
+static void idleRelease(const char* why) {
+    int n = 0;
+    for (int vk = 0; vk < 256; vk++) {
+        if (!(g.idleHeld[vk / 8] & (1u << (vk % 8)))) continue;
+        g.idleHeld[vk / 8] &= (uint8_t)~(1u << (vk % 8));
+        if (!g.idleSink) continue;
+        FlatWinInput in;
+        memset(&in, 0, sizeof(in));
+        in.vk = vk;
+        g.idleSink(g.idleUser, &in);
+        n++;
+    }
+    if (n) MLOG_I("flat keys: %d held key(s) let go in VR (%s)", n, why);
+}
+
+void flatwin_set_idle_input(FlatWinInputSink sink, void* user) {
+    if (sink != g.idleSink || user != g.idleUser) idleRelease(sink ? "a new sink" : "VR's frame loop ended");
+    g.idleSink = sink;
+    g.idleUser = user;
+}
+
 void flatwin_pump_idle(void) {
     if (!g.videoInit) return;
     SDL_PumpEvents();
@@ -590,6 +617,22 @@ void flatwin_pump_idle(void) {
         if (e.type == SDL_WINDOWEVENT) {
             const char* n = eventName(e.window.event);
             if (n) MLOG_I("flat: window %s (not shown: dropped)", n);
+            if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) idleRelease("the window lost the focus");
+        }
+        // Native (1.4.0, lane fullkb): in VR the window stays mapped (see-through), and gamescope's keyboard focus
+        // may be on it: a keyboard typing through gamescope (Full Keyboard's libei, SteamVR's input method) reaches
+        // it there. Its keys and text go to the VR side's sink (flatwin_set_idle_input), as the flat window's do.
+        FlatWinInput in;
+        if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP || e.type == SDL_TEXTINPUT) && keyInput(&e, &in)) {
+            if (!g.idleSink) {
+                MLOG_I("flat keys: not sent (outside the flat window and VR's frame loop)");
+                continue;
+            }
+            if (in.vk) {
+                if (in.down) g.idleHeld[in.vk / 8] |= (uint8_t)(1u << (in.vk % 8));
+                else g.idleHeld[in.vk / 8] &= (uint8_t)~(1u << (in.vk % 8));
+            }
+            g.idleSink(g.idleUser, &in);
         }
     }
     if (g.idlePumps == 1) MLOG_I("flat: SDL events pumped outside the flat window (controllers keep working in VR)");

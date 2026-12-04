@@ -526,7 +526,9 @@ static int flatKeysOn(void) {
         return 0;
     }
     atomic_store(&warned, 0);
-    return atomic_load(&g_streaming) && g_focused && !atomic_load(&g_doffed) && stream_running();
+    // Native (1.4.0, lane fullkb): not gated on the app's focus: in VR the session is not focused while SteamVR's
+    // dashboard is up, and Full Keyboard types from over the dashboard (the flat presenter always says focused)
+    return atomic_load(&g_streaming) && !atomic_load(&g_doffed) && stream_running();
 }
 
 // Why the window's keys don't go to the PC now (NULL: they go), for the log
@@ -534,7 +536,6 @@ static const char* flatKeysOffWhy(void) {
     if (!flatui_window_keys_wanted(evkbd_ungrabbed())) return "a physical keyboard is not grabbed";
     if (!stream_running()) return "no stream";
     if (!atomic_load(&g_streaming)) return "not streaming";
-    if (!g_focused) return "the app has no focus";
     if (atomic_load(&g_doffed)) return "the headset is off";
     return NULL;
 }

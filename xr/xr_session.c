@@ -2567,6 +2567,28 @@ void xr_core_shutdown(void) {
     memset(&g_core, 0, sizeof(g_core));
 }
 
+// Native (1.4.0, lane fullkb): the flat window's keys and text while VR runs (flatwin_pump_idle on the frame loop's
+// thread): to the PC through the flat hooks, as in Flat (their gates apply); not while our own text field (the report
+// note, Send to PC) has the keyboard, whose keys are the headset keyboard's
+static XrCtx* g_vrInputCtx;
+static const XrAppConfig* g_vrInputCfg;
+static void vrWindowInput(void* user, const FlatWinInput* in) {
+    (void)user;
+    XrCtx* ctx = g_vrInputCtx;
+    const XrAppConfig* cfg = g_vrInputCfg;
+    if (!ctx || !cfg) return;
+    if (in->vk && !in->down) {   // a release always goes: nothing stays held on the PC
+        if (cfg->hooks.flatKey) cfg->hooks.flatKey(cfg->hooks.user, in->vk, 0, in->mods);
+        return;
+    }
+    if (ctx->hostCompose.active || ctx->reportOpen) {
+        LOGEV("flat keys: a %s in VR not sent (a text field of the headset's has the keyboard)", in->vk ? "key" : "text");
+        return;
+    }
+    if (in->vk && cfg->hooks.flatKey) cfg->hooks.flatKey(cfg->hooks.user, in->vk, 1, in->mods);
+    else if (!in->vk && cfg->hooks.flatText) cfg->hooks.flatText(cfg->hooks.user, in->text);
+}
+
 int xr_app_run(const XrAppConfig* cfg) {
     int rc = 1;
     signal(SIGINT, onSignal);
@@ -2842,6 +2864,10 @@ int xr_app_run(const XrAppConfig* cfg) {
     int shownSaid = 0;
     uint64_t counterFailed = 0; // native (lane fif-sync): frame timeline reads failed in a row
     int decodeToJudge = 0;      // native (lane fif-sync): a new decoder whose first window is not judged yet
+    // Native (1.4.0, lane fullkb): the flat window's keys and text in VR (Full Keyboard through gamescope) go to the PC
+    g_vrInputCtx = ctx;
+    g_vrInputCfg = cfg;
+    flatwin_set_idle_input(vrWindowInput, NULL);
     while (!ctx->exitRequested) {
         mlxr_crash_heartbeat();   // native (lane sentry-reports, 1.4.0): a loop that stops here is a freeze
         // Native (lane flatvr-140): once the flat window exists this thread pumps SDL's events (X11 wants the thread
@@ -3526,6 +3552,8 @@ int xr_app_run(const XrAppConfig* cfg) {
             lastStats = t;
         }
     }
+    flatwin_set_idle_input(NULL, NULL);   // native (lane fullkb): what it held is let go
+    g_vrInputCtx = NULL;
     rc = 0;
     // Native (lane flatvr-140): the session ended for a switch to the flat window (a quit asked meanwhile wins)
     if (atomic_load(&g_switchTo) == XR_APP_SWITCH_FLAT && !atomic_load(&g_quit)) rc = XR_APP_SWITCH_FLAT;

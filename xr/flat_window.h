@@ -70,6 +70,11 @@ void flatwin_pump(FlatWinEvents* ev);
 // Outside the flat presenter (VR, the switch between): SDL's events pumped on this thread while the window exists,
 // so the pad thread gets the controllers' events; the window's own are dropped (logged). Nothing without a window.
 void flatwin_pump_idle(void);
+// Native (1.4.0, lane fullkb): where flatwin_pump_idle's key and text events go (the window's inputs, as
+// flatwin_pump makes them), NULL: dropped. Changing it first lets go, through the old sink, of every key that one holds
+// down; so does the window losing the focus.
+typedef void (*FlatWinInputSink)(void* user, const FlatWinInput* in);
+void flatwin_set_idle_input(FlatWinInputSink sink, void* user);
 int flatwin_has_focus(void);
 // Key and text events since the last call (counts only; the stats line says them), cleared by the call
 void flatwin_take_input_counts(unsigned* keys, unsigned* texts);
