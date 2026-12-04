@@ -224,6 +224,30 @@ static void testModeControl(void) {
     CHECK(flatui_mode_control_display(none, 2) == -1 && flatui_mode_control_display(ids, 0) == -1);
 }
 
+
+static void testCharKey(void) {
+    int vk, sh;
+    CHECK(flatui_char_key('a', &vk, &sh) && vk == 0x41 && !sh);
+    CHECK(flatui_char_key('Z', &vk, &sh) && vk == 0x5A && sh);
+    CHECK(flatui_char_key('7', &vk, &sh) && vk == 0x37 && !sh);
+    CHECK(flatui_char_key('!', &vk, &sh) && vk == 0x31 && sh);
+    CHECK(flatui_char_key(')', &vk, &sh) && vk == 0x30 && sh);
+    CHECK(flatui_char_key('@', &vk, &sh) && vk == 0x32 && sh);
+    CHECK(flatui_char_key(' ', &vk, &sh) && vk == 0x20 && !sh);
+    CHECK(flatui_char_key('\n', &vk, &sh) && vk == 0x0D && !sh);
+    CHECK(flatui_char_key('\r', &vk, &sh) && vk == 0x0D);
+    CHECK(flatui_char_key('\t', &vk, &sh) && vk == 0x09);
+    CHECK(flatui_char_key('\b', &vk, &sh) && vk == 0x08);
+    CHECK(flatui_char_key('.', &vk, &sh) && vk == 0xBE && !sh);
+    CHECK(flatui_char_key('?', &vk, &sh) && vk == 0xBF && sh);
+    CHECK(flatui_char_key('_', &vk, &sh) && vk == 0xBD && sh);
+    CHECK(flatui_char_key('"', &vk, &sh) && vk == 0xDE && sh);
+    CHECK(flatui_char_key('\\', &vk, &sh) && vk == 0xDC && !sh);
+    CHECK(flatui_char_key('~', &vk, &sh) && vk == 0xC0 && sh);
+    CHECK(!flatui_char_key(0xC3, &vk, &sh));   // the first byte of a UTF-8 character: text
+    CHECK(!flatui_char_key(0x01, &vk, &sh));
+}
+
 int main(void) {
     testKeys();
     testText();
@@ -234,5 +258,6 @@ int main(void) {
     testMenuNavigation();
     testMenuLayout();
     testModeControl();
+    testCharKey();
     return checksDone("ui_flat_ui");
 }

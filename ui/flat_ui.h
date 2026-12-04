@@ -106,3 +106,9 @@ void flatui_mode_restore_value(long out[4], int serverId, int havePrev, const lo
 // Of the X displays tried, the one that is gamescope's server 0 (ids[i] its GAMESCOPE_XWAYLAND_SERVER_ID, -1 none):
 // its index, -1 when none is
 int flatui_mode_control_display(const int* ids, int n);
+
+// Native (1.4.0): a typed character as the key a US keyboard presses for it. SteamVR's keyboard reaches the flat
+// window as text; sent as text, Windows' sign-in screen and many games ignore it, so plain characters go as key
+// presses (as a physical keyboard's do). 1 with *vk (Windows virtual key) and *shift (1 to hold Shift); 0 for a
+// character with no key (send it as text). '\n' and '\r' are Enter, '\t' Tab, '\b' Backspace.
+int flatui_char_key(unsigned char c, int* vk, int* shift);

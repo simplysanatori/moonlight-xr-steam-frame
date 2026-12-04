@@ -243,3 +243,31 @@ int flatui_mode_control_display(const int* ids, int n) {
         if (ids[i] == 0) return i;
     return -1;
 }
+
+int flatui_char_key(unsigned char c, int* vk, int* shift) {
+    static const char shiftedDigits[] = ")!@#$%^&*(";   // Shift+0..9 on a US keyboard
+    static const struct { char plain, shifted; int vk; } punct[] = {
+        { '-', '_', 0xBD }, { '=', '+', 0xBB }, { '[', '{', 0xDB }, { ']', '}', 0xDD }, { '\\', '|', 0xDC },
+        { ';', ':', 0xBA }, { '\'', '"', 0xDE }, { ',', '<', 0xBC }, { '.', '>', 0xBE }, { '/', '?', 0xBF },
+        { '`', '~', 0xC0 },
+    };
+    *vk = 0;
+    *shift = 0;
+    if (c >= 'a' && c <= 'z') { *vk = 'A' + (c - 'a'); return 1; }
+    if (c >= 'A' && c <= 'Z') { *vk = c; *shift = 1; return 1; }
+    if (c >= '0' && c <= '9') { *vk = c; return 1; }
+    switch (c) {
+    case ' ': *vk = 0x20; return 1;
+    case '\n': case '\r': *vk = 0x0D; return 1;
+    case '\t': *vk = 0x09; return 1;
+    case '\b': *vk = 0x08; return 1;
+    default: break;
+    }
+    for (int d = 0; d < 10; d++)
+        if (c == (unsigned char)shiftedDigits[d]) { *vk = '0' + d; *shift = 1; return 1; }
+    for (size_t i = 0; i < sizeof(punct) / sizeof(punct[0]); i++) {
+        if (c == (unsigned char)punct[i].plain) { *vk = punct[i].vk; return 1; }
+        if (c == (unsigned char)punct[i].shifted) { *vk = punct[i].vk; *shift = 1; return 1; }
+    }
+    return 0;
+}

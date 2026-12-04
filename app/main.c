@@ -538,7 +538,27 @@ static void flatTextHook(void* user, const char* utf8) {
     (void)user;
     if (!utf8 || !*utf8 || !flatKeysOn()) return;
     presenceNoteActivity();
-    LiSendUtf8TextEvent(utf8, (unsigned)strlen(utf8));
+    // Native (1.4.0): plain characters as key presses (Windows' sign-in screen and many games ignore text); only
+    // what no US key types goes as text, in runs
+    const unsigned char* p = (const unsigned char*)utf8;
+    const unsigned char* textFrom = NULL;
+    for (; *p; p++) {
+        int vk, shift;
+        if (!flatui_char_key(*p, &vk, &shift)) {
+            if (!textFrom) textFrom = p;
+            continue;
+        }
+        if (textFrom) {
+            LiSendUtf8TextEvent((const char*)textFrom, (unsigned)(p - textFrom));
+            textFrom = NULL;
+        }
+        char m = shift ? MODIFIER_SHIFT : 0;
+        if (shift) LiSendKeyboardEvent((short)(0x8000 | 0xA0), KEY_ACTION_DOWN, m); // left Shift
+        LiSendKeyboardEvent((short)(0x8000 | vk), KEY_ACTION_DOWN, m);
+        LiSendKeyboardEvent((short)(0x8000 | vk), KEY_ACTION_UP, m);
+        if (shift) LiSendKeyboardEvent((short)(0x8000 | 0xA0), KEY_ACTION_UP, 0);
+    }
+    if (textFrom) LiSendUtf8TextEvent((const char*)textFrom, (unsigned)(p - textFrom));
 }
 
 static void keyHook(void* user, int code, int mods) {
