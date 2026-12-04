@@ -43,6 +43,12 @@ static struct {
     unsigned lastLogged;     // the buttons last logged (MLXR_FLAT_PADLOG)
     char lastScan[256];      // the last flat rescan's summary, logged again only when it changes
     struct timespec lastRescan;
+    // Native (1.4.0, Dev build): in Flat every pad button and trigger change is logged (which of the Frame's
+    // controller buttons reach the window in SteamVR's laser mode); the triggers' state per pad for that
+    struct {
+        SDL_JoystickID id;
+        unsigned char down;  // bit 0 left trigger, bit 1 right
+    } trig[8];
 } g;
 
 static void logHook(void* user, char level, const char* line) {
@@ -105,6 +111,100 @@ _Static_assert(SDL_JOYSTICK_POWER_UNKNOWN == -1 && SDL_JOYSTICK_POWER_EMPTY == 0
 // anything in MLXR_GAMEPAD_IGNORE (comma separated GUIDs)
 static int ignored(const GpInfo* info) {
     return gpIgnoreReasonIn(info, getenv("MLXR_GAMEPAD_IGNORE"), g.flat) != 0;
+}
+
+// ---- Native (1.4.0, Dev build): the flat pad log -------------------------------------------
+
+static const char* padNameOf(SDL_JoystickID id) {
+    SDL_GameController* c = SDL_GameControllerFromInstanceID(id);
+    const char* n = c ? SDL_GameControllerName(c) : NULL;
+    if (!n) {
+        SDL_Joystick* j = SDL_JoystickFromInstanceID(id);
+        n = j ? SDL_JoystickName(j) : NULL;
+    }
+    return n ? n : "?";
+}
+
+static int isFramePad(SDL_JoystickID id) {
+    for (int i = 0; i < g.nFramePads; i++)
+        if (g.framePads[i] == id) return 1;
+    return 0;
+}
+
+// A trigger past half is "down", back under a quarter "up" (as a button would be)
+static void flatTriggerLog(SDL_JoystickID id, int axis, int value) {
+    if (axis != SDL_CONTROLLER_AXIS_TRIGGERLEFT && axis != SDL_CONTROLLER_AXIS_TRIGGERRIGHT) return;
+    int slot = -1, freeSlot = -1;
+    for (int i = 0; i < (int)(sizeof(g.trig) / sizeof(g.trig[0])); i++) {
+        if (g.trig[i].id == id + 1) slot = i;
+        if (!g.trig[i].id && freeSlot < 0) freeSlot = i;
+    }
+    if (slot < 0) {
+        if (freeSlot < 0) return;
+        slot = freeSlot;
+        g.trig[slot].id = id + 1; // 0 is a free slot
+        g.trig[slot].down = 0;
+    }
+    unsigned bit = axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? 1u : 2u;
+    int was = (g.trig[slot].down & bit) != 0;
+    int now = was ? value >= 8192 : value >= 16384;
+    if (now == was) return;
+    if (now) g.trig[slot].down |= (unsigned char)bit;
+    else g.trig[slot].down &= (unsigned char)~bit;
+    MLOG_I("flat pad: %s (id %d%s) trigger %s %s", padNameOf(id), (int)id, isFramePad(id) ? ", the Frame's" : "",
+           bit == 1 ? "lefttrigger" : "righttrigger", now ? "down" : "up");
+}
+
+// Every controller event that says something about the pads, while the flat window shows
+static void flatPadLog(const SDL_Event* ev) {
+    if (!g.flat) return;
+    switch (ev->type) {
+    case SDL_CONTROLLERBUTTONDOWN:
+    case SDL_CONTROLLERBUTTONUP: {
+        const char* bn = SDL_GameControllerGetStringForButton((SDL_GameControllerButton)ev->cbutton.button);
+        MLOG_I("flat pad: %s (id %d%s) button %s %s", padNameOf(ev->cbutton.which), (int)ev->cbutton.which,
+               isFramePad(ev->cbutton.which) ? ", the Frame's" : "", bn ? bn : "?",
+               ev->type == SDL_CONTROLLERBUTTONDOWN ? "down" : "up");
+        break;
+    }
+    case SDL_CONTROLLERAXISMOTION:
+        flatTriggerLog(ev->caxis.which, ev->caxis.axis, ev->caxis.value);
+        break;
+    case SDL_JOYBUTTONDOWN:
+    case SDL_JOYBUTTONUP:
+        // a joystick SDL has no game controller mapping for (a mapped one says it above)
+        if (!SDL_GameControllerFromInstanceID(ev->jbutton.which))
+            MLOG_I("flat pad: joystick %s (id %d) button %d %s", padNameOf(ev->jbutton.which), (int)ev->jbutton.which,
+                   (int)ev->jbutton.button, ev->type == SDL_JOYBUTTONDOWN ? "down" : "up");
+        break;
+    case SDL_CONTROLLERDEVICEADDED: {
+        int idx = ev->cdevice.which;
+        const char* n = SDL_GameControllerNameForIndex(idx);
+        MLOG_I("flat pad: controller added: device %d %04x:%04x \"%s\"", idx, SDL_JoystickGetDeviceVendor(idx),
+               SDL_JoystickGetDeviceProduct(idx), n ? n : "?");
+        break;
+    }
+    case SDL_CONTROLLERDEVICEREMOVED:
+        MLOG_I("flat pad: controller removed: id %d", (int)ev->cdevice.which);
+        break;
+    case SDL_CONTROLLERDEVICEREMAPPED:
+        MLOG_I("flat pad: controller remapped: %s (id %d)", padNameOf(ev->cdevice.which), (int)ev->cdevice.which);
+        break;
+    case SDL_JOYDEVICEADDED: {
+        int idx = ev->jdevice.which;
+        const char* n = SDL_JoystickNameForIndex(idx);
+        MLOG_I("flat pad: joystick added: device %d %04x:%04x \"%s\"%s", idx, SDL_JoystickGetDeviceVendor(idx),
+               SDL_JoystickGetDeviceProduct(idx), n ? n : "?", SDL_IsGameController(idx) ? "" : " (no controller mapping)");
+        break;
+    }
+    case SDL_JOYDEVICEREMOVED:
+        MLOG_I("flat pad: joystick removed: id %d", (int)ev->jdevice.which);
+        for (int i = 0; i < (int)(sizeof(g.trig) / sizeof(g.trig[0])); i++)
+            if (g.trig[i].id == ev->jdevice.which + 1) g.trig[i].id = 0;
+        break;
+    default:
+        break;
+    }
 }
 
 // ---- state ---------------------------------------------------------------------------
@@ -315,6 +415,7 @@ static void* run(void* arg) {
             got = SDL_WaitEventTimeout(&ev, ticking ? PADMOUSE_TICK_MS : 250);
         }
         while (got) {
+            flatPadLog(&ev); // Native (1.4.0, Dev build): in Flat only
             switch (ev.type) {
             case SDL_CONTROLLERDEVICEADDED:
                 deviceAdded(ev.cdevice.which);
