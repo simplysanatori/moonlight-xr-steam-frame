@@ -2252,6 +2252,16 @@ int selfTest(const QString& spec)
     if (!deleted) {
         loop.exec();
     }
+    // The requests to Steam after a stream (reopenFlatScreen's first one is a 0 ms timer) are let out before _exit:
+    // the helpers die with the launcher, so on a slow runner the test saw none of them
+    QCoreApplication::processEvents();
+    QElapsedTimer drain;
+    drain.start();
+    for (QProcess* p : qApp->findChildren<QProcess*>()) {
+        if (p->state() != QProcess::NotRunning) {
+            p->waitForFinished(qMax(0, 3000 - int(drain.elapsed())));
+        }
+    }
     QTextStream(stdout) << "SELFTEST: started=" << (started.isEmpty() ? "no" : "yes") << " finished="
                         << (finished ? "yes" : "no") << " error=" << (err.isEmpty() ? "none" : err) << Qt::endl;
     // Leave without static destructors: a test hook, and some library thread (D-Bus) can hold exit up
