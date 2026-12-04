@@ -311,7 +311,9 @@ static void* laserThread(void* arg) {
             if (laserTickRays(t0)) V.sameTicks = 0;
             else V.sameTicks++;
             pthread_mutex_lock(&S.lock);
-            if (S.hover) hoverUntil = t0 + LASER_WANT_MS; // SteamVR's laser on the panel: kept reading
+            // SteamVR's laser on the panel: kept reading while the presenter wants the rays or they still change
+            // (a laser resting on the panel goes idle after LASER_WANT_MS; gamescope's next event wakes it)
+            if (S.hover && (S.wantUntilMs > t0 || V.sameTicks == 0)) hoverUntil = t0 + LASER_WANT_MS;
             pthread_mutex_unlock(&S.lock);
             period = V.sameTicks >= LASER_SAME_TICKS ? LASER_SLOW_TICK_MS : LASER_TICK_MS;
         }

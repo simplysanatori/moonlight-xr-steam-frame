@@ -404,7 +404,9 @@ static void testThread(void) {
     fakeCounts2(b);
     printf("still 1 s: %d pose reads\n", b[0] - a[0]);
     CHECK(b[0] - a[0] <= 24);
-    // idle: nothing from gamescope for longer than FLATLASER_FOLLOW_MS: no reads at all
+    // idle: nothing from gamescope for longer than FLATLASER_FOLLOW_MS: no reads at all, even with SteamVR's laser
+    // resting on the panel
+    fakeHover(1);
     pumpFor(FLATLASER_FOLLOW_MS + 400, 0, &ones, NULL);
     fakeCounts2(a);
     pumpFor(700, 0, &ones, NULL);
@@ -412,6 +414,7 @@ static void testThread(void) {
     printf("idle 0.7 s: %d pose reads, %d polls\n", b[0] - a[0], b[2] - a[2]);
     CHECK(b[0] == a[0] && b[3] == a[3]);
     CHECK(b[2] - a[2] <= 5);
+    fakeHover(0);
     // in use again: read again at once
     ones = 0;
     aimLeft(0.1f, 1.4f);
