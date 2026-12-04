@@ -2,12 +2,15 @@
 // the Video source side, the release and notice mailbox and the quit/switch flags). Included at its end. GPLv3.
 //
 // The stream's picture fitted in the window (letterboxed: the window can be any shape, the picture keeps its own),
-// the toasts, and the Quick Menu modelled on Artemis's (ClassicOldSong/moonlight-android GameMenu.java): Switch to VR,
-// PC Keys, Disconnect, Quit App, Cancel, a card over the dimmed picture drawn at the window's own pixel size. Native
-// (1.4.0): nothing is drawn over the picture until it is asked for: Moonlight's own Start+Select+L1+R1 opens the
-// menu with Disconnect chosen, and the chord again while it is open disconnects at once (in VR the chord still
-// disconnects at once). SteamVR's own keyboard types into the window (its keys and text go to the PC), so the menu
-// has no keyboard of its own. The menu's rules are in ui/flat_ui.c. No rooms, 3D or glow.
+// the toasts, the stats, and the Quick Menu modelled on Artemis's (ClassicOldSong/moonlight-android GameMenu.java,
+// only what makes sense for the Frame): Disconnect, Quit App, Switch to VR, Keyboard, PC Keys, Clipboard and Server
+// Commands (Apollo only), Stats; a card over the dimmed picture drawn at the window's own pixel size with the
+// headset's colours and the bar's button faces. Native (1.4.0): nothing is drawn over the picture until it is asked
+// for: Moonlight's own Start+Select+L1+R1 opens the menu with Disconnect chosen, and the chord again while it is open
+// disconnects at once (in VR the chord still disconnects at once). Keyboard puts the headset's Full keyboard over the
+// lower part of the window (the picture stays as it is above it): its keys go to the PC as real key presses, its
+// modifiers latch as the headset's do. SteamVR's own keyboard types into the window too (its keys and text go to the
+// PC). The menu's rules are in ui/flat_ui.c, its drawing in ui/panel_flat.c. No rooms, 3D or glow.
 
 #include <SDL.h>
 #include <errno.h>
@@ -17,23 +20,27 @@
 #include "../input/gamepads_sdl.h"
 #include "../ui/canvas.h"
 #include "../ui/flat_ui.h"
+#include "../ui/panels.h"
 #include "../ui/text.h"
 #include "flat_mode.h"
 #include "flat_window.h"
 #include "xr_pad_bridge.h"
 
 #define FLAT_TOAST_MS 4000
-#define FLAT_REGIONS 2          // the toast, the Quick Menu
+enum { FLAT_R_TOAST = 0, FLAT_R_MENU, FLAT_R_KB, FLAT_R_STATS, FLAT_REGIONS };
 #define FLAT_DIM 0.35f          // the picture under the Quick Menu
+#define FLAT_SPANS 160          // copies a region may take (a rounded card's corners left out)
 
 // Approved text
 #define FLAT_TXT_QUICK_TITLE "Quick Menu"
 #define FLAT_TXT_PCKEYS_TITLE "PC Keys"
-static const char* const kFlatItems[FLATUI_ROWS] = {
-    "Switch to VR", "PC Keys", "Disconnect", "Quit App", "Cancel",
-};
-_Static_assert(FLATUI_ROW_VR == 0 && FLATUI_ROW_PCKEYS == 1 && FLATUI_ROW_DISCONNECT == 2 && FLATUI_ROW_QUIT == 3
-                   && FLATUI_ROW_CANCEL == 4 && FLATUI_ROWS == 5, "the Quick Menu's rows");
+#define FLAT_TXT_VR "Switch to VR"
+// PROPOSED text (1.4.0, the owner approves it before release); the rest are the headset's own strings
+#define FLAT_TXT_KEYBOARD "Keyboard"
+#define FLAT_TXT_CLIPBOARD "Clipboard"
+#define FLAT_TXT_COMMANDS "Server Commands"
+#define FLAT_TXT_PASTE "Paste from PC"
+#define FLAT_TXT_SEND "Send to PC"
 
 // The PC Keys page: Artemis's "Send special keys" (GameMenu.java showSpecialKeysMenu), as Windows virtual keys
 // and Moonlight's modifier bits (1 Shift, 2 Ctrl, 4 Alt, 8 Win)
@@ -44,9 +51,13 @@ typedef struct FlatKey {
 static const FlatKey kFlatKeys[] = {
     { "Esc", 0x1B, 0 },          { "Win", 0x5B, 0 },        { "Alt+Enter", 0x0D, 4 }, { "Alt+F4", 0x73, 4 },
     { "Alt+Tab", 0x09, 4 },      { "Win+D", 0x44, 8 },      { "Win+G", 0x47, 8 },     { "F11", 0x7A, 0 },
-    { "Ctrl+Shift+Esc", 0x1B, 3 }, { "Back", 0, 0 },
+    { "Ctrl+Shift+Esc", 0x1B, 3 },
+    // native (1.4.0), PROPOSED labels
+    { "Ctrl+Alt+Tab", 0x09, 6 }, { "Shift+Tab", 0x09, 1 }, { "Win+Shift+Left", 0x25, 9 }, { "Ctrl+V", 0x56, 2 },
+    { "Back", 0, 0 },
 };
 #define FLAT_KEYS ((int)(sizeof(kFlatKeys) / sizeof(kFlatKeys[0])))
+_Static_assert(FLAT_KEYS + 1 <= UI_FLAT_MENU_ROWS, "the PC Keys page fits the card");
 
 typedef struct FlatRegion {
     int on;
@@ -54,6 +65,8 @@ typedef struct FlatRegion {
     uint8_t* px;                // RGBA, w*h
     VkDeviceSize off;           // in the staging buffer
     int dirty;
+    FlatUiSpan spans[FLAT_SPANS]; // what of it is drawn, copied
+    int nSpans;
 } FlatRegion;
 
 typedef struct FlatUi {
@@ -74,6 +87,25 @@ typedef struct FlatUi {
     // The window's keys held on the PC (Windows virtual keys), let go when the menu opens and when Flat ends
     uint8_t keyHeld[32];
     const XrAppConfig* cfg;
+    // Native (1.4.0): what the PC streaming offers (the headset's Host sheet's), and the commands page
+    XrHostInfo host;
+    unsigned hostSeen;
+    // The keyboard: the headset's Full keyboard's rules, the key the pad (or the pointer) is on, the one the
+    // pointer holds down, the modifiers the PC was last told; "Send to PC" types into a field instead
+    FlatUiKbLayout kl;
+    KbFull kb;
+    int kbFocus;
+    int kbMouseHeld;
+    int kbModsSent;
+    XrHostCompose compose;
+    unsigned pcButtons;         // the pointer's buttons the PC got down (each gets its up, wherever it comes)
+    // The stats: the text shown, when it is made again, the stream's totals a second ago
+    char statsText[1024];
+    int64_t statsNextMs, statsAtMs;
+    uint64_t pictures, presents, statsPictures, statsPresents;
+    MlxrHudCum hudPrev;
+    MlxrSlowConn slow;
+    int refreshHz;
 } FlatUi;
 
 static void flatKeySend(FlatUi* u, int vk, int down, int mods) {
@@ -90,8 +122,116 @@ static void flatKeysRelease(FlatUi* u) {
 
 static int64_t flatNowMs(void) { return nowNs() / 1000000; }
 
+static int flatKbMap(const FlatUi* u) {
+    int m = u->cfg && u->cfg->settings ? u->cfg->settings->keyboard_keymap : KB_MAP_QWERTY;
+    return m >= 0 && m < KB_MAP_COUNT ? m : KB_MAP_QWERTY;
+}
+
+static int flatHasCommands(const FlatUi* u) { return u->host.cmdWhy == XR_HOSTINFO_OK && u->host.cmdCount > 0; }
+
+// The Server Commands page's rows: the commands and Back, or the line saying why there are none and Back
+static int flatCommandRows(const FlatUi* u) {
+    int n = u->host.cmdCount > XR_HOST_CMD_SLOTS ? XR_HOST_CMD_SLOTS : u->host.cmdCount;
+    return flatHasCommands(u) ? n + 1 : 2;
+}
+
+static const char* flatStatsValue(const FlatUi* u) {
+    const Settings* s = u->cfg ? u->cfg->settings : NULL;
+    int c = s ? flatui_stats_choice(s->stats, s->stats_style) : 0;
+    static const UiStr V[4] = { UIS_OFF, UIS_STATS_FULL, UIS_STATS_COMPACT, UIS_STATS_MINIMAL };
+    return ui_str(V[c]);
+}
+
+// The card of the page now shown, as ui_draw_flat_menu takes it
+static void flatMenuView(const FlatUi* u, UiFlatMenu* v) {
+    memset(v, 0, sizeof(*v));
+    const FlatUiMenu* m = &u->menu;
+    int rows = flatui_menu_rows(m);
+    if (rows > UI_FLAT_MENU_ROWS) rows = UI_FLAT_MENU_ROWS;
+    v->rows = rows;
+    v->sel = m->sel;
+    v->hover = u->hover;
+    v->scale = u->ml.scale;
+    v->titleH = u->ml.titleH;
+    v->rowH = u->ml.rowH;
+    static char confirmTitle[XR_HOST_CMD_NAME + 48];
+    switch (m->page) {
+    case FLATUI_PCKEYS:
+        v->title = FLAT_TXT_PCKEYS_TITLE;
+        for (int i = 0; i < rows; i++) {
+            v->label[i] = kFlatKeys[i].label;
+            if (kFlatKeys[i].vk == 0) {
+                v->label[i] = ui_str(UIS_NATIVE_BACK);
+                v->icon[i] = UI_FLAT_ICON_BACK;
+            }
+        }
+        break;
+    case FLATUI_CLIPBOARD:
+        v->title = FLAT_TXT_CLIPBOARD;
+        v->label[FLATUI_CLIP_PASTE] = FLAT_TXT_PASTE;
+        v->icon[FLATUI_CLIP_PASTE] = UI_FLAT_ICON_CLIPBOARD;
+        v->dim[FLATUI_CLIP_PASTE] = !u->host.clipRead;
+        v->label[FLATUI_CLIP_SEND] = FLAT_TXT_SEND;
+        v->icon[FLATUI_CLIP_SEND] = UI_FLAT_ICON_SEND;
+        v->dim[FLATUI_CLIP_SEND] = !u->host.clipSet;
+        v->label[FLATUI_CLIP_BACK] = ui_str(UIS_NATIVE_BACK);
+        v->icon[FLATUI_CLIP_BACK] = UI_FLAT_ICON_BACK;
+        break;
+    case FLATUI_COMMANDS:
+        v->title = FLAT_TXT_COMMANDS;
+        for (int i = 0; i < rows - 1; i++) {
+            if (flatHasCommands(u)) {
+                v->label[i] = u->host.cmd[i];
+                v->icon[i] = UI_FLAT_ICON_COMMANDS;
+            }
+            else {
+                v->label[i] = ui_str(u->host.cmdWhy == XR_HOSTINFO_NO_PERMISSION ? UIS_HOST_PC_NO_PERMISSION
+                                                                                 : UIS_HOST_PC_NO_COMMANDS);
+                v->dim[i] = 1;
+            }
+        }
+        v->label[rows - 1] = ui_str(UIS_NATIVE_BACK);
+        v->icon[rows - 1] = UI_FLAT_ICON_BACK;
+        break;
+    case FLATUI_CONFIRM: {
+        int n = m->confirmFrom;
+        snprintf(confirmTitle, sizeof(confirmTitle), ui_str(UIS_HOST_CONFIRM_RUN_Q),
+                 n >= 0 && n < XR_HOST_CMD_SLOTS ? u->host.cmd[n] : "");
+        v->title = confirmTitle;
+        v->label[FLATUI_CONFIRM_RUN] = ui_str(UIS_HOST_CONFIRM_RUN);
+        v->icon[FLATUI_CONFIRM_RUN] = UI_FLAT_ICON_COMMANDS;
+        v->label[FLATUI_CONFIRM_BACK] = ui_str(UIS_NATIVE_BACK);
+        v->icon[FLATUI_CONFIRM_BACK] = UI_FLAT_ICON_BACK;
+        break;
+    }
+    default:
+        v->title = FLAT_TXT_QUICK_TITLE;
+        for (int i = 0; i < rows; i++) {
+            switch (flatui_menu_quick_id(m, i)) {
+            case FLATUI_ROW_DISCONNECT: v->label[i] = ui_str(UIS_EXIT_DISCONNECT); v->icon[i] = UI_FLAT_ICON_DISCONNECT; break;
+            case FLATUI_ROW_QUIT: v->label[i] = ui_str(UIS_EXIT_QUIT_APP); v->icon[i] = UI_FLAT_ICON_QUIT; break;
+            case FLATUI_ROW_VR: v->label[i] = FLAT_TXT_VR; v->icon[i] = UI_FLAT_ICON_VR; break;
+            case FLATUI_ROW_KEYBOARD: v->label[i] = FLAT_TXT_KEYBOARD; v->icon[i] = UI_FLAT_ICON_KEYBOARD; break;
+            case FLATUI_ROW_PCKEYS: v->label[i] = FLAT_TXT_PCKEYS_TITLE; v->icon[i] = UI_FLAT_ICON_KEYS; break;
+            case FLATUI_ROW_CLIPBOARD: v->label[i] = FLAT_TXT_CLIPBOARD; v->icon[i] = UI_FLAT_ICON_CLIPBOARD; break;
+            case FLATUI_ROW_COMMANDS: v->label[i] = FLAT_TXT_COMMANDS; v->icon[i] = UI_FLAT_ICON_COMMANDS; break;
+            case FLATUI_ROW_STATS:
+                v->label[i] = ui_str(UIS_ROW_STATS);
+                v->icon[i] = UI_FLAT_ICON_STATS;
+                v->value[i] = flatStatsValue(u);
+                break;
+            default: break;
+            }
+        }
+        break;
+    }
+}
+
+// The row's name for the log
 static const char* flatRowLabel(const FlatUi* u, int i) {
-    return u->menu.page == FLATUI_PCKEYS ? kFlatKeys[i].label : kFlatItems[i];
+    UiFlatMenu v;
+    flatMenuView(u, &v);
+    return i >= 0 && i < v.rows && v.label[i] ? v.label[i] : "?";
 }
 
 // The staging buffer the regions' pixels go up through: made again (bigger) when a window needs more
@@ -126,7 +266,7 @@ static int flatStagingEnsure(const XrVk* vk, FlatUi* u, VkDeviceSize size) {
 // The menu's card for the page now shown
 static void flatMenuPlace(FlatUi* u) {
     flatui_menu_layout((int)u->ext.width, (int)u->ext.height, flatui_menu_rows(&u->menu), &u->ml);
-    FlatRegion* m = &u->r[1];
+    FlatRegion* m = &u->r[FLAT_R_MENU];
     m->x = u->ml.x;
     m->y = u->ml.y;
     m->w = u->ml.w;
@@ -135,15 +275,19 @@ static void flatMenuPlace(FlatUi* u) {
     m->dirty = 1;
 }
 
-// The regions' places for this window size (the staging buffer holds the toast and the bigger page's card); their
-// pixels are drawn again
+static VkDeviceSize flatBytes(int w, int h) {
+    return ((VkDeviceSize)(w > 0 ? w : 1) * (VkDeviceSize)(h > 0 ? h : 1) * 4 + 255) & ~(VkDeviceSize)255;
+}
+
+// The regions' places for this window size (the staging buffer holds the toast, the biggest page's card, the
+// keyboard and the stats); their pixels are drawn again
 static int flatLayout(const XrVk* vk, FlatUi* u, VkExtent2D ext) {
     u->ext = ext;
     float s = (float)ext.height / 720.0f;
     if (s < 0.4f) s = 0.4f;
     if (s > 2.5f) s = 2.5f;
     u->toastScale = s;
-    FlatRegion* t = &u->r[0];
+    FlatRegion* t = &u->r[FLAT_R_TOAST];
     t->w = (int)(640 * s);
     if (t->w > (int)(0.9f * (float)ext.width)) t->w = (int)(0.9f * (float)ext.width);
     t->h = (int)(64 * s);
@@ -152,26 +296,46 @@ static int flatLayout(const XrVk* vk, FlatUi* u, VkExtent2D ext) {
     if (t->x < 0 || t->y < 0) t->w = t->h = 0;
     t->dirty = 1;
     FlatUiMenuLayout big;
-    flatui_menu_layout((int)ext.width, (int)ext.height, FLAT_KEYS > FLATUI_ROWS ? FLAT_KEYS : FLATUI_ROWS, &big);
+    flatui_menu_layout((int)ext.width, (int)ext.height, FLAT_KEYS > FLATUI_ROW_IDS ? FLAT_KEYS : FLATUI_ROW_IDS, &big);
     FlatUiMenuLayout quick;
-    flatui_menu_layout((int)ext.width, (int)ext.height, FLATUI_ROWS, &quick);
-    VkDeviceSize toastBytes = ((VkDeviceSize)(t->w > 0 ? t->w : 1) * (VkDeviceSize)(t->h > 0 ? t->h : 1) * 4 + 255) & ~(VkDeviceSize)255;
-    VkDeviceSize bigBytes = (VkDeviceSize)big.w * (VkDeviceSize)big.h * 4, quickBytes = (VkDeviceSize)quick.w * (VkDeviceSize)quick.h * 4;
+    flatui_menu_layout((int)ext.width, (int)ext.height, FLATUI_ROW_IDS, &quick);
+    VkDeviceSize bigBytes = flatBytes(big.w, big.h), quickBytes = flatBytes(quick.w, quick.h);
     VkDeviceSize menuBytes = bigBytes > quickBytes ? bigBytes : quickBytes;
-    if (flatStagingEnsure(vk, u, toastBytes + menuBytes + 256) != 0) return -1;
-    u->r[0].off = 0;
-    u->r[1].off = toastBytes;
-    for (int i = 0; i < FLAT_REGIONS; i++) u->r[i].px = u->stagingPtr + u->r[i].off;
+    // The keyboard at the bottom; the stats' room at the top left (the box drawn in it is smaller)
+    flatui_kb_layout((int)ext.width, (int)ext.height, &u->kl);
+    FlatRegion* k = &u->r[FLAT_R_KB];
+    k->x = u->kl.x;
+    k->y = u->kl.y;
+    k->w = u->kl.w;
+    k->h = u->kl.h;
+    k->dirty = 1;
+    FlatRegion* st = &u->r[FLAT_R_STATS];
+    int margin = (int)(16 * s);
+    st->x = st->y = margin;
+    st->w = (int)(0.6f * (float)ext.width) - margin;
+    st->h = (int)(0.6f * (float)ext.height) - margin;
+    if (st->w < 1 || st->h < 1) st->w = st->h = 0;
+    st->dirty = 1;
+    VkDeviceSize sizes[FLAT_REGIONS] = { flatBytes(t->w, t->h), menuBytes, flatBytes(k->w, k->h), flatBytes(st->w, st->h) };
+    VkDeviceSize total = 0;
+    for (int i = 0; i < FLAT_REGIONS; i++) total += sizes[i];
+    if (flatStagingEnsure(vk, u, total + 256) != 0) return -1;
+    VkDeviceSize off = 0;
+    for (int i = 0; i < FLAT_REGIONS; i++) {
+        u->r[i].off = off;
+        u->r[i].px = u->stagingPtr + off;
+        off += sizes[i];
+    }
     flatMenuPlace(u);
     return 0;
 }
 
 static void flatDrawToast(FlatUi* u) {
-    FlatRegion* r = &u->r[0];
+    FlatRegion* r = &u->r[FLAT_R_TOAST];
     UiCanvas cv;
     ui_cv_init(&cv, r->px, r->w, r->h);
     ui_cv_clear(&cv);
-    ui_fill_rect(&cv, 0, 0, (float)r->w, (float)r->h, UI_ARGB(255, 24, 24, 28));
+    ui_fill_rrect(&cv, 0, 0, (float)r->w, (float)r->h, 16.0f * u->toastScale, 0xF0141416u);
     if (u->font) {
         float size = 26.0f * u->toastScale;
         float tw = ui_text_width(u->font, UI_WEIGHT_REGULAR, size, u->toast, -1);
@@ -183,38 +347,171 @@ static void flatDrawToast(FlatUi* u) {
     }
 }
 
-// The card: its title, a line under it, a row each (the chosen one lit, the one under the pointer lighter); opaque,
-// since it is copied over the (dimmed) picture
+// The card (ui/panel_flat.c), its corners left out of the copy
 static void flatDrawMenu(FlatUi* u) {
-    FlatRegion* r = &u->r[1];
-    const FlatUiMenuLayout* l = &u->ml;
+    FlatRegion* r = &u->r[FLAT_R_MENU];
     UiCanvas cv;
     ui_cv_init(&cv, r->px, r->w, r->h);
     ui_cv_clear(&cv);
-    float s = l->scale, w = (float)r->w, h = (float)r->h;
-    ui_fill_rect(&cv, 0, 0, w, h, UI_ARGB(255, 92, 96, 112));                       // the edge
-    float e = s < 1.0f ? 1.0f : (float)(int)(1.5f * s + 0.5f);
-    ui_fill_rect(&cv, e, e, w - e, h - e, UI_ARGB(255, 30, 31, 38));               // the card
-    if (!u->font) return;
-    const char* title = u->menu.page == FLATUI_PCKEYS ? FLAT_TXT_PCKEYS_TITLE : FLAT_TXT_QUICK_TITLE;
-    float ts = 34.0f * s;
-    ui_text_draw(&cv, u->font, UI_WEIGHT_MEDIUM, ts, 32.0f * s,
-                 ui_text_baseline_centered(u->font, UI_WEIGHT_MEDIUM, ts, (float)l->titleH / 2.0f), UI_ALIGN_LEFT,
-                 UI_WHITE, title, -1);
-    ui_fill_rect(&cv, 24.0f * s, (float)l->titleH - e, w - 24.0f * s, (float)l->titleH, UI_ARGB(255, 70, 72, 86));
-    int rows = flatui_menu_rows(&u->menu);
-    float fs = 28.0f * s;
-    for (int i = 0; i < rows; i++) {
-        float y0 = (float)(l->titleH + l->rowH * i);
-        int lit = i == u->menu.sel, hover = i == u->hover;
-        if (lit || hover)
-            ui_fill_rrect(&cv, 12.0f * s, y0 + 4.0f * s, w - 12.0f * s, y0 + (float)l->rowH - 4.0f * s, 10.0f * s,
-                          lit ? UI_ARGB(255, 46, 98, 196) : UI_ARGB(255, 58, 60, 74));
-        ui_text_draw(&cv, u->font, UI_WEIGHT_REGULAR, fs, 36.0f * s,
-                     ui_text_baseline_centered(u->font, UI_WEIGHT_REGULAR, fs, y0 + (float)l->rowH / 2.0f), UI_ALIGN_LEFT,
-                     UI_WHITE, flatRowLabel(u, i), -1);
-    }
+    UiFlatMenu v;
+    flatMenuView(u, &v);
+    ui_draw_flat_menu(&cv, &v);
 }
+
+static void flatDrawKeyboard(FlatUi* u) {
+    FlatRegion* r = &u->r[FLAT_R_KB];
+    UiCanvas cv;
+    ui_cv_init(&cv, r->px, r->w, r->h);
+    ui_cv_clear(&cv);
+    UiView v;
+    ui_view_init(&v, u->cfg ? u->cfg->settings : NULL);
+    v.kb_layout = KB_LAYOUT_FULL;
+    v.kb_map = flatKbMap(u);
+    v.kb_oneshot = u->kb.oneshot;
+    v.kb_locked = u->kb.locked;
+    v.kb_caps = u->kb.caps;
+    v.kb_hide_key = 1;
+    v.hover.kind = UI_HIT_KEY;
+    v.hover.a = u->kbFocus;
+    v.hover.b = -1;
+    if (u->compose.active) {
+        v.kb_compose = 1;
+        xrHostComposeTail(u->compose.text, 40, v.kb_compose_text, sizeof(v.kb_compose_text));
+    }
+    ui_draw_flat_keyboard(&cv, &v);
+}
+
+static void flatDrawStats(FlatUi* u) {
+    FlatRegion* r = &u->r[FLAT_R_STATS];
+    UiCanvas cv;
+    ui_cv_init(&cv, r->px, r->w, r->h);
+    ui_cv_clear(&cv);
+    int w = 0, h = 0;
+    ui_draw_flat_stats(&cv, u->statsText, u->toastScale, &w, &h);
+}
+
+// ---- the keyboard ----------------------------------------------------------------------------------------------
+
+// The modifiers down on the PC follow the keyboard's (none while "Send to PC" types into its field)
+static void flatKbMods(FlatUi* u) {
+    const XrAppConfig* cfg = u->cfg;
+    int mods = u->compose.active ? 0 : kbfDownMods(&u->kb);
+    if (mods != u->kbModsSent) {
+        u->kbModsSent = mods;
+        if (cfg && cfg->hooks.modifiers) cfg->hooks.modifiers(cfg->hooks.user, mods);
+    }
+    u->r[FLAT_R_KB].dirty = 1;
+}
+
+static void flatComposeEnd(FlatUi* u, int send, const char* why);
+
+// No typed text left behind in memory (as the headset's clipboard path)
+static void flatWipe(char* p, size_t n) {
+    volatile char* v = p;
+    while (n--) *v++ = 0;
+}
+
+// A key event of the keyboard: to the PC as the headset's Full keyboard sends it (the key slot's code and flags,
+// through the same hook), or into "Send to PC"'s field
+static void flatKbEmit(FlatUi* u, const KbfEvent* ev, int key) {
+    const XrAppConfig* cfg = u->cfg;
+    if (ev->kind != KBF_EV_DOWN && ev->kind != KBF_EV_UP) return;
+    if (u->compose.active) {
+        if (ev->kind != KBF_EV_DOWN) return;
+        int code = 0;
+        if (ev->vk == 0x0D) code = 13;
+        else if (ev->vk == 0x08) code = 8;
+        else if (ev->vk == 0x20) code = ' ';
+        else if (ev->vk == 0x1B) {
+            flatComposeEnd(u, 0, "(Esc)");
+            return;
+        }
+        else {
+            const char* label = kbfLabelFor(flatKbMap(u), key, kbfDownMods(&u->kb), u->kb.caps);
+            uint32_t cp = 0;
+            if (label && label[0] && label[0] != '@' && ui_utf8_count(label, -1) == 1)
+                ui_utf8_decode(label, label + strlen(label), &cp);
+            code = (int)cp;
+        }
+        if (code && xrHostComposeKey(&u->compose, code) == XR_COMPOSE_SEND) flatComposeEnd(u, 1, "(Enter)");
+        u->r[FLAT_R_KB].dirty = 1;
+        return;
+    }
+    if (cfg && cfg->hooks.key)
+        cfg->hooks.key(cfg->hooks.user, KB_CODE_VK + ev->vk,
+                       ev->mods | (ev->kind == KBF_EV_DOWN ? KBF_FLAG_DOWN : KBF_FLAG_UP));
+}
+
+static void flatSetMenu(FlatUi* u, int page, int sel, const char* why);
+
+// A key of the keyboard goes down (the pad's A or the pointer); Hide hides it
+static void flatKbPress(FlatUi* u, int key, int64_t nowNsV) {
+    if (key < 0) return;
+    if (flatui_kb_is_hide(key)) {
+        flatSetMenu(u, FLATUI_CLOSED, 0, "(Hide)");
+        return;
+    }
+    KbfEvent ev;
+    kbfPress(&u->kb, key, 0, nowNsV, &ev);
+    // MLXR_FLAT_KEYLOG=1 (the headset's keyboard test, tests): every key, which is otherwise never logged
+    static int keylog = -1;
+    if (keylog < 0) keylog = getenv("MLXR_FLAT_KEYLOG") && atoi(getenv("MLXR_FLAT_KEYLOG")) == 1;
+    if (keylog)
+        LOGEV("flat: keyboard: key %d (vk 0x%02x) %s, modifiers 0x%02x%s", key, kbfKey(key)->vk,
+              ev.kind == KBF_EV_DOWN ? "down" : "lit", kbfDownMods(&u->kb), u->compose.active ? " (Send to PC)" : "");
+    flatKbEmit(u, &ev, key);
+    flatKbMods(u);
+}
+
+static void flatKbRelease(FlatUi* u, int64_t nowNsV) {
+    int key = u->kb.held;
+    if (key < 0) return;
+    KbfEvent ev;
+    kbfRelease(&u->kb, nowNsV, &ev);
+    flatKbEmit(u, &ev, key);
+    flatKbMods(u);
+}
+
+// Everything the keyboard holds let go (it hides, the menu opens over it, Flat ends)
+static void flatKbLetGo(FlatUi* u) {
+    KbfEvent ev;
+    int key = u->kb.held;
+    int composing = u->compose.active;
+    u->compose.active = 0; // a key held while composing went nowhere: its up goes nowhere either
+    kbfReleaseAll(&u->kb, &ev);
+    if (!composing) flatKbEmit(u, &ev, key);
+    u->kbMouseHeld = 0;
+    flatKbMods(u);
+    xrHostComposeStop(&u->compose);
+}
+
+static void flatComposeEnd(FlatUi* u, int send, const char* why) {
+    const XrAppConfig* cfg = u->cfg;
+    if (send && u->compose.len > 0) {
+        LOGEV("flat: Send to PC: %d bytes typed %s", u->compose.len, why);
+        if (cfg && cfg->hooks.hostAction) cfg->hooks.hostAction(cfg->hooks.user, XR_HOSTACT_COPY, 0, u->compose.text);
+    }
+    else {
+        LOGEV("flat: Send to PC: nothing sent %s", why);
+    }
+    flatWipe(u->compose.text, sizeof(u->compose.text));
+    xrHostComposeStop(&u->compose);
+    flatSetMenu(u, FLATUI_CLOSED, 0, why);
+}
+
+// Text the window typed (SteamVR's keyboard) into "Send to PC"'s field
+static void flatComposeText(FlatUi* u, const char* utf8) {
+    const char* p = utf8;
+    const char* end = utf8 + strlen(utf8);
+    while (p < end && u->compose.active) {
+        uint32_t cp = 0;
+        p += ui_utf8_decode(p, end, &cp);
+        xrHostComposeKey(&u->compose, (int)cp);
+    }
+    u->r[FLAT_R_KB].dirty = 1;
+}
+
+// ---- the menu ----------------------------------------------------------------------------------------------------
 
 static void flatSetMenu(FlatUi* u, int page, int sel, const char* why) {
     if (page == u->menu.page && page != FLATUI_QUICK) return;
@@ -224,23 +521,53 @@ static void flatSetMenu(FlatUi* u, int page, int sel, const char* why) {
         gamepadsSetActive(0);
         flatKeysRelease(u);
     }
+    if (was == FLATUI_KEYBOARD && page != FLATUI_KEYBOARD) flatKbLetGo(u);
     if (!page && was && atomic_load(&g_streaming)) gamepadsSetActive(1);
     flatui_menu_set_page(&u->menu, page, sel, gamepadsSdlButtons());
     u->hover = -1;
+    if (page == FLATUI_KEYBOARD) {
+        if (u->kbFocus < 0 || u->kbFocus >= kbfKeyCountFor(flatKbMap(u))) u->kbFocus = flatui_kb_first(flatKbMap(u));
+        u->r[FLAT_R_KB].dirty = 1;
+    }
     flatMenuPlace(u);
-    LOGEV("flat: %s %s", page == FLATUI_PCKEYS ? "PC Keys" : page ? (was ? "Quick Menu" : "Quick Menu opened")
-                                                                    : "Quick Menu closed", why);
+    static const char* const NAMES[FLATUI_PAGES] = { "Quick Menu closed", "Quick Menu", "PC Keys", "Clipboard",
+                                                     "Server Commands", "Run a server command?", "Keyboard" };
+    LOGEV("flat: %s%s %s", NAMES[page >= 0 && page < FLATUI_PAGES ? page : 0],
+          page == FLATUI_QUICK && !was ? " opened" : "", why);
+}
+
+// The Stats row's choice: the headset's setting, in config.ini at once
+static void flatStatsStep(FlatUi* u, int dir) {
+    Settings* s = u->cfg ? u->cfg->settings : NULL;
+    if (!s) return;
+    int c = flatui_stats_step(flatui_stats_choice(s->stats, s->stats_style), dir);
+    flatui_stats_set(c, &s->stats, &s->stats_style);
+    int r = settings_save(s, u->cfg->settingsPath);
+    LOGEV("flat: stats %s from the Quick Menu (config.ini %s)", c == 0 ? "off" : c == 1 ? "full" : c == 2 ? "compact" : "minimal",
+          r == 0 ? "saved" : "not saved");
+    u->statsNextMs = 0;
+    u->statsText[0] = 0;
+    u->r[FLAT_R_STATS].dirty = 1;
+    u->r[FLAT_R_MENU].dirty = 1;
+}
+
+// A page's Back
+static int flatBack(FlatUi* u) {
+    flatui_menu_back(&u->menu);
+    u->hover = -1;
+    flatMenuPlace(u);
+    LOGEV("flat: back to %s", u->menu.page == FLATUI_QUICK ? "the Quick Menu" : "Server Commands");
+    return 0;
 }
 
 // A row chosen (by the pad, a key or the mouse). Returns XR_APP_SWITCH_VR when the switch was asked.
 static int flatChoose(FlatUi* u, const XrAppConfig* cfg, int row, XrUiEvents* ev) {
-    if (u->menu.page == FLATUI_PCKEYS) {
+    FlatUiMenu* m = &u->menu;
+    switch (m->page) {
+    case FLATUI_PCKEYS: {
         if (row < 0 || row >= FLAT_KEYS) return 0;
         const FlatKey* k = &kFlatKeys[row];
-        if (k->vk == 0) {
-            flatSetMenu(u, FLATUI_QUICK, FLATUI_ROW_PCKEYS, "(back)");
-            return 0;
-        }
+        if (k->vk == 0) return flatBack(u);
         if (cfg->hooks.bindKey) {
             cfg->hooks.bindKey(cfg->hooks.user, k->vk, k->mods, 1);
             cfg->hooks.bindKey(cfg->hooks.user, k->vk, k->mods, 0);
@@ -249,14 +576,48 @@ static int flatChoose(FlatUi* u, const XrAppConfig* cfg, int row, XrUiEvents* ev
         flatSetMenu(u, FLATUI_CLOSED, 0, "(key sent)");
         return 0;
     }
-    switch (row) {
+    case FLATUI_CLIPBOARD:
+        if (row == FLATUI_CLIP_PASTE) {
+            flatSetMenu(u, FLATUI_CLOSED, 0, "(Paste from PC)");
+            if (cfg->hooks.hostAction) cfg->hooks.hostAction(cfg->hooks.user, XR_HOSTACT_PASTE, 0, NULL);
+        }
+        else if (row == FLATUI_CLIP_SEND) {
+            // The keyboard types into a field of its own (and SteamVR's keyboard too); Enter sends it
+            flatSetMenu(u, FLATUI_KEYBOARD, 0, "(Send to PC: waiting for text)");
+            xrHostComposeStart(&u->compose);
+            flatKbMods(u);
+        }
+        else {
+            return flatBack(u);
+        }
+        return 0;
+    case FLATUI_COMMANDS:
+        if (flatHasCommands(u) && row >= 0 && row < flatCommandRows(u) - 1) {
+            m->confirmFrom = row;
+            flatSetMenu(u, FLATUI_CONFIRM, FLATUI_CONFIRM_RUN, "");
+        }
+        else if (row == flatCommandRows(u) - 1) {
+            return flatBack(u);
+        }
+        return 0;
+    case FLATUI_CONFIRM:
+        if (row == FLATUI_CONFIRM_RUN) {
+            int n = m->confirmFrom;
+            flatSetMenu(u, FLATUI_CLOSED, 0, "(server command)");
+            if (n >= 0 && n < u->host.cmdCount && cfg->hooks.hostAction)
+                cfg->hooks.hostAction(cfg->hooks.user, XR_HOSTACT_CMD, n, u->host.cmd[n]);
+            LOGEV("flat: server command %d", n);
+            return 0;
+        }
+        return flatBack(u);
+    default:
+        break;
+    }
+    switch (flatui_menu_quick_id(m, row)) {
     case FLATUI_ROW_VR:
         flatSetMenu(u, FLATUI_CLOSED, 0, "(Switch to VR)");
         xr_app_request_switch(XR_APP_SWITCH_VR);
         return XR_APP_SWITCH_VR;
-    case FLATUI_ROW_PCKEYS:
-        flatSetMenu(u, FLATUI_PCKEYS, 0, "");
-        return 0;
     case FLATUI_ROW_DISCONNECT:
         flatSetMenu(u, FLATUI_CLOSED, 0, "(Disconnect)");
         ev->disconnectConfirmed = 1;
@@ -265,8 +626,22 @@ static int flatChoose(FlatUi* u, const XrAppConfig* cfg, int row, XrUiEvents* ev
         flatSetMenu(u, FLATUI_CLOSED, 0, "(Quit App)");
         ev->exitConfirmed = 1;
         return 0;
+    case FLATUI_ROW_KEYBOARD:
+        flatSetMenu(u, FLATUI_KEYBOARD, 0, "");
+        return 0;
+    case FLATUI_ROW_PCKEYS:
+        flatSetMenu(u, FLATUI_PCKEYS, 0, "");
+        return 0;
+    case FLATUI_ROW_CLIPBOARD:
+        flatSetMenu(u, FLATUI_CLIPBOARD, 0, "");
+        return 0;
+    case FLATUI_ROW_COMMANDS:
+        flatSetMenu(u, FLATUI_COMMANDS, 0, "");
+        return 0;
+    case FLATUI_ROW_STATS:
+        flatStatsStep(u, 1);
+        return 0;
     default:
-        flatSetMenu(u, FLATUI_CLOSED, 0, "(Cancel)");
         return 0;
     }
 }
@@ -274,32 +649,39 @@ static int flatChoose(FlatUi* u, const XrAppConfig* cfg, int row, XrUiEvents* ev
 // What the menu's rules say to do (the pad's or a key's): returns XR_APP_SWITCH_VR when the switch was asked
 static int flatMenuAct(FlatUi* u, const XrAppConfig* cfg, XrUiEvents* ev, FlatUiAct act, int row, const char* how) {
     switch (act) {
-    case FLATUI_ACT_OPENED:
-        // flatui_menu_pad opened it: the PC's side (the pad off the PC, the keys let go) and the card follow
-        u->menu.page = FLATUI_CLOSED;
-        flatSetMenu(u, FLATUI_QUICK, FLATUI_ROW_DISCONNECT, "(Start+Select+L1+R1: Disconnect chosen)");
-        u->menu.chordHeld = 1;
-        return 0;
     case FLATUI_ACT_DISCONNECT_NOW:
         flatSetMenu(u, FLATUI_CLOSED, 0, "(Start+Select+L1+R1 again: disconnecting)");
         ev->disconnectConfirmed = 1;
         return 0;
     case FLATUI_ACT_REDRAW:
         flatMenuPlace(u);
-        LOGEV("flat: %s: %s", u->menu.page == FLATUI_PCKEYS ? "PC Keys" : "Quick Menu", flatRowLabel(u, u->menu.sel));
+        LOGEV("flat: %s: %s", u->menu.page == FLATUI_QUICK ? "Quick Menu" : "page", flatRowLabel(u, u->menu.sel));
         return 0;
     case FLATUI_ACT_CLOSE:
         flatSetMenu(u, FLATUI_CLOSED, 0, how);
         return 0;
     case FLATUI_ACT_CHOOSE:
         return flatChoose(u, cfg, row, ev);
+    case FLATUI_ACT_CYCLE:
+        flatStatsStep(u, u->menu.dx);
+        return 0;
+    case FLATUI_ACT_MOVE:
+        u->kbFocus = flatui_kb_move(flatKbMap(u), u->kbFocus, u->menu.dx, u->menu.dy);
+        u->r[FLAT_R_KB].dirty = 1;
+        return 0;
+    case FLATUI_ACT_KEY_DOWN:
+        flatKbPress(u, u->kbFocus, nowNs());
+        return 0;
+    case FLATUI_ACT_KEY_UP:
+        if (!u->kbMouseHeld) flatKbRelease(u, nowNs());
+        return 0;
     default:
         return 0;
     }
 }
 
 // The controller: Start+Select+L1+R1 opens the Quick Menu (and disconnects while it is open); in it the D-pad or the
-// left stick moves, A chooses, B goes back
+// left stick moves, A chooses, B goes back; on the keyboard they move between keys, press one and hide it
 static int flatPad(FlatUi* u, const XrAppConfig* cfg, XrUiEvents* ev, int64_t now) {
     int row = -1;
     unsigned buttons = gamepadsSdlButtons();
@@ -309,8 +691,108 @@ static int flatPad(FlatUi* u, const XrAppConfig* cfg, XrUiEvents* ev, int64_t no
         u->chordSeen = chord;
         if (chord) LOGEV("flat: Start+Select+L1+R1 held on the pad (Quick Menu %s)", u->menu.page ? "open" : "closed");
     }
-    FlatUiAct act = flatui_menu_pad(&u->menu, buttons, gamepadsSdlTakePresses(), gamepadsSdlLeftY(), now, &row);
+    int wasPage = u->menu.page;
+    FlatUiAct act = flatui_menu_pad(&u->menu, buttons, gamepadsSdlTakePresses(), gamepadsSdlLeftX(), gamepadsSdlLeftY(),
+                                    now, &row);
+    if (act == FLATUI_ACT_OPENED) {
+        // flatui_menu_pad opened it (from the window or the keyboard): the PC's side (the pad off the PC, the keys
+        // and the keyboard let go) and the card follow
+        int sel = u->menu.sel;
+        u->menu.page = wasPage;
+        flatSetMenu(u, FLATUI_QUICK, sel, "(Start+Select+L1+R1: Disconnect chosen)");
+        u->menu.chordHeld = 1;
+        return 0;
+    }
     return flatMenuAct(u, cfg, ev, act, row, "(B)");
+}
+
+// Native (1.4.0): what the PC streaming offers, when it changes (the Quick Menu's Apollo rows follow).
+// MLXR_TEST_FLAT_APOLLO=1 (tests): as an Apollo PC with two server commands, whatever is streaming.
+static void flatHostInfo(FlatUi* u) {
+    pthread_mutex_lock(&g_reqLock);
+    int fresh = g_hostInfoSerial != u->hostSeen;
+    u->hostSeen = g_hostInfoSerial;
+    if (fresh) u->host = g_hostInfo;
+    pthread_mutex_unlock(&g_reqLock);
+    if (!fresh) return;
+    const char* test = getenv("MLXR_TEST_FLAT_APOLLO");
+    if (test && atoi(test) == 1 && !u->host.apollo) {
+        memset(&u->host, 0, sizeof(u->host));
+        u->host.apollo = u->host.clipRead = u->host.clipSet = 1;
+        u->host.cmdCount = 2;
+        snprintf(u->host.cmd[0], XR_HOST_CMD_NAME, "Sleep PC");
+        snprintf(u->host.cmd[1], XR_HOST_CMD_NAME, "Lock PC");
+    }
+    int open = u->menu.page;
+    flatui_menu_set_quick(&u->menu, u->host.apollo, flatCommandRows(u));
+    if (open != u->menu.page || open != FLATUI_CLOSED) flatMenuPlace(u);
+    LOGEV("flat: the PC %s Apollo (%d server commands): the Quick Menu has %d rows", u->host.apollo ? "is" : "is not",
+          u->host.cmdCount, u->menu.quickCount);
+}
+
+// Native (1.4.0): the stats, once a second while they are on: the headset's words (its Compact and Minimal styles
+// from the stream's totals; Full is the display's and the video's rates and the app's line)
+static void flatStats(FlatUi* u, const XrAppConfig* cfg, int64_t now, int videoW, int videoH) {
+    const Settings* s = cfg->settings;
+    if (!s || !s->stats) {
+        if (u->statsText[0]) {
+            u->statsText[0] = 0;
+            u->r[FLAT_R_STATS].dirty = 1;
+        }
+        u->statsNextMs = 0;
+        u->hudPrev.valid = 0;
+        return;
+    }
+    if (now < u->statsNextMs) return;
+    double secs = u->statsAtMs > 0 && now > u->statsAtMs ? (double)(now - u->statsAtMs) / 1000.0 : 1.0;
+    int first = u->statsAtMs == 0 || u->statsNextMs == 0;
+    u->statsAtMs = now;
+    u->statsNextMs = now + 1000;
+    double fps = first ? 0.0 : (double)(u->pictures - u->statsPictures) / secs;
+    double hz = first ? 0.0 : (double)(u->presents - u->statsPresents) / secs;
+    u->statsPictures = u->pictures;
+    u->statsPresents = u->presents;
+    MlxrHudCum cum;
+    memset(&cum, 0, sizeof(cum));
+    MlxrHudFigures fig;
+    memset(&fig, 0, sizeof(fig));
+    int have = cfg->hooks.hud && cfg->hooks.hud(cfg->hooks.user, &cum) && cum.valid;
+    if (have) {
+        mlxr_hud_window(&u->hudPrev, &cum, secs, fps, &fig);
+        u->hudPrev = cum;
+    }
+    else {
+        u->hudPrev.valid = 0;
+    }
+    int slow = mlxr_slow_update(&u->slow, now, have && fig.valid ? &fig : NULL);
+    char text[sizeof(u->statsText)];
+    text[0] = 0;
+    int style = s->stats_style;
+    if (style != STATS_STYLE_FULL && fig.valid) {
+        if (style == STATS_STYLE_LITE) mlxr_hud_lite(&fig, slow, text, sizeof(text));
+        else mlxr_hud_panel(&fig, slow, NULL, (double)u->refreshHz, text, sizeof(text));
+    }
+    else {
+        char app[768] = "";
+        if (cfg->hooks.stats) cfg->hooks.stats(cfg->hooks.user, app, sizeof(app));
+        int n = snprintf(text, sizeof(text), "Display %d Hz, %.0f fps\nVideo %dx%d, %.0f fps\n", u->refreshHz, hz,
+                         videoW, videoH, fps);
+        // The app's line, one clause a line
+        for (const char* p = app; *p && n > 0 && n < (int)sizeof(text) - 2; p++) {
+            if (p[0] == ';' && p[1] == ' ') {
+                text[n++] = '\n';
+                p++;
+            }
+            else {
+                text[n++] = *p;
+            }
+        }
+        if (n > 0 && n < (int)sizeof(text)) text[n] = 0;
+    }
+    if (strcmp(text, u->statsText) != 0) {
+        snprintf(u->statsText, sizeof(u->statsText), "%s", text);
+        u->r[FLAT_R_STATS].dirty = 1;
+    }
 }
 
 // RGBA (the canvas) to the swapchain's BGRA, in place
@@ -480,6 +962,12 @@ int xr_flat_run(const XrAppConfig* cfg) {
     u.hover = -1;
     u.cfg = cfg;
     u.font = ui_font_default();
+    u.kbFocus = -1;
+    u.hostSeen = ~0u;
+    u.refreshHz = 60;
+    kbfInit(&u.kb);
+    if (cfg->settings) kbfSetHoldMs(&u.kb, cfg->settings->keyboard_hold_ms); // the headset's hold time for a lock
+    mlxr_slow_init(&u.slow);
     VkCommandPool pool = VK_NULL_HANDLE;
     VkCommandBuffer cmd = VK_NULL_HANDLE;
     VkFence fence = VK_NULL_HANDLE;
@@ -606,15 +1094,43 @@ int xr_flat_run(const XrAppConfig* cfg) {
             lastX = we.x;
             lastY = we.y;
         }
+        flatHostInfo(&u);
+        int listOpen = u.menu.page != FLATUI_CLOSED && u.menu.page != FLATUI_KEYBOARD;
+        int kbOpen = u.menu.page == FLATUI_KEYBOARD;
+        // The keyboard takes the pointer over itself, and while it holds a key the pointer pressed
+        int kbPointer = kbOpen && (u.kbMouseHeld || (lastX >= 0 && flatui_kb_inside(&u.kl, lastX, lastY)));
         int pw = vd->heldValid ? (int)vd->held.width : vd->swValid ? vd->planeW : cfg->videoWidth;
         int ph = vd->heldValid ? (int)vd->held.height : vd->swValid ? vd->planeH : cfg->videoHeight;
         VkRect2D fit = flatFit(w.extent, pw, ph);
         flatmode_set(pw, ph); // the picture's size changed (the stream's own, once frames come): gamescope's follows
         // The window's pointer: hidden over the picture (the PC draws its own), shown over the bars and the menu
-        flatwin_cursor(flatui_cursor_shown(u.menu.page != FLATUI_CLOSED, lastX, lastY, fit.offset.x, fit.offset.y,
+        flatwin_cursor(flatui_cursor_shown(listOpen || kbPointer, lastX, lastY, fit.offset.x, fit.offset.y,
                                            (int)fit.extent.width, (int)fit.extent.height));
         int switched = 0;
-        if (u.menu.page != FLATUI_CLOSED) {
+        if (kbPointer) {
+            // Native (1.4.0): the keyboard: the key under the pointer has the focus, a click presses it (down with
+            // the button, up with its release, wherever that is)
+            int key = lastX >= 0 ? flatui_kb_key_at(&u.kl, flatKbMap(&u), lastX, lastY) : -1;
+            if (we.mouseMoved && key >= 0 && key != u.kbFocus) {
+                u.kbFocus = key;
+                u.r[FLAT_R_KB].dirty = 1;
+            }
+            if (we.buttonDown[1] && key >= 0 && u.kb.held < 0) {
+                u.kbFocus = key;
+                u.kbMouseHeld = 1;
+                flatKbPress(&u, key, nowNs());
+            }
+            if (we.buttonUp[1] && u.kbMouseHeld) {
+                u.kbMouseHeld = 0;
+                flatKbRelease(&u, nowNs());
+            }
+            for (int bn = 1; bn <= 3; bn++) // a button the PC got down still gets its up
+                if (we.buttonUp[bn] && (u.pcButtons & (1u << bn)) && cfg->hooks.button) {
+                    u.pcButtons &= ~(1u << bn);
+                    cfg->hooks.button(cfg->hooks.user, bn, 0);
+                }
+        }
+        else if (listOpen) {
             // The mouse on the card: the row under it lit, a click chooses it; a click off the card closes it
             int row = lastX >= 0 ? flatui_menu_row_at(&u.ml, lastX, lastY) : -1;
             if (row != u.hover) {
@@ -635,8 +1151,14 @@ int xr_flat_run(const XrAppConfig* cfg) {
                 cfg->hooks.pointer(cfg->hooks.user, px, py, pw, ph);
             }
             for (int bn = 1; bn <= 3; bn++) {
-                if (we.buttonDown[bn] && cfg->hooks.button) cfg->hooks.button(cfg->hooks.user, bn, 1);
-                if (we.buttonUp[bn] && cfg->hooks.button) cfg->hooks.button(cfg->hooks.user, bn, 0);
+                if (we.buttonDown[bn] && cfg->hooks.button) {
+                    u.pcButtons |= 1u << bn;
+                    cfg->hooks.button(cfg->hooks.user, bn, 1);
+                }
+                if (we.buttonUp[bn] && cfg->hooks.button) {
+                    u.pcButtons &= ~(1u << bn);
+                    cfg->hooks.button(cfg->hooks.user, bn, 0);
+                }
             }
             if (we.wheel && cfg->hooks.scroll) cfg->hooks.scroll(cfg->hooks.user, we.wheel * 120);
         }
@@ -644,10 +1166,18 @@ int xr_flat_run(const XrAppConfig* cfg) {
         // menu's while it is open (Up, Down, Enter, Esc), else the PC's
         for (int k = 0; k < we.nInputs && !switched; k++) {
             const FlatWinInput* in = &we.inputs[k];
-            if (u.menu.page != FLATUI_CLOSED) {
+            if (u.menu.page != FLATUI_CLOSED && u.menu.page != FLATUI_KEYBOARD) {
                 int row = -1;
                 if (in->vk && in->down)
                     switched = flatMenuAct(&u, cfg, &ev, flatui_menu_key(&u.menu, in->vk, &row), row, "(Esc)") == XR_APP_SWITCH_VR;
+                continue;
+            }
+            if (u.compose.active) {
+                // "Send to PC" types into its field: SteamVR's keyboard's text too; Enter sends, Esc gives up
+                if (!in->vk) flatComposeText(&u, in->text);
+                else if (in->down && in->vk == 0x0D) flatComposeEnd(&u, 1, "(Enter)");
+                else if (in->down && in->vk == 0x1B) flatComposeEnd(&u, 0, "(Esc)");
+                else if (in->down && in->vk == 0x08 && xrHostComposeKey(&u.compose, 8)) u.r[FLAT_R_KB].dirty = 1;
                 continue;
             }
             if (in->vk) flatKeySend(&u, in->vk, in->down, in->mods);
@@ -655,6 +1185,16 @@ int xr_flat_run(const XrAppConfig* cfg) {
         }
         if (!switched && flatPad(&u, cfg, &ev, now) == XR_APP_SWITCH_VR) switched = 1;
         if (switched) continue; // the loop's top takes it
+        // The keyboard's held key repeats and a held modifier locks (the headset's Full keyboard's rules)
+        if (u.menu.page == FLATUI_KEYBOARD && u.kb.held >= 0) {
+            KbfEvent kev;
+            int key = u.kb.held, before = kbfDownMods(&u.kb);
+            kbfTick(&u.kb, nowNs(), &kev);
+            flatKbEmit(&u, &kev, key);
+            if (kbfDownMods(&u.kb) != before || kev.kind != KBF_EV_NONE) flatKbMods(&u);
+        }
+        u.refreshHz = w.refreshHz > 0 ? w.refreshHz : 60;
+        flatStats(&u, cfg, now, pw, ph);
         ev.pictureShown = shown;
         XrUiLauncher show;
         memset(&show, 0, sizeof(show));
@@ -822,6 +1362,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
         if (!have && f && swPlanes(vk, vd, f) == 0) {
             swUploadRaw(vd, cmd, f);
             newPictures++;
+            u.pictures++;
             have = 2;
         }
         av_frame_free(&f);
@@ -847,42 +1388,64 @@ int xr_flat_run(const XrAppConfig* cfg) {
             memset(&wp, 0, sizeof(wp));
             wp.video = mv;
             // Dimmed under the Quick Menu's card
-            wp.tint[0] = wp.tint[1] = wp.tint[2] = u.menu.page != FLATUI_CLOSED ? FLAT_DIM : 1.0f;
+            wp.tint[0] = wp.tint[1] = wp.tint[2] =
+                u.menu.page != FLATUI_CLOSED && u.menu.page != FLATUI_KEYBOARD ? FLAT_DIM : 1.0f;
             wp.srcInset = -1.0f;
             wp.sharpen = sharpenFor(cfg->settings ? cfg->settings->sharpening : 0);
             mlxr_pass_warp(g_core.passes, cmd, &tg, &wp);
             if (himg) mlxr_vkimp_cmd_release(vd->imp, cmd, himg, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
             if (hwNew) newPictures++;
+            if (hwNew) u.pictures++;
             forceRedraw = 0;
         }
         (void)forceRedraw;
 
         // The overlay boxes, copied over the picture
-        u.r[0].on = u.toast[0] && now < u.toastUntilMs && u.r[0].w > 0;
-        u.r[1].on = u.menu.page != FLATUI_CLOSED && u.r[1].w > 0;
+        u.r[FLAT_R_TOAST].on = u.toast[0] && now < u.toastUntilMs && u.r[FLAT_R_TOAST].w > 0;
+        u.r[FLAT_R_MENU].on = u.menu.page != FLATUI_CLOSED && u.menu.page != FLATUI_KEYBOARD && u.r[FLAT_R_MENU].w > 0;
+        u.r[FLAT_R_KB].on = u.menu.page == FLATUI_KEYBOARD && u.r[FLAT_R_KB].w > 0;
+        u.r[FLAT_R_STATS].on = u.statsText[0] && u.r[FLAT_R_STATS].w > 0;
         int anyOverlay = 0;
         for (int i = 0; i < FLAT_REGIONS; i++) {
             FlatRegion* r = &u.r[i];
             if (!r->on) continue;
             if (r->dirty) {
-                if (i == 0) flatDrawToast(&u);
-                else flatDrawMenu(&u);
+                if (i == FLAT_R_TOAST) flatDrawToast(&u);
+                else if (i == FLAT_R_MENU) flatDrawMenu(&u);
+                else if (i == FLAT_R_KB) flatDrawKeyboard(&u);
+                else flatDrawStats(&u);
+                // What is drawn of it (a rounded card's corners and the stats' empty room left out)
+                r->nSpans = flatui_spans(r->px, r->w, r->h, r->spans, FLAT_SPANS);
                 flatSwizzle(r, w.format);
                 r->dirty = 0;
             }
-            anyOverlay = 1;
+            if (r->nSpans > 0) anyOverlay = 1;
         }
         VkImageLayout layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         if (anyOverlay) {
             xr_vk_image_barrier(cmd, img, layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
                                 VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                                 VK_PIPELINE_STAGE_TRANSFER_BIT);
-            for (int i = 0; i < FLAT_REGIONS; i++) {
-                FlatRegion* r = &u.r[i];
-                if (!r->on) continue;
-                VkBufferImageCopy c = { r->off, (uint32_t)r->w, 0, { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
-                                        { r->x, r->y, 0 }, { (uint32_t)r->w, (uint32_t)r->h, 1 } };
-                vkCmdCopyBufferToImage(cmd, u.staging, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+            // Bottom to top (the stats under the card and the keyboard, the toast over all), each region's copies
+            // after the one before it is written (they may overlap)
+            static const int ORDER[FLAT_REGIONS] = { FLAT_R_STATS, FLAT_R_KB, FLAT_R_MENU, FLAT_R_TOAST };
+            int copied = 0;
+            for (int o = 0; o < FLAT_REGIONS; o++) {
+                FlatRegion* r = &u.r[ORDER[o]];
+                if (!r->on || r->nSpans <= 0) continue;
+                if (copied++)
+                    xr_vk_image_barrier(cmd, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                        VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                                        VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+                VkBufferImageCopy c[FLAT_SPANS];
+                for (int sp = 0; sp < r->nSpans; sp++) {
+                    const FlatUiSpan* q = &r->spans[sp];
+                    VkBufferImageCopy one = { r->off + ((VkDeviceSize)q->y * (VkDeviceSize)r->w + (VkDeviceSize)q->x) * 4,
+                                              (uint32_t)r->w, 0, { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                                              { r->x + q->x, r->y + q->y, 0 }, { (uint32_t)q->w, (uint32_t)q->h, 1 } };
+                    c[sp] = one;
+                }
+                vkCmdCopyBufferToImage(cmd, u.staging, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, (uint32_t)r->nSpans, c);
             }
             layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
         }
@@ -949,6 +1512,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
         }
         frames++;
         presents++;
+        u.presents++;
         // Opaque only once a frame is in it (gamescope shows the newest opaque window)
         if (!faded && frames >= 2) {
             flatwin_fade(1);
@@ -978,7 +1542,10 @@ int xr_flat_run(const XrAppConfig* cfg) {
 
 done:
     if (u.menu.page != FLATUI_CLOSED) flatSetMenu(&u, FLATUI_CLOSED, 0, "(leaving the flat window)");
+    flatKbLetGo(&u);
     flatKeysRelease(&u);
+    for (int bn = 1; bn <= 3; bn++)
+        if ((u.pcButtons & (1u << bn)) && cfg->hooks.button) cfg->hooks.button(cfg->hooks.user, bn, 0);
     gamepadsSdlFlatWindow(0); // VR has the Frame's controllers: their pad leaves the PC at rest first
     flatmode_restore();       // gamescope's X screen back to what it was (the launcher's window wants 1920x1080)
     vkDeviceWaitIdle(vk->device);

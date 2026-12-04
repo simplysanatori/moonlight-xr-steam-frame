@@ -218,6 +218,8 @@ typedef struct {
     int report_can_send;
     int report_queued;
     int report_badge;
+    // Native (1.4.0): the flat window's keyboard (ui_draw_flat_keyboard): the Full keyboard's layout key reads Hide
+    int kb_hide_key;
 } UiView;
 
 // Fills the view's defaults from settings (session toggles included)
@@ -305,6 +307,35 @@ void ui_draw_app_list(UiCanvas* cv, const UiAppList* l, UiHits* hits);
 const char* ui_pad_start_name(int style);
 // And its Back button: View, Create, - or Back
 const char* ui_pad_back_name(int style);
+
+// ---- the flat window's overlays (native 1.4.0) ----------------------------------------------------------------
+// The Quick Menu's card, the keyboard and the stats, drawn at the flat window's own pixel size (ui/panel_flat.c).
+// They are copied over the picture, not blended: what is not drawn (alpha 0) is left out of the copy.
+enum {
+    UI_FLAT_ICON_NONE = 0, UI_FLAT_ICON_DISCONNECT, UI_FLAT_ICON_QUIT, UI_FLAT_ICON_VR, UI_FLAT_ICON_KEYBOARD,
+    UI_FLAT_ICON_KEYS, UI_FLAT_ICON_CLIPBOARD, UI_FLAT_ICON_COMMANDS, UI_FLAT_ICON_STATS, UI_FLAT_ICON_BACK,
+    UI_FLAT_ICON_SEND
+};
+#define UI_FLAT_MENU_ROWS 16
+typedef struct {
+    const char* title;
+    int rows;
+    const char* label[UI_FLAT_MENU_ROWS];
+    const char* value[UI_FLAT_MENU_ROWS];  // a choice at the row's right end (Stats), NULL for none
+    int icon[UI_FLAT_MENU_ROWS];           // UI_FLAT_ICON_*
+    int dim[UI_FLAT_MENU_ROWS];            // the PC can't do it now (a press says why)
+    int sel, hover;                        // the chosen row (pad, keys) and the one under the pointer, -1 none
+    float scale;                           // the card's layout (flat_ui.h FlatUiMenuLayout)
+    int titleH, rowH;
+} UiFlatMenu;
+// The card over the whole canvas (the card's size)
+void ui_draw_flat_menu(UiCanvas* cv, const UiFlatMenu* m);
+// The headset's Full keyboard (v: kb_map, kb_oneshot, kb_locked, kb_caps, kb_hide_key, kb_compose, hover) over the
+// whole canvas, wider than its own shape: its keys stretch sideways, its type and corners follow the height
+void ui_draw_flat_keyboard(UiCanvas* cv, const UiView* v);
+// The stats lines (split by '\n') in a dark box at the canvas's top left, type scaled by scale (720 px tall is
+// 1); the box's size in *w, *h
+void ui_draw_flat_stats(UiCanvas* cv, const char* text, float scale, int* w, int* h);
 
 // ---- helpers for the orchestrator -----------------------------------------------------------------------
 // Keyboard layout, shared by every sheet: how many keys, each key's rectangle

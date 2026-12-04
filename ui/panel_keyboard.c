@@ -311,6 +311,8 @@ static void panelFull(Dc* dc) {
         dc_stroke_rrect(dc, x0, y0, x1, y1, 8.0f, 2.0f, line);
         uint32_t ink = lit ? 0xFF141416u : 0xFFFFFFFFu;
         const char* label = kbfLabelFor(map, i, down, v->kb_caps);
+        // Native (1.4.0): the flat window's keyboard has no Compact one to flip to: its layout key hides it
+        if (k->kind == KBF_LAYOUT && v->kb_hide_key) label = ui_str(UIS_KEY_HIDE);
         float cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f;
         if (!strcmp(label, "@up") || !strcmp(label, "@down") || !strcmp(label, "@left")
                 || !strcmp(label, "@right")) {
@@ -337,6 +339,11 @@ static void panelFull(Dc* dc) {
             char said[64];
             chordText(v, said, sizeof said);
             keyPill(dc, x0, y0, y1, said);
+        }
+        // Native (1.4.0): "Send to PC" in the flat window types into a field, shown on the space bar as the
+        // Compact keyboard shows it
+        if (v->kb_compose && k->vk == 0x20) {
+            keyPill(dc, x0, y0, y1, v->kb_compose_text[0] ? v->kb_compose_text : ui_str(UIS_HOST_COMPOSE_PROMPT));
         }
         dc_hit_uv(dc, UI_HIT_KEY, i, kbfKeyCode(i), r[0], r[1], r[2], r[3], 1);
     }

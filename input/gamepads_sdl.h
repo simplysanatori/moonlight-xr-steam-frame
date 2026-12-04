@@ -36,6 +36,8 @@ void gamepadsSdlWindowPumps(int on);
 unsigned gamepadsSdlButtons(void);
 // And its left stick's y, SDL's units (-32768 up .. 32767 down); 0 with no pad. Any thread.
 int gamepadsSdlLeftY(void);
+// Native (1.4.0): and x (-32768 left .. 32767 right), for the flat keyboard; 0 with no pad. Any thread.
+int gamepadsSdlLeftX(void);
 // The buttons that went down since the last call (SDL_CONTROLLER_BUTTON_* bits), a tap that came and went between two
 // looks at gamepadsSdlButtons included; cleared by the call. Any thread (one reader).
 unsigned gamepadsSdlTakePresses(void);

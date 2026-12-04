@@ -29,6 +29,7 @@ static struct {
     atomic_int pumpAck;      // what the pad thread last saw of windowPumps
     atomic_uint buttons;     // the last changed pad's buttons
     atomic_int leftY;        // and its left stick's y (SDL's units, down positive)
+    atomic_int leftX;        // native (1.4.0): and x, right positive (the flat keyboard)
     atomic_uint presses;     // buttons that went down since gamepadsSdlTakePresses (a tap within one pump counts)
     SDL_Joystick* testJoy;   // tests (MLXR_TEST_VPAD=1): a virtual pad
     atomic_int testReady;
@@ -120,6 +121,7 @@ static void sendState(SDL_JoystickID id) {
     }
     atomic_store(&g.buttons, b);
     atomic_store(&g.leftY, (int)SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY));
+    atomic_store(&g.leftX, (int)SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX));
     PadOutPacket pk;
     gpSdlReadPacket(c, &pk);
     gpState(gamepadsGlobal(), id, &pk);
@@ -443,6 +445,7 @@ void gamepadsSdlWindowPumps(int on) {
 
 unsigned gamepadsSdlButtons(void) { return atomic_load(&g.buttons); }
 int gamepadsSdlLeftY(void) { return atomic_load(&g.leftY); }
+int gamepadsSdlLeftX(void) { return atomic_load(&g.leftX); }
 unsigned gamepadsSdlTakePresses(void) { return atomic_exchange(&g.presses, 0u); }
 
 void gamepadsSdlFlatWindow(int on) {
