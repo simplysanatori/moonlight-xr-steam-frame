@@ -1926,6 +1926,43 @@ PY
     if [ -n "${MLXR_SETTINGS_DUMP:-}" ] && [ -x "$MLXR_SETTINGS_DUMP" ]; then
         expect "VR client: On after an older version's save too" "$("$MLXR_SETTINGS_DUMP" "$msini/config.ini")" "vr.mouse_switching = true"
     fi
+    # 1.4.0: Use all CPU cores, shown only where the session left out some of the CPUs (taskset gives the launcher the
+    # mask SteamOS gives it on the Frame, or every CPU); a click writes Off, then On, and config.keep.ini keeps Off
+    if command -v taskset >/dev/null 2>&1 && [ "$(getconf _NPROCESSORS_ONLN)" -gt 1 ]; then
+        cpuall="0-$(( $(getconf _NPROCESSORS_ONLN) - 1 ))"
+        ccini="$t/cpucores"; mkdir -p "$ccini"
+        printf '[vr]\nnotices = off\n' > "$ccini/config.ini"
+        MLXR_CONFIG_DIR="$ccini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
+            MLXR_LAUNCHER_INVOKE='setSearch:cpu cores;saveAll' MLXR_LAUNCHER_SCREENSHOT="$t/cc0.png@3000" taskset -c 0 "$RUN" >"$t/cc0.out" 2>&1
+        uiout "$t/cc0.out" "Use all CPU cores row"
+        expect "Use all CPU cores: shown with fewer CPUs than online" "$(grep 'text="cpu cores"' "$t/cc0.out")" "titles=Use all CPU cores"
+        refute "Use all CPU cores: left alone writes nothing" "$(cat "$ccini/config.ini")" "cpu_all_cores"
+        MLXR_CONFIG_DIR="$ccini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
+            MLXR_LAUNCHER_INVOKE='setSearch:cpu cores' MLXR_LAUNCHER_SCREENSHOT="$t/cc1.png@3000" taskset -c "$cpuall" "$RUN" >"$t/cc1.out" 2>&1
+        refute "Use all CPU cores: hidden with every CPU" "$(grep 'text="cpu cores"' "$t/cc1.out")" "Use all CPU cores"
+        for want in false true; do
+            MLXR_CONFIG_DIR="$ccini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
+                MLXR_LAUNCHER_CLICK=display.cpu_all_cores MLXR_LAUNCHER_INVOKE='saveAll' MLXR_LAUNCHER_SCREENSHOT="$t/cc.png@3000" \
+                taskset -c 0 "$RUN" >"$t/cc.out" 2>&1
+            expect "Use all CPU cores: a click writes $want" "$(cat "$ccini/config.ini")" "cpu_all_cores = $want"
+            if [ -n "${MLXR_SETTINGS_DUMP:-}" ] && [ -x "$MLXR_SETTINGS_DUMP" ]; then
+                expect "VR client reads display.cpu_all_cores = $want" "$("$MLXR_SETTINGS_DUMP" "$ccini/config.ini")" "display.cpu_all_cores = $want"
+            fi
+        done
+        expect "Use all CPU cores: the other settings stay" "$(cat "$ccini/config.ini")" "notices = off"
+        # an older version's save drops the line: Off comes from config.keep.ini, for the client and the page
+        printf '[vr]\nnotices = off\n' > "$ccini/config.ini"; printf '[display]\ncpu_all_cores = false\n' > "$ccini/config.keep.ini"
+        if [ -n "${MLXR_SETTINGS_DUMP:-}" ] && [ -x "$MLXR_SETTINGS_DUMP" ]; then
+            expect "VR client takes config.keep.ini's cpu_all_cores" "$("$MLXR_SETTINGS_DUMP" "$ccini/config.ini")" "display.cpu_all_cores = false"
+        fi
+        MLXR_CONFIG_DIR="$ccini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
+            MLXR_LAUNCHER_CLICK=display.cpu_all_cores MLXR_LAUNCHER_INVOKE='saveAll' MLXR_LAUNCHER_SCREENSHOT="$t/cckeep.png@3000" \
+            taskset -c 0 "$RUN" >"$t/cckeep.out" 2>&1
+        expect "Use all CPU cores: Off from config.keep.ini, a click writes On" "$(cat "$ccini/config.ini")" "cpu_all_cores = true"
+        expect "Use all CPU cores: and into config.keep.ini" "$(cat "$ccini/config.keep.ini")" "cpu_all_cores = true"
+    else
+        echo "skip: Use all CPU cores (no taskset, or one CPU)"
+    fi
     # read back: the switch starts off now, a click turns it on again
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=vr.pointer_sleep \
         MLXR_LAUNCHER_INVOKE='vrPick:headLockRow|1;vrPick:vr.depth_source|0;vrPick:vr.depth_source|1;confirmAnswer:0;saveAll;setSearch:steadiness' MLXR_LAUNCHER_SCREENSHOT="$t/vrk2.png@3000" "$RUN" >"$t/vrk2.out" 2>&1

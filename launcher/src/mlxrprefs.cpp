@@ -18,6 +18,9 @@
 #include <QTimer>
 #include <QtMath>
 
+#include <sched.h>
+#include <unistd.h>
+
 static const char* const kPacing[] = { "latency", "balanced", "smoothness" };
 
 // ---- Native (lane launcher-bundle, PLAN 6.7): the rest of the VR client's config.ini -------------------------
@@ -78,6 +81,8 @@ const VrKey kVrKeys[] = {
     { "display.supersampling", 'e', 1, 0, 2, "off|normal|quality" },
     // Native (1.3.4): Foveated rendering; auto is the never-chosen default (off in 1.3.4), as ui/settings.c
     { "display.foveated", 'e', 0, 0, 2, "auto|on|off" },
+    // Native (1.4.0): Use all CPU cores, as ui/settings.c (kept in config.keep.ini too, kKeepKeys)
+    { "display.cpu_all_cores", 'b', 1, 0, 1, nullptr },
     { "display.picture_filter", 'b', 1, 0, 1, nullptr },
     { "display.chroma_from_luma", 'b', 1, 0, 1, nullptr },
     { "display.stats_style", 'e', 0, 0, 2, "full|hud|lite" },
@@ -91,6 +96,14 @@ const VrKey kVrKeys[] = {
     { "screen.per_app", 'b', 1, 0, 1, nullptr },
     { "screen.angular_lock", 'b', 1, 0, 1, nullptr },
 };
+
+// Native (lane laser-mouse, 1.4.0): the keys older versions drop from config.ini, which the VR client keeps in
+// config.keep.ini too (ui/settings.c KEEP_KEYS): read from there when config.ini has no line for one, and the copy
+// there kept up to date
+static bool isKeepKey(const QString& id)
+{
+    return id == QLatin1String("vr.mouse_switching") || id == QLatin1String("display.cpu_all_cores");
+}
 
 const VrKey* findVrKey(const QString& id)
 {
@@ -495,7 +508,7 @@ void MlxrPrefs::load()
         // line for it in config.ini at all, set or commented out, the VR client takes config.keep.ini's, so the
         // page shows that one too
         static const QString kNone = QStringLiteral("\x01none");
-        if (id == QLatin1String("vr.mouse_switching") && iniValue(ini, id.left(dot), id.mid(dot + 1), kNone) == kNone) {
+        if (isKeepKey(id) && iniValue(ini, id.left(dot), id.mid(dot + 1), kNone) == kNone) {
             v = iniValue(MlxrHandoff::nativeConfigDir() + "/config.keep.ini", id.left(dot), id.mid(dot + 1), v, false);
         }
         m_vr[id] = vrNormalize(id, v);
@@ -684,7 +697,7 @@ void MlxrPrefs::save()
             // Native (lane laser-mouse): and its copy in config.keep.ini, where there is one, so an older
             // version's save of config.ini does not bring back the value the copy had before this change
             const QString keep = MlxrHandoff::nativeConfigDir() + "/config.keep.ini";
-            if (it.key() == QLatin1String("vr.mouse_switching") && QFile::exists(keep)) {
+            if (isKeepKey(it.key()) && QFile::exists(keep)) {
                 setIniValue(keep, it.key().left(dot), it.key().mid(dot + 1), it.value());
             }
         }
@@ -1139,4 +1152,18 @@ bool MlxrPrefs::setIniValue(const QString& path, const QString& section, const Q
         QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
     }
     return true;
+}
+
+// Native (1.4.0): whether the session left out some of the online CPUs (SteamOS 0.5.11 starts Steam apps on CPUs 0-4
+// of the Frame's 8). The launcher has the session's own mask (it never widens it), the same one the VR client starts
+// with; only then is Use all CPU cores shown
+bool MlxrPrefs::cpuLimited() const
+{
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    const long online = sysconf(_SC_NPROCESSORS_ONLN);
+    if (sched_getaffinity(0, sizeof set, &set) != 0 || online <= 0 || online > CPU_SETSIZE) return false;
+    int n = 0;
+    for (int c = 0; c < online; c++) n += CPU_ISSET(c, &set) ? 1 : 0;
+    return n > 0 && n < online;
 }

@@ -1529,6 +1529,15 @@ Flickable {
             onSwitched: function(on) { MlxrPrefs.ultraLowLatency = on }
         }
 
+        // Native (1.4.0): the headset's Use all CPU cores row (Picture tab), shown only where the session left out
+        // some of the CPUs (PROPOSED text)
+        VrSwitch {
+            key: "display.cpu_all_cores"
+            title: qsTr("Use all CPU cores")
+            tip: qsTr("SteamOS keeps apps on 5 of the Frame's 8 CPU cores. On lets Moonlight use all 8, including the fastest. Turn off if you notice stutter.")
+            visible: searchHit && MlxrPrefs.cpuLimited
+        }
+
         PrefSwitch {
             objectName: "virtualDisplayRow"
             title: qsTr("Use virtual display")

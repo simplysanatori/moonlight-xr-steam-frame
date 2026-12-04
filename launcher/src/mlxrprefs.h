@@ -184,6 +184,8 @@ class MlxrPrefs : public QObject
     // headset's row writes the same file); takes effect at the next stream
     Q_PROPERTY(QString startStreamsIn READ startStreamsIn WRITE setStartStreamsIn NOTIFY changed)
     Q_PROPERTY(bool flatWindowOn READ flatWindowOn WRITE setFlatWindowOn NOTIFY changed)
+    // Native (1.4.0): the session left out some of the CPUs, so Use all CPU cores is shown
+    Q_PROPERTY(bool cpuLimited READ cpuLimited CONSTANT)
     Q_PROPERTY(QString onStartPc MEMBER onStartPc NOTIFY changed)
     Q_PROPERTY(QString onStartApp MEMBER onStartApp NOTIFY changed)
     Q_PROPERTY(QString lastPc READ lastPc NOTIFY changed)
@@ -354,6 +356,7 @@ public:
     {
         if (on != flatWindowOn() && MlxrHandoff::setFlatVrWindow(on)) emit changed();
     }
+    bool cpuLimited() const;
     // The app tile's Start in VR / Start in Flat (patch 0023): the next stream starts there
     Q_INVOKABLE void startNextIn(const QString& mode) { MlxrHandoff::setNextStart(mode); }
 
