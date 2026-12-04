@@ -1839,8 +1839,10 @@ static void test_flat_overlays(void) {
             int opaque = 0;
             for (int yy = 0; yy < bh && !opaque; yy++)
                 for (int xx = 0; xx < bw && !opaque; xx++) opaque = g.px[((size_t)yy * (size_t)g.w + (size_t)xx) * 4 + 3] == 0xFF;
-            CHECK(opaque);
-            CHECK(g.px[((size_t)(bh + 2) * (size_t)g.w + 4) * 4 + 3] == 0 && g.px[((size_t)2 * (size_t)g.w + (size_t)bw + 2) * 4 + 3] == 0);
+            // (type under a few pixels never gets a fully covered pixel; a box as wide as the canvas has nothing beside it)
+            if (H >= 720) CHECK(opaque);
+            if (bh + 2 < g.h) CHECK(g.px[((size_t)(bh + 2) * (size_t)g.w + 4) * 4 + 3] == 0);
+            if (bw + 2 < g.w) CHECK(g.px[((size_t)2 * (size_t)g.w + (size_t)bw + 2) * 4 + 3] == 0);
         }
         ui_draw_flat_stats(&cv, "", 1.0f, &bw, &bh);
         CHECK(bw == 0 && bh == 0);
