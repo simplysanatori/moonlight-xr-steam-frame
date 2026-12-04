@@ -26,6 +26,8 @@ void gpSdlDescribe(SDL_GameController* c, GpInfo* info);
 
 // The pad's state as the host would get it (Moonlight's units, y up positive)
 void gpSdlReadPacket(SDL_GameController* c, PadOutPacket* pk);
+// Native (1.4.0): an SDL button's flag in the host's packet (0 for none)
+int gpSdlButtonFlag(int button);
 
 // Native (lane flatvr-140): 1 when the flat window's loop pumps SDL's events from now on (the pad thread then only
 // takes the controllers' events off the queue); returns once the pad thread has stopped pumping. 0 gives the pump
@@ -48,6 +50,11 @@ void gamepadsSdlFlatWindow(int on);
 // Native (1.4.0, flat window): SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 and SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=1
 // in the environment (what was there is logged). Once; before SDL starts (gamepadsStart and the flat window call it).
 void gamepadsSdlEnv(void);
+// Native (1.4.0, flat window): a button of the Frame's own pad (SDL_CONTROLLER_BUTTON_*) going down or up while the
+// flat window shows, asked on the pad thread before the PC (and the window's own menu) get it: 1 on a down keeps that
+// press and its release from both (the window's on-screen keyboard button, xr/flat_padkb.h). NULL: none. Any thread.
+typedef int (*GpSdlFlatButtonHook)(void* user, int button, int down);
+void gamepadsSdlSetFlatButtonHook(GpSdlFlatButtonHook hook, void* user);
 
 
 #endif

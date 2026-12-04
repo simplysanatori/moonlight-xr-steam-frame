@@ -49,7 +49,21 @@ static struct {
         SDL_JoystickID id;
         unsigned char down;  // bit 0 left trigger, bit 1 right
     } trig[8];
+    // Native (1.4.0, flat window): the Frame's pad's buttons kept from the PC (the keyboard's), and who decides
+    SDL_JoystickID keptId;
+    unsigned keptMask;
 } g;
+
+static pthread_mutex_t g_hookLock = PTHREAD_MUTEX_INITIALIZER;
+static GpSdlFlatButtonHook g_flatHook;
+static void* g_flatHookUser;
+
+void gamepadsSdlSetFlatButtonHook(GpSdlFlatButtonHook hook, void* user) {
+    pthread_mutex_lock(&g_hookLock);
+    g_flatHook = hook;
+    g_flatHookUser = user;
+    pthread_mutex_unlock(&g_hookLock);
+}
 
 static void logHook(void* user, char level, const char* line) {
     (void)user;
@@ -207,6 +221,25 @@ static void flatPadLog(const SDL_Event* ev) {
     }
 }
 
+// The flat window's say on a Frame pad's button (gamepadsSdlSetFlatButtonHook): 1 when it is kept from the PC
+static int flatButtonKept(const SDL_Event* ev) {
+    if (!g.flat || !isFramePad(ev->cbutton.which) || ev->cbutton.button >= 32) return 0;
+    unsigned bit = 1u << ev->cbutton.button;
+    int down = ev->type == SDL_CONTROLLERBUTTONDOWN;
+    int wasKept = !down && g.keptId == ev->cbutton.which && (g.keptMask & bit);
+    if (!down) g.keptMask &= ~bit;
+    pthread_mutex_lock(&g_hookLock);
+    int kept = g_flatHook ? g_flatHook(g_flatHookUser, ev->cbutton.button, down) : 0;
+    pthread_mutex_unlock(&g_hookLock);
+    if (down && kept) {
+        if (g.keptId != ev->cbutton.which) g.keptMask = 0;
+        g.keptId = ev->cbutton.which;
+        g.keptMask |= bit;
+        return 1;
+    }
+    return wasKept;
+}
+
 // ---- state ---------------------------------------------------------------------------
 
 static void sendState(SDL_JoystickID id) {
@@ -215,6 +248,8 @@ static void sendState(SDL_JoystickID id) {
     unsigned b = 0;
     for (int i = 0; i < SDL_CONTROLLER_BUTTON_MAX && i < 32; i++)
         if (SDL_GameControllerGetButton(c, (SDL_GameControllerButton)i)) b |= 1u << i;
+    unsigned kept = id == g.keptId ? g.keptMask : 0;
+    b &= ~kept;
     if (g.padLog && b != g.lastLogged) {
         MLOG_I("gamepad: pad %d buttons 0x%05x (was 0x%05x)%s", (int)id, b, g.lastLogged, g.flat ? " (flat window)" : "");
         g.lastLogged = b;
@@ -224,6 +259,8 @@ static void sendState(SDL_JoystickID id) {
     atomic_store(&g.leftX, (int)SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX));
     PadOutPacket pk;
     gpSdlReadPacket(c, &pk);
+    for (int i = 0; kept && i < 32; i++)
+        if (kept & (1u << i)) pk.buttonFlags &= ~gpSdlButtonFlag(i);
     gpState(gamepadsGlobal(), id, &pk);
 }
 
@@ -322,6 +359,7 @@ static int scanFramePads(int quiet) {
 
 static void applyFlat(int flat) {
     g.flat = flat;
+    g.keptMask = 0;
     if (flat) {
         g.lastScan[0] = 0;
         clock_gettime(CLOCK_MONOTONIC, &g.lastRescan);
@@ -426,7 +464,8 @@ static void* run(void* arg) {
             case SDL_CONTROLLERAXISMOTION:
             case SDL_CONTROLLERBUTTONDOWN:
             case SDL_CONTROLLERBUTTONUP: {
-                if (ev.type == SDL_CONTROLLERBUTTONDOWN && ev.cbutton.button < 32)
+                int kept = ev.type != SDL_CONTROLLERAXISMOTION && flatButtonKept(&ev);
+                if (ev.type == SDL_CONTROLLERBUTTONDOWN && ev.cbutton.button < 32 && !kept)
                     atomic_fetch_or(&g.presses, 1u << ev.cbutton.button);
                 int id = ev.type == SDL_CONTROLLERAXISMOTION ? ev.caxis.which : ev.cbutton.which;
                 int seen = 0;

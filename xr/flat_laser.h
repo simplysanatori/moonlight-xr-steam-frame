@@ -107,3 +107,9 @@ typedef struct FlatLaserStats {
     int joined;              // 1 SteamVR joined, 0 not yet, -1 not (or left)
 } FlatLaserStats;
 void flatlaser_take_stats(FlatLaserStats* st);
+// Native (1.4.0, lane flat-click): how long ago SteamVR last said its laser was over gamescope's panel
+// (IsHoverTargetOverlay; asked with every ray read, and about every 250 ms on the thread's idle turns), in ms; -1 when
+// SteamVR isn't joined or the panel isn't found (or MLXR_FLAT_LASER=0), FLATLASER_HOVER_NEVER when it never said so.
+// Any thread.
+#define FLATLASER_HOVER_NEVER ((int64_t)1 << 40)
+int64_t flatlaser_hover_ago(void);

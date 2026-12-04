@@ -414,7 +414,14 @@ static void testThread(void) {
     printf("idle 0.7 s: %d pose reads, %d polls\n", b[0] - a[0], b[2] - a[2]);
     CHECK(b[0] == a[0] && b[3] == a[3]);
     CHECK(b[2] - a[2] <= 5);
+    // ... but whether SteamVR's laser is over the panel is still asked (the pad's keyboard button)
+    int64_t ago = flatlaser_hover_ago();
+    printf("idle, laser over the panel: SteamVR said so %lld ms ago\n", (long long)ago);
+    CHECK(ago >= 0 && ago <= 400);
     fakeHover(0);
+    pumpFor(700, 0, &ones, NULL);
+    ago = flatlaser_hover_ago();
+    CHECK(ago >= 600);
     // in use again: read again at once
     ones = 0;
     aimLeft(0.1f, 1.4f);
@@ -427,6 +434,7 @@ static void testThread(void) {
     ones = 0;
     pumpFor(100, 1, &ones, NULL);
     CHECK(ones == 0);
+    CHECK(flatlaser_hover_ago() == -1); // SteamVR left
     flatlaser_end("test");
     // a second Flat: joined again, and Flat's end leaves it from the thread
     logClear();

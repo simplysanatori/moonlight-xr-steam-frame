@@ -26,6 +26,7 @@
 #include "flat_mode.h"
 #include "flat_click.h"
 #include "flat_laser.h"
+#include "flat_padkb.h"
 #include "flat_window.h"
 #include "xr_pad_bridge.h"
 
@@ -1215,6 +1216,64 @@ static void flatClickInit(FlatUi* u) {
 
 #define FLAT_CLICK_LOGGED 12
 
+// Native (1.4.0, lane flat-click): the Frame's pad's keyboard button in SteamVR's laser mode (xr/flat_padkb.h): the
+// pad thread asks this for each of the Frame's pad's buttons; a toggle is taken by the presenter's loop.
+// MLXR_FLAT_KB_BUTTON=a, b, x or y (the default) names SDL's button, off (or 0) none
+static FlatPadKb g_padKb;          // the pad thread's
+static int g_padKbButton = FLATPADKB_Y;
+static atomic_int g_padKbToggles;
+
+static const char* flatPadButtonName(int b) {
+    return b == FLATPADKB_A ? "A" : b == FLATPADKB_B ? "B" : b == FLATPADKB_X ? "X" : b == FLATPADKB_Y ? "Y" : "none";
+}
+
+static int flatPadKbHook(void* user, int button, int down) {
+    (void)user;
+    int64_t ago = flatlaser_hover_ago();
+    int why = 0;
+    int r = flatpadkb_button(&g_padKb, button, down, g_padKbButton, flatNowMs(), ago, &why);
+    if (r == FLATPADKB_TOGGLE) {
+        atomic_fetch_add(&g_padKbToggles, 1);
+        LOGEV("flat: the pad's %s shows or hides the keyboard (%s, %lld ms ago); kept from the PC",
+              flatPadButtonName(button), flatpadkb_why(why), (long long)ago);
+    }
+    else if (down && button == g_padKbButton) {
+        if (ago == FLATLASER_HOVER_NEVER) LOGEV("flat: the pad's %s goes to the PC (%s: never said so)", flatPadButtonName(button), flatpadkb_why(why));
+        else LOGEV("flat: the pad's %s goes to the PC (%s; SteamVR's laser over the window %lld ms ago)",
+                   flatPadButtonName(button), flatpadkb_why(why), (long long)ago);
+    }
+    return r != FLATPADKB_PC;
+}
+
+static void flatPadKbStart(void) {
+    const char* e = getenv("MLXR_FLAT_KB_BUTTON");
+    g_padKbButton = FLATPADKB_Y;
+    if (e && *e) {
+        int c = e[0] | 0x20;
+        g_padKbButton = c == 'a' ? FLATPADKB_A : c == 'b' ? FLATPADKB_B : c == 'x' ? FLATPADKB_X : c == 'y' ? FLATPADKB_Y : -1;
+    }
+    memset(&g_padKb, 0, sizeof(g_padKb));
+    atomic_store(&g_padKbToggles, 0);
+    if (g_padKbButton < 0) {
+        LOGEV("flat: the pad's keyboard button off (MLXR_FLAT_KB_BUTTON=%s)", e);
+        gamepadsSdlSetFlatButtonHook(NULL, NULL);
+        return;
+    }
+    LOGEV("flat: the Frame's pad's %s shows or hides the keyboard while SteamVR's laser is over the window (no other face "
+          "button from the pad in the last %d s); otherwise it is the PC's", flatPadButtonName(g_padKbButton),
+          FLATPADKB_GAMEPAD_MS / 1000);
+    gamepadsSdlSetFlatButtonHook(flatPadKbHook, NULL);
+}
+
+// The keyboard shown or hidden for the pad's keyboard button, as the Quick Menu's Keyboard row and Hide do
+static void flatPadKbTake(FlatUi* u) {
+    for (int n = atomic_exchange(&g_padKbToggles, 0); n > 0; n--) {
+        char why[48];
+        snprintf(why, sizeof(why), "(the pad's %s)", flatPadButtonName(g_padKbButton));
+        flatSetMenu(u, u->menu.page == FLATUI_KEYBOARD ? FLATUI_CLOSED : FLATUI_KEYBOARD, 0, why);
+    }
+}
+
 // The PC's mouse: the place to send it this pump (the click assist's), the first presses and releases logged
 static void flatClickStep(FlatUi* u, int64_t now, int winW, const FlatWinEvents* we, int* x, int* y) {
     *x = we->x;
@@ -1517,6 +1576,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
         gamepadsSetFlipFaceButtons(cfg->settings->flip_face_buttons);
     }
     gamepadsSdlFlatWindow(1);
+    flatPadKbStart();
     // gamescope's X screen for this app (which the fullscreen window fills) to the stream's size, live
     flatmode_set(cfg->videoWidth, cfg->videoHeight);
 
@@ -1777,6 +1837,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
             if (in->vk) flatKeySend(&u, in->vk, in->down, in->mods);
             else if (cfg->hooks.flatText) cfg->hooks.flatText(cfg->hooks.user, in->text);
         }
+        if (!switched) flatPadKbTake(&u);
         if (!switched && flatPad(&u, cfg, &ev, now) == XR_APP_SWITCH_VR) switched = 1;
         if (switched) continue; // the loop's top takes it
         // The keyboard's held key repeats and a held modifier locks (the headset's Full keyboard's rules)
@@ -2199,6 +2260,7 @@ done:
     flatKeysRelease(&u);
     for (int bn = 1; bn <= 3; bn++)
         if ((u.pcButtons & (1u << bn)) && cfg->hooks.button) cfg->hooks.button(cfg->hooks.user, bn, 0);
+    gamepadsSdlSetFlatButtonHook(NULL, NULL);
     gamepadsSdlFlatWindow(0); // VR has the Frame's controllers: their pad leaves the PC at rest first
     flatmode_restore();       // gamescope's X screen back to what it was (the launcher's window wants 1920x1080)
     vkDeviceWaitIdle(vk->device);

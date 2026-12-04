@@ -125,6 +125,8 @@ void gpSdlDescribe(SDL_GameController* c, GpInfo* info) {
 
 static short stickY(short v) { return (short)-(v < -32767 ? -32767 : v); } // as moonlight-qt
 
+int gpSdlButtonFlag(int button) { return button >= 0 && button < BUTTONS ? kButtonMap[button] : 0; }
+
 void gpSdlReadPacket(SDL_GameController* c, PadOutPacket* pk) {
     memset(pk, 0, sizeof(*pk));
     for (int i = 0; i < BUTTONS; i++)

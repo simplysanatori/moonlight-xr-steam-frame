@@ -69,6 +69,7 @@ static struct {
     FlvrRay rays[LASER_RAYS];
     uint32_t primary;
     int hover;
+    int64_t hoverTrueMs;            // native (lane flat-click): SteamVR last said its laser is over the panel (0 never)
     // counts for the stats line (taken by flatlaser_take_stats)
     unsigned ticks, rayReads, intersections, events;
     int64_t worstMs;                // the longest tick's OpenVR calls
@@ -146,6 +147,7 @@ static void resetFlat(void) {
     S.msW = S.msH = 0;
     S.seq = 0;
     S.atMs = 0;
+    S.hoverTrueMs = 0;
     S.n = 0;
     S.ticks = S.rayReads = S.intersections = S.events = 0;
     S.worstMs = 0;
@@ -286,6 +288,7 @@ static int laserTickRays(int64_t now) {
     S.n = n;
     S.primary = primary;
     S.hover = hover;
+    if (hover) S.hoverTrueMs = now;
     S.atMs = now;
     S.seq++;
     S.rayReads++;
@@ -319,6 +322,13 @@ static void* laserThread(void* arg) {
         }
         else {
             V.sameTicks = 0;
+            // Native (lane flat-click): idle, only whether SteamVR's laser is over the panel (one call, no pose read),
+            // for the pad's keyboard button
+            if (up && V.handle && flvr_hover(V.handle)) {
+                pthread_mutex_lock(&S.lock);
+                S.hoverTrueMs = t0;
+                pthread_mutex_unlock(&S.lock);
+            }
         }
         int64_t spent = monoMs() - t0;
         pthread_mutex_lock(&S.lock);
@@ -515,6 +525,14 @@ void flatlaser_end(const char* why) {
         MLOG_I("flat laser: SteamVR left (%s; %u hits)", why, L.hits);
     }
     L.started = 0;
+}
+
+int64_t flatlaser_hover_ago(void) {
+    int64_t now = monoMs();
+    pthread_mutex_lock(&S.lock);
+    int64_t ago = S.state <= 0 || !S.handle ? -1 : S.hoverTrueMs ? now - S.hoverTrueMs : FLATLASER_HOVER_NEVER;
+    pthread_mutex_unlock(&S.lock);
+    return ago < -1 ? 0 : ago;
 }
 
 void flatlaser_take_stats(FlatLaserStats* st) {

@@ -2259,7 +2259,7 @@ static void* fvTestThread(void* arg) {
 }
 
 // Tests (MLXR_TEST_PAD="SECONDS:ACTION,..." with MLXR_TEST_VPAD): the virtual pad pressed at those times from the start
-// (each held 250 ms): chord (Start+Select+L1+R1), a, b, up, down, left, right
+// (each held 250 ms): chord (Start+Select+L1+R1), a, b, x, y, up, down, left, right
 static void* padScriptThread(void* arg) {
     (void)arg;
     char script[256];
@@ -2276,7 +2276,9 @@ static void* padScriptThread(void* arg) {
                    : !strcmp(what, "up")    ? 1u << FLATUI_BTN_UP
                    : !strcmp(what, "down")  ? 1u << FLATUI_BTN_DOWN
                    : !strcmp(what, "left")  ? 1u << FLATUI_BTN_LEFT
-                   : !strcmp(what, "right") ? 1u << FLATUI_BTN_RIGHT : 0;
+                   : !strcmp(what, "right") ? 1u << FLATUI_BTN_RIGHT
+                   : !strcmp(what, "x")     ? 1u << 2   // SDL_CONTROLLER_BUTTON_X (native 1.4.0: the keyboard button tests)
+                   : !strcmp(what, "y")     ? 1u << 3 : 0; // SDL_CONTROLLER_BUTTON_Y
         while (monoMs() - t0 < (int64_t)(at * 1000) && !atomic_load(&g_workerQuit)) usleep(20000);
         MLOG_I("test: pad %s at %.1f s (%s)", what, (monoMs() - t0) / 1000.0, atomic_load(&g_fvFlat) ? "Flat" : "VR");
         gamepadsSdlTestHold(b);

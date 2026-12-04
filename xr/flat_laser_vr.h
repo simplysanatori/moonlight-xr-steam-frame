@@ -49,6 +49,9 @@ int flvr_shape(uint64_t handle, float* mouseW, float* mouseH, float bounds[4], c
 // allowPose: a controller with no tip or aim component points along its pose's -Z. onlyPrimary: when the laser owner
 // is one of the hands, only its ray is tested (the other comes back with hit 0, asked 0). One pose read per call.
 int flvr_rays(uint64_t handle, FlvrRay* out, int max, uint32_t* primary, int* hover, int allowPose, int onlyPrimary);
+// Native (1.4.0, lane flat-click): only IVROverlay::IsHoverTargetOverlay for the overlay (SteamVR's laser over it),
+// with no pose read: the laser thread's idle turns ask it for the pad's keyboard button (xr/flat_padkb.h)
+int flvr_hover(uint64_t handle);
 // SteamVR's events for this client drained (a client that never reads them lets its queue fill); *quit when SteamVR
 // asks its apps to quit (the caller then leaves). The count read.
 int flvr_pump_events(int* quit);

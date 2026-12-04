@@ -230,6 +230,9 @@ __attribute__((visibility("default"))) uint32_t VR_InitInternal2(EVRInitError* e
     buildTables();
     const char* key = getenv("FAKE_LASER_KEY");
     if (key && *key) snprintf(g_key, sizeof(g_key), "%s", key);
+    // Native (lane flat-click): SteamVR's laser over the panel from the start (mock runs)
+    const char* hv = getenv("FAKE_LASER_HOVER");
+    if (hv && hv[0] == '1') g_hover = 1;
     const char* sc = getenv("FAKE_LASER_SCALE");
     if (sc && *sc) sscanf(sc, "%fx%f", &g_scaleW, &g_scaleH);
     g_up = true;

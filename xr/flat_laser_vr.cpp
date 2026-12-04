@@ -220,6 +220,11 @@ int flvr_shape(uint64_t handle, float* mouseW, float* mouseH, float bounds[4], c
     return 0;
 }
 
+int flvr_hover(uint64_t handle) {
+    if (!g.up || !handle) return 0;
+    return g.ovl->IsHoverTargetOverlay(handle) ? 1 : 0;
+}
+
 int flvr_rays(uint64_t handle, FlvrRay* out, int max, uint32_t* primary, int* hover, int allowPose, int onlyPrimary) {
     *primary = vr::k_unTrackedDeviceIndexInvalid;
     *hover = 0;

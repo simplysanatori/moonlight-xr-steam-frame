@@ -962,7 +962,7 @@ Press **Start+Select+L1+R1** on a controller: Moonlight's disconnect chord opens
 
 #### The keyboard
 
-The headset's Full keyboard, with the letters **Headset keyboard layout** chose (QWERTY, AZERTY or QWERTZ; the PC must be on the matching Windows layout). The picture stays where it is and shows through the keyboard, and the pointer over the picture is still the PC's. Point and click a key, or move with the D-pad or the left stick and press A. Every key goes to the PC as a real key press. Shift, Ctrl, Alt and Win light for the next key (hold one to keep it down, tap it again to let go); Caps toggles. **Hide** (or B) puts it away; Start+Select+L1+R1 opens the Quick Menu.
+The headset's Full keyboard, with the letters **Headset keyboard layout** chose (QWERTY, AZERTY or QWERTZ; the PC must be on the matching Windows layout). The picture stays where it is and shows through the keyboard, and the pointer over the picture is still the PC's. Point and click a key, or move with the D-pad or the left stick and press A. Every key goes to the PC as a real key press. Shift, Ctrl, Alt and Win light for the next key (hold one to keep it down, tap it again to let go); Caps toggles. **Hide** (or B) puts it away; Start+Select+L1+R1 opens the Quick Menu. With the laser pointing at the window (no grip), the right controller's **Y** shows or hides it too.
 
 ### Mouse, controllers and keyboard in Flat
 
