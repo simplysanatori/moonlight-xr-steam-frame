@@ -263,9 +263,6 @@ static void testMenuSubPages(void) {
     CHECK(flatui_stats_choice(1, STATS_STYLE_HUD) == 2 && flatui_stats_choice(1, STATS_STYLE_LITE) == 3);
     CHECK(flatui_stats_choice(1, 9) == 1);
     CHECK(flatui_stats_step(3, 1) == 0 && flatui_stats_step(0, -1) == 3 && flatui_stats_step(1, 1) == 2);
-    // Native (lane flatbtn): the pad's stats button: off when on, back on with its last style
-    CHECK(flatui_stats_toggle(1, STATS_STYLE_HUD) == 0 && flatui_stats_toggle(0, STATS_STYLE_HUD) == 2);
-    CHECK(flatui_stats_toggle(0, STATS_STYLE_LITE) == 3 && flatui_stats_toggle(0, 9) == 1);
     int on = 1, style = STATS_STYLE_HUD;
     flatui_stats_set(0, &on, &style);
     CHECK(on == 0 && style == STATS_STYLE_HUD);

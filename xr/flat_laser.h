@@ -105,7 +105,6 @@ typedef struct FlatLaserStats {
     unsigned events;         // SteamVR's events drained
     int64_t worstMs;         // the longest turn's OpenVR calls
     int joined;              // 1 SteamVR joined, 0 not yet, -1 not (or left)
-    unsigned buttonReads;    // native (lane flatbtn): the right controller's state read (for A)
 } FlatLaserStats;
 void flatlaser_take_stats(FlatLaserStats* st);
 // Native (1.4.0, lane flat-click): how long ago SteamVR last said its laser was over gamescope's panel
@@ -114,8 +113,3 @@ void flatlaser_take_stats(FlatLaserStats* st);
 // Any thread.
 #define FLATLASER_HOVER_NEVER ((int64_t)1 << 40)
 int64_t flatlaser_hover_ago(void);
-// Native (lane flatbtn): the right controller's A as the laser thread last read it from SteamVR (its legacy state while
-// SteamVR's laser was over the window lately, and its button events). *down held, *presses the presses seen so far this
-// Flat (a quick press and release between two reads counts), *trigger the trigger's bit. 0 when A isn't read
-// (MLXR_FLAT_A_CLICK=off, MLXR_FLAT_LASER=0, SteamVR not joined). Any thread.
-int flatlaser_a_state(int* down, unsigned* presses, int* trigger);

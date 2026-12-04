@@ -67,12 +67,6 @@ void flatwin_test_resize(int width, int height);
 // This frame's events (the window's, the mouse's, the keys' and text's); controller events stay for the pad thread.
 // MLXR_FLAT_KEYLOG=1 logs every key and text event as SDL gives it (the headset's keyboard test)
 void flatwin_pump(FlatWinEvents* ev);
-// Native (lane flatbtn): a left button the window makes itself (the right controller's A in SteamVR's laser mode):
-// asked once a pump, before the laser, with whether gamescope's left button is held; returns 1 down, 2 up, 3 both (a
-// quick press), 0 nothing. It goes out as gamescope's would (buttonDown[1] / buttonUp[1] at the laser's place), held
-// like one for the laser. NULL: none. The presenter's thread.
-typedef int (*FlatWinButtonSource)(void* user, int gamescopeLeftHeld);
-void flatwin_set_button_source(FlatWinButtonSource fn, void* user);
 // Outside the flat presenter (VR, the switch between): SDL's events pumped on this thread while the window exists,
 // so the pad thread gets the controllers' events; the window's own are dropped (logged). Nothing without a window.
 void flatwin_pump_idle(void);

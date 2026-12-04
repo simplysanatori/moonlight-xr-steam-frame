@@ -204,8 +204,6 @@ int flatui_stats_choice(int on, int style);
 void flatui_stats_set(int choice, int* on, int* style);
 // The choice dir steps from it, round the four
 int flatui_stats_step(int choice, int dir);
-// Native (lane flatbtn): the pad's stats button: off when on, else back on with the style it had (the choice)
-int flatui_stats_toggle(int on, int style);
 
 // ---- Native (lane qmpic): the Picture page's values ----------------------------------------------------------------
 // The headset's Picture tab's settings ([display] picture_*, sharpening; [stream] hdr_white, hdr_black,

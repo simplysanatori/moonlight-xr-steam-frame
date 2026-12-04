@@ -42,8 +42,6 @@ static void (*fakeCounts)(int[6]);
 static int (*fakeExpect)(int, float*, float*);
 static void (*fakeCounts2)(int[4]);
 static void (*fakeQuit)(void);
-static void (*fakeA)(int, int);
-static void (*fakeButtonEvent)(uint32_t, uint32_t, uint32_t);
 
 static void loadFake(void) {
     void* h = dlopen(FAKE_OPENVR_SO, RTLD_NOW | RTLD_LOCAL);
@@ -63,8 +61,6 @@ static void loadFake(void) {
     fakeExpect = (int (*)(int, float*, float*))dlsym(h, "fake_laser_expect");
     fakeCounts2 = (void (*)(int[4]))dlsym(h, "fake_laser_counts2");
     fakeQuit = (void (*)(void))dlsym(h, "fake_laser_quit");
-    fakeA = (void (*)(int, int))dlsym(h, "fake_laser_a");
-    fakeButtonEvent = (void (*)(uint32_t, uint32_t, uint32_t))dlsym(h, "fake_laser_button_event");
     CHECK(fakeCounts2 && fakeQuit);
     CHECK(fakePose && fakeValid && fakeTrigger && fakePrimary && fakeDeny && fakeNoTip && fakeHover && fakeCounts && fakeExpect);
 }
@@ -135,9 +131,9 @@ static void testVr(void) {
     CHECK(rays[0].asked == 1 && rays[1].asked == 1 && rays[0].hit == 1);
     // the events drained; SteamVR's quit said
     int quit = 1;
-    CHECK(flvr_pump_events(&quit, NULL, 0, NULL) == 0 && quit == 0);
+    CHECK(flvr_pump_events(&quit) == 0 && quit == 0);
     fakeQuit();
-    CHECK(flvr_pump_events(&quit, NULL, 0, NULL) == 1 && quit == 1);
+    CHECK(flvr_pump_events(&quit) == 1 && quit == 1);
     fakeHover(0);
     fakeTrigger(1, 0);
     fakePrimary(0xFFFFFFFFu);
@@ -396,7 +392,7 @@ static void testThread(void) {
     CHECK(ones >= 10);
     CHECK(poses >= 20 && poses <= (int)(spent * 62 / 1000) + 3);
     CHECK(isects == poses);          // only the owner's ray (the left hand)
-    CHECK(b[1] == a[1]);             // no legacy controller state while SteamVR's laser isn't over the panel
+    CHECK(b[1] == a[1]);             // never the legacy controller state
     CHECK(b[2] > a[2]);              // the events drained
     FlatLaserStats st;
     flatlaser_take_stats(&st);
@@ -422,64 +418,10 @@ static void testThread(void) {
     int64_t ago = flatlaser_hover_ago();
     printf("idle, laser over the panel: SteamVR said so %lld ms ago\n", (long long)ago);
     CHECK(ago >= 0 && ago <= 400);
-    // Native (lane flatbtn): the right controller's A, read once a turn at most while the laser is over the panel
-    {
-        FlatLaserStats s0;
-        flatlaser_take_stats(&s0);
-        int down = 0, trig = 0;
-        unsigned p0 = 0, p1 = 0;
-        CHECK(flatlaser_a_state(&down, &p0, &trig) == 1 && !down);
-        fakeCounts2(a);
-        pumpFor(600, 0, &ones, NULL);
-        fakeCounts2(b);
-        flatlaser_take_stats(&s0);
-        printf("idle 0.6 s over the panel: %d controller state reads in %u turns\n", b[1] - a[1], s0.ticks);
-        CHECK(b[1] - a[1] >= 1 && (unsigned)(b[1] - a[1]) <= s0.ticks && b[1] - a[1] == (int)s0.buttonReads);
-        CHECK(b[0] == a[0]); // still no pose read
-        CHECK(logHas("flat A: right controller 2: pressed 0x0"));
-        // A pressed: seen within an idle turn or so, then the thread reads the rays (fast turns) until it is let go
-        fakeA(2, 1);
-        fakeCounts2(a);
-        pumpFor(350, 0, &ones, NULL);
-        CHECK(flatlaser_a_state(&down, &p1, &trig) == 1 && down && p1 == p0 + 1 && !trig);
-        CHECK(logHas("(A is bit 7: down;"));
-        pumpFor(200, 0, &ones, NULL);
-        fakeCounts2(b);
-        flatlaser_take_stats(&s0);
-        printf("A held 0.55 s: %d pose reads, %d controller state reads, %u turns\n", b[0] - a[0], b[1] - a[1], s0.ticks);
-        CHECK(b[0] - a[0] >= 5);                            // fast turns while held
-        CHECK((unsigned)(b[1] - a[1]) <= s0.ticks + 1);      // one state read a turn at most
-        fakeA(2, 0);
-        pumpFor(80, 0, &ones, NULL);
-        CHECK(flatlaser_a_state(&down, &p1, &trig) == 1 && !down && p1 == p0 + 1);
-        // a press and release that come only as events, between two reads: counted
-        fakeButtonEvent(200, 2, 7);
-        fakeButtonEvent(201, 2, 7);
-        pumpFor(350, 0, &ones, NULL);
-        CHECK(flatlaser_a_state(&down, &p1, &trig) == 1 && !down && p1 == p0 + 2);
-        CHECK(logHas("flat A: SteamVR event: button press, device 2 button 7 (A)"));
-        // another button's events: no press
-        fakeButtonEvent(200, 2, 2);
-        fakeButtonEvent(201, 2, 2);
-        pumpFor(350, 0, &ones, NULL);
-        CHECK(flatlaser_a_state(&down, &p1, &trig) == 1 && p1 == p0 + 2);
-    }
     fakeHover(0);
     pumpFor(700, 0, &ones, NULL);
     ago = flatlaser_hover_ago();
     CHECK(ago >= 600);
-    // the laser off the panel: A not read at all
-    fakeCounts2(a);
-    fakeA(2, 1);
-    pumpFor(400, 0, &ones, NULL);
-    fakeCounts2(b);
-    CHECK(b[1] == a[1]);
-    {
-        int down = 1, trig = 0;
-        unsigned p = 0;
-        CHECK(flatlaser_a_state(&down, &p, &trig) == 1 && !down);
-    }
-    fakeA(2, 0);
     // in use again: read again at once
     ones = 0;
     aimLeft(0.1f, 1.4f);
@@ -504,23 +446,6 @@ static void testThread(void) {
     fakePrimary(0xFFFFFFFFu);
 }
 
-// Native (lane flatbtn): MLXR_FLAT_A_CLICK=off: A never read, even with the laser resting on the panel
-static void testAOff(void) {
-    setenv("SteamAppId", "4242", 1);
-    fakeHover(1);
-    fakeA(2, 1);
-    int ones = 0, a[4], b[4];
-    pumpFor(300, 1, &ones, NULL);
-    fakeCounts2(a);
-    pumpFor(FLATLASER_FOLLOW_MS + 700, 0, &ones, NULL);
-    fakeCounts2(b);
-    CHECK(a[1] == 0 && b[1] == 0);
-    int down = 1, trig = 1;
-    unsigned p = 9;
-    CHECK(flatlaser_a_state(&down, &p, &trig) == 0 && !down && !trig && p == 0);
-    flatlaser_end("test");
-}
-
 static void testOff(void) {
     int c[6];
     FlatLaserInput in = input(1, 900, 500);
@@ -539,12 +464,6 @@ int main(int argc, char** argv) {
         return checksDone("flatlaser_vr_off");
     }
     unsetenv("MLXR_FLAT_LASER");
-    if (argc > 1 && strcmp(argv[1], "aoff") == 0) {
-        unsetenv("MLXR_FLAT_LASER_SYNC");
-        setenv("MLXR_FLAT_LASER_CHECK", "0", 1);
-        testAOff();
-        return checksDone("flatlaser_vr_aoff");
-    }
     if (argc > 1 && strcmp(argv[1], "thread") == 0) {
         unsetenv("MLXR_FLAT_LASER_SYNC");
         setenv("MLXR_FLAT_LASER_CHECK", "0", 1); // gamescope's pointer here is nowhere near the laser

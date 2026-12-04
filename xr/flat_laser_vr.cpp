@@ -48,9 +48,6 @@ struct State {
     char runtime[64] = "";
     Tip tips[vr::k_unMaxTrackedDeviceCount];
     vr::TrackedDevicePose_t poses[vr::k_unMaxTrackedDeviceCount];
-    // native (lane flatbtn): the right hand's device as flvr_rays last found it, and when it was asked by itself
-    vr::TrackedDeviceIndex_t rightDev = vr::k_unTrackedDeviceIndexInvalid;
-    int64_t rightAskedMs = 0;
 };
 State g;
 
@@ -166,8 +163,6 @@ int flvr_init(char* why, size_t whyCap) {
     const char* rt = g.sys->GetRuntimeVersion();
     snprintf(g.runtime, sizeof(g.runtime), "%s", rt ? rt : "?");
     for (uint32_t i = 0; i < vr::k_unMaxTrackedDeviceCount; i++) g.tips[i].asked = false;
-    g.rightDev = vr::k_unTrackedDeviceIndexInvalid;
-    g.rightAskedMs = 0;
     if (!g.models) snprintf(why, whyCap, "SteamVR has no %s: no tip component", vr::IVRRenderModels_Version);
     return 0;
 }
@@ -245,8 +240,6 @@ int flvr_rays(uint64_t handle, FlvrRay* out, int max, uint32_t* primary, int* ho
         devs[r] = g.sys->GetTrackedDeviceIndexForControllerRole(roles[r]);
         if (devs[r] < vr::k_unMaxTrackedDeviceCount && devs[r] == *primary) primaryIsHand = 1;
     }
-    g.rightDev = devs[1];
-    g.rightAskedMs = nowMs();
     int n = 0;
     for (int r = 0; r < 2 && n < max; r++) {
         vr::TrackedDeviceIndex_t dev = devs[r];
@@ -283,47 +276,16 @@ int flvr_rays(uint64_t handle, FlvrRay* out, int max, uint32_t* primary, int* ho
     return n;
 }
 
-int flvr_pump_events(int* quit, FlvrButtonEvent* btn, int btnMax, int* btnN) {
+int flvr_pump_events(int* quit) {
     *quit = 0;
-    if (btnN) *btnN = 0;
     if (!g.up) return 0;
     int n = 0;
     vr::VREvent_t e;
     while (n < 256 && g.sys->PollNextEvent(&e, sizeof(e))) {
         n++;
         if (e.eventType == vr::VREvent_Quit) *quit = 1;
-        if (e.eventType >= vr::VREvent_ButtonPress && e.eventType <= vr::VREvent_ButtonUntouch && btn && btnN
-            && *btnN < btnMax) {
-            FlvrButtonEvent* b = &btn[(*btnN)++];
-            b->type = e.eventType;
-            b->device = e.trackedDeviceIndex;
-            b->button = e.data.controller.button;
-        }
     }
     return n;
-}
-
-int flvr_right_buttons(uint32_t* device, uint64_t* pressed, uint64_t* touched) {
-    *device = vr::k_unTrackedDeviceIndexInvalid;
-    *pressed = *touched = 0;
-    if (!g.up) return 0;
-    int64_t now = nowMs();
-    if (g.rightDev >= vr::k_unMaxTrackedDeviceCount && now - g.rightAskedMs >= 1000) {
-        g.rightAskedMs = now;
-        g.rightDev = g.sys->GetTrackedDeviceIndexForControllerRole(vr::TrackedControllerRole_RightHand);
-        return 0; // this turn's one call was the role's
-    }
-    if (g.rightDev >= vr::k_unMaxTrackedDeviceCount) return 0;
-    vr::VRControllerState_t st;
-    memset(&st, 0, sizeof(st));
-    if (!g.sys->GetControllerState(g.rightDev, &st, sizeof(st))) {
-        g.rightDev = vr::k_unTrackedDeviceIndexInvalid; // asked again (in a second, or by the next rays)
-        return 0;
-    }
-    *device = g.rightDev;
-    *pressed = st.ulButtonPressed;
-    *touched = st.ulButtonTouched;
-    return 1;
 }
 
 } // extern "C"

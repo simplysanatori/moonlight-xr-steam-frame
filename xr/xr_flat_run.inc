@@ -1154,33 +1154,21 @@ static void flatSetMenu(FlatUi* u, int page, int sel, const char* why) {
           page == FLATUI_QUICK && !was ? " opened" : "", why);
 }
 
-// The Stats row's choice: the headset's setting, in config.ini at once. Native (lane flatbtn): the pad's stats
-// button turns it off or back on (the last style) the same way.
-static void flatStatsSet(FlatUi* u, int c, const char* how) {
+// The Stats row's choice: the headset's setting, in config.ini at once
+static void flatStatsStep(FlatUi* u, int dir) {
     Settings* s = u->cfg ? u->cfg->settings : NULL;
     if (!s) return;
+    int c = flatui_stats_step(flatui_stats_choice(s->stats, s->stats_style), dir);
     flatui_stats_set(c, &s->stats, &s->stats_style);
     // as the headset's own save: the real widths written are at the picture shown now
     if (u->picW > 0 && u->picH > 0) settings_screen_picture_now(s, u->picW, u->picH);
     int r = settings_save(s, u->cfg->settingsPath);
-    LOGEV("flat: stats %s %s (config.ini %s)", c == 0 ? "off" : c == 1 ? "full" : c == 2 ? "compact" : "minimal", how,
+    LOGEV("flat: stats %s from the Quick Menu (config.ini %s)", c == 0 ? "off" : c == 1 ? "full" : c == 2 ? "compact" : "minimal",
           r == 0 ? "saved" : "not saved");
     u->statsNextMs = 0;
     u->statsText[0] = 0;
     u->r[FLAT_R_STATS].dirty = 1;
     u->r[FLAT_R_MENU].dirty = 1;
-}
-
-static void flatStatsStep(FlatUi* u, int dir) {
-    Settings* s = u->cfg ? u->cfg->settings : NULL;
-    if (!s) return;
-    flatStatsSet(u, flatui_stats_step(flatui_stats_choice(s->stats, s->stats_style), dir), "from the Quick Menu");
-}
-
-static void flatStatsToggle(FlatUi* u, const char* how) {
-    Settings* s = u->cfg ? u->cfg->settings : NULL;
-    if (!s) return;
-    flatStatsSet(u, flatui_stats_toggle(s->stats, s->stats_style), how);
 }
 
 // Native (lane qmpic): the Picture page's settings to config.ini (the headset's own save: the real widths written are
@@ -1400,114 +1388,59 @@ static void flatClickInit(FlatUi* u) {
 
 // Native (1.4.0, lane flat-click): the Frame's pad's keyboard button in SteamVR's laser mode (xr/flat_padkb.h): the
 // pad thread asks this for each of the Frame's pad's buttons; a toggle is taken by the presenter's loop.
-// MLXR_FLAT_KB_BUTTON=a, b, x or y (the default) names SDL's button, off (or 0) none. Native (lane flatbtn): the same
-// for the stats (MLXR_FLAT_STATS_BUTTON, x by default: the Frame's left face button with Flip face buttons on), one
-// table of face button -> action.
+// MLXR_FLAT_KB_BUTTON=a, b, x or y (the default) names SDL's button, off (or 0) none
 static FlatPadKb g_padKb;          // the pad thread's
-static int g_padMap[FLATPADKB_FACES];
-static atomic_int g_padToggles[FLATPADKB_ACTS];
-static _Atomic int64_t g_padGamepadMs = -1; // a face button with no action went down then (the pad thread's), -1 never
+static int g_padKbButton = FLATPADKB_Y;
+static atomic_int g_padKbToggles;
+
+static const char* flatPadButtonName(int b) {
+    return b == FLATPADKB_A ? "A" : b == FLATPADKB_B ? "B" : b == FLATPADKB_X ? "X" : b == FLATPADKB_Y ? "Y" : "none";
+}
 
 static int flatPadKbHook(void* user, int button, int down) {
     (void)user;
-    int64_t ago = flatlaser_hover_ago(), now = flatNowMs();
-    int why = 0, act = 0;
-    int r = flatpadkb_button(&g_padKb, button, down, g_padMap, now, ago, &why, &act);
-    int64_t gp = flatpadkb_gamepad_ago(&g_padKb, now);
-    if (gp >= 0) atomic_store(&g_padGamepadMs, now - gp);
+    int64_t ago = flatlaser_hover_ago();
+    int why = 0;
+    int r = flatpadkb_button(&g_padKb, button, down, g_padKbButton, flatNowMs(), ago, &why);
     if (r == FLATPADKB_TOGGLE) {
-        atomic_fetch_add(&g_padToggles[act], 1);
-        LOGEV("flat: the pad's %s shows or hides %s (%s, %lld ms ago); kept from the PC", flatpadkb_button_name(button),
-              flatpadkb_action_name(act), flatpadkb_why(why), (long long)ago);
+        atomic_fetch_add(&g_padKbToggles, 1);
+        LOGEV("flat: the pad's %s shows or hides the keyboard (%s, %lld ms ago); kept from the PC",
+              flatPadButtonName(button), flatpadkb_why(why), (long long)ago);
     }
-    else if (down && act != FLATPADKB_ACT_NONE) {
-        if (ago == FLATLASER_HOVER_NEVER) LOGEV("flat: the pad's %s goes to the PC (%s: never said so)", flatpadkb_button_name(button), flatpadkb_why(why));
+    else if (down && button == g_padKbButton) {
+        if (ago == FLATLASER_HOVER_NEVER) LOGEV("flat: the pad's %s goes to the PC (%s: never said so)", flatPadButtonName(button), flatpadkb_why(why));
         else LOGEV("flat: the pad's %s goes to the PC (%s; SteamVR's laser over the window %lld ms ago)",
-                   flatpadkb_button_name(button), flatpadkb_why(why), (long long)ago);
+                   flatPadButtonName(button), flatpadkb_why(why), (long long)ago);
     }
     return r != FLATPADKB_PC;
 }
 
-// Native (lane flatbtn): the right controller's A as the left mouse button in SteamVR's laser mode (flat_padkb.h
-// flatpadkb_aclick; the laser thread reads it, flatlaser_a_state): the flat window asks this once a pump
-#define FLAT_A_LOGGED 16
-static FlatPadA g_padA;            // the presenter's
-static unsigned g_padAPresses, g_padALogged;
-
-static void flatPadALog(int r, int why, int64_t hover) {
-    if (g_padALogged >= FLAT_A_LOGGED || (r == FLATPADA_NONE && why == FLATPADKB_WHY_OTHER)) return;
-    g_padALogged++;
-    const char* more = g_padALogged == FLAT_A_LOGGED ? "; no more logged" : "";
-    if (r == FLATPADA_DOWN) LOGEV("flat: the right controller's A: left button down (%s, %lld ms ago)%s", flatpadkb_why(why), (long long)hover, more);
-    else if (r == FLATPADA_UP) LOGEV("flat: the right controller's A: left button up%s", more);
-    else LOGEV("flat: the right controller's A: no click (%s)%s", flatpadkb_why(why), more);
-}
-
-static int flatPadASource(void* user, int gamescopeLeftHeld) {
-    (void)user;
-    int down = 0, trig = 0;
-    unsigned presses = 0;
-    int on = flatlaser_a_state(&down, &presses, &trig);
-    int64_t now = flatNowMs(), hover = flatlaser_hover_ago(), gm = atomic_load(&g_padGamepadMs);
-    int64_t gp = gm < 0 ? -1 : now - gm;
-    int triggerHeld = gamescopeLeftHeld || trig;
-    int why = 0, res = 0, r;
-    if (!on) down = 0; // not read (any more): a press that clicked is let go
-    // a press and its release between two pumps: down, then up, in this pump
-    if (on && presses != g_padAPresses && !down && !g_padA.down) {
-        r = flatpadkb_aclick(&g_padA, 1, triggerHeld, now, hover, gp, &why);
-        flatPadALog(r, why, hover);
-        if (r == FLATPADA_DOWN) res |= 1;
-    }
-    g_padAPresses = presses;
-    r = flatpadkb_aclick(&g_padA, down, triggerHeld, now, hover, gp, &why);
-    flatPadALog(r, why, hover);
-    if (r == FLATPADA_DOWN) res |= 1;
-    if (r == FLATPADA_UP) res |= 2;
-    return res;
-}
-
 static void flatPadKbStart(void) {
     const char* e = getenv("MLXR_FLAT_KB_BUTTON");
-    const char* es = getenv("MLXR_FLAT_STATS_BUTTON");
-    int kb = flatpadkb_parse(e, FLATPADKB_Y), st = flatpadkb_parse(es, FLATPADKB_X);
-    int clash = flatpadkb_table(g_padMap, kb, st);
-    memset(&g_padKb, 0, sizeof(g_padKb));
-    for (int i = 0; i < FLATPADKB_ACTS; i++) atomic_store(&g_padToggles[i], 0);
-    atomic_store(&g_padGamepadMs, -1);
-    memset(&g_padA, 0, sizeof(g_padA));
-    g_padAPresses = 0;
-    g_padALogged = 0;
-    {
-        int d = 0, t = 0;
-        flatlaser_a_state(&d, &g_padAPresses, &t);
+    g_padKbButton = FLATPADKB_Y;
+    if (e && *e) {
+        int c = e[0] | 0x20;
+        g_padKbButton = c == 'a' ? FLATPADKB_A : c == 'b' ? FLATPADKB_B : c == 'x' ? FLATPADKB_X : c == 'y' ? FLATPADKB_Y : -1;
     }
-    flatwin_set_button_source(flatPadASource, NULL);
-    if (clash) LOGEV("flat: MLXR_FLAT_STATS_BUTTON=%s is the keyboard's button too: the keyboard keeps it, no stats button", es);
-    if (kb < 0 && e && *e) LOGEV("flat: the pad's keyboard button off (MLXR_FLAT_KB_BUTTON=%s)", e);
-    if (st < 0 && es && *es) LOGEV("flat: the pad's stats button off (MLXR_FLAT_STATS_BUTTON=%s)", es);
-    int kbB = flatpadkb_button_of(g_padMap, FLATPADKB_ACT_KEYBOARD), stB = flatpadkb_button_of(g_padMap, FLATPADKB_ACT_STATS);
-    if (kbB < 0 && stB < 0) {
+    memset(&g_padKb, 0, sizeof(g_padKb));
+    atomic_store(&g_padKbToggles, 0);
+    if (g_padKbButton < 0) {
+        LOGEV("flat: the pad's keyboard button off (MLXR_FLAT_KB_BUTTON=%s)", e);
         gamepadsSdlSetFlatButtonHook(NULL, NULL);
         return;
     }
-    LOGEV("flat: the Frame's pad's %s shows or hides the keyboard and its %s the stats while SteamVR's laser is over the "
-          "window (no other face button from the pad in the last %d s); otherwise they are the PC's",
-          flatpadkb_button_name(kbB), flatpadkb_button_name(stB), FLATPADKB_GAMEPAD_MS / 1000);
+    LOGEV("flat: the Frame's pad's %s shows or hides the keyboard while SteamVR's laser is over the window (no other face "
+          "button from the pad in the last %d s); otherwise it is the PC's", flatPadButtonName(g_padKbButton),
+          FLATPADKB_GAMEPAD_MS / 1000);
     gamepadsSdlSetFlatButtonHook(flatPadKbHook, NULL);
 }
 
-// The keyboard shown or hidden for the pad's keyboard button, as the Quick Menu's Keyboard row and Hide do; the stats
-// on or off for its stats button, as the Quick Menu's Stats row
+// The keyboard shown or hidden for the pad's keyboard button, as the Quick Menu's Keyboard row and Hide do
 static void flatPadKbTake(FlatUi* u) {
-    char why[48];
-    for (int n = atomic_exchange(&g_padToggles[FLATPADKB_ACT_KEYBOARD], 0); n > 0; n--) {
-        snprintf(why, sizeof(why), "(the pad's %s)", flatpadkb_button_name(flatpadkb_button_of(g_padMap, FLATPADKB_ACT_KEYBOARD)));
+    for (int n = atomic_exchange(&g_padKbToggles, 0); n > 0; n--) {
+        char why[48];
+        snprintf(why, sizeof(why), "(the pad's %s)", flatPadButtonName(g_padKbButton));
         flatSetMenu(u, u->menu.page == FLATUI_KEYBOARD ? FLATUI_CLOSED : FLATUI_KEYBOARD, 0, why);
-    }
-    for (int n = atomic_exchange(&g_padToggles[FLATPADKB_ACT_STATS], 0); n > 0; n--) {
-        snprintf(why, sizeof(why), "from the pad's %s", flatpadkb_button_name(flatpadkb_button_of(g_padMap, FLATPADKB_ACT_STATS)));
-        flatStatsToggle(u, why);
     }
 }
 
@@ -2528,11 +2461,11 @@ int xr_flat_run(const XrAppConfig* cfg) {
             flatThreadCpus(cpus, sizeof(cpus));
             double secs = (double)(now - lastStats) / 1000.0;
             LOGEV("flat: timing avg/max ms: %s; overlays' worker: %s, keyboard uploads %u parts %u whole; laser thread: "
-                  "%s%.0f turns/s, %.1f ray reads/s, %.1f intersections/s, %.1f events/s, %.1f A reads/s, slowest turn %lld ms; "
+                  "%s%.0f turns/s, %.1f ray reads/s, %.1f intersections/s, %.1f events/s, slowest turn %lld ms; "
                   "presenter on CPUs %s",
                   tt, wt, kbUploadsParts, kbUploadsFull,
                   ls.joined > 0 ? "" : ls.joined < 0 ? "(SteamVR not joined) " : "(not started) ", ls.ticks / secs,
-                  ls.rayReads / secs, ls.intersections / secs, ls.events / secs, ls.buttonReads / secs, (long long)ls.worstMs, cpus);
+                  ls.rayReads / secs, ls.intersections / secs, ls.events / secs, (long long)ls.worstMs, cpus);
             // the stream's side as VR logs it (losses, IDR requests, socket and Wi-Fi drops, the receive thread's
             // wait for a CPU), so Flat and VR compare in one log
             if (atomic_load(&g_streaming) && cfg->hooks.latency) {
@@ -2554,7 +2487,6 @@ done:
     for (int bn = 1; bn <= 3; bn++)
         if ((u.pcButtons & (1u << bn)) && cfg->hooks.button) cfg->hooks.button(cfg->hooks.user, bn, 0);
     gamepadsSdlSetFlatButtonHook(NULL, NULL);
-    flatwin_set_button_source(NULL, NULL);
     gamepadsSdlFlatWindow(0); // VR has the Frame's controllers: their pad leaves the PC at rest first
     flatmode_restore();       // gamescope's X screen back to what it was (the launcher's window wants 1920x1080)
     vkDeviceWaitIdle(vk->device);
