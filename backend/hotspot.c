@@ -1,12 +1,17 @@
-/* The Frame's Wi-Fi adapter hotspot off while a stream goes over Wi-Fi (hotspot.h). GPLv3. */
+/* The Frame's Wireless Adapter hotspot paused while a stream goes over Wi-Fi (hotspot.h). GPLv3. */
 #define _GNU_SOURCE
 #include "hotspot.h"
 
 #include <errno.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "internal.h"
@@ -31,6 +36,63 @@ static const char *skip_string(const char *p)
         else if (*p == '"') return p + 1;
     }
     return NULL;
+}
+
+/* Unescape a JSON string starting at its opening quote into out (NUL-terminated). Rejects control chars (\0,\t,\r,\n)
+ * so socket tab framing cannot be broken. Returns pointer past closing quote, or NULL on error/overflow. */
+static const char *copy_json_string(const char *p, char *out, size_t cap)
+{
+    if (*p != '"' || cap == 0) return NULL;
+    size_t n = 0;
+    for (p++; *p; p++) {
+        char c;
+        if (*p == '"') {
+            out[n] = 0;
+            return p + 1;
+        }
+        if (*p == '\\') {
+            p++;
+            if (!*p) return NULL;
+            switch (*p) {
+            case '"': c = '"'; break;
+            case '\\': c = '\\'; break;
+            case '/': c = '/'; break;
+            default: return NULL; /* control escapes (\n, \t, \r, \u) rejected */
+            }
+        }
+        else {
+            c = *p;
+        }
+        if ((unsigned char)c < 0x20) return NULL;
+        if (n + 1 >= cap) return NULL;
+        out[n++] = c;
+    }
+    return NULL;
+}
+
+/* Skip any JSON value (string, object, array, primitive); NULL on malformed input */
+static const char *skip_value(const char *p)
+{
+    p = skip_ws(p);
+    if (!*p) return NULL;
+    if (*p == '"') return skip_string(p);
+    if (*p == '{' || *p == '[') {
+        int depth = 1;
+        for (p++; *p && depth > 0; ) {
+            if (*p == '"') {
+                p = skip_string(p);
+                if (!p) return NULL;
+            }
+            else {
+                if (*p == '{' || *p == '[') depth++;
+                else if (*p == '}' || *p == ']') depth--;
+                p++;
+            }
+        }
+        return depth == 0 ? p : NULL;
+    }
+    while (*p && *p != ',' && *p != '}' && *p != ']' && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r') p++;
+    return p;
 }
 
 int mlxr_hotspot_parse_clients(const char *json)
@@ -76,6 +138,97 @@ int mlxr_hotspot_parse_clients(const char *json)
     return -1;
 }
 
+/* Whitelisted softapmanager create arguments */
+static const char *safe_mode(const char *s)
+{
+    if (s && strcasecmp(s, "hbs") == 0) return "hbs";
+    if (s && strcasecmp(s, "scs") == 0) return "scs";
+    return "hbs6";
+}
+
+static const char *safe_route(const char *s)
+{
+    if (s && strcasecmp(s, "nat") == 0) return "nat";
+    return "noroute";
+}
+
+/* Parse "ap" object ("SSID", "password") and "status" object ("mode", "route", "stations") from top-level state JSON.
+ * Reading SSID strictly inside "ap" guarantees we never pick up "sta"."SSID" (the user's home Wi-Fi name). */
+static void parse_state_objects(const char *json, char ssid[64], char pw[128], char mode[16], char route[16],
+                                int *stations)
+{
+    ssid[0] = 0;
+    pw[0] = 0;
+    mlxr_strlcpy(mode, "hbs6", 16);
+    mlxr_strlcpy(route, "noroute", 16);
+    if (stations) *stations = 0;
+    if (!json) return;
+    const char *p = skip_ws(json);
+    if (*p != '{') return;
+    p++;
+    while (*p) {
+        p = skip_ws(p);
+        if (!*p || *p == '}') break;
+        if (*p == ',') { p++; continue; }
+        if (*p != '"') break;
+        char topKey[32] = "";
+        p = copy_json_string(p, topKey, sizeof topKey);
+        if (!p) break;
+        p = skip_ws(p);
+        if (*p != ':') break;
+        p = skip_ws(p + 1);
+        int isAp = strcmp(topKey, "ap") == 0;
+        int isStatus = strcmp(topKey, "status") == 0;
+        if ((isAp || isStatus) && *p == '{') {
+            p++;
+            while (*p) {
+                p = skip_ws(p);
+                if (!*p || *p == '}') { if (*p == '}') p++; break; }
+                if (*p == ',') { p++; continue; }
+                if (*p != '"') { p = skip_value(p); if (!p) return; continue; }
+                char subKey[32] = "";
+                const char *after = copy_json_string(p, subKey, sizeof subKey);
+                if (!after) { p = skip_string(p); if (!p) return; continue; }
+                p = skip_ws(after);
+                if (*p != ':') return;
+                p = skip_ws(p + 1);
+                if (isAp && strcmp(subKey, "SSID") == 0 && *p == '"') {
+                    const char *e = copy_json_string(p, ssid, 64);
+                    p = e ? e : skip_string(p);
+                }
+                else if (isAp && strcmp(subKey, "password") == 0 && *p == '"') {
+                    const char *e = copy_json_string(p, pw, 128);
+                    p = e ? e : skip_string(p);
+                }
+                else if (isStatus && strcmp(subKey, "mode") == 0 && *p == '"') {
+                    char tmp[32] = "";
+                    const char *e = copy_json_string(p, tmp, sizeof tmp);
+                    if (e) mlxr_strlcpy(mode, safe_mode(tmp), 16);
+                    p = e ? e : skip_string(p);
+                }
+                else if (isStatus && strcmp(subKey, "route") == 0 && *p == '"') {
+                    char tmp[32] = "";
+                    const char *e = copy_json_string(p, tmp, sizeof tmp);
+                    if (e) mlxr_strlcpy(route, safe_route(tmp), 16);
+                    p = e ? e : skip_string(p);
+                }
+                else if (isStatus && strcmp(subKey, "stations") == 0 && *p >= '0' && *p <= '9') {
+                    if (stations) *stations = (int)strtol(p, NULL, 10);
+                    p = skip_value(p);
+                }
+                else {
+                    p = skip_value(p);
+                }
+                if (!p) return;
+            }
+        }
+        else {
+            p = skip_value(p);
+            if (!p) break;
+        }
+    }
+}
+
 int mlxr_hotspot_decide(const mlxr_hotspot_facts *f, const char **why)
 {
     int r;
@@ -84,7 +237,7 @@ int mlxr_hotspot_decide(const mlxr_hotspot_facts *f, const char **why)
     else if (!f->via_station) r = MLXR_HOTSPOT_NOT_STATION, w = "the stream doesn't go over a Wi-Fi network";
     else if (!f->ap_up) r = MLXR_HOTSPOT_AP_DOWN, w = "the hotspot isn't running";
     else if (!f->state_read || f->clients < 0)
-        r = MLXR_HOTSPOT_NO_STATE, w = "softapcmd state gave no answer it understood: left as is";
+        r = MLXR_HOTSPOT_NO_STATE, w = "softapmanager state gave no answer it understood: left as is";
     else if (f->clients > 0) r = MLXR_HOTSPOT_HAS_CLIENTS, w = "something is connected to it (the adapter?): left on";
     else r = MLXR_HOTSPOT_TEARDOWN, w = "nothing is connected to it";
     if (why) *why = w;
@@ -93,16 +246,23 @@ int mlxr_hotspot_decide(const mlxr_hotspot_facts *f, const char **why)
 
 /* ---------------------------------------------------------------- the system side */
 
-static const char *tool(void)
+static const char *sock_path(void)
 {
-    const char *e = getenv("MLXR_SOFTAPCMD");
-    return e && *e ? e : "softapcmd";
+    const char *e = getenv("MLXR_SOFTAP_SOCK");
+    return e && *e ? e : "/var/run/softapmanager.socket";
 }
 
 static const char *ap_name(void)
 {
     const char *e = getenv("MLXR_HOTSPOT_AP");
     return e && *e ? e : "wlanap";
+}
+
+static int64_t mono_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
 const char *mlxr_hotspot_marker_path(char *buf, size_t cap)
@@ -116,38 +276,102 @@ const char *mlxr_hotspot_marker_path(char *buf, size_t cap)
     return buf;
 }
 
-static bool run_tool(const char *cmd, char *out, size_t cap)
+/* Talk directly to softapmanager's Unix socket (same wire protocol as /usr/bin/softapcmd: tab-separated tokens ending
+ * in NUL). Never forks, never exposes credentials in argv or /proc/pid/cmdline. */
+static bool softap_rpc(const char *req, size_t req_len, char *out, size_t cap, int timeout_ms)
 {
-    char *argv[] = { "softapcmd", (char *)cmd, NULL };
-    return mlxr_net_run_tool(tool(), argv, out, cap, 8000);
+    if (out && cap) out[0] = 0;
+    const char *path = sock_path();
+    struct sockaddr_un sa;
+    memset(&sa, 0, sizeof sa);
+    if (strlen(path) >= sizeof sa.sun_path) return false;
+    sa.sun_family = AF_UNIX;
+    mlxr_strlcpy(sa.sun_path, path, sizeof sa.sun_path);
+
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return false;
+    if (connect(fd, (struct sockaddr *)&sa, sizeof sa) != 0) {
+        close(fd);
+        return false;
+    }
+    size_t sent = 0;
+    while (sent < req_len) {
+        ssize_t n = send(fd, req + sent, req_len - sent, MSG_NOSIGNAL);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            close(fd);
+            return false;
+        }
+        sent += (size_t)n;
+    }
+    bool ok = false;
+    struct pollfd pfd = { .fd = fd, .events = POLLIN };
+    int pr = poll(&pfd, 1, timeout_ms);
+    if (pr > 0 && (pfd.revents & POLLIN)) {
+        char tmp[64];
+        char *dst = (out && cap > 1) ? out : tmp;
+        size_t lim = (out && cap > 1) ? cap - 1 : sizeof tmp - 1;
+        ssize_t n = read(fd, dst, lim);
+        if (n > 0) {
+            dst[n] = 0;
+            ok = true;
+        }
+    }
+    close(fd);
+    return ok;
 }
 
-/* `softapcmd state`: its clients, -1 when it failed or wasn't understood. The answer (it holds the AP's password)
- * is wiped before the buffer goes. */
-static int read_clients(bool *ran)
+static int read_state(bool *ran, char ssid[64], char pw[128], char mode[16], char route[16])
 {
+    ssid[0] = 0;
+    pw[0] = 0;
+    mlxr_strlcpy(mode, "hbs6", 16);
+    mlxr_strlcpy(route, "noroute", 16);
     char *out = calloc(1, 8192);
     if (!out) { *ran = false; return -1; }
-    *ran = run_tool("state", out, 8192);
+    static const char REQ[] = "state";
+    *ran = softap_rpc(REQ, sizeof REQ, out, 8192, 5000);
     int n = *ran ? mlxr_hotspot_parse_clients(out) : -1;
+    int st = 0;
+    if (*ran && n >= 0) {
+        parse_state_objects(out, ssid, pw, mode, route, &st);
+        if (st > n) n = st;
+    }
     explicit_bzero(out, 8192);
     free(out);
     return n;
 }
 
-static bool create_ap(const char *when)
+static bool send_teardown(void)
 {
-    char out[512];
-    bool ok = run_tool("create", out, sizeof out);
-    if (ok) mlxr_log(1, "hotspot: created again (%s)", when);
-    else mlxr_log(1, "hotspot: softapcmd create failed (%s): the hotspot may stay off until the Frame restarts", when);
+    static const char REQ[] = "teardown";
+    char out[256];
+    bool ok = softap_rpc(REQ, sizeof REQ, out, sizeof out, 5000);
+    return ok && strncmp(out, "1\t", 2) == 0;
+}
+
+static bool send_create(const char *when, const char *ssid, const char *pw, const char *mode, const char *route)
+{
+    if (!ssid || !ssid[0] || !pw || !pw[0]) return false;
+    const char *m = safe_mode(mode), *r = safe_route(route);
+    char req[320];
+    int len = snprintf(req, sizeof req, "create\t%s\t%s\t%s\t%s", ssid, pw, m, r);
+    if (len <= 0 || (size_t)len + 1 > sizeof req) {
+        explicit_bzero(req, sizeof req);
+        return false;
+    }
+    char out[256];
+    bool ok = softap_rpc(req, (size_t)len + 1, out, sizeof out, 5000) && strncmp(out, "1\t", 2) == 0;
+    explicit_bzero(req, sizeof req);
+    if (ok) mlxr_log(1, "hotspot: created again (%s; %s %s)", when, m, r);
+    else mlxr_log(1, "hotspot: restore failed (%s; %s %s): the hotspot may stay off until the Frame restarts", when, m, r);
     return ok;
 }
 
 void mlxr_hotspot_begin(mlxr_hotspot_guard *g, const char *host_addr, bool setting)
 {
     bool wasActive = g->active;
-    if (!wasActive) memset(g, 0, sizeof *g);
+    if (!wasActive) explicit_bzero(g, sizeof *g);
     mlxr_hotspot_facts f = { 0 };
     f.setting = setting;
     f.clients = -1;
@@ -186,7 +410,8 @@ void mlxr_hotspot_apply(mlxr_hotspot_guard *g, mlxr_hotspot_facts *fp, const cha
     }
     const char *why = NULL;
     bool ran = false;
-    if (f.via_station && f.ap_up) f.clients = read_clients(&ran);
+    char ssid[64] = "", pw[128] = "", mode[16] = "hbs6", route[16] = "noroute";
+    if (f.via_station && f.ap_up) f.clients = read_state(&ran, ssid, pw, mode, route);
     f.state_read = ran;
     *fp = f;
     int r = mlxr_hotspot_decide(&f, &why);
@@ -200,34 +425,55 @@ void mlxr_hotspot_apply(mlxr_hotspot_guard *g, mlxr_hotspot_facts *fp, const cha
              clients);
     if (r != MLXR_HOTSPOT_TEARDOWN) {
         mlxr_log(1, "hotspot: left as is (%s)", why);
+        explicit_bzero(ssid, sizeof ssid);
+        explicit_bzero(pw, sizeof pw);
         return;
     }
-    /* the marker first: a crash after the teardown is put right at the next start */
+    if (!ssid[0] || !pw[0]) {
+        mlxr_log(1, "hotspot: left as is (softapmanager state gave no AP credentials to restore)");
+        explicit_bzero(ssid, sizeof ssid);
+        explicit_bzero(pw, sizeof pw);
+        return;
+    }
+    /* Marker note only (never stores SSID or password) */
     char mp[600];
     mlxr_hotspot_marker_path(mp, sizeof mp);
     FILE *m = fopen(mp, "w");
     if (m) {
-        fprintf(m, "the Wi-Fi adapter hotspot was turned off for a stream; the next start creates it again\n");
+        fprintf(m, "paused\n");
         fclose(m);
     }
-    else mlxr_log(1, "hotspot: the marker %s could not be written (%s): a crash would leave it off", mp, strerror(errno));
-    char out[512];
-    if (run_tool("teardown", out, sizeof out)) {
+    if (send_teardown()) {
         g->active = true;
+        g->torndown_ms = mono_ms();
+        mlxr_strlcpy(g->ssid, ssid, sizeof g->ssid);
+        mlxr_strlcpy(g->password, pw, sizeof g->password);
+        mlxr_strlcpy(g->mode, mode, sizeof g->mode);
+        mlxr_strlcpy(g->route, route, sizeof g->route);
         mlxr_log(1, "hotspot: turned off for the stream (%s); created again when it ends", why);
     }
     else {
-        mlxr_log(1, "hotspot: softapcmd teardown failed: left as is");
+        mlxr_log(1, "hotspot: softapmanager teardown failed: left as is");
         unlink(mp);
     }
+    explicit_bzero(ssid, sizeof ssid);
+    explicit_bzero(pw, sizeof pw);
 }
 
 void mlxr_hotspot_end(mlxr_hotspot_guard *g)
 {
-    if (!g->active) return;
-    g->active = false;
+    if (!g->active) {
+        explicit_bzero(g, sizeof *g);
+        return;
+    }
+    /* Give softapmanager time to finish stopping hostapd if the stream ended right after starting */
+    int64_t elapsed = mono_ms() - g->torndown_ms;
+    if (elapsed >= 0 && elapsed < 1500 && !getenv("MLXR_HOTSPOT_NO_SETTLE"))
+        usleep((useconds_t)((1500 - elapsed) * 1000));
     char mp[600];
-    if (create_ap("the stream ended")) unlink(mlxr_hotspot_marker_path(mp, sizeof mp));
+    if (send_create("the stream ended", g->ssid, g->password, g->mode, g->route))
+        unlink(mlxr_hotspot_marker_path(mp, sizeof mp));
+    explicit_bzero(g, sizeof *g);
 }
 
 void mlxr_hotspot_recover(void)
@@ -235,6 +481,6 @@ void mlxr_hotspot_recover(void)
     char mp[600];
     mlxr_hotspot_marker_path(mp, sizeof mp);
     if (access(mp, F_OK) != 0) return;
-    mlxr_log(1, "hotspot: the last run turned it off and didn't create it again (%s)", mp);
-    if (create_ap("left off by the last run")) unlink(mp);
+    mlxr_log(1, "hotspot: the last run ended abruptly while the hotspot was paused; Steam or a restart will restore it");
+    unlink(mp);
 }
