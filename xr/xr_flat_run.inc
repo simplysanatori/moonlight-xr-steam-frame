@@ -1283,7 +1283,10 @@ static void flatClickStep(FlatUi* u, int64_t now, int winW, const FlatWinEvents*
     if (!(r & (FLATCLICK_PRESS | FLATCLICK_RELEASE)) || u->clickLogged >= FLAT_CLICK_LOGGED) return;
     u->clickLogged++;
     const FlatClickPress* lp = &u->click.last;
-    if (r & FLATCLICK_PRESS)
+    if ((r & FLATCLICK_PRESS) && lp->toPress < 0)
+        LOGEV("flat: click assist: press %u at %d,%d: %s%s", u->click.presses, *x, *y, flatclick_why(lp->why),
+              u->clickLogged == FLAT_CLICK_LOGGED ? "; no more logged" : "");
+    else if (r & FLATCLICK_PRESS)
         LOGEV("flat: click assist: press %u at %d,%d: %s (%lld ms after the last press, %d px from it, %d px from the "
               "laser at its release)%s", u->click.presses, *x, *y, flatclick_why(lp->why), (long long)lp->sinceMs,
               lp->toPress, lp->toRelease, u->clickLogged == FLAT_CLICK_LOGGED ? "; no more logged" : "");
