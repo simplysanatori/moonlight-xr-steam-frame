@@ -12,6 +12,7 @@
 #include "q10c.h"
 
 #include <stdatomic.h>
+#include <time.h>
 
 #include <errno.h>
 #include <fcntl.h>
@@ -85,7 +86,19 @@ struct mlxr_vkimp {
 
 // ---------------------------------------------------------------- 10-bit (lane hdr10)
 
-static atomic_int g_ten_bit_ready, g_ten_bit_failed;
+static atomic_int g_ten_bit_ready, g_ten_bit_failed, g_ten_bit_decided;
+
+void mlxr_vkimp_ten_bit_set_decided(void)
+{
+	atomic_store(&g_ten_bit_decided, 1);
+}
+
+bool mlxr_vkimp_ten_bit_wait(int timeout_ms, const atomic_int *stop)
+{
+	for (int t = 0; t < timeout_ms && !atomic_load(&g_ten_bit_decided) && !(stop && atomic_load(stop)); t += 20)
+		nanosleep(&(struct timespec){ 0, 20 * 1000 * 1000 }, NULL);
+	return atomic_load(&g_ten_bit_decided) != 0;
+}
 
 bool mlxr_vkimp_probe_ten_bit(VkPhysicalDevice phys, VkDevice device, uint32_t queue_family)
 {

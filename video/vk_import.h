@@ -30,6 +30,7 @@
 #ifndef MLXR_VK_IMPORT_H
 #define MLXR_VK_IMPORT_H
 
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -157,6 +158,10 @@ bool mlxr_vkimp_probe_ten_bit(VkPhysicalDevice phys, VkDevice device, uint32_t q
 // The answer of the last probe (false before any), and a 10-bit failure seen in a stream (a decoder that
 // refused Q10C and P010, an import that failed): once set, streams stop asking for 10-bit for the rest of the run.
 bool mlxr_vkimp_ten_bit_ready(void);
+// The app's Vulkan device is made (with or without 10-bit), so mlxr_vkimp_ten_bit_ready() holds its answer; a
+// local file opened before the device waits for this (at most timeout_ms, or until *stop), false if it never came
+void mlxr_vkimp_ten_bit_set_decided(void);
+bool mlxr_vkimp_ten_bit_wait(int timeout_ms, const atomic_int *stop);
 void mlxr_vkimp_ten_bit_failed(const char *why);
 bool mlxr_vkimp_ten_bit_has_failed(void);
 // The colour bits, as shaders/passes.h has them (identical definitions)

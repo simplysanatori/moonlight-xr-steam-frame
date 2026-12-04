@@ -223,6 +223,7 @@ static int createIn(XrInstance instance, XrSystemId system, const char* const* e
     else if (getenv("MLXR_TEN_BIT_GPU")) {
         mlxr_vkimp_probe_ten_bit(vk->phys, vk->device, vk->queueFamily); // desktop tests: the forced answer
     }
+    mlxr_vkimp_ten_bit_set_decided();
     vk->cmdBeginRendering = (PFN_vkCmdBeginRenderingKHR)vkGetDeviceProcAddr(vk->device, "vkCmdBeginRenderingKHR");
     vk->cmdEndRendering = (PFN_vkCmdEndRenderingKHR)vkGetDeviceProcAddr(vk->device, "vkCmdEndRenderingKHR");
     if (instance != XR_NULL_HANDLE) {

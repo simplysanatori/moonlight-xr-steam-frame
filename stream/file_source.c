@@ -62,7 +62,9 @@ static void* run(void* arg) {
         int tenBit = (av1 || hevc) && (cp->format == AV_PIX_FMT_YUV420P10LE || cp->bits_per_raw_sample == 10 ||
                                        (hevc && cp->profile == 2));
         if (tenBit && s->hw && !s->hv) {
-            if (!mlxr_vkimp_ten_bit_ready() || mlxr_vkimp_ten_bit_has_failed()) {
+            // --file opens before the headset's Vulkan device is made: its 10-bit answer first
+            if (!mlxr_vkimp_ten_bit_wait(15000, &s->stop) || !mlxr_vkimp_ten_bit_ready() ||
+                mlxr_vkimp_ten_bit_has_failed()) {
                 MLOG_W("file source %s: 10-bit, and the GPU cannot show 10-bit: software decoding", s->path);
                 s->hw = 0;
             }
