@@ -295,7 +295,10 @@ static void panelFull(Dc* dc) {
     const UiView* v = dc->v;
     int map = mapOf(v->kb_map);
     int down = v->kb_oneshot | v->kb_locked;
-    dc_sheet(dc, 32.0f, 0xF0141416u);
+    // Native (1.4.0): the flat window's keyboard is blended over the stream, which shows through it: a sheet at
+    // about 40 %, the caps a little more, their labels opaque with a shadow for bright pictures
+    int see = v->kb_see_through;
+    dc_sheet(dc, 32.0f, see ? 0x66141416u : 0xF0141416u);
     for (int i = 0; i < kbfKeyCountFor(map); i++) {
         const KbfKey* k = kbfKey(i);
         float r[4];
@@ -307,6 +310,10 @@ static void panelFull(Dc* dc) {
         int hot = dc_hover(dc, UI_HIT_KEY, i, -1);
         uint32_t fill = locked ? 0xEE9CC9FFu : lit ? 0xEEFFFFFFu : hot ? 0x44FFFFFFu : 0x28FFFFFFu;
         uint32_t line = locked ? 0xFFCFE4FFu : lit ? 0xFFFFFFFFu : hot ? 0x90FFFFFFu : 0x50FFFFFFu;
+        if (see && !locked && !lit) {
+            fill = hot ? 0xC05A5A64u : 0x78303036u;
+            line = hot ? 0xD0FFFFFFu : 0x60FFFFFFu;
+        }
         dc_fill_rrect(dc, x0, y0, x1, y1, 8.0f, fill);
         dc_stroke_rrect(dc, x0, y0, x1, y1, 8.0f, 2.0f, line);
         uint32_t ink = lit ? 0xFF141416u : 0xFFFFFFFFu;
@@ -325,6 +332,9 @@ static void panelFull(Dc* dc) {
             // smaller before it is cut: "PgDn" and "Pause" are a key wide
             while (size > 13.0f && dc_text_width(dc, UI_WEIGHT_REGULAR, size, text) > x1 - x0 - 8.0f) {
                 size -= 1.0f;
+            }
+            if (see && !lit && !locked) {
+                dc_text_fit_center(dc, UI_WEIGHT_REGULAR, size, cx + 1.5f, cy + 1.5f, x1 - x0 - 8.0f, 0xC0000000u, text);
             }
             dc_text_fit_center(dc, UI_WEIGHT_REGULAR, size, cx, cy, x1 - x0 - 8.0f, ink, text);
         }

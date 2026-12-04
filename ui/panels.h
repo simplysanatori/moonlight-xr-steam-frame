@@ -220,6 +220,8 @@ typedef struct {
     int report_badge;
     // Native (1.4.0): the flat window's keyboard (ui_draw_flat_keyboard): the Full keyboard's layout key reads Hide
     int kb_hide_key;
+    // and it is drawn see-through, to be blended over the stream
+    int kb_see_through;
 } UiView;
 
 // Fills the view's defaults from settings (session toggles included)
