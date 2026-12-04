@@ -7,7 +7,8 @@
 set(MLXR_SHADER_INCLUDES
   ${CMAKE_CURRENT_SOURCE_DIR}/common.glsl
   ${CMAKE_CURRENT_SOURCE_DIR}/grade.glsl
-  ${CMAKE_CURRENT_SOURCE_DIR}/video.glsl)
+  ${CMAKE_CURRENT_SOURCE_DIR}/video.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/hdr.glsl)
 
 # mlxr_shader(<outvar> <source> <output name> [glslc flags...])
 function(mlxr_shader outvar src outname)
@@ -30,6 +31,8 @@ endforeach()
 foreach(s warp upsample downscale ambi glow_zones)
   mlxr_shader(MLXR_PASSES_SPV ${s}.frag ${s}.frag)
   mlxr_shader(MLXR_PASSES_SPV ${s}.frag ${s}.nv12.frag -DVIDEO_NV12=1)
+  # Native (lane hdr10): 10-bit, two P010 planes, HDR tone mapped
+  mlxr_shader(MLXR_PASSES_SPV ${s}.frag ${s}.p010.frag -DVIDEO_NV12=2)
 endforeach()
 
 add_library(mlxr_passes STATIC passes.c ${MLXR_PASSES_SPV})

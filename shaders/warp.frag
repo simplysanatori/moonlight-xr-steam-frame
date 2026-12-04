@@ -20,7 +20,8 @@
 // Added for the native port, off (0) reproduces upstream exactly:
 //   modes    the switches share one number (bits 1 occlusion, 2 depthCubic,
 //            4 showDepth, 8 barTest; 16, 32 and 64 chroma from luma and its
-//            chroma siting, see guidedChroma), and its other three floats are the zoom
+//            chroma siting, see guidedChroma; 128 (lane hdr10) the dither of a
+//            10-bit picture), and its other three floats are the zoom
 //            (PLAN 4b.6): the x0, y0 and side, in picture uv, of the part of the
 //            picture that fills the target; 0 0 1 is the whole of it.
 //   extra.x  sharpen strength 0..1 (contrast adaptive, on the video taps
@@ -53,6 +54,17 @@ layout(set = 0, binding = 3) uniform sampler2D u_depth;
 layout(set = 0, binding = 4) uniform sampler2D u_offsets;
 
 layout(location = 0) in vec2 v_screen;
+
+// Native (lane hdr10): the 8x8 Bayer threshold at a pixel, 0..1 (centred in its step)
+float bayer8(vec2 p) {
+    ivec2 i = ivec2(p) & 7;
+    int v = 0;
+    for (int b = 0; b < 3; b++) {
+        int x = (i.x >> b) & 1, y = (i.y >> b) & 1;
+        v |= (((x ^ y) << 1) | y) << (2 * (2 - b));
+    }
+    return (float(v) + 0.5) / 64.0;
+}
 layout(location = 0) out vec4 fragColor;
 
 #define u_disparity pc.dispA.x
@@ -272,5 +284,10 @@ void main() {
         fragColor.rgb = grade(fragColor.rgb, pc.grade);
     }
     fragColor.rgb *= pc.tintOn.rgb;
+    // Native (lane hdr10): the 10-bit picture's extra steps kept on the 8-bit target, an ordered (8x8 Bayer)
+    // dither of half a step either way, in the gamma encoded values the target stores
+    if ((u_switches & 128) != 0) {
+        fragColor.rgb = clamp(fragColor.rgb + (bayer8(gl_FragCoord.xy) - 0.5) / 255.0, 0.0, 1.0);
+    }
     fragColor = encodeOut(fragColor);
 }

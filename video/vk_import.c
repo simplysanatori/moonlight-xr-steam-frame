@@ -9,6 +9,9 @@
 
 #define _GNU_SOURCE
 #include "vk_import.h"
+#include "q10c.h"
+
+#include <stdatomic.h>
 
 #include <errno.h>
 #include <fcntl.h>
@@ -44,6 +47,12 @@ typedef struct {
 	bool failed;    // import failed once: never retried for this buffer
 	uint64_t inode;
 	mlxr_vkimp_image img;
+	// Native (lane hdr10): a Q10C buffer's conversion, or a P010 buffer's two planes (img.image is the first);
+	// the frame last handed out for this buffer (its dequeue time) and the one last converted
+	bool q10c;
+	mlxr_q10c_picture pic;
+	VkImage p010_uv;
+	uint64_t frame_stamp, converted_stamp;
 } cache_entry;
 
 typedef struct {
@@ -70,7 +79,61 @@ struct mlxr_vkimp {
 	uint32_t combined_descriptors;
 	bool mod_checked;
 	mlxr_vkimp_stats st;
+	mlxr_q10c *q10c;       // native (lane hdr10): made with the first Q10C frame
+	bool q10c_failed;
 };
+
+// ---------------------------------------------------------------- 10-bit (lane hdr10)
+
+static atomic_int g_ten_bit_ready, g_ten_bit_failed;
+
+bool mlxr_vkimp_probe_ten_bit(VkPhysicalDevice phys, VkDevice device, uint32_t queue_family)
+{
+	const char *force = getenv("MLXR_TEN_BIT_GPU");
+	bool ok = force && force[0] == '1';
+	if (!ok) {
+		mlxr_q10c *q = NULL;
+		ok = mlxr_q10c_create(phys, device, queue_family, &q) == 0;
+		mlxr_q10c_destroy(q);
+	}
+	atomic_store(&g_ten_bit_ready, ok ? 1 : 0);
+	return ok;
+}
+
+bool mlxr_vkimp_ten_bit_ready(void)
+{
+	return atomic_load(&g_ten_bit_ready) != 0;
+}
+
+void mlxr_vkimp_ten_bit_failed(const char *why)
+{
+	if (!atomic_exchange(&g_ten_bit_failed, 1))
+		fprintf(stderr, "[vkimp] 10-bit off for the rest of the run: %s\n", why ? why : "?");
+}
+
+bool mlxr_vkimp_ten_bit_has_failed(void)
+{
+	return atomic_load(&g_ten_bit_failed) != 0;
+}
+
+static atomic_uint g_stream_colour, g_stream_peak_bits;
+
+void mlxr_vkimp_set_stream_colour(uint32_t colour, float peak_nits)
+{
+	uint32_t bits;
+	memcpy(&bits, &peak_nits, sizeof(bits));
+	atomic_store(&g_stream_peak_bits, bits);
+	atomic_store(&g_stream_colour, colour);
+}
+
+uint32_t mlxr_vkimp_stream_colour(float *peak_nits)
+{
+	if (peak_nits) {
+		uint32_t bits = atomic_load(&g_stream_peak_bits);
+		memcpy(peak_nits, &bits, sizeof(bits));
+	}
+	return atomic_load(&g_stream_colour);
+}
 
 static void ilog(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void ilog(const char *fmt, ...)
@@ -349,6 +412,16 @@ VkSamplerYcbcrConversion mlxr_vkimp_conversion(mlxr_vkimp *imp)
 static void destroy_entry(mlxr_vkimp *imp, cache_entry *e)
 {
 	VkDevice dev = imp->cfg.device;
+	if (e->q10c) {
+		// Native (lane hdr10): the picture owns its views, images and memory
+		mlxr_q10c_picture_destroy(imp->q10c, &e->pic);
+		memset(e, 0, sizeof(*e));
+		return;
+	}
+	if (e->img.view_uv)
+		vkDestroyImageView(dev, e->img.view_uv, NULL);
+	if (e->p010_uv)
+		vkDestroyImage(dev, e->p010_uv, NULL);
 	if (e->img.view)
 		vkDestroyImageView(dev, e->img.view, NULL);
 	if (e->img.image)
@@ -358,9 +431,158 @@ static void destroy_entry(mlxr_vkimp *imp, cache_entry *e)
 	memset(e, 0, sizeof(*e));
 }
 
+static void fill_entry(mlxr_vkimp *imp, cache_entry *e, const mlxr_vframe *f, uint32_t tex_w, uint32_t tex_h)
+{
+	e->img.index = f->index;
+	e->img.generation = f->generation;
+	e->img.width = f->width;
+	e->img.height = f->height;
+	e->img.coded_width = tex_w;
+	e->img.coded_height = tex_h;
+	e->img.uv_scale[0] = (float)f->width / (float)tex_w;
+	e->img.uv_scale[1] = (float)f->height / (float)tex_h;
+	e->img.first_use = true;
+	e->inode = f->inode[0];
+	e->used = true;
+	imp->st.imports++;
+}
+
+// Native (lane hdr10): a Q10C buffer, imported and converted by q10c.c
+static int import_q10c(mlxr_vkimp *imp, cache_entry *e, const mlxr_vframe *f)
+{
+	if (!imp->cfg.ten_bit) {
+		ilog("a 10-bit frame, but the device was made without what 10-bit needs");
+		return -1;
+	}
+	if (!imp->q10c && !imp->q10c_failed &&
+	    mlxr_q10c_create(imp->cfg.phys, imp->cfg.device, imp->cfg.queue_family, &imp->q10c))
+		imp->q10c_failed = true;
+	if (!imp->q10c)
+		return -1;
+	if (mlxr_q10c_import(imp->q10c, f, &e->pic))
+		return -1;
+	e->q10c = true;
+	e->img.image = e->pic.out[0];
+	e->img.view = e->pic.out_view[0];
+	e->img.view_uv = e->pic.out_view[1];
+	e->img.ten_bit = true;
+	fill_entry(imp, e, f, f->width, f->height);
+	if (imp->cfg.verbose)
+		ilog("imported Q10C buffer %u gen %u %ux%u (coded %ux%u, stride %u), %u bands", f->index, f->generation,
+		     f->width, f->height, f->coded_width, f->coded_height, f->pitch[0], e->pic.bands);
+	return 0;
+}
+
+// Native (lane hdr10): a linear P010 buffer as two single-plane images over one import, R16 and R16G16
+static int import_p010(mlxr_vkimp *imp, cache_entry *e, const mlxr_vframe *f)
+{
+	VkDevice dev = imp->cfg.device;
+	if (f->fd[0] != f->fd[1] || f->drm_modifier != DRM_FORMAT_MOD_LINEAR) {
+		ilog("P010 in separate dma-bufs or with a modifier is not supported");
+		return -1;
+	}
+	const VkFormat fmts[2] = { VK_FORMAT_R16_UNORM, VK_FORMAT_R16G16_UNORM };
+	const uint32_t w[2] = { f->coded_width, (f->coded_width + 1) / 2 };
+	const uint32_t h[2] = { f->coded_height, (f->coded_height + 1) / 2 };
+	VkImage images[2] = { VK_NULL_HANDLE, VK_NULL_HANDLE };
+	uint32_t bits = ~0u;
+	for (int i = 0; i < 2; i++) {
+		VkSubresourceLayout pl = { .offset = f->offset[i], .rowPitch = f->pitch[i] };
+		VkImageDrmFormatModifierExplicitCreateInfoEXT mod = {
+			.sType = VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT,
+			.drmFormatModifier = DRM_FORMAT_MOD_LINEAR,
+			.drmFormatModifierPlaneCount = 1,
+			.pPlaneLayouts = &pl,
+		};
+		VkExternalMemoryImageCreateInfo ext = { .sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO,
+							.pNext = &mod,
+							.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT };
+		VkImageCreateInfo ici = {
+			.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+			.pNext = &ext,
+			.imageType = VK_IMAGE_TYPE_2D,
+			.format = fmts[i],
+			.extent = { w[i], h[i], 1 },
+			.mipLevels = 1,
+			.arrayLayers = 1,
+			.samples = VK_SAMPLE_COUNT_1_BIT,
+			.tiling = VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
+			.usage = VK_IMAGE_USAGE_SAMPLED_BIT,
+			.sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+			.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+		};
+		VkResult r = vkCreateImage(dev, &ici, NULL, &images[i]);
+		if (r != VK_SUCCESS) {
+			ilog("vkCreateImage (dma-buf P010 plane %d, %ux%u) failed: %d", i, w[i], h[i], r);
+			goto fail;
+		}
+		VkMemoryRequirements req;
+		vkGetImageMemoryRequirements(dev, images[i], &req);
+		if (f->object_size && req.size > f->object_size) {
+			ilog("P010 plane %d needs %llu bytes but the dma-buf has %llu", i, (unsigned long long)req.size,
+			     (unsigned long long)f->object_size);
+			goto fail;
+		}
+		bits &= req.memoryTypeBits;
+	}
+	VkMemoryFdPropertiesKHR fdp = { .sType = VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR };
+	if (imp->get_fd_props(dev, VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT, f->fd[0], &fdp) != VK_SUCCESS ||
+	    !(bits & fdp.memoryTypeBits)) {
+		ilog("no memory type for the P010 dma-buf");
+		goto fail;
+	}
+	int fd = fcntl(f->fd[0], F_DUPFD_CLOEXEC, 0);
+	if (fd < 0)
+		goto fail;
+	VkImportMemoryFdInfoKHR imf = { .sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR,
+					.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
+					.fd = fd };
+	VkMemoryAllocateInfo mai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+				     .pNext = &imf,
+				     .allocationSize = f->object_size,
+				     .memoryTypeIndex = (uint32_t)__builtin_ctz(bits & fdp.memoryTypeBits) };
+	if (vkAllocateMemory(dev, &mai, NULL, &e->img.memory) != VK_SUCCESS) {
+		ilog("vkAllocateMemory (P010 dma-buf import) failed");
+		close(fd);
+		e->img.memory = VK_NULL_HANDLE;
+		goto fail;
+	}
+	e->img.image = images[0];
+	e->p010_uv = images[1];
+	images[0] = images[1] = VK_NULL_HANDLE;
+	VkImageView *views[2] = { &e->img.view, &e->img.view_uv };
+	VkImage imgs[2] = { e->img.image, e->p010_uv };
+	for (int i = 0; i < 2; i++) {
+		if (vkBindImageMemory(dev, imgs[i], e->img.memory, 0) != VK_SUCCESS)
+			return -1;
+		VkImageViewCreateInfo vci = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+					      .image = imgs[i],
+					      .viewType = VK_IMAGE_VIEW_TYPE_2D,
+					      .format = fmts[i],
+					      .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+		if (vkCreateImageView(dev, &vci, NULL, views[i]) != VK_SUCCESS)
+			return -1;
+	}
+	e->img.ten_bit = true;
+	fill_entry(imp, e, f, f->coded_width, f->coded_height);
+	if (imp->cfg.verbose)
+		ilog("imported P010 buffer %u gen %u %ux%u coded %ux%u", f->index, f->generation, f->width, f->height,
+		     f->coded_width, f->coded_height);
+	return 0;
+fail:
+	for (int i = 0; i < 2; i++)
+		if (images[i])
+			vkDestroyImage(dev, images[i], NULL);
+	return -1;
+}
+
 static int import_frame(mlxr_vkimp *imp, cache_entry *e, const mlxr_vframe *f)
 {
 	VkDevice dev = imp->cfg.device;
+	if (f->drm_format == MLXR_FOURCC_Q10C)
+		return import_q10c(imp, e, f);
+	if (f->drm_format == MLXR_FOURCC_P010 && f->num_planes == 2)
+		return import_p010(imp, e, f);
 	if (f->drm_format != DRM_FORMAT_NV12 || f->num_planes != 2) {
 		ilog("unsupported frame format 0x%08x with %u planes", f->drm_format, f->num_planes);
 		return -1;
@@ -557,6 +779,7 @@ const mlxr_vkimp_image *mlxr_vkimp_get(mlxr_vkimp *imp, const mlxr_vframe *f)
 			     (unsigned long long)e->inode, (unsigned long long)f->inode[0]);
 			return NULL;
 		}
+		e->frame_stamp = f->t_dequeue_ns; // native (lane hdr10): a new picture in it is converted again
 		return &e->img;
 	}
 	if (e->failed)
@@ -565,8 +788,12 @@ const mlxr_vkimp_image *mlxr_vkimp_get(mlxr_vkimp *imp, const mlxr_vframe *f)
 		destroy_entry(imp, e);
 		e->failed = true;
 		imp->st.import_failures++;
+		if (f->drm_format == MLXR_FOURCC_Q10C || f->drm_format == MLXR_FOURCC_P010)
+			mlxr_vkimp_ten_bit_failed("a 10-bit decoder buffer could not be imported");
 		return NULL;
 	}
+	e->frame_stamp = f->t_dequeue_ns;
+	e->converted_stamp = UINT64_MAX;
 	imp->generation = f->generation;
 	return &e->img;
 }
@@ -591,6 +818,34 @@ void mlxr_vkimp_cmd_acquire(mlxr_vkimp *imp, VkCommandBuffer cmd, const mlxr_vki
 			    VkPipelineStageFlags dst_stage)
 {
 	cache_entry *e = img->index < MAX_IMAGES ? &imp->cache[img->index] : NULL;
+	if (e && e->q10c) {
+		// Native (lane hdr10): the picture now in the buffer into its P010 planes, once per picture; the
+		// planes stay in SHADER_READ_ONLY_OPTIMAL between draws of the same picture
+		if (e->converted_stamp != e->frame_stamp) {
+			mlxr_q10c_record(imp->q10c, cmd, &e->pic);
+			e->converted_stamp = e->frame_stamp;
+		}
+		e->img.first_use = false;
+		return;
+	}
+	if (e && e->p010_uv) {
+		VkImageMemoryBarrier b[2];
+		VkImage imgs[2] = { e->img.image, e->p010_uv };
+		for (int i = 0; i < 2; i++)
+			b[i] = (VkImageMemoryBarrier){
+				.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+				.dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
+				.oldLayout = e->img.first_use ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_GENERAL,
+				.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+				.srcQueueFamilyIndex = VK_QUEUE_FAMILY_FOREIGN_EXT,
+				.dstQueueFamilyIndex = imp->cfg.queue_family,
+				.image = imgs[i],
+				.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
+			};
+		vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, dst_stage, 0, 0, NULL, 0, NULL, 2, b);
+		e->img.first_use = false;
+		return;
+	}
 	bool first = e ? e->img.first_use : true;
 	VkImageMemoryBarrier b = {
 		.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
@@ -614,6 +869,21 @@ void mlxr_vkimp_cmd_acquire(mlxr_vkimp *imp, VkCommandBuffer cmd, const mlxr_vki
 void mlxr_vkimp_cmd_release(mlxr_vkimp *imp, VkCommandBuffer cmd, const mlxr_vkimp_image *img,
 			    VkPipelineStageFlags src_stage)
 {
+	cache_entry *e = img->index < MAX_IMAGES ? &imp->cache[img->index] : NULL;
+	if (e && e->q10c)
+		return; // native (lane hdr10): the carriers went back to the decoder in the conversion
+	if (e && e->p010_uv) {
+		VkImageMemoryBarrier b2 = {
+			.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+			.oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+			.newLayout = VK_IMAGE_LAYOUT_GENERAL,
+			.srcQueueFamilyIndex = imp->cfg.queue_family,
+			.dstQueueFamilyIndex = VK_QUEUE_FAMILY_FOREIGN_EXT,
+			.image = e->p010_uv,
+			.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
+		};
+		vkCmdPipelineBarrier(cmd, src_stage, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0, NULL, 1, &b2);
+	}
 	VkImageMemoryBarrier b = {
 		.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
 		.srcAccessMask = 0, // reads only: nothing to make available
@@ -736,5 +1006,6 @@ void mlxr_vkimp_destroy(mlxr_vkimp *imp)
 	if (!imp)
 		return;
 	mlxr_vkimp_reset(imp);
+	mlxr_q10c_destroy(imp->q10c);
 	free(imp);
 }

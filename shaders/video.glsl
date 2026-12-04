@@ -16,14 +16,70 @@
 // VIDEO_NV12 = 1: one G8_B8R8_2PLANE_420 image at binding 0 through an
 //   immutable sampler with a VkSamplerYcbcrConversion (BT.709, narrow range),
 //   which hands back RGB; bindings 1 and 2 are unused.
+// VIDEO_NV12 = 2 (native, lane hdr10): 10-bit, two planes as P010 keeps them
+//   (the 10 bits at the top of 16): set 0 binding 0 Y (R16), 1 CbCr (R16G16,
+//   chroma sited left as H.264/HEVC/AV1's default), binding 2 unused. Here
+//   vidChroma.x is the colour (MLXR_COLOUR_* bits: 1 full range, 2 BT.2020,
+//   4 PQ, 8 HLG) and vidChroma.y the scene's peak as a PQ code; HDR is tone
+//   mapped to the SDR screen (hdr.glsl, after FramePlayerX). The result is
+//   gamma encoded R'G'B' as the other variants give, BT.709 primaries.
 #ifndef VIDEO_NV12
 #define VIDEO_NV12 0
 #endif
 
-#if VIDEO_NV12
+#if VIDEO_NV12 == 1
 layout(set = 0, binding = 0) uniform sampler2D videoTex;
 vec3 videoAt(vec2 tc) {
     return texture(videoTex, tc).rgb;
+}
+#elif VIDEO_NV12 == 2
+#include "hdr.glsl"
+layout(set = 0, binding = 0) uniform sampler2D videoY;
+layout(set = 0, binding = 1) uniform sampler2D videoC;
+// P010's 16-bit value to the 10-bit code over 1023
+const float P010_TO_CODE = 65535.0 / 65472.0;
+
+vec3 linearToSrgb(vec3 c) {
+    c = clamp(c, 0.0, 1.0);
+    return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+}
+
+vec3 videoAt(vec2 tc) {
+    uint mode = uint(pc.vidChroma.x + 0.5);
+    // A left sited chroma sample: half a luma texel right of a centred one's read (see video's three planes)
+    vec2 ctc = tc + vec2(0.5 * pc.vidChroma.z, 0.0);
+    float y = texture(videoY, tc).r * P010_TO_CODE;
+    vec2 c = texture(videoC, ctc).rg * P010_TO_CODE;
+    float Y;
+    vec2 C;
+    if ((mode & 1u) != 0u) {
+        Y = y;
+        C = c - 512.0 / 1023.0;
+    } else {
+        Y = (y * 1023.0 - 64.0) / 876.0;
+        C = (c * 1023.0 - 512.0) / 896.0;
+    }
+    bool wide = (mode & 2u) != 0u;
+    float kr = wide ? 0.2627 : 0.2126, kb = wide ? 0.0593 : 0.0722;
+    float r = Y + 2.0 * (1.0 - kr) * C.y;
+    float b = Y + 2.0 * (1.0 - kb) * C.x;
+    float g = (Y - kr * r - kb * b) / (1.0 - kr - kb);
+    vec3 rgb = vec3(r, g, b);
+    if ((mode & 12u) != 0u) {
+        // HDR: to BT.709 nits, into its gamut, then the tone curve, which also keeps every channel within the
+        // screen's white (FramePlayerX's shown())
+        vec3 nits = hdr_nits(rgb, (mode & 4u) != 0u ? 1u : 2u, wide);
+        if (wide) nits = gamut_compress(nits);
+        return linearToSrgb(tone_map(nits, pc.vidChroma.y));
+    }
+    if (wide) {
+        // BT.2020 SDR: into BT.709's gamut the same way
+        vec3 lin = pow(max(rgb, vec3(0.0)), vec3(2.2));
+        lin = gamut_compress(bt2020_to_709(lin));
+        lin = lin / max(max3(lin), 1.0);
+        return pow(lin, vec3(1.0 / 2.2));
+    }
+    return rgb;
 }
 #else
 layout(set = 0, binding = 0) uniform sampler2D videoY;

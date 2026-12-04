@@ -451,6 +451,353 @@ static void testGrade(void) {
     videoFree(&vd);
 }
 
+// ---- native (lane hdr10): the 10-bit (P010) kind ---------------------------------------------------------------
+
+// The HDR maths on the CPU, after FramePlayerX's src/hdr.rs (Apache-2.0, Copyright 2026 remotesojourner), in
+// double precision: what shaders/hdr.glsl must match
+static double pqToNits(double e) {
+    const double m1 = 0.1593017578125, m2 = 78.84375, c1 = 0.8359375, c2 = 18.8515625, c3 = 18.6875;
+    double p = pow(e < 0 ? 0 : e > 1 ? 1 : e, 1.0 / m2);
+    double n = p - c1 > 0 ? p - c1 : 0;
+    return pow(n / (c2 - c3 * p), 1.0 / m1) * 10000.0;
+}
+static double nitsToPq(double nits) {
+    const double m1 = 0.1593017578125, m2 = 78.84375, c1 = 0.8359375, c2 = 18.8515625, c3 = 18.6875;
+    double y = pow((nits > 0 ? nits : 0) / 10000.0, m1);
+    return pow((c1 + c2 * y) / (1.0 + c3 * y), m2);
+}
+static double eetfCpu(double e, double src, double dst) {
+    if (src <= dst) return e;
+    double e1 = e / src, maxLum = dst / src, ks = 1.5 * maxLum - 0.5;
+    if (ks < 0) ks = 0;
+    if (e1 < ks) return e;
+    double t = ((e1 < 1 ? e1 : 1) - ks) / (1.0 - ks), t2 = t * t, t3 = t2 * t;
+    double p = (2 * t3 - 3 * t2 + 1) * ks + (t3 - 2 * t2 + t) * (1 - ks) + (-2 * t3 + 3 * t2) * maxLum;
+    return p * src;
+}
+static void toneMapCpu(const double in[3], double peak, double out[3]) {
+    double m = fmax(fmax(in[0], in[1]), in[2]);
+    if (m <= 0) {
+        out[0] = out[1] = out[2] = 0;
+        return;
+    }
+    double mapped = pqToNits(eetfCpu(nitsToPq(m), nitsToPq(peak), nitsToPq(203.0)));
+    for (int c = 0; c < 3; c++) out[c] = in[c] * mapped / m / 203.0;
+}
+static double compressDistance(double d, double limit) {
+    const double t = 0.8, p = 1.2;
+    if (d < t) return d;
+    double s = (limit - t) / pow(pow((1 - t) / (limit - t), -p) - 1, 1 / p);
+    double x = (d - t) / s;
+    return t + s * x / pow(1 + pow(x, p), 1 / p);
+}
+static void gamutCompressCpu(double c[3]) {
+    const double lim[3] = {1.60, 1.09, 1.12};
+    double ach = fmax(fmax(c[0], c[1]), c[2]);
+    if (ach <= 0) {
+        c[0] = c[1] = c[2] = 0;
+        return;
+    }
+    for (int i = 0; i < 3; i++) c[i] = ach - compressDistance((ach - c[i]) / ach, lim[i]) * ach;
+}
+static void bt2020To709(double c[3]) {
+    double r = 1.6605 * c[0] - 0.5876 * c[1] - 0.0728 * c[2];
+    double g = -0.1246 * c[0] + 1.1329 * c[1] - 0.0083 * c[2];
+    double b = -0.0182 * c[0] - 0.1006 * c[1] + 1.1187 * c[2];
+    c[0] = r, c[1] = g, c[2] = b;
+}
+static double hlgInv(double x) {
+    const double a = 0.17883277, b = 0.28466892, c = 0.55991073;
+    return x <= 0.5 ? x * x / 3.0 : (exp((x - c) / a) + b) / 12.0;
+}
+static double linToSrgb(double c) {
+    c = c < 0 ? 0 : c > 1 ? 1 : c;
+    return c < 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1 / 2.4) - 0.055;
+}
+
+// R'G'B' (0..1) of 10-bit codes, as video.glsl's P010 variant
+static void ycbcr10ToRgb(double y10, double cb10, double cr10, uint32_t colour, double rgb[3]) {
+    double Y, Cb, Cr;
+    if (colour & MLXR_COLOUR_FULL_RANGE) {
+        Y = y10 / 1023.0, Cb = (cb10 - 512.0) / 1023.0, Cr = (cr10 - 512.0) / 1023.0;
+    }
+    else {
+        Y = (y10 - 64.0) / 876.0, Cb = (cb10 - 512.0) / 896.0, Cr = (cr10 - 512.0) / 896.0;
+    }
+    int wide = (colour & MLXR_COLOUR_BT2020) != 0;
+    double kr = wide ? 0.2627 : 0.2126, kb = wide ? 0.0593 : 0.0722;
+    rgb[0] = Y + 2 * (1 - kr) * Cr;
+    rgb[2] = Y + 2 * (1 - kb) * Cb;
+    rgb[1] = (Y - kr * rgb[0] - kb * rgb[2]) / (1 - kr - kb);
+}
+
+// The shown (gamma encoded, BT.709) colour of R'G'B', FramePlayerX's shown() with our sRGB encode
+static void shownCpu(const double rgbIn[3], uint32_t colour, double peak, double out[3]) {
+    int wide = (colour & MLXR_COLOUR_BT2020) != 0;
+    double c[3] = {rgbIn[0], rgbIn[1], rgbIn[2]};
+    if (colour & (MLXR_COLOUR_PQ | MLXR_COLOUR_HLG)) {
+        double nits[3];
+        if (colour & MLXR_COLOUR_PQ) {
+            for (int i = 0; i < 3; i++) nits[i] = pqToNits(c[i]);
+        }
+        else {
+            double s[3];
+            for (int i = 0; i < 3; i++) s[i] = fmax(hlgInv(c[i] < 0 ? 0 : c[i] > 1 ? 1 : c[i]), 0);
+            double l = wide ? 0.2627 * s[0] + 0.6780 * s[1] + 0.0593 * s[2] : 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2];
+            for (int i = 0; i < 3; i++) nits[i] = s[i] * pow(fmax(l, 1e-6), 0.2) * 1000.0;
+        }
+        if (wide) {
+            bt2020To709(nits);
+            gamutCompressCpu(nits);
+        }
+        double lin[3];
+        toneMapCpu(nits, peak, lin);
+        for (int i = 0; i < 3; i++) out[i] = linToSrgb(lin[i]);
+        return;
+    }
+    if (wide) {
+        double lin[3];
+        for (int i = 0; i < 3; i++) lin[i] = pow(fmax(c[i], 0), 2.2);
+        bt2020To709(lin);
+        gamutCompressCpu(lin);
+        double m = fmax(fmax(fmax(lin[0], lin[1]), lin[2]), 1.0);
+        for (int i = 0; i < 3; i++) out[i] = pow(lin[i] / m, 1 / 2.2);
+        return;
+    }
+    for (int i = 0; i < 3; i++) out[i] = c[i];
+}
+
+// 10-bit planes: codes per pixel (Y) and per chroma sample (Cb, Cr), uploaded as P010
+typedef struct {
+    uint32_t w, h;
+    uint16_t *Y, *C; // codes 0..1023
+    VkhImage y, c;
+    MlxrVideo v;
+} Video10;
+
+static int video10Upload(Video10* d, uint32_t colour, float peak) {
+    uint32_t cw = (d->w + 1) / 2, ch = (d->h + 1) / 2;
+    uint16_t* y = malloc((size_t)d->w * d->h * 2);
+    uint16_t* c = malloc((size_t)cw * ch * 4);
+    for (size_t i = 0; i < (size_t)d->w * d->h; i++) y[i] = (uint16_t)(d->Y[i] << 6);
+    for (size_t i = 0; i < (size_t)cw * ch * 2; i++) c[i] = (uint16_t)(d->C[i] << 6);
+    int r = vkh_image(&vk, d->w, d->h, VK_FORMAT_R16_UNORM, &d->y) || vkh_image(&vk, cw, ch, VK_FORMAT_R16G16_UNORM, &d->c);
+    if (!r) r = vkh_upload(&vk, &d->y, VK_IMAGE_ASPECT_COLOR_BIT, d->w, d->h, 2, y) ||
+                vkh_upload(&vk, &d->c, VK_IMAGE_ASPECT_COLOR_BIT, cw, ch, 4, c);
+    free(y);
+    free(c);
+    memset(&d->v, 0, sizeof(d->v));
+    d->v.kind = MLXR_VIDEO_P010;
+    d->v.planes[0] = d->y.view;
+    d->v.planes[1] = d->c.view;
+    d->v.width = d->w;
+    d->v.height = d->h;
+    d->v.colour = colour;
+    d->v.hdrPeak = peak;
+    return r;
+}
+
+static void video10Free(Video10* d) {
+    vkh_image_free(&vk, &d->y);
+    vkh_image_free(&vk, &d->c);
+    free(d->Y);
+    free(d->C);
+}
+
+// 10-bit Y'CbCr codes (limited range) of R'G'B'
+static void rgbToCodes(const double rgb[3], int wide, int code[3]) {
+    double kr = wide ? 0.2627 : 0.2126, kb = wide ? 0.0593 : 0.0722, kg = 1 - kr - kb;
+    double Y = kr * rgb[0] + kg * rgb[1] + kb * rgb[2];
+    double Cb = (rgb[2] - Y) / (2 * (1 - kb)), Cr = (rgb[0] - Y) / (2 * (1 - kr));
+    code[0] = (int)lround(64 + 876 * Y);
+    code[1] = (int)lround(512 + 896 * Cb);
+    code[2] = (int)lround(512 + 896 * Cr);
+}
+
+static void testP010(void) {
+    // The CPU maths against FramePlayerX's own test values (src/hdr.rs tests)
+    {
+        double in[3] = {1000, 500, 250}, out[3];
+        toneMapCpu(in, 1000, out);
+        check(fabs(out[0] - 1.0) < 1e-4 && fabs(out[1] / out[0] - 0.5) < 1e-4, "tone_map keeps hue, peak to white");
+        double g[3] = {50, 50, 50};
+        toneMapCpu(g, 1000, out);
+        check(fabs(out[0] - 50.0 / 203.0) < 1e-4, "below the knee unchanged (%f)", out[0]);
+        check(fabs(nitsToPq(100.0) - 0.5081) < 1e-3, "PQ of 100 nits");
+        check(fabs(mlxr_pq_from_nits(203.0f) - 0.58069f) < 1e-4f, "mlxr_pq_from_nits(203) %f", mlxr_pq_from_nits(203.0f));
+        double c[3] = {0.1, 0.5, 0.9};
+        gamutCompressCpu(c);
+        check(c[0] > 0.1 && c[0] < 0.13 && c[1] == 0.5 && c[2] == 0.9, "gamut compression (%f)", c[0]);
+    }
+    const int tol = softGpu() ? 3 : 2;
+    // 1. 8-bit pictures as 10-bit (codes x 4) through the P010 kind match the three planes (chroma left)
+    {
+        const uint32_t W = 256, H = 128;
+        Video vd;
+        Target t;
+        if (videoMake(&vd, W, H, fillBars) || targetMake(&t, W, H, UNORM)) {
+            check(0, "fixture");
+            return;
+        }
+        vd.yuv.chroma = MLXR_CHROMA_LEFT;
+        Video10 d = {W, H, malloc((size_t)W * H * 2), malloc((size_t)W * H * 2)};
+        for (size_t i = 0; i < (size_t)W * H; i++) d.Y[i] = (uint16_t)(vd.Y[i] * 4);
+        for (size_t i = 0; i < (size_t)(W / 2) * (H / 2); i++) {
+            d.C[2 * i] = (uint16_t)(vd.U[i] * 4);
+            d.C[2 * i + 1] = (uint16_t)(vd.V[i] * 4);
+        }
+        if (video10Upload(&d, 0, 0)) {
+            check(0, "P010 upload");
+            return;
+        }
+        MlxrWarpParams w = warpDefaults(&vd.yuv);
+        uint8_t* three = runWarp(&t, &w);
+        w.video = d.v;
+        uint8_t* ten = runWarp(&t, &w);
+        int m = 0;
+        for (uint32_t y = 0; y < H; y++)
+            for (uint32_t x = 0; x < W; x++) {
+                if (!barsExact(x, y, W, H)) continue;
+                for (int c = 0; c < 3; c++) {
+                    int e = abs((int)three[((size_t)y * W + x) * 4 + c] - (int)ten[((size_t)y * W + x) * 4 + c]);
+                    if (e > m) m = e;
+                }
+            }
+        note("bars: three-plane vs P010 (codes x 4), dithered: max diff %d/255", m);
+        check(m <= tol, "P010 SDR within %d/255 of the three planes (%d)", tol, m);
+        ppm("p010_bars", ten, W, H);
+        // The other video passes take the P010 kind too
+        Target a;
+        targetMake(&a, MLXR_AMBI_TEX, MLXR_AMBI_TEX, UNORM);
+        MlxrAmbiParams ap = {vd.yuv, {0, 0, 1, 1}, 0, {0, 1, 1, 1}, 1.0f};
+        uint8_t* res[2];
+        for (int k = 0; k < 2; k++) {
+            ap.video = k ? d.v : vd.yuv;
+            VkCommandBuffer cmd = vkh_begin(&vk);
+            vkh_layout(&vk, &a.img, COLOR_ATT);
+            mlxr_pass_ambi(P, cmd, &a.t, &ap);
+            vkh_submit(&vk);
+            res[k] = readTarget(&a);
+        }
+        int dd = maxDiff(res[0], res[1], MLXR_AMBI_TEX * MLXR_AMBI_TEX, 4, NULL);
+        note("ambi sample three-plane vs P010: max diff %d/255", dd);
+        check(dd <= tol + 1, "ambi P010 within %d/255 (%d)", tol + 1, dd);
+        free(res[0]);
+        free(res[1]);
+        targetFree(&a);
+        free(three);
+        free(ten);
+        video10Free(&d);
+        targetFree(&t);
+        videoFree(&vd);
+    }
+    // 2. The dither keeps 10-bit steps: a dark ramp a 10-bit code per 16 columns averages to its own level over
+    // 8x8 blocks (an undithered write is off by up to half an 8-bit step)
+    {
+        const uint32_t W = 256, H = 64;
+        Video10 d = {W, H, malloc((size_t)W * H * 2), malloc((size_t)W * H * 2)};
+        for (uint32_t y = 0; y < H; y++)
+            for (uint32_t x = 0; x < W; x++) d.Y[y * W + x] = (uint16_t)(100 + x / 16);
+        for (size_t i = 0; i < (size_t)W * H / 2; i++) d.C[i] = 512;
+        Target t;
+        if (video10Upload(&d, 0, 0) || targetMake(&t, W, H, UNORM)) {
+            check(0, "ramp fixture");
+            return;
+        }
+        MlxrWarpParams w = warpDefaults(&d.v);
+        uint8_t* got = runWarp(&t, &w);
+        double worst = 0, worstPlain = 0;
+        for (uint32_t by = 0; by < H; by += 8)
+            for (uint32_t bx = 0; bx < W; bx += 8) {
+                double sum = 0;
+                for (uint32_t y = by; y < by + 8; y++)
+                    for (uint32_t x = bx; x < bx + 8; x++) sum += got[((size_t)y * W + x) * 4 + 1];
+                double want = (d.Y[bx] - 64.0) / 876.0 * 255.0;
+                double e = fabs(sum / 64.0 - want);
+                double ep = fabs(floor(want + 0.5) - want);
+                if (e > worst) worst = e;
+                if (ep > worstPlain) worstPlain = ep;
+            }
+        note("10-bit ramp: block means within %.3f of the 10-bit level (rounding alone: %.3f), in 8-bit steps", worst,
+             worstPlain);
+        check(worst <= 0.1, "dithered blocks keep the 10-bit level (%.3f)", worst);
+        ppm("p010_ramp", got, W, H);
+        free(got);
+        video10Free(&d);
+        targetFree(&t);
+    }
+    // 3. HDR: BT.2020 PQ (and one HLG) patches, flat 32x32 each, against the CPU maths
+    {
+        const double patches[][3] = {{5, 5, 5},       {50, 50, 50},   {203, 203, 203}, {600, 600, 600},
+                                     {1000, 1000, 1000}, {4000, 4000, 4000}, {1000, 0, 0}, {0, 400, 400},
+                                     {20, 300, 40},   {800, 600, 10}};
+        const int N = (int)(sizeof(patches) / sizeof(patches[0]));
+        const uint32_t W = 32 * (uint32_t)N, H = 32;
+        for (int run = 0; run < 3; run++) {
+            // run 0: PQ, peak 1000; 1: PQ, peak 4000; 2: HLG (the nits as scene light over 1000)
+            uint32_t colour = MLXR_COLOUR_BT2020 | (run == 2 ? MLXR_COLOUR_HLG : MLXR_COLOUR_PQ);
+            float peak = run == 1 ? 4000.0f : 1000.0f;
+            Video10 d = {W, H, malloc((size_t)W * H * 2), malloc((size_t)W * H * 2)};
+            int codes[16][3];
+            for (int k = 0; k < N; k++) {
+                double rgb[3];
+                for (int c = 0; c < 3; c++) {
+                    double v = patches[k][c];
+                    if (run == 2) {
+                        // the HLG OETF of v/4000 as scene light
+                        double e = fmin(v / 4000.0, 1.0);
+                        rgb[c] = e <= 1.0 / 12 ? sqrt(3 * e) : 0.17883277 * log(12 * e - 0.28466892) + 0.55991073;
+                    }
+                    else {
+                        rgb[c] = nitsToPq(v);
+                    }
+                }
+                rgbToCodes(rgb, 1, codes[k]);
+            }
+            for (uint32_t y = 0; y < H; y++)
+                for (uint32_t x = 0; x < W; x++) d.Y[y * W + x] = (uint16_t)codes[x / 32][0];
+            for (uint32_t y = 0; y < H / 2; y++)
+                for (uint32_t x = 0; x < W / 2; x++) {
+                    d.C[(y * (W / 2) + x) * 2] = (uint16_t)codes[x / 16][1];
+                    d.C[(y * (W / 2) + x) * 2 + 1] = (uint16_t)codes[x / 16][2];
+                }
+            Target t;
+            if (video10Upload(&d, colour, peak) || targetMake(&t, W, H, UNORM)) {
+                check(0, "HDR fixture");
+                return;
+            }
+            MlxrWarpParams w = warpDefaults(&d.v);
+            uint8_t* got = runWarp(&t, &w);
+            int m = 0;
+            for (int k = 0; k < N; k++) {
+                double rgb[3], want[3];
+                ycbcr10ToRgb(codes[k][0], codes[k][1], codes[k][2], colour, rgb);
+                shownCpu(rgb, colour, peak, want);
+                // a patch's middle 8x8 (one Bayer tile), averaged
+                double mean[3] = {0, 0, 0};
+                for (uint32_t y = 12; y < 20; y++)
+                    for (uint32_t x = (uint32_t)k * 32 + 12; x < (uint32_t)k * 32 + 20; x++)
+                        for (int c = 0; c < 3; c++) mean[c] += got[((size_t)y * W + x) * 4 + c] / 64.0;
+                for (int c = 0; c < 3; c++) {
+                    int e = (int)lround(fabs(mean[c] - want[c] * 255.0));
+                    if (e > m) m = e;
+                }
+                if (k == 4)
+                    note("%s peak %.0f: 1000-nit grey shows %.1f (CPU %.1f) of 255", run == 2 ? "HLG" : "PQ", peak, mean[1],
+                         want[1] * 255.0);
+            }
+            note("%s, peak %.0f: %d patches within %d/255 of the CPU maths", run == 2 ? "HLG" : "PQ", peak, N, m);
+            check(m <= tol, "%s peak %.0f patches within %d/255 (%d)", run == 2 ? "HLG" : "PQ", peak, tol, m);
+            char name[32];
+            snprintf(name, sizeof(name), "p010_hdr%d", run);
+            ppm(name, got, W, H);
+            free(got);
+            video10Free(&d);
+            targetFree(&t);
+        }
+    }
+}
+
 // Three planes and NV12 through the conversion give the same RGB
 static void testNv12(void) {
     if (!nv12Ok) {
@@ -3727,6 +4074,7 @@ int main(int argc, char** argv) {
     } tests[] = {{"device", testDevice},
                  {"grade", testGrade},
                  {"nv12", testNv12},
+                 {"p010", testP010}, // native (lane hdr10)
                  {"srgb", testSrgb},
                  {"warp_identity", testWarpIdentity},
                  {"warp_step", testWarpStep},

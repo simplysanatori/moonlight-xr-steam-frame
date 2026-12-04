@@ -28,6 +28,7 @@
 #include "xr_hud.h"
 #include "hw_video.h"
 #include "v4l2_decoder.h"
+#include "vk_import.h"
 #include "rfi_watch.h"
 #include "log_throttle.h"
 #include "reconnect.h"
@@ -291,6 +292,48 @@ int stream_offer_formats(int settingsCodec, int argH264, int argHevc, int swDeco
     return VIDEO_FORMAT_H264 | (h264Only ? 0 : VIDEO_FORMAT_H265) | (av1 ? VIDEO_FORMAT_AV1_MAIN8 : 0);
 }
 
+int stream_ten_bit_mode(int settingTenBit, int settingHdr, const char* env, int swDecode, int gpuReady, int failed) {
+    int mode = settingHdr ? 2 : settingTenBit ? 1 : 0;
+    if (env && (env[0] == '0' || env[0] == '1' || env[0] == '2') && env[1] == 0) mode = env[0] - '0';
+    if (swDecode || !gpuReady || failed) return 0;
+    return mode;
+}
+
+int stream_offer_ten_bit(int formats, int mode) {
+    if (mode <= 0) return formats;
+    if (formats & VIDEO_FORMAT_H265) formats |= VIDEO_FORMAT_H265_MAIN10;
+    if (formats & VIDEO_FORMAT_AV1_MAIN8) formats |= VIDEO_FORMAT_AV1_MAIN10;
+    return formats;
+}
+
+// ---- native (lane hdr10): the stream's colour for the 10-bit picture
+static int g_fullRange;          // the range the stream asked for (stream_start)
+static atomic_int g_hdrActive = -1; // the PC's HDR state last applied (-1 none yet)
+
+// Applies the PC's HDR state: BT.2020 PQ while on (as moonlight-qt forces), the asked-for range always; the peak
+// from the PC's HDR metadata: the content's brightest (MaxCLL), else its display's, else none (the shader's 1000)
+static void applyHdr(int on) {
+    if (atomic_exchange(&g_hdrActive, on) == on) return;
+    uint32_t colour = g_fullRange ? MLXR_COLOUR_FULL_RANGE : 0;
+    float peak = 0.0f;
+    if (on) {
+        colour |= MLXR_COLOUR_BT2020 | MLXR_COLOUR_PQ;
+        SS_HDR_METADATA md;
+        memset(&md, 0, sizeof(md));
+        if (LiGetHdrMetadata(&md)) {
+            peak = md.maxContentLightLevel ? (float)md.maxContentLightLevel : (float)md.maxDisplayLuminance;
+            MLOG_I("video: the PC's HDR metadata: display %u nits max (%.4f min), content %u nits max, %u frame "
+                   "average", md.maxDisplayLuminance, md.minDisplayLuminance / 10000.0, md.maxContentLightLevel,
+                   md.maxFrameAverageLightLevel);
+        }
+    }
+    mlxr_vkimp_set_stream_colour(colour, peak);
+    MLOG_I("video: the PC's display HDR %s: %s%s, peak %s", on ? "on" : "off", on ? "BT.2020 PQ" : "BT.709",
+           g_fullRange ? " full range" : "", peak > 0.0f ? "from its metadata" : "not given (1000 nits until measured)");
+}
+
+static void clSetHdrMode(bool enabled) { applyHdr(enabled ? 1 : 0); }
+
 int stream_codec_for_format(int videoFormat) {
     if (videoFormat & VIDEO_FORMAT_MASK_AV1) return MLXR_CODEC_AV1;
     if (videoFormat & VIDEO_FORMAT_MASK_H265) return MLXR_CODEC_HEVC;
@@ -303,13 +346,15 @@ static int drSetup(int videoFormat, int width, int height, int redrawRate, void*
     int codec = stream_codec_for_format(videoFormat);
     int av1 = codec == MLXR_CODEC_AV1;
     int hevc = codec == MLXR_CODEC_HEVC;
-    MLOG_I("video setup: %s %dx%d at %d fps, %s decode", av1 ? "AV1" : hevc ? "HEVC" : "H.264", width, height, redrawRate,
-           g_useHw ? "hardware" : "software");
+    int tenBit = (videoFormat & VIDEO_FORMAT_MASK_10BIT) != 0; // native (lane hdr10)
+    MLOG_I("video setup: %s%s %dx%d at %d fps, %s decode", av1 ? "AV1" : hevc ? "HEVC" : "H.264", tenBit ? " 10-bit" : "",
+           width, height, redrawRate, g_useHw ? "hardware" : "software");
+    if (tenBit) applyHdr(LiGetCurrentHostDisplayHdrMode() ? 1 : 0);
     if (g_useHw) {
         // Native (lane wave1-burst): the decoder's IDR requests (errors, damaged pictures) go through
         // the same cap as the RFI watchdog's
-        g_hw = hw_video_open((mlxr_codec)codec, (uint32_t)width, (uint32_t)height,
-                             requestIdrCapped);
+        g_hw = hw_video_open_ten_bit((mlxr_codec)codec, (uint32_t)width, (uint32_t)height, tenBit != 0,
+                                     requestIdrCapped);
         if (g_hw) {
             hw_video_set_idr_on_corrupt(g_hw, g_rfi);
             hw_video_set_thread_priority(g_hw, g_videoPrio);
@@ -339,6 +384,8 @@ static void drCleanup(void) {
 
 static int drSubmit(PDECODE_UNIT du) {
     noteFrameLatency(du);
+    // Native (lane hdr10): the PC's HDR state as its frames carry it (the control stream's message may come later)
+    if ((int)du->hdrActive != atomic_load(&g_hdrActive) && atomic_load(&g_hdrActive) >= 0) applyHdr(du->hdrActive ? 1 : 0);
     if (g_hw) {
         // Native (lane au-scatter): every entry of the decode unit. This
         // was a fixed array of 64 entries, and common-c makes one entry per
@@ -527,6 +574,10 @@ void stream_make_config(const StreamOptions* opt, STREAM_CONFIGURATION* cfg) {
 int stream_start(const StreamHost* host, STREAM_CONFIGURATION* cfg, FrameSlot* video, PAUDIO_RENDERER_CALLBACKS audio,
                  void* audioContext) {
     g_video = video;
+    // Native (lane hdr10): the colour starts as asked (BT.709, the asked-for range) until the PC says HDR
+    g_fullRange = cfg->colorRange == COLOR_RANGE_FULL;
+    atomic_store(&g_hdrActive, -1);
+    mlxr_vkimp_set_stream_colour(g_fullRange ? MLXR_COLOUR_FULL_RANGE : 0, 0.0f);
     atomic_store(&g_connected, 0);
     atomic_store(&g_failed, 0);
     atomic_store(&g_termCode, 0);
@@ -546,6 +597,7 @@ int stream_start(const StreamHost* host, STREAM_CONFIGURATION* cfg, FrameSlot* v
     cl.connectionTerminated = clTerminated;
     cl.logMessage = clLog;
     cl.connectionStatusUpdate = clStatus;
+    cl.setHdrMode = clSetHdrMode; // native (lane hdr10)
     // Native: a physical pad (input/gamepads) takes the rumble for its number, else gamepad mode (M3)
     cl.rumble = gamepadsHostRumble;
     cl.rumbleTriggers = gamepadsHostRumbleTriggers;

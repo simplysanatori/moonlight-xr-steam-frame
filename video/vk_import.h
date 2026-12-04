@@ -70,6 +70,9 @@ typedef struct {
 	VkSamplerYcbcrModelConversion model;
 	VkSamplerYcbcrRange range;
 	bool verbose;
+	// Native (lane hdr10): the device was made with what q10c.h needs (VK_EXT_descriptor_buffer and its
+	// features), so 10-bit frames (Q10C, P010) are imported; without it they fail to import.
+	bool ten_bit;
 } mlxr_vkimp_config;
 
 typedef struct {
@@ -81,6 +84,12 @@ typedef struct {
 	uint32_t coded_width, coded_height; // image extent
 	float uv_scale[2];        // visible / coded: multiply UVs by this
 	bool first_use;           // no acquire recorded yet
+	// Native (lane hdr10): a 10-bit frame. Then view is the Y plane (R16_UNORM, 10 bits at the top of 16) and
+	// view_uv the CbCr plane (R16G16_UNORM, half size), both sampled with an ordinary sampler (the passes'
+	// MLXR_VIDEO_P010); image is the Y plane's. A Q10C frame is converted into planes of its visible size, so
+	// coded_width and coded_height are the visible ones there.
+	bool ten_bit;
+	VkImageView view_uv;
 } mlxr_vkimp_image;
 
 typedef struct {
@@ -139,6 +148,27 @@ int mlxr_vkimp_drain(mlxr_vkimp *imp, uint64_t timeout_ns);
 void mlxr_vkimp_reset(mlxr_vkimp *imp);
 void mlxr_vkimp_get_stats(mlxr_vkimp *imp, mlxr_vkimp_stats *stats);
 void mlxr_vkimp_destroy(mlxr_vkimp *imp);
+
+// Native (lane hdr10): whether this device can show 10-bit frames: run once after a device made with the
+// q10c.h extensions and features (mlxr_q10c_device_supported), it builds the Q10C conversion and its self-check,
+// keeps the answer for mlxr_vkimp_ten_bit_ready() and frees what it made. MLXR_TEN_BIT_GPU=1 makes the answer
+// yes whatever the device (desktop tests of the stream request only).
+bool mlxr_vkimp_probe_ten_bit(VkPhysicalDevice phys, VkDevice device, uint32_t queue_family);
+// The answer of the last probe (false before any), and a 10-bit failure seen in a stream (a decoder that
+// refused Q10C and P010, an import that failed): once set, streams stop asking for 10-bit for the rest of the run.
+bool mlxr_vkimp_ten_bit_ready(void);
+void mlxr_vkimp_ten_bit_failed(const char *why);
+bool mlxr_vkimp_ten_bit_has_failed(void);
+// The colour bits, as shaders/passes.h has them (identical definitions)
+#define MLXR_COLOUR_FULL_RANGE 1u // else limited (video) range
+#define MLXR_COLOUR_BT2020 2u     // BT.2020 matrix and primaries (else BT.709)
+#define MLXR_COLOUR_PQ 4u         // SMPTE ST 2084 transfer (HDR10)
+#define MLXR_COLOUR_HLG 8u        // ARIB STD-B67 transfer
+// The stream's colour as the session knows it (the passes' MLXR_COLOUR_* bits: full range, BT.2020, PQ, HLG),
+// with the scene's peak for HDR in nits (0: not known), for the 10-bit picture; set by the session from the PC's
+// HDR state and metadata, read by the frame loop. Atomic.
+void mlxr_vkimp_set_stream_colour(uint32_t colour, float peak_nits);
+uint32_t mlxr_vkimp_stream_colour(float *peak_nits);
 
 // Prints the DRM format modifiers Turnip lists for
 // VK_FORMAT_G8_B8R8_2PLANE_420_UNORM (diagnostics).

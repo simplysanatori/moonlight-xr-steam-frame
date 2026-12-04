@@ -93,6 +93,8 @@ typedef struct Settings {
     int rfi_idr_ms;        // native (lane wave1-burst): at most one IDR frame request of the client's own per this many ms; 0 no cap
     int failover;          // native (lane wave1-failover): 0 off, 1 on: leave a link that keeps losing video for another one that measured clearly better
     int failover_burst_ms; // ... and how many ms of loss within 10 s make it leave (500..9000, 3000)
+    int ten_bit;           // native (lane hdr10): 1 = ask the PC for 10-bit video (HEVC Main10, AV1 Main10) when the headset can show it
+    int hdr;               // native (lane hdr10): 1 = also ask the PC for HDR (hdrMode), tone mapped to the headset's SDR screen
 
     // [vr] VR Settings table
     int pointer;           // Controllers as a mouse

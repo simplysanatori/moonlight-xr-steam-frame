@@ -53,7 +53,21 @@ typedef struct MlxrPasses MlxrPasses;
 typedef enum MlxrVideoKind {
     MLXR_VIDEO_YUV420P = 0, // three R8_UNORM planes, Y full size, U and V half (software decode)
     MLXR_VIDEO_NV12 = 1,    // G8_B8R8_2PLANE_420_UNORM through the library's VkSamplerYcbcrConversion
+    // Native (lane hdr10): 10-bit, planes[0] Y (R16_UNORM) and planes[1] CbCr (R16G16_UNORM, half size), the
+    // 10 bits at the top of 16 as P010 keeps them, chroma sited left; converted in the shader by `colour`, HDR
+    // tone mapped to the SDR screen, and dithered to the 8-bit target by the warp
+    MLXR_VIDEO_P010 = 2,
 } MlxrVideoKind;
+
+// Native (lane hdr10): MlxrVideo.colour, the 10-bit kind's colour description
+#define MLXR_COLOUR_FULL_RANGE 1u // else limited (video) range
+#define MLXR_COLOUR_BT2020 2u     // BT.2020 matrix and primaries (else BT.709)
+#define MLXR_COLOUR_PQ 4u         // SMPTE ST 2084 transfer (HDR10)
+#define MLXR_COLOUR_HLG 8u        // ARIB STD-B67 transfer
+// The peak a PQ picture is fitted from until one is known (FramePlayerX's DEFAULT_PEAK), in nits
+#define MLXR_HDR_DEFAULT_PEAK 1000.0f
+// The PQ code (0..1) of a brightness in nits
+float mlxr_pq_from_nits(float nits);
 
 // Where the 4:2:0 chroma samples sit. LEFT is H.264/HEVC's default
 // (chroma_sample_loc_type 0: co-sited with the even luma column, midway
@@ -139,6 +153,8 @@ typedef struct MlxrVideo {
     uint32_t width, height;      // the picture, in luma pixels
     uint32_t texWidth, texHeight; // the luma allocation when the decoder pads it (0: same as the picture)
     MlxrChroma chroma;           // YUV420P only (NV12's is fixed in the conversion)
+    uint32_t colour;             // native (lane hdr10): P010 only, MLXR_COLOUR_* bits
+    float hdrPeak;               // native (lane hdr10): P010 with PQ or HLG, the scene's peak in nits (0: default)
 } MlxrVideo;
 
 // FRAGMENT_SRC. One eye per call: target.rect picks the half of a double

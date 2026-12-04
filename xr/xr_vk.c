@@ -6,6 +6,8 @@
 #include <string.h>
 
 #include "mlxr_log.h"
+#include "../video/q10c.h"
+#include "../video/vk_import.h"
 
 #define XRF(name) PFN_##name name = NULL; xrGetInstanceProcAddr(instance, #name, (PFN_xrVoidFunction*)&name)
 
@@ -18,6 +20,8 @@ static const char* const kWindowInstanceExts[] = { "VK_KHR_surface", "VK_KHR_xli
 
 static int g_wantWindow;
 void xr_vk_want_window(int on) { g_wantWindow = on; }
+static int g_wantTenBit;
+void xr_vk_want_ten_bit(int on) { g_wantTenBit = on; }
 
 static int windowExtsWanted(void) {
     const char* v = getenv("MLXR_VK_WINDOW_EXTS");
@@ -150,6 +154,19 @@ static int createIn(XrInstance instance, XrSystemId system, const char* const* e
         }
         free(dp);
     }
+    // Native (lane hdr10): 10-bit's extension, only when asked for and the GPU has all it needs
+    vk->tenBit = 0;
+    vk->tenBitReady = 0;
+    if (g_wantTenBit && n < 32) {
+        if (mlxr_q10c_device_supported(vk->phys)) {
+            exts[n++] = VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME;
+            vk->tenBit = 1;
+        }
+        else {
+            MLOG_I("vulkan: 10-bit video asked for, but this GPU or driver lacks what it needs (Turnip with "
+                   "VK_EXT_descriptor_buffer, buffer device address, extended storage formats)");
+        }
+    }
     float prio = 1.0f;
     VkDeviceQueueCreateInfo qci = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
     qci.queueFamilyIndex = vk->queueFamily;
@@ -164,10 +181,18 @@ static int createIn(XrInstance instance, XrSystemId system, const char* const* e
     f12.pNext = &f11;
     f12.timelineSemaphore = VK_TRUE;
     f12.hostQueryReset = VK_TRUE;
+    VkPhysicalDeviceDescriptorBufferFeaturesEXT fdb = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_FEATURES_EXT};
+    if (vk->tenBit) {
+        fdb.pNext = f12.pNext;
+        fdb.descriptorBuffer = VK_TRUE;
+        f12.pNext = &fdb;
+        f12.bufferDeviceAddress = VK_TRUE;
+    }
     VkPhysicalDeviceFeatures2 f2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
     f2.pNext = &f12;
     f2.features.textureCompressionASTC_LDR = VK_TRUE; // room atlases ship as ASTC
     f2.features.samplerAnisotropy = VK_TRUE;
+    if (vk->tenBit) f2.features.shaderStorageImageExtendedFormats = VK_TRUE;
     VkDeviceCreateInfo dci = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     dci.pNext = &f2;
     dci.queueCreateInfoCount = 1;
@@ -190,6 +215,14 @@ static int createIn(XrInstance instance, XrSystemId system, const char* const* e
         return -1;
     }
     vkGetDeviceQueue(vk->device, vk->queueFamily, 0, &vk->queue);
+    // Native (lane hdr10): FramePlayerX's check of what Q10C relies on, once per device
+    if (vk->tenBit) {
+        vk->tenBitReady = mlxr_vkimp_probe_ten_bit(vk->phys, vk->device, vk->queueFamily) ? 1 : 0;
+        MLOG_I("vulkan: 10-bit video %s", vk->tenBitReady ? "ready (Q10C through TP10 descriptors)" : "not available");
+    }
+    else if (getenv("MLXR_TEN_BIT_GPU")) {
+        mlxr_vkimp_probe_ten_bit(vk->phys, vk->device, vk->queueFamily); // desktop tests: the forced answer
+    }
     vk->cmdBeginRendering = (PFN_vkCmdBeginRenderingKHR)vkGetDeviceProcAddr(vk->device, "vkCmdBeginRenderingKHR");
     vk->cmdEndRendering = (PFN_vkCmdEndRenderingKHR)vkGetDeviceProcAddr(vk->device, "vkCmdEndRenderingKHR");
     if (instance != XR_NULL_HANDLE) {

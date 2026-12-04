@@ -1,0 +1,28 @@
+#version 450
+#extension GL_EXT_samplerless_texture_functions : require
+// Moonlight XR Native (lane hdr10): copies one band of a Q10C plane, read through a TP10 texture (see q10c.h),
+// into a P010 plane. Ported from FramePlayerX's shaders/q10c.wgsl (https://github.com/remotesojourner/frameplayerx),
+// Copyright 2026 remotesojourner, Apache-2.0, a modified version of FramePlayer, Copyright (c) 2026 yellkell.
+// Changed: GLSL; the luma and chroma entry points are one shader with a specialization constant.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(constant_id = 0) const uint CHROMA = 0u;
+layout(push_constant) uniform Band {
+    uint row0; // output row of the band's first row
+} band;
+layout(set = 0, binding = 0) uniform texture2D tp10;
+layout(set = 0, binding = 1, r16) uniform writeonly image2D lumaOut;
+layout(set = 0, binding = 2, rg16) uniform writeonly image2D chromaOut;
+
+// P010 keeps the 10 bits at the top of 16: v * 1023 * 64 / 65535
+const float P010 = 65472.0 / 65535.0;
+
+void main() {
+    ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(id, textureSize(tp10, 0)))) return;
+    vec4 t = texelFetch(tp10, id, 0);
+    ivec2 at = ivec2(id.x, int(band.row0) + id.y);
+    if (CHROMA == 0u)
+        imageStore(lumaOut, at, vec4(t.r * P010, 0.0, 0.0, 1.0));
+    else
+        imageStore(chromaOut, at, vec4(t.rg * P010, 0.0, 1.0));
+}

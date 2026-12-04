@@ -33,6 +33,22 @@ static const uint32_t kAmbi[] =
 static const uint32_t kAmbiNv12[] =
 #include "ambi.nv12.frag.inc"
     ;
+// Native (lane hdr10): the 10-bit (P010) variants of the passes that read the video
+static const uint32_t kWarpP010[] =
+#include "warp.p010.frag.inc"
+    ;
+static const uint32_t kUpsampleP010[] =
+#include "upsample.p010.frag.inc"
+    ;
+static const uint32_t kDownscaleP010[] =
+#include "downscale.p010.frag.inc"
+    ;
+static const uint32_t kAmbiP010[] =
+#include "ambi.p010.frag.inc"
+    ;
+static const uint32_t kGlowZonesP010[] =
+#include "glow_zones.p010.frag.inc"
+    ;
 static const uint32_t kOffset[] =
 #include "offset.frag.inc"
     ;
@@ -82,12 +98,13 @@ static const uint32_t kModelTexFrag[] =
 // stages; each program reads a prefix of it
 #define PUSH_BYTES 128
 #define PUSH_STAGES (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT)
-#define MAX_PIPES 64
+#define MAX_PIPES 96 // native (lane hdr10): was 64, room for the 10-bit kind's
 
 enum { MOD_VERTEX, MOD_WARP, MOD_WARP_NV12, MOD_UPSAMPLE, MOD_UPSAMPLE_NV12, MOD_DOWNSCALE, MOD_DOWNSCALE_NV12,
        MOD_AMBI, MOD_AMBI_NV12, MOD_OFFSET, MOD_ROOM_V, MOD_ROOM_F, MOD_MODEL_V,
        MOD_MODEL_F, MOD_SUPERSAMPLE, MOD_PANEL_V, MOD_PANEL_F, MOD_MODEL_TEX_V, MOD_MODEL_TEX_F,
-       MOD_GLOW_ZONES, MOD_GLOW_ZONES_NV12, MOD_GLOW_SPREAD, MOD_BACKLIGHT, MOD_COUNT };
+       MOD_GLOW_ZONES, MOD_GLOW_ZONES_NV12, MOD_GLOW_SPREAD, MOD_BACKLIGHT,
+       MOD_WARP_P010, MOD_UPSAMPLE_P010, MOD_DOWNSCALE_P010, MOD_AMBI_P010, MOD_GLOW_ZONES_P010, MOD_COUNT };
 
 enum { PL_VIDEO, PL_VIDEO_NV12, PL_TEX, PL_ROOM, PL_NONE, PL_MODEL_TEX, PL_COUNT };
 enum { BLEND_NONE, BLEND_CONSTANT, BLEND_PREMUL };
@@ -292,6 +309,11 @@ int mlxr_passes_create(const MlxrPassesInfo* info, MlxrPasses** out) {
         [MOD_PANEL_F] = M(kPanelFrag),
         [MOD_MODEL_TEX_V] = M(kModelTexVert),
         [MOD_MODEL_TEX_F] = M(kModelTexFrag),
+        [MOD_WARP_P010] = M(kWarpP010),
+        [MOD_UPSAMPLE_P010] = M(kUpsampleP010),
+        [MOD_DOWNSCALE_P010] = M(kDownscaleP010),
+        [MOD_AMBI_P010] = M(kAmbiP010),
+        [MOD_GLOW_ZONES_P010] = M(kGlowZonesP010),
 #undef M
     };
     for (int i = 0; i < MOD_COUNT; i++) {
@@ -431,11 +453,25 @@ void mlxr_passes_nv12_caps(const MlxrPasses* p, VkFilter* chromaFilter, VkChroma
     if (y) *y = p->nv12Y;
 }
 
+// Native (lane hdr10): a video pass's 10-bit module, from its NV12 one
+static int p010Module(int fsNv12) {
+    switch (fsNv12) {
+    case MOD_WARP_NV12: return MOD_WARP_P010;
+    case MOD_UPSAMPLE_NV12: return MOD_UPSAMPLE_P010;
+    case MOD_DOWNSCALE_NV12: return MOD_DOWNSCALE_P010;
+    case MOD_AMBI_NV12: return MOD_AMBI_P010;
+    case MOD_GLOW_ZONES_NV12: return MOD_GLOW_ZONES_P010;
+    }
+    return -1;
+}
+
 static VkPipeline buildPipeline(MlxrPasses* p, int pass, int kind, VkFormat color, VkFormat depth) {
     const PassDesc* d = &kPasses[pass];
     int nv12 = kind == MLXR_VIDEO_NV12 && d->fsNv12 >= 0;
     VkShaderModule vs = p->mod[d->vs];
     VkShaderModule fs = p->mod[nv12 ? d->fsNv12 : d->fs];
+    // Native (lane hdr10): the 10-bit kind reads its two planes through the three plane layout (PL_VIDEO)
+    if (kind == MLXR_VIDEO_P010 && d->fsNv12 >= 0) fs = p->mod[p010Module(d->fsNv12)];
     int layout = d->layout == PL_VIDEO && nv12 ? PL_VIDEO_NV12 : d->layout;
     if (!vs || !fs || !p->layout[layout]) return VK_NULL_HANDLE;
 
@@ -645,6 +681,13 @@ static void endUnlessChained(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarge
     }
 }
 
+float mlxr_pq_from_nits(float nits) {
+    // SMPTE ST 2084 (FramePlayerX's hdr.rs pq_from_nits)
+    const float m1 = 0.1593017578125f, m2 = 78.84375f, c1 = 0.8359375f, c2 = 18.8515625f, c3 = 18.6875f;
+    float y = powf((nits > 0.0f ? nits : 0.0f) / 10000.0f, m1);
+    return powf((c1 + c2 * y) / (1.0f + c3 * y), m2);
+}
+
 static VkWriteDescriptorSet imageWrite(uint32_t binding, const VkDescriptorImageInfo* ii) {
     VkWriteDescriptorSet w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     w.dstBinding = binding;
@@ -670,6 +713,13 @@ static void pushVideoSet(MlxrPasses* p, VkCommandBuffer cmd, VkPipelineLayout la
             ii[n] = imageInfo(VK_NULL_HANDLE, v->planes[0]);
             w[n] = imageWrite(0, &ii[n]);
             n++;
+        } else if (v->kind == MLXR_VIDEO_P010) {
+            // Native (lane hdr10): Y and CbCr; binding 2 is not read
+            for (uint32_t i = 0; i < 2; i++) {
+                ii[n] = imageInfo(p->linear, v->planes[i]);
+                w[n] = imageWrite(i, &ii[n]);
+                n++;
+            }
         } else {
             for (uint32_t i = 0; i < 3; i++) {
                 ii[n] = imageInfo(p->linear, v->planes[i]);
@@ -715,6 +765,11 @@ static void videoHeader(const MlxrVideo* v, float out[8]) {
     float chromaW = (float)(((uint32_t)tw + 1u) / 2u);
     out[4] = v->kind == MLXR_VIDEO_YUV420P && v->chroma == MLXR_CHROMA_LEFT ? 0.25f / chromaW : 0.0f;
     out[5] = 0.0f;
+    if (v->kind == MLXR_VIDEO_P010) {
+        // Native (lane hdr10): the colour and the scene's peak (a PQ code); the chroma shift is the shader's
+        out[4] = (float)v->colour;
+        out[5] = mlxr_pq_from_nits(v->hdrPeak > 0.0f ? v->hdrPeak : MLXR_HDR_DEFAULT_PEAK);
+    }
     out[6] = 1.0f / tw;
     out[7] = 1.0f / th;
 }
@@ -748,8 +803,10 @@ void mlxr_pass_warp(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, con
     int centreX = nv12 ? p->nv12X != VK_CHROMA_LOCATION_COSITED_EVEN : w->video.chroma != MLXR_CHROMA_LEFT;
     int cositedY = nv12 && p->nv12Y == VK_CHROMA_LOCATION_COSITED_EVEN;
     int chroma = w->chromaGuided ? 16 | (centreX ? 32 : 0) | (cositedY ? 64 : 0) : 0;
+    // Native (lane hdr10): 128 dithers the 10-bit picture down to the 8-bit target
+    int dither = w->video.kind == MLXR_VIDEO_P010 ? 128 : 0;
     pc[24] = (float)((w->occlusion ? 1 : 0) | (w->depthCubic ? 2 : 0) | (w->showDepth ? 4 : 0) | (w->barTest ? 8 : 0) |
-                     chroma);
+                     chroma | dither);
     int zoomed = w->zoomSize > 0.0f && w->zoomSize < 1.0f;
     pc[25] = zoomed ? w->zoomX : 0.0f;
     pc[26] = zoomed ? w->zoomY : 0.0f;

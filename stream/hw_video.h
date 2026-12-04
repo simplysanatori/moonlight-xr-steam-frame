@@ -47,6 +47,9 @@ typedef struct HwVideoStats {
 // Native (lane wave1-burst): the session passes a requestIdr that holds asks to one per [stream]
 // rfi_idr_ms (stream/rfi_watch.h, MlxrIdrCap); DR_NEED_IDR goes through common-c and is not held.
 HwVideo* hw_video_open(mlxr_codec codec, uint32_t width, uint32_t height, void (*requestIdr)(void));
+// Native (lane hdr10): the same for a stream that may be 10-bit (Main10): the decoder's CAPTURE is then Q10C or
+// P010 (v4l2_decoder.h ten_bit). A decoder that fails such a stream turns 10-bit off for the rest of the run.
+HwVideo* hw_video_open_ten_bit(mlxr_codec codec, uint32_t width, uint32_t height, bool tenBit, void (*requestIdr)(void));
 // Stream receive thread: one access unit in pieces. Returns 0, or -1 when the
 // session should answer DR_NEED_IDR (a decoder error and an IDR request is
 // due under the limit above).

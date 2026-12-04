@@ -1983,6 +1983,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
                 ic.release = hwReleaseCb;
                 ic.release_user = hv;
                 ic.linear_filter = true;
+                ic.ten_bit = vk->tenBit != 0; // native (lane hdr10)
                 if (mlxr_vkimp_create(&ic, &vd->imp) == 0) g_core.importsMade++;
                 else vd->imp = NULL;
                 vd->src = hv;
@@ -2002,33 +2003,18 @@ int xr_flat_run(const XrAppConfig* cfg) {
             }
             if (hw_video_take_refresh(hv, paceMode, w.refreshHz, (uint64_t)nowNs(), &hf)) {
                 himg = mlxr_vkimp_get(vd->imp, &hf);
-                VkImageView nv12 = himg ? hwView(vk, vd, g_core.passes, himg) : VK_NULL_HANDLE;
-                if (!nv12) {
+                if (!hwVideoOf(vk, vd, g_core.passes, himg, &hf, &mv)) { // native (lane hdr10): NV12 or 10-bit
                     hw_video_release(hv, &hf);
                     himg = NULL;
                 }
                 else {
-                    mv.kind = MLXR_VIDEO_NV12;
-                    mv.planes[0] = nv12;
-                    mv.width = hf.width;
-                    mv.height = hf.height;
-                    mv.texWidth = hf.coded_width;
-                    mv.texHeight = hf.coded_height;
                     have = hwNew = 1;
                 }
             }
             if (!have && vd->heldValid) {
                 himg = mlxr_vkimp_get(vd->imp, &vd->held);
-                VkImageView nv12 = himg ? hwView(vk, vd, g_core.passes, himg) : VK_NULL_HANDLE;
-                if (nv12) {
-                    mv.kind = MLXR_VIDEO_NV12;
-                    mv.planes[0] = nv12;
-                    mv.width = vd->held.width;
-                    mv.height = vd->held.height;
-                    mv.texWidth = vd->held.coded_width;
-                    mv.texHeight = vd->held.coded_height;
+                if (hwVideoOf(vk, vd, g_core.passes, himg, &vd->held, &mv)) // native (lane hdr10): NV12 or 10-bit
                     have = heldSampled = 1;
-                }
             }
         }
         AVFrame* f = cfg->video ? frame_slot_take(cfg->video) : NULL;

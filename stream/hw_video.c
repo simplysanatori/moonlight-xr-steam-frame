@@ -10,6 +10,7 @@
 #include "../audio/thread_prio.h"
 #include "../xr/mlxr_log.h"
 #include "pacer.h"
+#include "vk_import.h"
 
 struct HwVideo {
     mlxr_vdec* dec;
@@ -48,6 +49,7 @@ struct HwVideo {
     uint64_t idrMinNs;
     atomic_uint_fast64_t lastErrIdrNs;
     bool formatChange; // decode thread waits until the renderer is done
+    bool tenBit;       // native (lane hdr10): opened for a 10-bit stream
     // Native (lane decoder-recovery): the decoder is unusable (E_FATAL, or E_IO that would not clear). The
     // decode thread has stopped; onFatal (set by the session) is called once so the stream can be retried.
     atomic_int failed;
@@ -183,6 +185,8 @@ static void* decodeThread(void* arg) {
                 // Native (lane decoder-recovery): was a frozen picture for the rest of the stream; the session now
                 // retries the stream (a fresh decoder) through the reconnect path
                 MLOG_E("video: decoder fatal error; stopping hardware decode and asking for a reconnect");
+                // Native (lane hdr10): a 10-bit stream the decoder could not take: the retry asks for 8-bit
+                if (v->tenBit) mlxr_vkimp_ten_bit_failed("the decoder failed a 10-bit stream");
                 if (mlxr_crash_note_cause) mlxr_crash_note_cause("decoder", "decoder dequeue failed");
                 atomic_store(&v->failed, 1);
                 if (v->onFatal) v->onFatal();
@@ -228,6 +232,10 @@ static void* decodeThread(void* arg) {
 }
 
 HwVideo* hw_video_open(mlxr_codec codec, uint32_t width, uint32_t height, void (*requestIdr)(void)) {
+    return hw_video_open_ten_bit(codec, width, height, false, requestIdr);
+}
+
+HwVideo* hw_video_open_ten_bit(mlxr_codec codec, uint32_t width, uint32_t height, bool tenBit, void (*requestIdr)(void)) {
     HwVideo* v = calloc(1, sizeof(*v));
     if (!v) return NULL;
     mlxr_vdec_config cfg;
@@ -235,6 +243,11 @@ HwVideo* hw_video_open(mlxr_codec codec, uint32_t width, uint32_t height, void (
     cfg.codec = codec;
     cfg.width_hint = width;
     cfg.height_hint = height;
+    cfg.ten_bit = tenBit;
+    // Native (lane hdr10): its CAPTURE format said in the log (MLXR_VDEC_VERBOSE=1 says the rest)
+    const char* vv = getenv("MLXR_VDEC_VERBOSE");
+    cfg.verbose = tenBit || (vv && vv[0] == '1');
+    v->tenBit = tenBit;
     if (mlxr_vdec_open(&cfg, &v->dec) != MLXR_VDEC_OK) {
         MLOG_E("video: cannot open the hardware decoder");
         free(v);

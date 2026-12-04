@@ -168,6 +168,8 @@ static const SettingDesc TABLE[] = {
     DI("stream", "rfi_idr_ms", rfi_idr_ms, 0, 5000, 500, "native: after lost video, the headset asks the PC for a full (IDR) frame at most once in this many ms; a full frame is large, and asked for again while the Wi-Fi is still losing packets it makes the stall longer. 0 no limit"),
     DE("stream", "failover", failover, FAILOVER_NAMES, 0, "native: on = when the video keeps losing packets on the link it started on, move the stream to another link that measured clearly better at its start (never to one that was not there, at most once in 5 minutes, only when network_path is auto). Off by default: it is not measured on the Frame yet"),
     DI("stream", "failover_burst_ms", failover_burst_ms, 500, 9000, 3000, "native: with failover on, how many ms of lost video within 10 s make the stream leave its link (3000)"),
+    DB("stream", "ten_bit", ten_bit, 0, "native: true = ask the PC for 10-bit video (HEVC Main10, and AV1 Main10 where AV1 is offered): less banding in dark gradients, dithered to the screen's 8 bits. Only with hardware decoding on a headset whose GPU passed the 10-bit check; read at the stream's start, and the GPU part at the app's start. A PC whose display is in HDR sends HDR then, which is tone mapped. MLXR_TEN_BIT=0, 1 or 2 overrides this and hdr"),
+    DB("stream", "hdr", hdr, 0, "native: true = 10-bit video and ask the PC for HDR too (hdrMode=1 at launch: Apollo and Vibepollo switch their display to HDR); HDR is tone mapped to the headset's SDR screen (BT.2390, after FramePlayerX)"),
     // TODO(PLAN 6.4): auto_desktop (open the host's Desktop app without the app list) comes
     // back when something reads it. Dropped with vr_mode, check_updates, language and
     // doff_grace, which were written with descriptions and read by nothing; old files that
@@ -1032,6 +1034,8 @@ int settings_save(const Settings* s, const char* path) {
 static const struct { const char* section; const char* key; } KEEP_KEYS[] = {
     { "vr", "mouse_switching" },
     { "display", "cpu_all_cores" },   // native (1.4.0)
+    { "stream", "ten_bit" },          // native (lane hdr10)
+    { "stream", "hdr" },              // native (lane hdr10)
 };
 #define KEEP_COUNT ((int)(sizeof KEEP_KEYS / sizeof KEEP_KEYS[0]))
 

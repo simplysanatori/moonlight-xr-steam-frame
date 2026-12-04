@@ -91,8 +91,30 @@ typedef struct {
 	// DRM_FORMAT_MOD_QCOM_COMPRESSED) instead of linear NV12. Experimental:
 	// see docs/dev/reports/video.md for what was verified.
 	bool ubwc;
+	// Native (lane hdr10): the stream is 10-bit (HEVC Main10, AV1 Main10). CAPTURE is then Q10C (Qualcomm's
+	// UBWC TP10, the only 10-bit output the Frame's decoder was seen to give right), else P010 when the driver
+	// takes it; never NV12, which the decoder fills with clamped 10-bit samples (FramePlayerX, fp-media v4l2.rs).
+	bool ten_bit;
 	bool verbose;                   // log format negotiation to stderr
 } mlxr_vdec_config;
+
+// Native (lane hdr10): the frame format of a Q10C picture. There is no DRM fourcc for it; this is V4L2's
+// (V4L2_PIX_FMT_QC10C). Its planes: [Y metadata][Y][UV metadata][UV], offset[1] at the UV metadata.
+#define MLXR_FOURCC_Q10C ((uint32_t)'Q' | ((uint32_t)'1' << 8) | ((uint32_t)'0' << 16) | ((uint32_t)'C' << 24))
+// Linear P010 (DRM_FORMAT_P010): 16-bit samples, the 10 bits at the top
+#define MLXR_FOURCC_P010 ((uint32_t)'P' | ((uint32_t)'0' << 8) | ((uint32_t)'1' << 16) | ((uint32_t)'0' << 24))
+
+// Native (lane hdr10): the layout of a Q10C CAPTURE buffer of format (coded) size w x h, as FramePlayerX's
+// Q10cLayout (fp-media v4l2.rs, measured on the Frame): the stride is the width in whole groups of 192 samples
+// (64 of three samples in four bytes), rows to 256 bytes; each plane's metadata, then its samples, each 4 KiB
+// aligned. False for a zero size.
+bool mlxr_vdec_q10c_layout(uint32_t w, uint32_t h, uint32_t *stride, uint32_t *uv_offset, uint32_t *size);
+// The 10-bit CAPTURE formats to ask for, best first (Q10C, then P010); returns how many (2)
+int mlxr_vdec_ten_bit_formats(uint32_t *fourccs, int max);
+// The CAPTURE formats the device lists with the codec set on OUTPUT (VIDIOC_ENUM_FMT), for logs and the
+// Frame test kit: the count, or -1 when the device cannot be opened. Not cached. The list before any bitstream
+// may not show the 10-bit formats.
+int mlxr_vdec_probe_capture(mlxr_codec codec, uint32_t *fourccs, int max);
 
 #define MLXR_VDEC_MAX_PLANES 2
 
@@ -104,7 +126,7 @@ typedef struct {
 	uint32_t generation;   // CAPTURE allocation generation (bumps on resize)
 	uint32_t width, height;             // visible picture size
 	uint32_t coded_width, coded_height; // allocated size (image extent to import)
-	uint32_t drm_format;   // DRM_FORMAT_NV12
+	uint32_t drm_format;   // DRM_FORMAT_NV12, or (lane hdr10) MLXR_FOURCC_Q10C or MLXR_FOURCC_P010
 	uint64_t drm_modifier; // DRM_FORMAT_MOD_LINEAR or DRM_FORMAT_MOD_QCOM_COMPRESSED (ubwc)
 	uint32_t num_planes;   // memory planes (2: Y, CbCr)
 	int fd[MLXR_VDEC_MAX_PLANES];         // dma-buf per plane (same fd for both in NV12)
@@ -114,6 +136,7 @@ typedef struct {
 	uint64_t object_size;  // dma-buf size in bytes
 	// Colour description from the driver (V4L2 enums, 0 = default/unknown).
 	uint32_t v4l2_colorspace, v4l2_ycbcr_enc, v4l2_quantization;
+	uint32_t v4l2_xfer_func; // native (lane hdr10): V4L2_XFER_FUNC_*, 0 = default
 	int64_t pts;           // as given to submit()
 	uint64_t t_submit_ns;  // CLOCK_MONOTONIC when its AU was queued
 	uint64_t t_dequeue_ns; // CLOCK_MONOTONIC when the picture was dequeued

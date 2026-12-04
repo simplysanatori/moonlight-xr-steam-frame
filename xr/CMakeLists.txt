@@ -26,6 +26,8 @@ target_link_libraries(mlxr_xrui PUBLIC openxr_loader OpenXR::headers Vulkan::Vul
   mlxr_rooms mlxr_passes pthread m)
 # Native (lane wave4-headinput, PLAN 4.5): the head pose sender to opentrack (backend/opentrack.c)
 target_link_libraries(mlxr_xrui PUBLIC mlxr_backend)
+# Native (lane hdr10): xr_vk.c asks video/q10c.c and vk_import.c whether the device can show 10-bit video
+target_link_libraries(mlxr_xrui PUBLIC mlxr_video)
 target_compile_definitions(mlxr_xrui PRIVATE MLXR_ASSETS_DIR="${MLXR_ASSETS_DIR}")
 
 add_library(mlxr_xr STATIC xr_session.c flat_window.c flat_mode.c)

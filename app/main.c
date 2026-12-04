@@ -82,6 +82,8 @@
 #include "../stream/frame_slot.h"
 #include "../stream/hw_video.h"
 #include "../video/v4l2_decoder.h"
+#include "../video/vk_import.h"
+#include "../xr/xr_vk.h"
 #include "../stream/reconnect.h"
 #include "../stream/session.h"
 #include "../stream/vr_keyboard.h"
@@ -1572,6 +1574,19 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
                n->hosts.v[pc].name);
     else if (lp.virtual_display && !comp->vdisplay_ready)
         MLOG_W("virtual display asked but %s reports its virtual display driver not ready", n->hosts.v[pc].name);
+    // Native (lane hdr10): 10-bit asked for (the settings or MLXR_TEN_BIT, the GPU's check passed, hardware decoding,
+    // no 10-bit failure this run); HDR also asks the PC to turn its display's HDR on (hdrMode), only when the PC can
+    // send 10-bit and the codec is not forced to H.264
+    int tenBitMode = stream_ten_bit_mode(g_settings.ten_bit, g_settings.hdr, getenv("MLXR_TEN_BIT"), g_args.swDecode,
+                                         mlxr_vkimp_ten_bit_ready(), mlxr_vkimp_ten_bit_has_failed());
+    int pcHas10 = (comp->server_codec_mode_support & SCM_MASK_10BIT) != 0;
+    lp.hdr = tenBitMode == 2 && pcHas10 && !(g_args.h264Only || g_settings.codec == 3);
+    if (g_settings.ten_bit || g_settings.hdr || getenv("MLXR_TEN_BIT"))
+        MLOG_I("stream: 10-bit %s (settings %d/%d, GPU %s%s, %s decoding, the PC %s 10-bit)%s",
+               tenBitMode ? "asked for" : "not asked for", g_settings.ten_bit, g_settings.hdr,
+               mlxr_vkimp_ten_bit_ready() ? "ready" : "not ready",
+               mlxr_vkimp_ten_bit_has_failed() ? ", failed earlier this run" : "", g_args.swDecode ? "software" : "hardware",
+               pcHas10 ? "lists" : "does not list", lp.hdr ? "; HDR asked for (hdrMode=1)" : "");
     free(n->rtsp);
     n->rtsp = NULL;
     if (mlxr_server_launch_or_resume(s, comp, appId, &lp, &n->rtsp, &err) != MLXR_OK) {
@@ -1630,6 +1645,7 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
     // decoding is off (the bundled FFmpeg has no AV1 decoder) and the headset's decoder lists AV1 (SteamOS 0.5.10+)
     int hwAv1 = !g_args.swDecode && mlxr_vdec_supports(MLXR_CODEC_AV1);
     g_job.cfg.supportedVideoFormats = stream_offer_formats(g_settings.codec, g_args.h264Only, g_args.hevcOnly, g_args.swDecode, hwAv1);
+    g_job.cfg.supportedVideoFormats = stream_offer_ten_bit(g_job.cfg.supportedVideoFormats, tenBitMode); // native (lane hdr10)
     int av1Offer = (g_job.cfg.supportedVideoFormats & VIDEO_FORMAT_MASK_AV1) != 0;
     if (!h264Only && !hevcOnly && !av1Offer)
         MLOG_I("stream: AV1 not offered (%s)", g_args.swDecode ? "software decoding" : "the headset's decoder has no AV1");
@@ -2696,6 +2712,9 @@ int main(int argc, char** argv) {
            lr == 0 ? "read" : lr == 1 ? "not there yet, defaults" : "read error", info.applied, info.unknown, info.bad,
            info.kept);
     startCpuCores(g_settings.cpu_all_cores);
+    // Native (lane hdr10): the GPU device gets what 10-bit needs (VK_EXT_descriptor_buffer) only when a 10-bit setting
+    // or MLXR_TEN_BIT asks at the start; a setting turned on later takes effect at the next start
+    xr_vk_want_ten_bit(stream_ten_bit_mode(g_settings.ten_bit, g_settings.hdr, getenv("MLXR_TEN_BIT"), 0, 1, 0) > 0);
     if (lr == 1) settings_save(&g_settings, NULL); // a file to edit, every setting commented with its default
     {
         char args[512] = "";

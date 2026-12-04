@@ -23,6 +23,9 @@ typedef struct XrVk {
     const char* instanceExts[XR_VK_EXTS_MAX];
     uint32_t instanceExtCount;
     int deviceSwapchain;
+    // Native (lane hdr10): made with what 10-bit video needs (video/q10c.h: VK_EXT_descriptor_buffer,
+    // bufferDeviceAddress, shaderStorageImageExtendedFormats), and whether its 10-bit check passed
+    int tenBit, tenBitReady;
 } XrVk;
 
 // extraDeviceExts: more device extensions to enable (e.g. the decoder import
@@ -33,6 +36,9 @@ int xr_vk_create(XrInstance instance, XrSystemId system, const char* const* extr
 // Native (lane flatvr-140): the window extensions on the next device made (MLXR_VK_WINDOW_EXTS=1 also asks)
 void xr_vk_want_window(int on);
 int xr_vk_create_local(const char* const* extraDeviceExts, uint32_t nExtra, XrVk* vk);
+// Native (lane hdr10): the next device made gets what 10-bit video needs when the GPU has it (only then: the
+// default device stays as it was), and its 10-bit check runs (video/vk_import.h mlxr_vkimp_probe_ten_bit)
+void xr_vk_want_ten_bit(int on);
 // Native (lane flat-vr): a later XrInstance takes the device of the run (made through an earlier one,
 // which may be gone): asks for its graphics requirements, as a session needs, and checks it wants the
 // same GPU. 0 when the device can be used with it.

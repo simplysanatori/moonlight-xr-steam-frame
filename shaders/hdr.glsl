@@ -1,0 +1,118 @@
+// Moonlight XR Native (lane hdr10): HDR on the Frame's SDR screen, for the 10-bit video variant (video.glsl,
+// VIDEO_NV12 = 2): PQ and HLG to display light, BT.2020 into BT.709 with a soft gamut compression, and BT.2390's
+// EETF through the brightest channel down to the SDR reference white (203 nits, BT.2408).
+//
+// Ported from FramePlayerX (https://github.com/remotesojourner/frameplayerx, crates/fp-render/shaders/hdr.wgsl
+// and scene.wgsl's eetf, tone_map and gamut_compress; the same maths as src/hdr.rs), Copyright 2026
+// remotesojourner, Licensed under the Apache License, Version 2.0; a modified version of FramePlayer, Copyright
+// (c) 2026 yellkell. Changed: GLSL; the peak and the screen's white come as PQ codes from the push block.
+// GPLv3 for the changes, see LICENSE.txt and assets/licenses/frameplayerx_NOTICE.txt.
+
+const float PQ_M1 = 0.1593017578125;
+const float PQ_M2 = 78.84375;
+const float PQ_C1 = 0.8359375;
+const float PQ_C2 = 18.8515625;
+const float PQ_C3 = 18.6875;
+// The screen's white in nits (BT.2408 reference white) as a PQ code
+const float HDR_SDR_WHITE = 203.0;
+const float HDR_SDR_WHITE_PQ = 0.58068888;
+
+// Nits of PQ codes
+vec3 pq_eotf(vec3 e) {
+    vec3 p = pow(clamp(e, vec3(0.0), vec3(1.0)), vec3(1.0 / PQ_M2));
+    return pow(max(p - PQ_C1, vec3(0.0)) / (PQ_C2 - PQ_C3 * p), vec3(1.0 / PQ_M1)) * 10000.0;
+}
+
+float pq_eotf1(float e) {
+    float p = pow(clamp(e, 0.0, 1.0), 1.0 / PQ_M2);
+    return pow(max(p - PQ_C1, 0.0) / (PQ_C2 - PQ_C3 * p), 1.0 / PQ_M1) * 10000.0;
+}
+
+// PQ code of nits
+float pq_oetf1(float nits) {
+    float y = pow(max(nits, 0.0) / 10000.0, PQ_M1);
+    return pow((PQ_C1 + PQ_C2 * y) / (1.0 + PQ_C3 * y), PQ_M2);
+}
+
+vec3 hlg_inverse_oetf(vec3 e) {
+    const float a = 0.17883277, b = 0.28466892, c = 0.55991073;
+    vec3 o;
+    for (int i = 0; i < 3; i++) {
+        float x = e[i];
+        o[i] = x <= 0.5 ? x * x / 3.0 : (exp((x - c) / a) + b) / 12.0;
+    }
+    return o;
+}
+
+vec3 bt2020_to_709(vec3 c) {
+    return vec3(dot(vec3(1.6605, -0.5876, -0.0728), c), dot(vec3(-0.1246, 1.1329, -0.0083), c),
+                dot(vec3(-0.0182, -0.1006, 1.1187), c));
+}
+
+float max3(vec3 c) {
+    return max(max(c.r, c.g), c.b);
+}
+
+// Display light in nits, BT.709 primaries (channels may be negative until gamut_compress), of PQ (transfer 1)
+// or HLG (2) R'G'B'
+vec3 hdr_nits(vec3 rgb, uint transfer, bool wide) {
+    vec3 nits;
+    if (transfer == 1u) {
+        nits = pq_eotf(rgb);
+    } else {
+        // HLG's OOTF for a 1000-nit display, on the source's own luminance
+        vec3 scene = max(hlg_inverse_oetf(clamp(rgb, vec3(0.0), vec3(1.0))), vec3(0.0));
+        vec3 k = wide ? vec3(0.2627, 0.6780, 0.0593) : vec3(0.2126, 0.7152, 0.0722);
+        nits = scene * pow(max(dot(k, scene), 1e-6), 0.2) * 1000.0;
+    }
+    if (wide) nits = bt2020_to_709(nits);
+    return nits;
+}
+
+// BT.2390's EETF on PQ code e, for a source peaking at PQ src and a display peaking at PQ dst: unchanged below
+// the knee, a Hermite spline above it
+float eetf(float e, float src, float dst) {
+    if (src <= dst) return e;
+    float e1 = e / src;
+    float maxLum = dst / src;
+    float ks = max(1.5 * maxLum - 0.5, 0.0);
+    if (e1 < ks) return e;
+    float t = (min(e1, 1.0) - ks) / (1.0 - ks);
+    float t2 = t * t;
+    float t3 = t2 * t;
+    float p = (2.0 * t3 - 3.0 * t2 + 1.0) * ks + (t3 - 2.0 * t2 + t) * (1.0 - ks) + (-2.0 * t3 + 3.0 * t2) * maxLum;
+    return p * src;
+}
+
+// Nits, tone mapped through the brightest channel so hue is kept, for a source peaking at PQ code peakPq;
+// 1.0 is the screen's white
+vec3 tone_map(vec3 c, float peakPq) {
+    float m = max3(c);
+    if (m <= 0.0) return vec3(0.0);
+    float mapped = pq_eotf1(eetf(pq_oetf1(m), peakPq, HDR_SDR_WHITE_PQ));
+    return c * (mapped / (m * HDR_SDR_WHITE));
+}
+
+// The ACES reference gamut compression, sized for BT.2020 in BT.709: each channel's distance below the
+// brightest one is compressed past 0.8, bringing the most saturated BT.2020 colours to BT.709's edge and leaving
+// most colours alone
+const float GAMUT_THRESHOLD = 0.8;
+const vec3 GAMUT_LIMIT = vec3(1.60, 1.09, 1.12);
+const float GAMUT_POWER = 1.2;
+
+float compress_distance(float d, float limit) {
+    if (d < GAMUT_THRESHOLD) return d;
+    float s = (limit - GAMUT_THRESHOLD) /
+              pow(pow((1.0 - GAMUT_THRESHOLD) / (limit - GAMUT_THRESHOLD), -GAMUT_POWER) - 1.0, 1.0 / GAMUT_POWER);
+    float x = (d - GAMUT_THRESHOLD) / s;
+    return GAMUT_THRESHOLD + s * x / pow(1.0 + pow(x, GAMUT_POWER), 1.0 / GAMUT_POWER);
+}
+
+vec3 gamut_compress(vec3 c) {
+    float ach = max3(c);
+    if (ach <= 0.0) return vec3(0.0);
+    vec3 d = (ach - c) / ach;
+    vec3 cd = vec3(compress_distance(d.r, GAMUT_LIMIT.r), compress_distance(d.g, GAMUT_LIMIT.g),
+                   compress_distance(d.b, GAMUT_LIMIT.b));
+    return ach - cd * ach;
+}

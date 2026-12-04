@@ -19,6 +19,7 @@
 
 #include <libavutil/frame.h>
 #include <signal.h>
+#include <linux/videodev2.h>
 
 
 #include "../shaders/passes.h"
@@ -526,6 +527,54 @@ static VkImageView hwView(const XrVk* vk, Video* vd, MlxrPasses* passes, const m
     vd->hwViews[slot].index = img->index;
     vd->hwViews[slot].view = v;
     return v;
+}
+
+// Native (lane hdr10): the colour of a 10-bit frame: the stream's as the session knows it (the PC's HDR state, the
+// asked-for range), with what the bitstream says through the decoder (BT.2020, PQ, full range) added;
+// MLXR_VIDEO_COLOUR=<bits> overrides it (tests: 4|2 PQ BT.2020, 8|2 HLG BT.2020)
+static uint32_t hwColour(const mlxr_vframe* f, float* peak) {
+    uint32_t c = mlxr_vkimp_stream_colour(peak);
+    if (f->v4l2_quantization == V4L2_QUANTIZATION_FULL_RANGE) c |= MLXR_COLOUR_FULL_RANGE;
+    if (f->v4l2_colorspace == V4L2_COLORSPACE_BT2020 || f->v4l2_ycbcr_enc == V4L2_YCBCR_ENC_BT2020) c |= MLXR_COLOUR_BT2020;
+    if (f->v4l2_xfer_func == V4L2_XFER_FUNC_SMPTE2084) c |= MLXR_COLOUR_PQ;
+    const char* o = getenv("MLXR_VIDEO_COLOUR");
+    if (o && *o) c = (uint32_t)strtoul(o, NULL, 0);
+    return c;
+}
+
+// The picture of a hardware frame for the passes: NV12 through the passes' conversion, or (lane hdr10) a 10-bit
+// frame's two P010 planes with its colour. 0 when it cannot be shown.
+static int hwVideoOf(const XrVk* vk, Video* vd, MlxrPasses* passes, const mlxr_vkimp_image* img, const mlxr_vframe* f,
+                     MlxrVideo* mv) {
+    memset(mv, 0, sizeof(*mv));
+    if (!img) return 0;
+    mv->width = f->width;
+    mv->height = f->height;
+    if (img->ten_bit) {
+        static int said;
+        mv->kind = MLXR_VIDEO_P010;
+        mv->planes[0] = img->view;
+        mv->planes[1] = img->view_uv;
+        mv->texWidth = img->coded_width;
+        mv->texHeight = img->coded_height;
+        mv->colour = hwColour(f, &mv->hdrPeak);
+        if (said != (int)mv->colour + 1) {
+            said = (int)mv->colour + 1;
+            LOGI("hardware video: 10-bit picture %ux%u, %s%s%s%s", f->width, f->height,
+                 mv->colour & MLXR_COLOUR_BT2020 ? "BT.2020" : "BT.709",
+                 mv->colour & MLXR_COLOUR_PQ ? " PQ" : mv->colour & MLXR_COLOUR_HLG ? " HLG" : " SDR",
+                 mv->colour & MLXR_COLOUR_FULL_RANGE ? " full range" : " limited range",
+                 mv->colour & (MLXR_COLOUR_PQ | MLXR_COLOUR_HLG) ? ", tone mapped to SDR" : "");
+        }
+        return 1;
+    }
+    VkImageView nv12 = hwView(vk, vd, passes, img);
+    if (!nv12) return 0;
+    mv->kind = MLXR_VIDEO_NV12;
+    mv->planes[0] = nv12;
+    mv->texWidth = f->coded_width;
+    mv->texHeight = f->coded_height;
+    return 1;
 }
 
 // ---- the curved picture -------------------------------------------------------------
@@ -3078,6 +3127,7 @@ int xr_app_run(const XrAppConfig* cfg) {
                 ic.release = hwReleaseCb;
                 ic.release_user = hv;
                 ic.linear_filter = true;
+                ic.ten_bit = vk.tenBit != 0; // native (lane hdr10)
                 decodeToJudge = 1;
                 if (mlxr_vkimp_create(&ic, &vd.imp) == 0) {
                     vd.src = hv;
@@ -3124,22 +3174,15 @@ int xr_app_run(const XrAppConfig* cfg) {
             int64_t takeNs = nowNs();
             if (hw_video_take_refresh(hv, paceMode, (int)(xrGetDisplayRate(ctx) + 0.5f), (uint64_t)takeNs, &hf)) {
                 const mlxr_vkimp_image* img = fs.shouldRender && cmd ? mlxr_vkimp_get(vd.imp, &hf) : NULL;
-                VkImageView nv12 = img ? hwView(&vk, &vd, passes, img) : VK_NULL_HANDLE;
-                if (!nv12 || videoSwapchain(ctx, &vd, (int)hf.width, (int)hf.height) != 0) {
+                MlxrVideo mv;
+                int shown = hwVideoOf(&vk, &vd, passes, img, &hf, &mv); // native (lane hdr10): NV12 or 10-bit
+                if (!shown || videoSwapchain(ctx, &vd, (int)hf.width, (int)hf.height) != 0) {
                     hw_video_release(hv, &hf);
                 }
                 else {
                     if (videoTarget(ctx, &vd, own, own != NULL, &videoIdx, &swapAcquired)) {
                         videoAcquired = 1;
                         mlxr_vkimp_cmd_acquire(vd.imp, cmd, img, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
-                        MlxrVideo mv;
-                        memset(&mv, 0, sizeof(mv));
-                        mv.kind = MLXR_VIDEO_NV12;
-                        mv.planes[0] = nv12;
-                        mv.width = hf.width;
-                        mv.height = hf.height;
-                        mv.texWidth = hf.coded_width;
-                        mv.texHeight = hf.coded_height;
                         recordWarp(ctx, &vd, passes, cmd, videoIdx, &mv, own, 1, videoFrames);
                         if (ssNow) superRecord(ctx, &ss, passes, cmd, vd.format);
                         xrGpuTimeEnd(ctx, GPU_WARP);
@@ -3202,15 +3245,8 @@ int xr_app_run(const XrAppConfig* cfg) {
             int have = 0;
             if (vd.heldValid) {
                 img = mlxr_vkimp_get(vd.imp, &vd.held);
-                VkImageView nv12 = img ? hwView(&vk, &vd, passes, img) : VK_NULL_HANDLE;
-                if (nv12) {
+                if (hwVideoOf(&vk, &vd, passes, img, &vd.held, &mv)) { // native (lane hdr10): NV12 or 10-bit
                     mlxr_vkimp_cmd_acquire(vd.imp, cmd, img, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
-                    mv.kind = MLXR_VIDEO_NV12;
-                    mv.planes[0] = nv12;
-                    mv.width = vd.held.width;
-                    mv.height = vd.held.height;
-                    mv.texWidth = vd.held.coded_width;
-                    mv.texHeight = vd.held.coded_height;
                     have = 1;
                     heldSampled = 1;
                 }

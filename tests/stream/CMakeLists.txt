@@ -54,6 +54,11 @@ add_executable(test_av1_offer test_av1_offer.c)
 target_link_libraries(test_av1_offer PRIVATE mlxr_stream mlxr_xr)
 target_include_directories(test_av1_offer PRIVATE ${CMAKE_SOURCE_DIR}/stream)
 add_test(NAME stream_av1_offer COMMAND test_av1_offer)
+# Native (lane hdr10): when 10-bit is asked for and the formats it adds
+add_executable(test_ten_bit_offer test_ten_bit_offer.c)
+target_link_libraries(test_ten_bit_offer PRIVATE mlxr_stream mlxr_xr)
+target_include_directories(test_ten_bit_offer PRIVATE ${CMAKE_SOURCE_DIR}/stream)
+add_test(NAME stream_ten_bit_offer COMMAND test_ten_bit_offer)
 # Lane av1: an AV1 file in the file source ends cleanly (no crash from a missing filter) where no decoder exists
 add_executable(test_file_source_av1 test_file_source_av1.c)
 target_link_libraries(test_file_source_av1 PRIVATE mlxr_stream mlxr_xr)

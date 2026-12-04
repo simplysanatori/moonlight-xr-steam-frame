@@ -30,6 +30,12 @@
 #ifndef V4L2_PIX_FMT_AV1
 #define V4L2_PIX_FMT_AV1 v4l2_fourcc('A', 'V', '0', '1')
 #endif
+#ifndef V4L2_PIX_FMT_QC10C
+#define V4L2_PIX_FMT_QC10C v4l2_fourcc('Q', '1', '0', 'C')
+#endif
+#ifndef V4L2_PIX_FMT_P010
+#define V4L2_PIX_FMT_P010 v4l2_fourcc('P', '0', '1', '0')
+#endif
 
 #define OUT_TYPE V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE
 #define CAP_TYPE V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE
@@ -80,7 +86,7 @@ struct mlxr_vdec {
 	uint32_t coded_w, coded_h, vis_w, vis_h;
 	uint32_t cap_fourcc, cap_planes;
 	uint32_t bpl[MLXR_VDEC_MAX_PLANES], sizeimage[MLXR_VDEC_MAX_PLANES];
-	uint32_t colorspace, ycbcr_enc, quantization;
+	uint32_t colorspace, ycbcr_enc, quantization, xfer_func;
 
 	pthread_mutex_t pts_mtx;
 	pts_entry pts[PTS_RING];
@@ -204,6 +210,39 @@ bool mlxr_vdec_supports(mlxr_codec codec)
 	}
 	pthread_mutex_unlock(&mtx);
 	return r > 0;
+}
+
+int mlxr_vdec_probe_capture(mlxr_codec codec, uint32_t *fourccs, int max)
+{
+	int fd = open("/dev/video-dec0", O_RDWR | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+	struct v4l2_format f = { .type = OUT_TYPE };
+	f.fmt.pix_mp.pixelformat = mlxr_vdec_codec_fourcc(codec);
+	f.fmt.pix_mp.width = 1920;
+	f.fmt.pix_mp.height = 1080;
+	f.fmt.pix_mp.num_planes = 1;
+	ioctl(fd, VIDIOC_S_FMT, &f); // the CAPTURE list may depend on the codec
+	int n = 0;
+	for (uint32_t i = 0; n < max && i < 64; i++) {
+		struct v4l2_fmtdesc d = { 0 };
+		d.index = i;
+		d.type = CAP_TYPE;
+		if (ioctl(fd, VIDIOC_ENUM_FMT, &d) < 0)
+			break;
+		fourccs[n++] = d.pixelformat;
+	}
+	close(fd);
+	return n;
+}
+
+int mlxr_vdec_ten_bit_formats(uint32_t *fourccs, int max)
+{
+	static const uint32_t k[] = { V4L2_PIX_FMT_QC10C, V4L2_PIX_FMT_P010 };
+	int n = 0;
+	for (; n < 2 && n < max; n++)
+		fourccs[n] = k[n];
+	return n;
 }
 
 void mlxr_vdec_config_defaults(mlxr_vdec_config *cfg)
@@ -432,6 +471,29 @@ static void qc08c_layout(uint32_t w, uint32_t h, uint32_t *stride, uint32_t *uv_
 	*size = ALIGN_UP(y_meta + y_plane + uv_meta + uv_plane, 4096);
 }
 
+// Native (lane hdr10): Q10C, after FramePlayerX's Q10cLayout (fp-media/src/v4l2.rs, Apache-2.0, Copyright 2026
+// remotesojourner): [Y meta][Y][UV meta][UV], each 4 KiB aligned; metadata in 48x4-sample tiles (one per 64x4
+// bytes), rows of 16 and 64 tiles.
+bool mlxr_vdec_q10c_layout(uint32_t w, uint32_t h, uint32_t *stride, uint32_t *uv_offset, uint32_t *size)
+{
+	if (!w || !h)
+		return false;
+	uint32_t s = ALIGN_UP(ALIGN_UP(w, 192) / 3 * 4, 256);
+	uint32_t y_meta = ALIGN_UP(ALIGN_UP(DIV_UP(w, 48), 64) * ALIGN_UP(DIV_UP(h, 4), 16), 4096);
+	uint32_t y = ALIGN_UP(s * ALIGN_UP(h, 16), 4096);
+	uint32_t uv_meta = ALIGN_UP(ALIGN_UP(DIV_UP(DIV_UP(w, 2), 24), 64) * ALIGN_UP(DIV_UP(DIV_UP(h, 2), 4), 16), 4096);
+	uint32_t uv = ALIGN_UP(s * ALIGN_UP(DIV_UP(h, 2), 16), 4096);
+	*stride = s;
+	*uv_offset = y_meta + y;
+	*size = y_meta + y + uv_meta + uv;
+	return true;
+}
+
+static const char *cap_name(uint32_t f)
+{
+	return f == V4L2_PIX_FMT_QC10C ? "Q10C" : f == V4L2_PIX_FMT_P010 ? "P010" : f == V4L2_PIX_FMT_QC08C ? "Q08C" : "NV12";
+}
+
 // Read the CAPTURE format the driver settled on after SOURCE_CHANGE.
 static int read_capture_format(mlxr_vdec *d, struct v4l2_format *f, uint32_t *vis_w, uint32_t *vis_h)
 {
@@ -501,22 +563,44 @@ static int setup_capture(mlxr_vdec *d)
 	if (r)
 		return r;
 	// Ask for the CAPTURE format explicitly: linear NV12 (the driver's
-	// default today) or Q08C.
-	uint32_t want = d->cfg.ubwc ? V4L2_PIX_FMT_QC08C : V4L2_PIX_FMT_NV12;
-	if (f.fmt.pix_mp.pixelformat != want) {
+	// default today) or Q08C. Native (lane hdr10): a 10-bit stream asks for
+	// Q10C, then P010; never NV12 (clamped samples).
+	uint32_t wants[2];
+	int n_wants = 1;
+	wants[0] = d->cfg.ubwc ? V4L2_PIX_FMT_QC08C : V4L2_PIX_FMT_NV12;
+	if (d->cfg.ten_bit)
+		n_wants = mlxr_vdec_ten_bit_formats(wants, 2);
+	uint32_t want = wants[0];
+	for (int k = 0; k < n_wants; k++) {
+		want = wants[k];
+		if (f.fmt.pix_mp.pixelformat == want)
+			break;
 		f.fmt.pix_mp.pixelformat = want;
-		if (XIOCTL(d->fd, VIDIOC_S_FMT, &f) < 0)
-			return MLXR_VDEC_E_IO;
+		if (!d->cfg.ten_bit) {
+			if (XIOCTL(d->fd, VIDIOC_S_FMT, &f) < 0)
+				return MLXR_VDEC_E_IO;
+		} else if (XIOCTL_Q(d->fd, VIDIOC_S_FMT, &f, EINVAL) < 0) {
+			vlog("CAPTURE %s refused (S_FMT failed)", cap_name(want));
+			if (k + 1 == n_wants)
+				return MLXR_VDEC_E_FATAL;
+			if ((r = read_capture_format(d, &f, &vw, &vh)))
+				return r;
+			continue;
+		}
 		r = read_capture_format(d, &f, &vw, &vh);
 		if (r)
 			return r;
+		if (f.fmt.pix_mp.pixelformat == want)
+			break;
+		char b[5];
+		vlog("CAPTURE %s refused (the driver keeps %s)", cap_name(want), fourcc_str(f.fmt.pix_mp.pixelformat, b));
 	}
 	struct v4l2_pix_format_mplane *p = &f.fmt.pix_mp;
 	if (p->pixelformat != want || p->num_planes < 1 || p->num_planes > MLXR_VDEC_MAX_PLANES ||
-	    (want == V4L2_PIX_FMT_QC08C && p->num_planes != 1)) {
+	    ((want == V4L2_PIX_FMT_QC08C || want == V4L2_PIX_FMT_QC10C) && p->num_planes != 1)) {
 		char b[5];
-		vlog("unexpected CAPTURE format %s with %u planes", fourcc_str(p->pixelformat, b),
-		     p->num_planes);
+		vlog("unexpected CAPTURE format %s with %u planes%s", fourcc_str(p->pixelformat, b),
+		     p->num_planes, d->cfg.ten_bit ? " for a 10-bit stream (no Q10C or P010)" : "");
 		return MLXR_VDEC_E_FATAL;
 	}
 	d->cap_fourcc = p->pixelformat;
@@ -532,6 +616,7 @@ static int setup_capture(mlxr_vdec *d)
 	d->colorspace = p->colorspace;
 	d->ycbcr_enc = p->ycbcr_enc;
 	d->quantization = p->quantization;
+	d->xfer_func = p->xfer_func;
 	// A coded height that cannot hold the picture would make the driver DMA
 	// past the end of the buffers (SteamOS #2869): refuse it.
 	uint32_t need = d->bpl[0] * d->coded_h * 3 / 2;
@@ -540,6 +625,21 @@ static int setup_capture(mlxr_vdec *d)
 		qc08c_layout(d->coded_w, d->coded_h, &stride, &uvo, &need);
 		if (stride != d->bpl[0]) {
 			vlog("Q08C stride %u differs from the expected %u", d->bpl[0], stride);
+			return MLXR_VDEC_E_FATAL;
+		}
+	} else if (want == V4L2_PIX_FMT_QC10C) {
+		// FramePlayerX takes a Q10C picture only when the driver's stride and size are its own sums
+		uint32_t stride, uvo;
+		mlxr_vdec_q10c_layout(d->coded_w, d->coded_h, &stride, &uvo, &need);
+		if (stride != d->bpl[0] || d->sizeimage[0] != need) {
+			vlog("Q10C %ux%u: stride %u size %u, expected %u and %u", d->coded_w, d->coded_h, d->bpl[0],
+			     d->sizeimage[0], stride, need);
+			return MLXR_VDEC_E_FATAL;
+		}
+	} else if (want == V4L2_PIX_FMT_P010) {
+		need = d->bpl[0] * d->coded_h * 3 / 2;
+		if (d->bpl[0] < d->coded_w * 2) {
+			vlog("P010 bytes per line %u under two per sample at %u wide", d->bpl[0], d->coded_w);
 			return MLXR_VDEC_E_FATAL;
 		}
 	}
@@ -599,7 +699,7 @@ static int setup_capture(mlxr_vdec *d)
 	if (d->cfg.verbose) {
 		vlog("CAPTURE gen %u: %s %ux%u (visible %ux%u) planes %u bpl %u size %u, %u buffers, "
 		     "colorspace %u enc %u quant %u",
-		     d->generation, d->cfg.ubwc ? "Q08C" : "NV12", d->coded_w, d->coded_h, d->vis_w, d->vis_h, d->cap_planes, d->bpl[0],
+		     d->generation, cap_name(d->cap_fourcc), d->coded_w, d->coded_h, d->vis_w, d->vis_h, d->cap_planes, d->bpl[0],
 		     d->sizeimage[0], d->n_cap, d->colorspace, d->ycbcr_enc, d->quantization);
 	}
 	return MLXR_VDEC_OK;
@@ -743,7 +843,20 @@ static void fill_layout(mlxr_vdec *d, uint32_t i, mlxr_vframe *f)
 	f->drm_format = DRM_FORMAT_NV12;
 	f->drm_modifier = DRM_FORMAT_MOD_LINEAR;
 	f->num_planes = 2;
-	if (d->cap_fourcc == V4L2_PIX_FMT_QC08C) {
+	if (d->cap_fourcc == V4L2_PIX_FMT_QC10C) {
+		// Native (lane hdr10): one buffer, offsets at each plane's metadata
+		uint32_t stride, uvo, size;
+		mlxr_vdec_q10c_layout(d->coded_w, d->coded_h, &stride, &uvo, &size);
+		f->drm_format = MLXR_FOURCC_Q10C;
+		f->drm_modifier = DRM_FORMAT_MOD_QCOM_COMPRESSED;
+		f->fd[0] = f->fd[1] = cb->fd[0];
+		f->inode[0] = f->inode[1] = cb->inode[0];
+		f->offset[0] = 0;
+		f->pitch[0] = stride;
+		f->offset[1] = uvo;
+		f->pitch[1] = stride;
+		f->object_size = cb->length[0];
+	} else if (d->cap_fourcc == V4L2_PIX_FMT_QC08C) {
 		uint32_t stride, uvo, size;
 		qc08c_layout(d->coded_w, d->coded_h, &stride, &uvo, &size);
 		f->drm_modifier = DRM_FORMAT_MOD_QCOM_COMPRESSED;
@@ -756,6 +869,9 @@ static void fill_layout(mlxr_vdec *d, uint32_t i, mlxr_vframe *f)
 		f->object_size = cb->length[0];
 	} else if (d->cap_planes == 1) {
 		// NV12 in one buffer: CbCr follows the Y plane at bpl * coded height.
+		// Native (lane hdr10): P010 the same, two bytes a sample
+		if (d->cap_fourcc == V4L2_PIX_FMT_P010)
+			f->drm_format = MLXR_FOURCC_P010;
 		f->fd[0] = f->fd[1] = cb->fd[0];
 		f->inode[0] = f->inode[1] = cb->inode[0];
 		f->offset[0] = 0;
@@ -764,6 +880,8 @@ static void fill_layout(mlxr_vdec *d, uint32_t i, mlxr_vframe *f)
 		f->pitch[1] = d->bpl[0];
 		f->object_size = cb->length[0];
 	} else {
+		if (d->cap_fourcc == V4L2_PIX_FMT_P010)
+			f->drm_format = MLXR_FOURCC_P010;
 		for (int p = 0; p < 2; p++) {
 			f->fd[p] = cb->fd[p];
 			f->inode[p] = cb->inode[p];
@@ -775,6 +893,7 @@ static void fill_layout(mlxr_vdec *d, uint32_t i, mlxr_vframe *f)
 	f->v4l2_colorspace = d->colorspace;
 	f->v4l2_ycbcr_enc = d->ycbcr_enc;
 	f->v4l2_quantization = d->quantization;
+	f->v4l2_xfer_func = d->xfer_func;
 	f->pts = -1;
 }
 

@@ -37,6 +37,14 @@ void stream_set_bitrate_source(const char* why);
 // 3 H.264); the --h264 / --hevc flags force the same. H.264 is always in; HEVC unless H.264 is forced; AV1 only when
 // nothing is forced, software decoding is off and the headset's decoder lists AV1 (the bundled FFmpeg cannot decode it).
 int stream_offer_formats(int settingsCodec, int argH264, int argHevc, int swDecode, int hwHasAv1);
+// Native (lane hdr10): whether a stream asks for 10-bit: 0 no, 1 10-bit (SDR unless the PC's display is in HDR),
+// 2 10-bit and HDR (hdrMode=1 at launch). env is MLXR_TEN_BIT ("0", "1" or "2" overrides the two settings; NULL
+// or anything else leaves them). Never with software decoding, without the GPU's 10-bit check passed, or after a
+// 10-bit failure this run.
+int stream_ten_bit_mode(int settingTenBit, int settingHdr, const char* env, int swDecode, int gpuReady, int failed);
+// The formats with the 10-bit ones added for a mode above 0: HEVC Main10 with HEVC, AV1 Main10 only with AV1
+// Main8 (NVENC: HEVC Main10 from Pascal on, AV1 10-bit from Ada on).
+int stream_offer_ten_bit(int formats, int mode);
 // The decoder (an mlxr_codec value, video/v4l2_decoder.h) for the videoFormat the host negotiated.
 int stream_codec_for_format(int videoFormat);
 // Hardware (V4L2) decode on by default; off = FFmpeg software decode.
