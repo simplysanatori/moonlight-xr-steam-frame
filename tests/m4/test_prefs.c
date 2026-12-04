@@ -9,6 +9,7 @@
 #include "scene.h"
 #include "gamepads.h"
 #include "rumble.h"
+#include "../../video/vk_import.h"
 
 static float frand(float lo, float hi) { return lo + (hi - lo) * (float)rand() / (float)RAND_MAX; }
 
@@ -831,7 +832,8 @@ static void cpuCoresRow(void) {
         const UiView* v = xrPanelsLastView(c);
         CHECK(v != NULL);
         for (int r = 0; r < COG_PICTURE_ROW_COUNT; r++) {
-            int live = !(all && r == COG_PICTURE_ROW_CPU_CORES);
+            int live = !(all && r == COG_PICTURE_ROW_CPU_CORES)
+                    && (r < COG_PICTURE_ROW_HDR_WHITE || r > COG_PICTURE_ROW_HDR_SATURATION);   // lane hdr10: HDR is off
             CHECK(cogRowLive(c, COG_TAB_PICTURE, r) == live);
             if (v) CHECK(ui_cog_row_live(v, COG_TAB_PICTURE, r) == live);
         }
@@ -839,36 +841,94 @@ static void cpuCoresRow(void) {
     scene_free(sc);
 }
 
-// Native (lane hdr10): the Picture tab's 10-bit video row (Off, On, HDR): applied, stored as [stream] ten_bit and hdr,
-// and read back; HDR is 10-bit too
-static void tenBitRow(void) {
+// Native (lane hdr10): the Picture tab's 10-bit video and HDR rows (Off, On), stored as [stream] ten_bit and hdr and
+// read back; with HDR on 10-bit video shows On and is greyed; the PC's SDR brightness track (Auto, then Windows' 0 to
+// 100) is live only with HDR, sets the white at once and is written as nits when the drag ends
+static void tenBitRows(void) {
     Scene* sc = scene_new();
     XrCtx* c = sc->ctx;
     Settings s;
     settings_defaults(&s);
     xrApplySettings(c, &s);
-    int tab = -1, row = -1;
-    CHECK(cogOptionRow(COG_OPTION_TEN_BIT, &tab, &row) && tab == COG_TAB_PICTURE && row == COG_PICTURE_ROW_TEN_BIT);
-    CHECK(cogOptionCells(COG_OPTION_TEN_BIT) == 3);
-    CHECK(c->tenBitCell == 0 && cogOptionValue(c, COG_OPTION_TEN_BIT, 0) == 0);
+    static const struct { int option, row, setting; } R[2] = {
+        { COG_OPTION_TEN_BIT, COG_PICTURE_ROW_TEN_BIT, SETTING_TEN_BIT },
+        { COG_OPTION_HDR, COG_PICTURE_ROW_HDR, SETTING_HDR },
+    };
     float out[IN_SLOTS];
-    for (int k = 0; k < 3; k++) {
-        int cell = 2 - k; // each a change from the one before (HDR, On, Off)
-        memset(out, 0, sizeof(out));
-        out[IN_SETTING] = -1;
-        scene_press_option(c, COG_OPTION_TEN_BIT, cell, out);
-        CHECK((int)out[IN_SETTING] == SETTING_TEN_BIT && (int)out[IN_SETTING_VALUE] == cell);
-        CHECK(xrStoreSetting(c, &s, (int)out[IN_SETTING], (int)out[IN_SETTING_VALUE]) == 1);
-        CHECK(s.ten_bit == (cell != 0) && s.hdr == (cell == 2) && c->tenBitCell == cell);
-        CHECK(settings_option_cell(&s, &(SessionToggles){ 0 }, COG_OPTION_TEN_BIT) == cell);
-        Settings back;
-        settings_defaults(&back);
-        xrSettingsFromCtx(c, &back);
-        CHECK(back.ten_bit == (cell != 0) && back.hdr == (cell == 2));
-        c->tenBitCell = (cell + 1) % 3;
-        xrApplySettings(c, &back);
-        CHECK(c->tenBitCell == cell);
+    for (int k = 0; k < 2; k++) {
+        int tab = -1, row = -1;
+        CHECK(cogOptionRow(R[k].option, &tab, &row) && tab == COG_TAB_PICTURE && row == R[k].row);
+        CHECK(cogOptionCells(R[k].option) == 2 && cogOptionValue(c, R[k].option, 0) == 0);
+        for (int i = 0; i < 2; i++) {
+            int cell = 1 - i;
+            memset(out, 0, sizeof(out));
+            out[IN_SETTING] = -1;
+            scene_press_option(c, R[k].option, cell, out);
+            CHECK((int)out[IN_SETTING] == R[k].setting && (int)out[IN_SETTING_VALUE] == cell);
+            CHECK(xrStoreSetting(c, &s, (int)out[IN_SETTING], (int)out[IN_SETTING_VALUE]) == 1);
+            CHECK((k == 0 ? s.ten_bit : s.hdr) == cell && cogOptionValue(c, R[k].option, 0) == cell);
+            CHECK(settings_option_cell(&s, &(SessionToggles){ 0 }, R[k].option) == cell);
+            Settings back;
+            settings_defaults(&back);
+            xrSettingsFromCtx(c, &back);
+            CHECK(back.ten_bit == s.ten_bit && back.hdr == s.hdr);
+        }
     }
+    // which rows are live: 10-bit greyed On with HDR, the PC's SDR brightness only with HDR
+    for (int hdr = 0; hdr < 2; hdr++) {
+        s.hdr = hdr;
+        s.ten_bit = 0;
+        xrApplySettings(c, &s);
+        CHECK(cogRowLive(c, COG_TAB_PICTURE, COG_PICTURE_ROW_TEN_BIT) == !hdr);
+        CHECK(cogRowLive(c, COG_TAB_PICTURE, COG_PICTURE_ROW_HDR) == 1);
+        CHECK(cogRowLive(c, COG_TAB_PICTURE, COG_PICTURE_ROW_HDR_WHITE) == hdr);
+        CHECK(cogOptionValue(c, COG_OPTION_TEN_BIT, 0) == hdr);
+        CHECK(settings_option_cell(&s, &(SessionToggles){ 0 }, COG_OPTION_TEN_BIT) == hdr);
+    }
+    // HDR brightness: Auto at its start (0 stored), paper white 80 to 480 in 5s, notches exact within 10 nits; Black
+    // level and HDR saturation; each at once and written when the drag ends
+    CHECK(s.hdr_white == HDR_WHITE_AUTO && mlxr_vkimp_hdr_white() == 0.0f);
+    CHECK(cogSliderValue(c, COG_TAB_PICTURE, COG_PICTURE_ROW_HDR_WHITE) == 0.0f);
+    static const struct { int row, unit, want, setting; } V[] = {
+        { COG_PICTURE_ROW_HDR_WHITE, 16, 80, SETTING_HDR_WHITE },     { COG_PICTURE_ROW_HDR_WHITE, 96, 480, SETTING_HDR_WHITE },
+        { COG_PICTURE_ROW_HDR_WHITE, 41, 203, SETTING_HDR_WHITE },    { COG_PICTURE_ROW_HDR_WHITE, 39, 203, SETTING_HDR_WHITE },
+        { COG_PICTURE_ROW_HDR_WHITE, 43, 215, SETTING_HDR_WHITE },    { COG_PICTURE_ROW_HDR_WHITE, 15, 0, SETTING_HDR_WHITE },
+        { COG_PICTURE_ROW_HDR_BLACK, -5, -5, SETTING_HDR_BLACK },     { COG_PICTURE_ROW_HDR_BLACK, 3, 3, SETTING_HDR_BLACK },
+        { COG_PICTURE_ROW_HDR_SATURATION, 10, 50, SETTING_HDR_SATURATION },
+        { COG_PICTURE_ROW_HDR_SATURATION, 27, 135, SETTING_HDR_SATURATION },
+    };
+    for (size_t i = 0; i < sizeof V / sizeof V[0]; i++) {
+        int lo = V[i].row == COG_PICTURE_ROW_HDR_WHITE ? COG_HDR_WHITE_UNIT_AUTO : V[i].row == COG_PICTURE_ROW_HDR_BLACK ? -5
+                                                                                                                  : COG_HDR_SAT_UNIT_MIN;
+        int hi = V[i].row == COG_PICTURE_ROW_HDR_WHITE ? COG_HDR_WHITE_UNIT_MAX : V[i].row == COG_PICTURE_ROW_HDR_BLACK ? 5
+                                                                                                                 : COG_HDR_SAT_UNIT_MAX;
+        cogApplySlider(c, COG_TAB_PICTURE, V[i].row, cogRunU(lanePlace(V[i].unit, lo, hi)));
+        int got = V[i].row == COG_PICTURE_ROW_HDR_WHITE ? c->hdrWhite : V[i].row == COG_PICTURE_ROW_HDR_BLACK ? c->hdrBlack
+                                                                                                          : c->hdrSaturation;
+        CHECK(got == V[i].want);
+        int black, sat;
+        mlxr_vkimp_hdr_look(&black, &sat);
+        CHECK(mlxr_vkimp_hdr_white() == (float)c->hdrWhite && black == c->hdrBlack && sat == c->hdrSaturation);
+        memset(out, 0, sizeof(out));
+        c->cogDragSlider = V[i].row;
+        c->cogDragFace = COG_TAB_PICTURE;
+        cogDragEnded(c, out);
+        CHECK((int)out[IN_SETTING] == V[i].setting && (int)out[IN_SETTING_VALUE] == V[i].want);
+        xrStoreSetting(c, &s, (int)out[IN_SETTING], (int)out[IN_SETTING_VALUE]);
+        CHECK((V[i].row == COG_PICTURE_ROW_HDR_WHITE ? s.hdr_white : V[i].row == COG_PICTURE_ROW_HDR_BLACK ? s.hdr_black
+                                                                                                        : s.hdr_saturation) == V[i].want);
+    }
+    CHECK(settings_hdr_white_nits(0) == 0 && settings_hdr_white_nits(50) == 80 && settings_hdr_white_nits(999) == 480);
+    // an older save has none of the keys: the defaults (Auto, 0, 100 %)
+    Settings old;
+    settings_defaults(&old);
+    settings_from_text(&old, "[stream]\ncodec = hevc\n", NULL);
+    CHECK(old.hdr_white == 0 && old.hdr_black == 0 && old.hdr_saturation == 100);
+    s.hdr = 0;
+    s.hdr_white = 0;
+    s.hdr_black = 0;
+    s.hdr_saturation = 100;
+    xrApplySettings(c, &s);
     scene_free(sc);
 }
 
@@ -1333,7 +1393,7 @@ int main(void) {
     clickSteadyRow();
     mouseSwitchRow();
     cpuCoresRow();
-    tenBitRow();
+    tenBitRows();
     controllerModelRow();
     cogTabKept();
     restingBeam();

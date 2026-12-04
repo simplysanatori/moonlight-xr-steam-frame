@@ -345,7 +345,9 @@ static void test_cog_rows_present(void) {
         draw(UI_PANEL_COG, &v, 1.0f, &g);
         check_hits_inside("room, display, controls");
         for (int row = 0; row < cogTabRowCount(tab); row++) {
-            int live = tab != COG_TAB_ROOM || row < COG_ROOM_ROW_BRIGHTNESS;
+            int live = (tab != COG_TAB_ROOM || row < COG_ROOM_ROW_BRIGHTNESS)
+                    // native (lane hdr10): HDR's tracks only with HDR on (off here)
+                    && (tab != COG_TAB_PICTURE || row < COG_PICTURE_ROW_HDR_WHITE || row > COG_PICTURE_ROW_HDR_SATURATION);
             CHECK(ui_cog_row_live(&v, tab, row) == live);
             if (cogRowIsTrack(tab, row)) {
                 int i = ui_hits_find(&hits, UI_HIT_TRACK_RUN, row, -1);

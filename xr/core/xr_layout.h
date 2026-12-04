@@ -234,6 +234,7 @@ typedef struct CogState {
     int stereoSource;   // STEREO_SOURCE_*
     int gun;            // the light gun's policy sets the pointer
     int cpuAllAlready;  // native (1.4.0): the session gave the client every CPU (Use all CPU cores is hidden)
+    int hdrOn;          // native (lane hdr10): HDR is on (10-bit video greyed On; the PC's SDR brightness live)
 } CogState;
 // Why a row can do nothing. COG_LIVE for one that can, and for every row of
 // the Accessibility tab, which has rules of its own (xr_access.h).
@@ -248,6 +249,7 @@ typedef struct CogState {
 #define COG_DEAD_NO_DEPTH 8     // the PC draws the pair
 #define COG_DEAD_NO_ROW 9
 #define COG_DEAD_HIDDEN 10      // native (1.4.0): not drawn at all (Use all CPU cores with every CPU given)
+#define COG_DEAD_GREYED 11      // native (lane hdr10): drawn greyed with its cells and their mark, no reason line
 int cogRowWhy(const CogState* state, int tab, int row);
 // The tabs with a reset button, and whether a press on it does anything here
 int cogTabHasReset(int tab);

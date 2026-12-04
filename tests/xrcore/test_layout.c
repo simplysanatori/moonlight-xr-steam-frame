@@ -588,7 +588,7 @@ static void testThePresetAccent(void) {
 // bands apart and every cell drawn inside its own band, clear of the reset
 // button where there is one and with a gap between neighbouring thumbs
 static void testTheRowsFit(void) {
-    static const int COUNTS[COG_TAB_COUNT] = { 10, 7, 13, 11, 12, 5, 0 };
+    static const int COUNTS[COG_TAB_COUNT] = { 10, 7, 17, 11, 12, 5, 0 };
     static const int RESET[COG_TAB_COUNT] = { 1, 1, 1, 1, 0, 0, 0 };
     for (int tab = 0; tab < COG_TAB_COUNT; tab++) {
         CHECK(cogTabRowCount(tab) == COUNTS[tab]);
@@ -624,8 +624,9 @@ static void testTheRowsFit(void) {
         { COG_TAB_PICTURE, 8, COG_OPTION_NOTICES, 3 },
         { COG_TAB_PICTURE, 9, COG_OPTION_START_IN, 3 },
         { COG_TAB_PICTURE, 10, COG_OPTION_FLAT_WINDOW, 2 },
-        { COG_TAB_PICTURE, 11, COG_OPTION_TEN_BIT, 3 },   // native (lane hdr10)
-        { COG_TAB_PICTURE, 12, COG_OPTION_CPU_CORES, 2 },
+        { COG_TAB_PICTURE, 11, COG_OPTION_TEN_BIT, 2 },   // native (lane hdr10)
+        { COG_TAB_PICTURE, 12, COG_OPTION_HDR, 2 },
+        { COG_TAB_PICTURE, 16, COG_OPTION_CPU_CORES, 2 },
         { COG_TAB_CONTROLS, 0, COG_OPTION_GAMEPAD, 2 },
         { COG_TAB_CONTROLS, 1, COG_OPTION_MOUSE_MODE, 2 },
         { COG_TAB_CONTROLS, 2, COG_OPTION_CONTROLLERS, 3 },
@@ -668,7 +669,8 @@ static void testTheRowsFit(void) {
           && COG_ROOM_ROW_BRIGHTNESS == 4 && COG_ROOM_ROW_LIGHT_LEVEL == 6);
     CHECK(PICTURE_VALUES == 4 && COG_PICTURE_ROW_SHARPEN == PICTURE_VALUES);
     CHECK(COG_PICTURE_ROW_FOVEATED == 6 && COG_PICTURE_ROW_FLAT_WINDOW == 10 && COG_PICTURE_ROW_TEN_BIT == 11
-          && COG_PICTURE_ROW_CPU_CORES == 12 && COG_PICTURE_ROW_COUNT == 13);
+          && COG_PICTURE_ROW_HDR == 12 && COG_PICTURE_ROW_HDR_WHITE == 13 && COG_PICTURE_ROW_HDR_BLACK == 14
+          && COG_PICTURE_ROW_HDR_SATURATION == 15 && COG_PICTURE_ROW_CPU_CORES == 16 && COG_PICTURE_ROW_COUNT == 17);
     CHECK(COG_ROW3D_SWITCH == 0 && COG_ROW3D_SOURCE == 1 && COG_ROW3D_MODEL == 2 && COG_ROW3D_PRESET == 3
           && COG_ROW3D_SEPARATION == 4 && COG_ROW3D_CONVERGENCE == 5 && COG_ROW3D_EDGE == 6 && COG_ROW3D_BALANCE == 10);
     CHECK(COG_CONTROLS_ROW_SCROLL == 7 && COG_CONTROLS_ROW_MOUSE_SWITCH == 8 && COG_CONTROLS_ROW_HEAD_AIM == 9
@@ -690,7 +692,10 @@ static void testWhichRowsAreLive(void) {
         CHECK(cogResetLive(&s, tab) == cogTabHasReset(tab));
         for (int row = 0; row < cogTabRowCount(tab); row++) {
             int why = tab == COG_TAB_ROOM && row >= 4 ? COG_DEAD_ONLY_IN_ROOM
-                    : tab == COG_TAB_CONTROLS && row >= 9 ? COG_DEAD_HEAD_LOCK : COG_LIVE;
+                    : tab == COG_TAB_CONTROLS && row >= 9 ? COG_DEAD_HEAD_LOCK
+                    // native (lane hdr10): HDR's tracks only with HDR on
+                    : tab == COG_TAB_PICTURE && row >= COG_PICTURE_ROW_HDR_WHITE && row <= COG_PICTURE_ROW_HDR_SATURATION
+                        ? COG_DEAD_GREYED : COG_LIVE;
             CHECK(cogRowWhy(&s, tab, row) == why);
         }
         CHECK(cogRowWhy(&s, tab, cogTabRowCount(tab)) == COG_DEAD_NO_ROW && cogRowWhy(&s, tab, -1) == COG_DEAD_NO_ROW);
@@ -712,8 +717,17 @@ static void testWhichRowsAreLive(void) {
         s.inRoom = room;
         s.cpuAllAlready = 1;
         for (int row = 0; row < COG_PICTURE_ROW_COUNT; row++) {
-            CHECK(cogRowWhy(&s, COG_TAB_PICTURE, row) == (row == COG_PICTURE_ROW_CPU_CORES ? COG_DEAD_HIDDEN : COG_LIVE));
+            CHECK(cogRowWhy(&s, COG_TAB_PICTURE, row) == (row == COG_PICTURE_ROW_CPU_CORES ? COG_DEAD_HIDDEN
+                                                          : row >= COG_PICTURE_ROW_HDR_WHITE && row <= COG_PICTURE_ROW_HDR_SATURATION ? COG_DEAD_GREYED
+                                                                                                  : COG_LIVE));
         }
+        // Native (lane hdr10): with HDR on, 10-bit video is greyed (HDR is 10-bit) and HDR brightness live
+        s.hdrOn = 1;
+        CHECK(cogRowWhy(&s, COG_TAB_PICTURE, COG_PICTURE_ROW_TEN_BIT) == COG_DEAD_GREYED);
+        CHECK(cogRowWhy(&s, COG_TAB_PICTURE, COG_PICTURE_ROW_HDR) == COG_LIVE);
+        CHECK(cogRowWhy(&s, COG_TAB_PICTURE, COG_PICTURE_ROW_HDR_WHITE) == COG_LIVE);
+        CHECK(cogRowWhy(&s, COG_TAB_PICTURE, COG_PICTURE_ROW_HDR_SATURATION) == COG_LIVE);
+        s.hdrOn = 0;
         CHECK(cogResetLive(&s, COG_TAB_PICTURE));
         s.cpuAllAlready = 0;
         CHECK(cogRowWhy(&s, COG_TAB_PICTURE, COG_PICTURE_ROW_CPU_CORES) == COG_LIVE);

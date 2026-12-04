@@ -126,6 +126,32 @@ void mlxr_vkimp_set_stream_colour(uint32_t colour, float peak_nits)
 	atomic_store(&g_stream_colour, colour);
 }
 
+static atomic_uint g_hdr_white; // 0 Auto
+
+void mlxr_vkimp_set_hdr_white(float nits)
+{
+	atomic_store(&g_hdr_white, nits >= 1.0f && nits <= 10000.0f ? (unsigned)(nits + 0.5f) : 0u);
+}
+
+float mlxr_vkimp_hdr_white(void)
+{
+	return (float)atomic_load(&g_hdr_white);
+}
+
+static atomic_int g_hdr_black, g_hdr_saturation = 100;
+
+void mlxr_vkimp_set_hdr_look(int black, int saturation)
+{
+	atomic_store(&g_hdr_black, black < -5 ? -5 : black > 5 ? 5 : black);
+	atomic_store(&g_hdr_saturation, saturation < 50 ? 50 : saturation > 150 ? 150 : saturation);
+}
+
+void mlxr_vkimp_hdr_look(int *black, int *saturation)
+{
+	*black = atomic_load(&g_hdr_black);
+	*saturation = atomic_load(&g_hdr_saturation);
+}
+
 uint32_t mlxr_vkimp_stream_colour(float *peak_nits)
 {
 	if (peak_nits) {

@@ -30,14 +30,14 @@ static inline double eetfCpu(double e, double src, double dst) {
     double p = (2 * t3 - 3 * t2 + 1) * ks + (t3 - 2 * t2 + t) * (1 - ks) + (-2 * t3 + 3 * t2) * maxLum;
     return p * src;
 }
-static inline void toneMapCpu(const double in[3], double peak, double out[3]) {
+static inline void toneMapCpu(const double in[3], double peak, double white, double out[3]) {
     double m = fmax(fmax(in[0], in[1]), in[2]);
     if (m <= 0) {
         out[0] = out[1] = out[2] = 0;
         return;
     }
-    double mapped = pqToNits(eetfCpu(nitsToPq(m), nitsToPq(peak), nitsToPq(203.0)));
-    for (int c = 0; c < 3; c++) out[c] = in[c] * mapped / m / 203.0;
+    double mapped = pqToNits(eetfCpu(nitsToPq(m), nitsToPq(peak), nitsToPq(white)));
+    for (int c = 0; c < 3; c++) out[c] = in[c] * mapped / m / white;
 }
 static inline double compressDistance(double d, double limit) {
     const double t = 0.8, p = 1.2;
@@ -87,7 +87,23 @@ static inline void ycbcr10ToRgb(double y10, double cb10, double cr10, uint32_t c
 }
 
 // The shown (gamma encoded, BT.709) colour of R'G'B', FramePlayerX's shown() with our sRGB encode
-static inline void shownCpu(const double rgbIn[3], uint32_t colour, double peak, double out[3]) {
+// HDR saturation (hdr.glsl hdr_saturate) and Black level (hdr_black_level), ours
+static inline void saturateCpu(double c[3], double s) {
+    double y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    for (int i = 0; i < 3; i++) c[i] = fmax(y + (c[i] - y) * s, 0.0);
+}
+static inline double blackLevelCpu(double e, double level) {
+    double k = level * 0.004 / (0.08 * exp(-1.0));
+    return e + k * e * exp(-e / 0.08);
+}
+
+static inline void shownCpuLook(const double rgbIn[3], uint32_t colour, double peak, double white, double sat, double black,
+                                double out[3]);
+static inline void shownCpu(const double rgbIn[3], uint32_t colour, double peak, double white, double out[3]) {
+    shownCpuLook(rgbIn, colour, peak, white, 1.0, 0.0, out);
+}
+static inline void shownCpuLook(const double rgbIn[3], uint32_t colour, double peak, double white, double sat, double black,
+                                double out[3]) {
     int wide = (colour & MLXR_COLOUR_BT2020) != 0;
     double c[3] = {rgbIn[0], rgbIn[1], rgbIn[2]};
     if (colour & (MLXR_COLOUR_PQ | MLXR_COLOUR_HLG)) {
@@ -105,9 +121,10 @@ static inline void shownCpu(const double rgbIn[3], uint32_t colour, double peak,
             bt2020To709(nits);
             gamutCompressCpu(nits);
         }
+        if (sat != 1.0) saturateCpu(nits, sat);
         double lin[3];
-        toneMapCpu(nits, peak, lin);
-        for (int i = 0; i < 3; i++) out[i] = linToSrgb(lin[i]);
+        toneMapCpu(nits, peak, white, lin);
+        for (int i = 0; i < 3; i++) out[i] = blackLevelCpu(linToSrgb(lin[i]), black);
         return;
     }
     if (wide) {

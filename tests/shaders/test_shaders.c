@@ -455,6 +455,7 @@ static void testGrade(void) {
 
 #include "hdr_cpu.h"
 #include "hdr_peak.h"
+#include "settings.h"
 
 // 10-bit planes: codes per pixel (Y) and per chroma sample (Cb, Cr), uploaded as P010
 typedef struct {
@@ -503,14 +504,189 @@ static void rgbToCodes(const double rgb[3], int wide, int code[3]) {
     code[2] = (int)lround(512 + 896 * Cr);
 }
 
+// Native (lane hdr10): the PC's SDR white, from synthetic Windows HDR desktops (BT.2020 PQ): a white window at the SDR
+// white, grey text and a coloured photo below it; and the detector alone on HDR game frames and alternating scenes
+static void p010Planes(Video10* d, uint32_t W, uint32_t H, double white, int game, unsigned seed) {
+    d->w = W;
+    d->h = H;
+    d->Y = malloc((size_t)W * H * 2);
+    d->C = malloc((size_t)W * H * 2);
+    unsigned r = seed;
+    for (uint32_t y = 0; y < H; y += 2)
+        for (uint32_t x = 0; x < W; x += 2) {
+            double nits[3];
+            r = r * 1103515245u + 12345u;
+            double u = (r >> 8 & 0xffff) / 65535.0;
+            if (game) {
+                // an HDR game: a smooth spread of colour from 0.1 to 1500 nits, nothing at one level
+                double l = 0.1 * pow(15000.0, u);
+                nits[0] = l * (0.6 + 0.4 * sin(x * 0.07));
+                nits[1] = l * (0.6 + 0.4 * cos(y * 0.05));
+                nits[2] = l * (0.5 + 0.5 * u);
+            }
+            else if (y < H * 2 / 5) {
+                // the white window, a little text in it
+                double l = (x % 16 == 0) ? white * 0.05 : white;
+                nits[0] = nits[1] = nits[2] = l;
+            }
+            else if (y < H * 3 / 5) {
+                nits[0] = nits[1] = nits[2] = white * u * 0.5; // dark mode panels and text
+            }
+            else {
+                nits[0] = white * u;
+                nits[1] = white * (1 - u) * 0.7;
+                nits[2] = white * 0.3; // a photo
+            }
+            double e[3];
+            for (int c = 0; c < 3; c++) e[c] = nitsToPq(nits[c]);
+            // BT.709 colours into BT.2020 (the inverse of bt2020To709) before the codes
+            double rr = 0.6274 * e[0] + 0.3293 * e[1] + 0.0433 * e[2];
+            double gg = 0.0691 * e[0] + 0.9195 * e[1] + 0.0114 * e[2];
+            double bb = 0.0164 * e[0] + 0.0880 * e[1] + 0.8956 * e[2];
+            double rgb[3] = {rr, gg, bb};
+            if (nits[0] == nits[1] && nits[1] == nits[2]) rgb[0] = rgb[1] = rgb[2] = e[0];
+            int code[3];
+            rgbToCodes(rgb, 1, code);
+            for (int j = 0; j < 2; j++)
+                for (int i = 0; i < 2; i++) d->Y[(y + j) * W + x + i] = (uint16_t)code[0];
+            d->C[((y / 2) * (W / 2) + x / 2) * 2] = (uint16_t)code[1];
+            d->C[((y / 2) * (W / 2) + x / 2) * 2 + 1] = (uint16_t)code[2];
+        }
+}
+
+static void testSdrWhite(void) {
+    const uint32_t W = 256, H = 160;
+    MlxrHdrPeak* hp = NULL;
+    if (mlxr_hdr_peak_create(vk.phys, vk.device, &hp)) {
+        check(0, "peak pass");
+        return;
+    }
+    static const double WHITES[] = {80, 203, 240, 480};
+    for (size_t k = 0; k < sizeof WHITES / sizeof WHITES[0]; k++) {
+        Video10 d;
+        memset(&d, 0, sizeof(d));
+        p010Planes(&d, W, H, WHITES[k], 0, 7u + (unsigned)k);
+        if (video10Upload(&d, MLXR_COLOUR_BT2020 | MLXR_COLOUR_PQ, 0)) {
+            check(0, "desktop fixture");
+            return;
+        }
+        mlxr_hdr_peak_reset(hp);
+        for (int i = 0; i <= MLXR_HDR_PEAK_SLOTS; i++) {
+            VkCommandBuffer pc = vkh_begin(&vk);
+            mlxr_hdr_peak_record(hp, pc, &d.v);
+            vkh_submit(&vk);
+        }
+        uint32_t coarse[MLXR_HDR_PEAK_BINS], white[MLXR_HDR_WHITE_BINS];
+        check(mlxr_hdr_peak_last(hp, coarse, white), "a histogram came back");
+        uint64_t total = 0;
+        for (int i = 0; i < MLXR_HDR_PEAK_BINS; i++) total += coarse[i];
+        // 12 s of pictures at 60 Hz: found after a second, glided to over seconds
+        MlxrWhiteDetector det;
+        memset(&det, 0, sizeof(det));
+        for (int f = 0; f < 720; f++) mlxr_white_detector_add(&det, white, total, f / 60.0);
+        float got = mlxr_white_detector_nits(&det);
+        note("desktop with its SDR white at %.0f nits: measured %.1f", WHITES[k], got);
+        check(fabs(got - WHITES[k]) <= 0.05 * WHITES[k], "SDR white %.0f measured %.1f", WHITES[k], got);
+        video10Free(&d);
+    }
+    // an HDR game: no spike, so a white found before stays; alternating with the desktop, no pumping
+    Video10 g;
+    memset(&g, 0, sizeof(g));
+    p010Planes(&g, W, H, 0, 1, 99u);
+    video10Upload(&g, MLXR_COLOUR_BT2020 | MLXR_COLOUR_PQ, 0);
+    mlxr_hdr_peak_reset(hp);
+    for (int i = 0; i <= MLXR_HDR_PEAK_SLOTS; i++) {
+        VkCommandBuffer pc = vkh_begin(&vk);
+        mlxr_hdr_peak_record(hp, pc, &g.v);
+        vkh_submit(&vk);
+    }
+    uint32_t gc[MLXR_HDR_PEAK_BINS], gw[MLXR_HDR_WHITE_BINS];
+    mlxr_hdr_peak_last(hp, gc, gw);
+    uint64_t gt = 0;
+    for (int i = 0; i < MLXR_HDR_PEAK_BINS; i++) gt += gc[i];
+    MlxrWhiteDetector det;
+    memset(&det, 0, sizeof(det));
+    for (int f = 0; f < 600; f++) mlxr_white_detector_add(&det, gw, gt, f / 60.0);
+    check(mlxr_white_detector_nits(&det) == 0.0f, "an HDR game alone finds no white (%.1f)", mlxr_white_detector_nits(&det));
+    // a desktop at 240 found, then the game: it stays
+    uint32_t dw[MLXR_HDR_WHITE_BINS] = {0};
+    int bin = 0;
+    for (int i = 0; i < MLXR_HDR_WHITE_BINS; i++)
+        if (fabsf(mlxr_white_bin_nits(i) - 240.0f) < fabsf(mlxr_white_bin_nits(bin) - 240.0f)) bin = i;
+    dw[bin] = 4000;
+    dw[bin + 1] = 500;
+    for (int f = 0; f < 900; f++) mlxr_white_detector_add(&det, dw, 10000, f / 60.0);
+    float before = mlxr_white_detector_nits(&det);
+    for (int f = 900; f < 1800; f++) mlxr_white_detector_add(&det, gw, gt, f / 60.0);
+    float after = mlxr_white_detector_nits(&det);
+    note("desktop at 240 then an HDR game for 15 s: %.1f then %.1f", before, after);
+    // (it keeps gliding to the white it found, nothing else)
+    check(fabsf(before - 240.0f) < 12.0f && fabsf(after - before) < 1.0f, "the game leaves the white (%.1f, %.1f)", before, after);
+    // alternating every half second between the desktop and the game, and between 240 and a 200-nit desktop: the
+    // estimate does not move more than a percent
+    float lo = 1e9f, hi = 0.0f;
+    uint32_t dw2[MLXR_HDR_WHITE_BINS] = {0};
+    int bin2 = 0;
+    for (int i = 0; i < MLXR_HDR_WHITE_BINS; i++)
+        if (fabsf(mlxr_white_bin_nits(i) - 200.0f) < fabsf(mlxr_white_bin_nits(bin2) - 200.0f)) bin2 = i;
+    dw2[bin2] = 4500;
+    for (int f = 1800; f < 3600; f++) {
+        int phase = (f / 30) % 3;
+        mlxr_white_detector_add(&det, phase == 0 ? dw : phase == 1 ? gw : dw2, phase == 1 ? gt : 10000, f / 60.0);
+        float e = mlxr_white_detector_nits(&det);
+        if (e < lo) lo = e;
+        if (e > hi) hi = e;
+    }
+    note("alternating scenes for 30 s: the white stays within %.1f to %.1f", lo, hi);
+    check(hi - lo <= 0.01f * hi, "no pumping (%.1f to %.1f)", lo, hi);
+    video10Free(&g);
+    mlxr_hdr_peak_destroy(hp);
+}
+
+static double settings_like_ref(int paper) {
+    return 203.0 * 203.0 / paper;   // ui/settings.c settings_hdr_white_ref
+}
+
+// Native (lane hdr10): Black level keeps black and is the identity at 0; HDR saturation 100 % is the identity; a
+// neutral grey keeps its level whatever the saturation
+static void hdrControlsCpu(void) {
+    for (int lvl = -5; lvl <= 5; lvl++) {
+        check(blackLevelCpu(0.0, lvl) == 0.0, "black level %d keeps black", lvl);
+        double prev = -1;
+        for (int i = 0; i <= 1000; i++) {
+            double e = blackLevelCpu(i / 1000.0, lvl);
+            if (e < prev) { check(0, "black level %d falls at %d", lvl, i); break; }
+            prev = e;
+        }
+        double most = 0;
+        for (int i = 0; i <= 1000; i++) most = fmax(most, fabs(blackLevelCpu(i / 1000.0, lvl) - i / 1000.0));
+        check(fabs(most - fabs(lvl) * 0.004) < 1e-4, "black level %d moves at most %.4f", lvl, most);
+    }
+    check(blackLevelCpu(0.3, 0) == 0.3, "black level 0 is the identity");
+    double c[3] = {0.4, 0.2, 0.1}, g[3] = {0.3, 0.3, 0.3};
+    saturateCpu(c, 1.0);
+    check(c[0] == 0.4 && c[1] == 0.2 && c[2] == 0.1, "saturation 100 % is the identity");
+    saturateCpu(g, 1.5);
+    check(fabs(g[0] - 0.3) < 1e-12 && fabs(g[2] - 0.3) < 1e-12, "a grey keeps its level");
+    const int* notch;
+    int n = settings_hdr_white_notches(&notch);
+    check(n == 7 && notch[3] == 203, "HDR brightness's notches");
+    check(settings_hdr_white_snap(195) == 203 && settings_hdr_white_snap(213) == 203 && settings_hdr_white_snap(215) == 215 &&
+          settings_hdr_white_snap(85) == 80 && settings_hdr_white_snap(0) == 0 && settings_hdr_white_snap(600) == 480,
+          "HDR brightness snaps within 10 nits of a notch");
+    check(fabsf(settings_hdr_white_ref(203) - 203.0f) < 1e-3f && settings_hdr_white_ref(406) < 203.0f &&
+          settings_hdr_white_ref(0) == 0.0f, "paper white to the tone mapping's white, higher brighter");
+}
+
 static void testP010(void) {
+    hdrControlsCpu();
     // The CPU maths against FramePlayerX's own test values (src/hdr.rs tests)
     {
         double in[3] = {1000, 500, 250}, out[3];
-        toneMapCpu(in, 1000, out);
+        toneMapCpu(in, 1000, 203, out);
         check(fabs(out[0] - 1.0) < 1e-4 && fabs(out[1] / out[0] - 0.5) < 1e-4, "tone_map keeps hue, peak to white");
         double g[3] = {50, 50, 50};
-        toneMapCpu(g, 1000, out);
+        toneMapCpu(g, 1000, 203, out);
         check(fabs(out[0] - 50.0 / 203.0) < 1e-4, "below the knee unchanged (%f)", out[0]);
         check(fabs(nitsToPq(100.0) - 0.5081) < 1e-3, "PQ of 100 nits");
         check(fabs(mlxr_pq_from_nits(203.0f) - 0.58069f) < 1e-4f, "mlxr_pq_from_nits(203) %f", mlxr_pq_from_nits(203.0f));
@@ -622,10 +798,14 @@ static void testP010(void) {
                                      {20, 300, 40},   {800, 600, 10}};
         const int N = (int)(sizeof(patches) / sizeof(patches[0]));
         const uint32_t W = 32 * (uint32_t)N, H = 32;
-        for (int run = 0; run < 3; run++) {
-            // run 0: PQ, peak 1000; 1: PQ, peak 4000; 2: HLG (the nits as scene light over 1000)
+        for (int run = 0; run < 7; run++) {
+            // run 0: PQ, peak 1000; 1: PQ, peak 4000; 2: HLG (the nits as scene light over 1000); 3: PQ, peak 1000,
+            // HDR brightness at paper white 480 (the tone mapping's white 203 x 203 / 480); 4, 5: Black level -5, +5;
+            // 6: HDR saturation 150 %
             uint32_t colour = MLXR_COLOUR_BT2020 | (run == 2 ? MLXR_COLOUR_HLG : MLXR_COLOUR_PQ);
             float peak = run == 1 ? 4000.0f : 1000.0f;
+            double white = run == 3 ? settings_like_ref(480) : 203.0;
+            double black = run == 4 ? -5.0 : run == 5 ? 5.0 : 0.0, sat = run == 6 ? 1.5 : 1.0;
             Video10 d = {W, H, malloc((size_t)W * H * 2), malloc((size_t)W * H * 2)};
             int codes[16][3];
             for (int k = 0; k < N; k++) {
@@ -655,13 +835,16 @@ static void testP010(void) {
                 check(0, "HDR fixture");
                 return;
             }
+            d.v.hdrWhite = run == 3 ? (float)white : 0.0f; // 0: the default 203
+            d.v.hdrBlack = (float)black;
+            d.v.hdrSaturation = (float)sat;
             MlxrWarpParams w = warpDefaults(&d.v);
             uint8_t* got = runWarp(&t, &w);
             int m = 0;
             for (int k = 0; k < N; k++) {
                 double rgb[3], want[3];
                 ycbcr10ToRgb(codes[k][0], codes[k][1], codes[k][2], colour, rgb);
-                shownCpu(rgb, colour, peak, want);
+                shownCpuLook(rgb, colour, peak, white, sat, black, want);
                 // a patch's middle 8x8 (one Bayer tile), averaged
                 double mean[3] = {0, 0, 0};
                 for (uint32_t y = 12; y < 20; y++)
@@ -671,12 +854,13 @@ static void testP010(void) {
                     int e = (int)lround(fabs(mean[c] - want[c] * 255.0));
                     if (e > m) m = e;
                 }
-                if (k == 4)
-                    note("%s peak %.0f: 1000-nit grey shows %.1f (CPU %.1f) of 255", run == 2 ? "HLG" : "PQ", peak, mean[1],
-                         want[1] * 255.0);
+                if (k == 1 || k == 4)
+                    note("%s peak %.0f white %.0f: %s-nit grey shows %.1f (CPU %.1f) of 255", run == 2 ? "HLG" : "PQ", peak,
+                         white, k == 1 ? "50" : "1000", mean[1], want[1] * 255.0);
             }
-            note("%s, peak %.0f: %d patches within %d/255 of the CPU maths", run == 2 ? "HLG" : "PQ", peak, N, m);
-            check(m <= tol, "%s peak %.0f patches within %d/255 (%d)", run == 2 ? "HLG" : "PQ", peak, tol, m);
+            note("%s, peak %.0f, white %.0f, black %+.0f, saturation %.0f%%: %d patches within %d/255 of the CPU maths",
+                 run == 2 ? "HLG" : "PQ", peak, white, black, sat * 100, N, m);
+            check(m <= tol, "%s run %d patches within %d/255 (%d)", run == 2 ? "HLG" : "PQ", run, tol, m);
             if (run == 0) {
                 // The scene peak's histogram on the GPU (after four pictures the first one is read) against the
                 // CPU's: the brightest patch (4000-nit grey, the 99.99th percentile here) sets the peak
@@ -4007,6 +4191,7 @@ int main(int argc, char** argv) {
                  {"grade", testGrade},
                  {"nv12", testNv12},
                  {"p010", testP010}, // native (lane hdr10)
+                 {"sdr_white", testSdrWhite},
                  {"srgb", testSrgb},
                  {"warp_identity", testWarpIdentity},
                  {"warp_step", testWarpStep},

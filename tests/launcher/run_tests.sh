@@ -1786,7 +1786,8 @@ PY
     expect "the controls card row is under General settings" "$(sq 'controls card')" "titles=Controls card on the next stream sections=General settings"
     expect "3D eye balance is with the 3D rows" "$(sq 'eye balance')" "titles=3D eye balance sections=Video settings"
     expect "Scroll speed is under Input settings" "$(sq 'scroll speed')" "titles=Scroll speed sections=Input settings"
-    expect "no HDR row (the Frame's video is 8-bit SDR)" "$(sq hdr)" "rows=0"
+    # lane hdr10: the HDR switch (HDR's own three rows only show with it on)
+    expect "one HDR row with HDR off" "$(sq hdr)" "rows=1 titles=HDR sections=Advanced settings"
     expect "no Unlock all possible frame rates row" "$(sq unlock)" "rows=0"
     expect "custom: the resolution list's Custom... and Custom bitrate" "$(sq custom)" "Video resolution|Refresh rate|Custom bitrate"
     refute "no Custom Resolution row (it is in the list)" "$(sq custom)" "Custom resolution"
@@ -1962,6 +1963,26 @@ PY
         expect "Use all CPU cores: and into config.keep.ini" "$(cat "$ccini/config.keep.ini")" "cpu_all_cores = true"
     else
         echo "skip: Use all CPU cores (no taskset, or one CPU)"
+    fi
+    # lane hdr10: 10-bit video and HDR write [stream] ten_bit and hdr; with HDR on, 10-bit video is greyed and HDR's three
+    # rows show; an older version's save keeps them through config.keep.ini
+    hdini="$t/hdr10"; mkdir -p "$hdini"
+    printf '[vr]\nnotices = off\n' > "$hdini/config.ini"
+    for key in stream.ten_bit stream.hdr; do
+        MLXR_CONFIG_DIR="$hdini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
+            MLXR_LAUNCHER_CLICK=$key MLXR_LAUNCHER_INVOKE='saveAll' MLXR_LAUNCHER_SCREENSHOT="$t/hd.png@3000" "$RUN" >"$t/hd.out" 2>&1
+        expect "$key: a click writes true" "$(cat "$hdini/config.ini")" "${key#stream.} = true"
+    done
+    MLXR_CONFIG_DIR="$hdini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
+        MLXR_LAUNCHER_INVOKE='setSearch:hdr' MLXR_LAUNCHER_SCREENSHOT="$t/hd2.png@3000" "$RUN" >"$t/hd2.out" 2>&1
+    expect "HDR on: its three rows show" "$(grep 'text="hdr"' "$t/hd2.out")" "titles=HDR|HDR brightness|HDR saturation"
+    if [ -n "${MLXR_SETTINGS_DUMP:-}" ] && [ -x "$MLXR_SETTINGS_DUMP" ]; then
+        expect "VR client reads stream.hdr = true" "$("$MLXR_SETTINGS_DUMP" "$hdini/config.ini")" "stream.hdr = true"
+        printf '[vr]\nnotices = off\n' > "$hdini/config.ini"
+        printf '[stream]\nten_bit = true\nhdr = true\nhdr_white = 300\nhdr_black = -2\nhdr_saturation = 120\n' > "$hdini/config.keep.ini"
+        expect "VR client takes config.keep.ini's HDR keys" "$("$MLXR_SETTINGS_DUMP" "$hdini/config.ini")" "stream.hdr_white = 300"
+        printf '[vr]\nnotices = off\n' > "$hdini/config.ini"; rm -f "$hdini/config.keep.ini"
+        expect "an older save: HDR brightness Auto" "$("$MLXR_SETTINGS_DUMP" "$hdini/config.ini")" "stream.hdr_white = 0"
     fi
     # read back: the switch starts off now, a click turns it on again
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=vr.pointer_sleep \

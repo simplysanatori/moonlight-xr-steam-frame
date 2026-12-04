@@ -69,6 +69,7 @@ typedef enum MlxrVideoKind {
 // The PQ code (0..1) of a brightness in nits
 float mlxr_pq_from_nits(float nits);
 
+
 // Where the 4:2:0 chroma samples sit. LEFT is H.264/HEVC's default
 // (chroma_sample_loc_type 0: co-sited with the even luma column, midway
 // between rows); CENTER is midway on both axes (what xr/shaders/yuv420p.frag
@@ -155,6 +156,10 @@ typedef struct MlxrVideo {
     MlxrChroma chroma;           // YUV420P only (NV12's is fixed in the conversion)
     uint32_t colour;             // native (lane hdr10): P010 only, MLXR_COLOUR_* bits
     float hdrPeak;               // native (lane hdr10): P010 with PQ or HLG, the scene's peak in nits (0: default)
+    float hdrWhite;              // native (lane hdr10): the screen's white HDR is fitted to, in nits (0: 203)
+    // native (lane hdr10): HDR's Black level (-5..5, 0 as it is) and HDR saturation (0.5..1.5; 0 as it is)
+    float hdrBlack;
+    float hdrSaturation;
 } MlxrVideo;
 
 // FRAGMENT_SRC. One eye per call: target.rect picks the half of a double

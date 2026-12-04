@@ -219,7 +219,6 @@ static const UiStr OPT_STEADY[] = { UIS_OFF, UIS_NORMAL, UIS_STEADY };
 static const UiStr OPT_NOTICES[] = { UIS_NOTICE_CELL_ALL, UIS_NOTICE_CELL_IMPORTANT, UIS_OFF };
 static const UiStr OPT_MOUSE_MODE[] = { UIS_MOUSE_ABSOLUTE, UIS_MOUSE_RELATIVE };
 static const UiStr OPT_START_IN[] = { UIS_START_LAST_USED, UIS_START_VR, UIS_START_FLAT };
-static const UiStr OPT_TEN_BIT[] = { UIS_OFF, UIS_ON, UIS_TEN_BIT_HDR };   // native (lane hdr10)
 static const struct {
     UiStr name;
     const UiStr* cells;
@@ -244,7 +243,8 @@ static const struct {
     [COG_OPTION_START_IN] = { UIS_ROW_START_IN, OPT_START_IN },
     [COG_OPTION_FLAT_WINDOW] = { UIS_ROW_FLAT_WINDOW, OPT_OFF_ON },
     [COG_OPTION_CPU_CORES] = { UIS_ROW_CPU_CORES, OPT_OFF_ON },   // native (1.4.0)
-    [COG_OPTION_TEN_BIT] = { UIS_ROW_TEN_BIT, OPT_TEN_BIT },   // native (lane hdr10)
+    [COG_OPTION_TEN_BIT] = { UIS_ROW_TEN_BIT, OPT_OFF_ON },   // native (lane hdr10)
+    [COG_OPTION_HDR] = { UIS_ROW_HDR, OPT_OFF_ON },
 };
 
 static const char* row_name(int tab, int row) {
@@ -260,7 +260,10 @@ static const char* row_name(int tab, int row) {
     };
     int option = cogRowOption(tab, row);
     return ui_str(option >= 0 ? OPTIONS[option].name : tab == COG_TAB_SCREEN ? SCREEN[row] : tab == COG_TAB_ROOM ? ROOM[row]
-                  : tab == COG_TAB_PICTURE ? PICTURE[row] : CONTROLS[row]);
+                  : tab == COG_TAB_PICTURE ? (row == COG_PICTURE_ROW_HDR_WHITE ? UIS_ROW_HDR_WHITE
+                                              : row == COG_PICTURE_ROW_HDR_BLACK ? UIS_ROW_HDR_BLACK
+                                              : row == COG_PICTURE_ROW_HDR_SATURATION ? UIS_ROW_HDR_SATURATION : PICTURE[row])
+                  : CONTROLS[row]);
 }
 
 // A live option row of any tab: its name, its cells, the one in force ringed
@@ -270,6 +273,17 @@ static void option_row(Dc* dc, int tab, int row) {
     label(dc, ui_str(OPTIONS[option].name), y, 1);
     cells(dc, tab, row, OPTIONS[option].cells, cogRowCells(tab, row), y, 1, cell_half_of(dc, tab),
           ui_cog_option_cell(dc->v, option));
+}
+
+// Native (lane hdr10): an option row greyed with its cells and the one in force (10-bit video while HDR is on, HDR
+// brightness while it is off); the ray passes over it
+static void greyed_option_row(Dc* dc, int tab, int row) {
+    int option = cogRowOption(tab, row);
+    float y = row_y(dc, tab, row);
+    label(dc, ui_str(OPTIONS[option].name), y, 0);
+    cells(dc, tab, row, OPTIONS[option].cells, cogRowCells(tab, row), y, 0, cell_half_of(dc, tab),
+          ui_cog_option_cell(dc->v, option));
+    dead_hits(dc, tab, row);
 }
 
 static int row_why(const UiView* v, int tab, int row) {
@@ -387,6 +401,56 @@ static void picture_text(int row, int units, char* out, size_t cap) {
     }
 }
 
+// Native (lane hdr10): HDR's tracks: HDR brightness (Auto at its start, then paper white in nits, its notches ticked),
+// Black level (-5 to +5, 0 ticked) and HDR saturation (50 to 150 %, 100 ticked); greyed (no reason line) while HDR
+// is off
+static void hdr_track_row(Dc* dc, int row, int live) {
+    const Settings* s = dc->v->settings;
+    char buf[48];
+    float t;
+    int ticks[8], n = 0;
+    float tickAt[8];
+    UiStr name;
+    if (row == COG_PICTURE_ROW_HDR_WHITE) {
+        name = UIS_ROW_HDR_WHITE;
+        int p = settings_hdr_white_nits(s->hdr_white);
+        if (p == 0) snprintf(buf, sizeof buf, "%s", ui_str(UIS_HDR_WHITE_AUTO));
+        else snprintf(buf, sizeof buf, "%d %s", p, ui_str(UIS_UNIT_NITS));
+        t = lanePlace(p ? (p + 2) / 5 : COG_HDR_WHITE_UNIT_AUTO, COG_HDR_WHITE_UNIT_AUTO, COG_HDR_WHITE_UNIT_MAX);
+        const int* notch;
+        int k = settings_hdr_white_notches(&notch);
+        for (int i = 0; i < k && n < 8; i++, n++) {
+            ticks[n] = notch[i];
+            tickAt[n] = (float)(notch[i] - COG_HDR_WHITE_UNIT_AUTO * 5) / (float)((COG_HDR_WHITE_UNIT_MAX - COG_HDR_WHITE_UNIT_AUTO) * 5);
+        }
+    }
+    else if (row == COG_PICTURE_ROW_HDR_BLACK) {
+        name = UIS_ROW_HDR_BLACK;
+        snprintf(buf, sizeof buf, s->hdr_black > 0 ? "+%d" : "%d", s->hdr_black);
+        t = lanePlace(s->hdr_black, HDR_BLACK_MIN, HDR_BLACK_MAX);
+        ticks[n] = 0;
+        tickAt[n++] = lanePlace(0, HDR_BLACK_MIN, HDR_BLACK_MAX);
+    }
+    else {
+        name = UIS_ROW_HDR_SATURATION;
+        snprintf(buf, sizeof buf, "%d%%", s->hdr_saturation);
+        t = lanePlace((s->hdr_saturation + 2) / 5, COG_HDR_SAT_UNIT_MIN, COG_HDR_SAT_UNIT_MAX);
+        ticks[n] = 100;
+        tickAt[n++] = lanePlace(HDR_SATURATION_DEFAULT / 5, COG_HDR_SAT_UNIT_MIN, COG_HDR_SAT_UNIT_MAX);
+    }
+    (void)ticks;
+    float y = row_y(dc, COG_TAB_PICTURE, row), half = cell_half_of(dc, COG_TAB_PICTURE);
+    if (live) {
+        track_row(dc, COG_TAB_PICTURE, row, ui_str(name), -1.0f, t, buf);
+        for (int i = 0; i < n; i++) tick(dc, cogRunU(tickAt[i]) * dc->nw, y, half, 1);
+        return;
+    }
+    label(dc, ui_str(name), y, 0);
+    track_line(dc, y, 0x33FFFFFFu);
+    readout(dc, cogRowV(COG_TAB_PICTURE, row), buf);
+    track_hits(dc, COG_TAB_PICTURE, row, 0);
+}
+
 static void tab_picture(Dc* dc) {
     const Settings* s = dc->v->settings;
     static const int MIN[PICTURE_VALUES] = { PICTURE_BRIGHTNESS_MIN, PICTURE_CONTRAST_MIN, PICTURE_GAMMA_MIN, PICTURE_SATURATION_MIN };
@@ -394,7 +458,16 @@ static void tab_picture(Dc* dc) {
     static const int DEF[PICTURE_VALUES] = { PICTURE_BRIGHTNESS_DEFAULT, PICTURE_CONTRAST_DEFAULT, PICTURE_GAMMA_DEFAULT,
                                              PICTURE_SATURATION_DEFAULT };
     for (int row = 0; row < COG_PICTURE_ROW_COUNT; row++) {
-        if (row_why(dc->v, COG_TAB_PICTURE, row) == COG_DEAD_HIDDEN) continue;   // native (1.4.0): not drawn
+        int why = row_why(dc->v, COG_TAB_PICTURE, row);
+        if (why == COG_DEAD_HIDDEN) continue;   // native (1.4.0): not drawn
+        if (row >= COG_PICTURE_ROW_HDR_WHITE && row <= COG_PICTURE_ROW_HDR_SATURATION) {
+            hdr_track_row(dc, row, why == COG_LIVE);   // native (lane hdr10)
+            continue;
+        }
+        if (why == COG_DEAD_GREYED) {
+            greyed_option_row(dc, COG_TAB_PICTURE, row);   // native (lane hdr10)
+            continue;
+        }
         if (cogRowOption(COG_TAB_PICTURE, row) >= 0) {
             option_row(dc, COG_TAB_PICTURE, row);
             continue;

@@ -2600,17 +2600,67 @@ Flickable {
             })
         }
 
-        // Native (lane hdr10): 10-bit video and HDR, read by the headset when Moonlight XR starts (PROPOSED text)
+        // Native (lane hdr10): 10-bit video and HDR, read by the headset when Moonlight XR starts; HDR is 10-bit too, so
+        // 10-bit video shows on and greyed while HDR is on; HDR brightness only with HDR (PROPOSED text)
         VrSwitch {
             key: "stream.ten_bit"
             title: qsTr("10-bit video")
             tip: qsTr("Less banding in dark scenes. The PC needs HEVC Main10 or AV1 10-bit. Takes effect the next time Moonlight XR starts.")
+            isOn: MlxrPrefs.vr[key] === true || MlxrPrefs.vr["stream.hdr"] === true
+            enabled: MlxrPrefs.vr["stream.hdr"] !== true
         }
 
         VrSwitch {
             key: "stream.hdr"
             title: qsTr("HDR")
-            tip: qsTr("Asks the PC for HDR and fits it to the headset's screen. Uses 10-bit video. Takes effect the next time Moonlight XR starts.")
+            tip: qsTr("Asks the PC for HDR and fits it to the headset's screen. Takes effect the next time Moonlight XR starts.")
+        }
+
+        // HDR's three, at once in the headset, shown with HDR on: HDR brightness (75 on the slider is Auto, then paper white
+        // 80 to 480 nits in 5s, the notches exact within 10), Black level, HDR saturation
+        PrefSlider {
+            objectName: "stream.hdr_white"
+            readonly property var notches: [80, 100, 150, 203, 250, 300, 400]
+            title: qsTr("HDR brightness")
+            tip: qsTr("Paper white, as in games: higher is brighter. Auto matches the PC's SDR brightness.")
+            visible: searchHit && MlxrPrefs.vr["stream.hdr"] === true
+            from: 75
+            to: 480
+            stepSize: 5
+            keyStep: 5
+            value: MlxrPrefs.vr["stream.hdr_white"] > 0 ? MlxrPrefs.vr["stream.hdr_white"] : 75
+            shownText: MlxrPrefs.vr["stream.hdr_white"] > 0 ? qsTr("%1 nits").arg(MlxrPrefs.vr["stream.hdr_white"]) : qsTr("Auto")
+            onMoved: function(v) {
+                var n = Math.round(v)
+                if (n < 80) n = 0
+                for (var i = 0; n > 0 && i < notches.length; i++)
+                    if (Math.abs(n - notches[i]) <= 10) n = notches[i]
+                MlxrPrefs.setVr("stream.hdr_white", n)
+            }
+        }
+
+        VrSlider {
+            key: "stream.hdr_black"
+            title: qsTr("Black level")
+            tip: qsTr("Lower crushes shadows, higher lifts them. Black stays black.")
+            visible: searchHit && MlxrPrefs.vr["stream.hdr"] === true
+            from: -5
+            to: 5
+            stepSize: 1
+            keyStep: 1
+            ticks: true
+            shownText: (MlxrPrefs.vr[key] > 0 ? "+" : "") + MlxrPrefs.vr[key]
+        }
+
+        VrSlider {
+            key: "stream.hdr_saturation"
+            title: qsTr("HDR saturation")
+            visible: searchHit && MlxrPrefs.vr["stream.hdr"] === true
+            from: 50
+            to: 150
+            stepSize: 5
+            keyStep: 5
+            suffix: "%"
         }
 
         PrefSwitch {

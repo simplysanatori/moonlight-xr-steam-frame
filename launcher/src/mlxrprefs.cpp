@@ -44,6 +44,9 @@ const VrKey kVrKeys[] = {
     // Native (lane hdr10): 10-bit video and HDR, as ui/settings.c (kept in config.keep.ini too, isKeepKey)
     { "stream.ten_bit", 'b', 0, 0, 1, nullptr },
     { "stream.hdr", 'b', 0, 0, 1, nullptr },
+    { "stream.hdr_white", 'i', 0, 0, 480, nullptr },
+    { "stream.hdr_black", 'i', 0, -5, 5, nullptr },
+    { "stream.hdr_saturation", 'i', 100, 50, 150, nullptr },
     { "vr.pointer", 'b', 1, 0, 1, nullptr },
     { "vr.pointer_sleep", 'b', 1, 0, 1, nullptr },
     { "vr.show_ray", 'b', 1, 0, 1, nullptr },
@@ -106,7 +109,9 @@ const VrKey kVrKeys[] = {
 static bool isKeepKey(const QString& id)
 {
     return id == QLatin1String("vr.mouse_switching") || id == QLatin1String("display.cpu_all_cores") ||
-           id == QLatin1String("stream.ten_bit") || id == QLatin1String("stream.hdr");
+           id == QLatin1String("stream.ten_bit") || id == QLatin1String("stream.hdr") ||
+           id == QLatin1String("stream.hdr_white") || id == QLatin1String("stream.hdr_black") ||
+           id == QLatin1String("stream.hdr_saturation");
 }
 
 const VrKey* findVrKey(const QString& id)

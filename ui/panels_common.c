@@ -333,6 +333,7 @@ CogState ui_cog_state(const UiView* v) {
         .stereoSource = v->stereo_source,
         .gun = v->gun,
         .cpuAllAlready = v->cpu_all_already,   // native (1.4.0)
+        .hdrOn = v->settings->hdr != 0,   // native (lane hdr10)
     };
     return state;
 }

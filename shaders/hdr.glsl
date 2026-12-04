@@ -13,9 +13,8 @@ const float PQ_M2 = 78.84375;
 const float PQ_C1 = 0.8359375;
 const float PQ_C2 = 18.8515625;
 const float PQ_C3 = 18.6875;
-// The screen's white in nits (BT.2408 reference white) as a PQ code
+// The screen's white in nits by default (BT.2408 reference white); the HDR brightness setting lowers it
 const float HDR_SDR_WHITE = 203.0;
-const float HDR_SDR_WHITE_PQ = 0.58068888;
 
 // Nits of PQ codes
 vec3 pq_eotf(vec3 e) {
@@ -84,13 +83,13 @@ float eetf(float e, float src, float dst) {
     return p * src;
 }
 
-// Nits, tone mapped through the brightest channel so hue is kept, for a source peaking at PQ code peakPq;
-// 1.0 is the screen's white
-vec3 tone_map(vec3 c, float peakPq) {
+// Nits, tone mapped through the brightest channel so hue is kept, for a source peaking at PQ code peakPq, onto a
+// screen whose white is `white` nits; 1.0 is that white
+vec3 tone_map(vec3 c, float peakPq, float white) {
     float m = max3(c);
     if (m <= 0.0) return vec3(0.0);
-    float mapped = pq_eotf1(eetf(pq_oetf1(m), peakPq, HDR_SDR_WHITE_PQ));
-    return c * (mapped / (m * HDR_SDR_WHITE));
+    float mapped = pq_eotf1(eetf(pq_oetf1(m), peakPq, pq_oetf1(white)));
+    return c * (mapped / (m * white));
 }
 
 // The ACES reference gamut compression, sized for BT.2020 in BT.709: each channel's distance below the
@@ -106,6 +105,21 @@ float compress_distance(float d, float limit) {
               pow(pow((1.0 - GAMUT_THRESHOLD) / (limit - GAMUT_THRESHOLD), -GAMUT_POWER) - 1.0, 1.0 / GAMUT_POWER);
     float x = (d - GAMUT_THRESHOLD) / s;
     return GAMUT_THRESHOLD + s * x / pow(1.0 + pow(x, GAMUT_POWER), 1.0 / GAMUT_POWER);
+}
+
+// Native (lane hdr10, ours): HDR saturation, s x the colour's distance from its own luminance (BT.709), hue kept,
+// never below zero
+vec3 hdr_saturate(vec3 c, float s) {
+    float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    return max(vec3(y) + (c - vec3(y)) * s, vec3(0.0));
+}
+
+// Native (lane hdr10, ours): Black level, a toe on gamma-encoded values e: e + k e exp(-e / 0.08), the most it moves
+// (at e = 0.08) 0.004 per level, so +5 lifts the shadows and -5 crushes them by about 2 % of the range; 0 stays 0 and
+// the curve stays rising (at -5 its slope at black is 0.32)
+vec3 hdr_black_level(vec3 e, float level) {
+    float k = level * 0.004 / (0.08 * exp(-1.0));
+    return e + k * e * exp(-e / 0.08);
 }
 
 vec3 gamut_compress(vec3 c) {

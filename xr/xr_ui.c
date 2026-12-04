@@ -11,6 +11,7 @@
 #include "xr_native.h"
 #include "xr_keyboard.h"
 #include "xr_depth.h"
+#include "../video/vk_import.h"
 
 // Whether the panels hang against the stand in screen rather than the
 // picture, which they do whenever a room is up. The picker, the settings
@@ -136,6 +137,7 @@ static CogState cogStateOf(XrCtx* ctx) {
         .stereoSource = ctx->stereoSource,
         .gun = ctx->lightgun.active,
         .cpuAllAlready = ctx->cpuAllAlready,   // native (1.4.0)
+        .hdrOn = ctx->hdrOn,   // native (lane hdr10)
     };
     return state;
 }
@@ -786,6 +788,17 @@ float cogSliderValue(XrCtx* ctx, int face, int slider) {
         if (slider >= 0 && slider < PICTURE_VALUES) {
             t = lanePlace(ctx->pictureUnits[slider], pictureMin(slider), pictureMax(slider));
         }
+        // Native (lane hdr10): HDR's tracks (xr_shared.h COG_HDR_*_UNIT)
+        else if (slider == COG_PICTURE_ROW_HDR_WHITE) {
+            int u = ctx->hdrWhite <= 0 ? COG_HDR_WHITE_UNIT_AUTO : (ctx->hdrWhite + 2) / 5;
+            t = lanePlace(u, COG_HDR_WHITE_UNIT_AUTO, COG_HDR_WHITE_UNIT_MAX);
+        }
+        else if (slider == COG_PICTURE_ROW_HDR_BLACK) {
+            t = lanePlace(ctx->hdrBlack, HDR_BLACK_MIN, HDR_BLACK_MAX);
+        }
+        else if (slider == COG_PICTURE_ROW_HDR_SATURATION) {
+            t = lanePlace((ctx->hdrSaturation + 2) / 5, COG_HDR_SAT_UNIT_MIN, COG_HDR_SAT_UNIT_MAX);
+        }
     }
     else if (slider == COG_SLIDER_DISTANCE) {
         float d = sqrtf(p.x * p.x + p.y * p.y + p.z * p.z);
@@ -897,6 +910,17 @@ void cogApplySlider(XrCtx* ctx, int face, int slider, float pu) {
         // picture changes under the thumb.
         if (slider >= 0 && slider < PICTURE_VALUES) {
             pictureSet(ctx, slider, laneUnits(t, pictureMin(slider), pictureMax(slider)));
+        }
+        // Native (lane hdr10): HDR's tracks, at once; HDR brightness snaps to its notches within 10 nits
+        else if (slider == COG_PICTURE_ROW_HDR_WHITE) {
+            int u = laneUnits(t, COG_HDR_WHITE_UNIT_AUTO, COG_HDR_WHITE_UNIT_MAX);
+            ctx->hdrWhite = u <= COG_HDR_WHITE_UNIT_AUTO ? HDR_WHITE_AUTO : settings_hdr_white_snap(u * 5);
+            mlxr_vkimp_set_hdr_white((float)ctx->hdrWhite);
+        }
+        else if (slider == COG_PICTURE_ROW_HDR_BLACK || slider == COG_PICTURE_ROW_HDR_SATURATION) {
+            if (slider == COG_PICTURE_ROW_HDR_BLACK) ctx->hdrBlack = laneUnits(t, HDR_BLACK_MIN, HDR_BLACK_MAX);
+            else ctx->hdrSaturation = 5 * laneUnits(t, COG_HDR_SAT_UNIT_MIN, COG_HDR_SAT_UNIT_MAX);
+            mlxr_vkimp_set_hdr_look(ctx->hdrBlack, ctx->hdrSaturation);
         }
         return;
     }
@@ -1102,7 +1126,8 @@ int cogOptionValue(XrCtx* ctx, int option, int headLocked) {
     if (option == COG_OPTION_START_IN) return ctx->flatvrStart;   // native (lane flatvr-140)
     if (option == COG_OPTION_FLAT_WINDOW) return ctx->flatvrWindow ? 1 : 0;
     if (option == COG_OPTION_CPU_CORES) return ctx->cpuAllCores ? 1 : 0;   // native (1.4.0)
-    if (option == COG_OPTION_TEN_BIT) return ctx->tenBitCell;   // native (lane hdr10)
+    if (option == COG_OPTION_TEN_BIT) return ctx->tenBitOn || ctx->hdrOn ? 1 : 0;   // native (lane hdr10)
+    if (option == COG_OPTION_HDR) return ctx->hdrOn ? 1 : 0;
     return -1;
 }
 
@@ -1135,11 +1160,12 @@ int cogApplyOption(XrCtx* ctx, int option, int cell) {
         LOGEV("%s %d from the panel", option == COG_OPTION_START_IN ? "start streams in" : "flat window", cell);
         return option == COG_OPTION_START_IN ? SETTING_FLATVR_START : SETTING_FLAT_WINDOW;
     }
-    if (option == COG_OPTION_TEN_BIT) {
+    if (option == COG_OPTION_TEN_BIT || option == COG_OPTION_HDR) {
         // Native (lane hdr10): stored now, used from the app's next start (the GPU device) and stream
-        ctx->tenBitCell = cell < 0 ? 0 : cell > 2 ? 2 : cell;
-        LOGEV("10-bit video %s from the panel", cell == 2 ? "hdr" : cell ? "on" : "off");
-        return SETTING_TEN_BIT;
+        if (option == COG_OPTION_TEN_BIT) ctx->tenBitOn = cell != 0;
+        else ctx->hdrOn = cell != 0;
+        LOGEV("%s %s from the panel", option == COG_OPTION_HDR ? "hdr" : "10-bit video", cell ? "on" : "off");
+        return option == COG_OPTION_HDR ? SETTING_HDR : SETTING_TEN_BIT;
     }
     if (option == COG_OPTION_CPU_CORES) {
         // Native (1.4.0): at once, the session's hook (app/main.c) moves the process's threads
@@ -1631,6 +1657,16 @@ void cogDragEnded(XrCtx* ctx, float* out) {
     }
     else if (face == COG_TAB_ACCESS) {
         cogAccessDragEnded(ctx, slider, out);   // native (lane a11y-2): Dot size
+    }
+    else if (face == COG_TAB_PICTURE && slider >= COG_PICTURE_ROW_HDR_WHITE && slider <= COG_PICTURE_ROW_HDR_SATURATION) {
+        // native (lane hdr10)
+        int v = slider == COG_PICTURE_ROW_HDR_WHITE ? ctx->hdrWhite : slider == COG_PICTURE_ROW_HDR_BLACK ? ctx->hdrBlack
+                                                                                                         : ctx->hdrSaturation;
+        out[IN_SETTING] = (float)(slider == COG_PICTURE_ROW_HDR_WHITE ? SETTING_HDR_WHITE
+                                  : slider == COG_PICTURE_ROW_HDR_BLACK ? SETTING_HDR_BLACK : SETTING_HDR_SATURATION);
+        out[IN_SETTING_VALUE] = (float)v;
+        LOGEV("hdr %s %d from the panel", slider == COG_PICTURE_ROW_HDR_WHITE ? "brightness (nits, 0 auto)"
+              : slider == COG_PICTURE_ROW_HDR_BLACK ? "black level" : "saturation", v);
     }
     else if (face == COG_TAB_PICTURE && slider < PICTURE_VALUES) {
         out[IN_SETTING] = (float)PICTURE_SETTINGS[slider];

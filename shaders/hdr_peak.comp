@@ -12,16 +12,26 @@ layout(push_constant) uniform PC {
     uint colour; // MLXR_COLOUR_* bits
     uint step;   // grid step in luma texels
 } pc;
-layout(set = 0, binding = 0, std430) buffer Hist { uint hist[128]; };
+// hist: FramePlayerX's 128 PQ bins of the brightest channel; white (lane hdr10, ours): 128 finer PQ bins from 60 to
+// 600 nits of near-neutral samples only (channels within 6 % of the brightest), where a Windows HDR desktop's SDR
+// content sits at its SDR white
+layout(set = 0, binding = 0, std430) buffer Hist { uint hist[128]; uint white[128]; };
 layout(set = 0, binding = 1) uniform sampler2D videoY;
 layout(set = 0, binding = 2) uniform sampler2D videoC;
 const uint BINS = 128u;
 shared uint local[BINS];
+shared uint localWhite[BINS];
+// PQ codes of 60 and 600 nits, the fine bins' range
+const float WHITE_LO = 0.45775204;
+const float WHITE_HI = 0.69629409;
 const float P010_TO_CODE = 65535.0 / 65472.0;
 
 void main() {
     uint li = gl_LocalInvocationIndex;
-    if (li < BINS) local[li] = 0u;
+    if (li < BINS) {
+        local[li] = 0u;
+        localWhite[li] = 0u;
+    }
     barrier();
     ivec2 size = textureSize(videoY, 0);
     ivec2 p = ivec2(gl_GlobalInvocationID.xy) * int(pc.step) + ivec2(pc.step / 2u);
@@ -42,9 +52,15 @@ void main() {
         float r = Y + 2.0 * (1.0 - kr) * C.y, b = Y + 2.0 * (1.0 - kb) * C.x;
         vec3 rgb = vec3(r, (Y - kr * r - kb * b) / (1.0 - kr - kb), b);
         vec3 nits = hdr_nits(rgb, (pc.colour & 4u) != 0u ? 1u : 2u, wide);
-        uint bin = min(uint(pq_oetf1(max3(nits)) * float(BINS)), BINS - 1u);
+        float top = max3(nits);
+        float pq = pq_oetf1(top);
+        uint bin = min(uint(pq * float(BINS)), BINS - 1u);
         atomicAdd(local[bin], 1u);
+        float low = min(min(nits.r, nits.g), nits.b);
+        if (pq >= WHITE_LO && pq < WHITE_HI && top - low <= 0.06 * top)
+            atomicAdd(localWhite[min(uint((pq - WHITE_LO) / (WHITE_HI - WHITE_LO) * float(BINS)), BINS - 1u)], 1u);
     }
     barrier();
     if (li < BINS && local[li] > 0u) atomicAdd(hist[li], local[li]);
+    if (li < BINS && localWhite[li] > 0u) atomicAdd(white[li], localWhite[li]);
 }

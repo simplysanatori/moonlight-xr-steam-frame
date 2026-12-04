@@ -275,6 +275,8 @@ static int alive(const World* w, int tab, int row) {
     case COG_TAB_CONTROLS:
         return row >= 9 ? w->headLocked && !room : !(w->gun && (row == 4 || row == 5));
     case COG_TAB_ACCESS: return row == 0;   // the controllers point, so the rest have nothing to set
+    // native (lane hdr10): the PC's SDR brightness only with HDR on (off in these files)
+    case COG_TAB_PICTURE: return row < COG_PICTURE_ROW_HDR_WHITE || row > COG_PICTURE_ROW_HDR_SATURATION;
     default: return 1;
     }
 }
@@ -311,8 +313,9 @@ static void cellMakes(const World* w, int tab, int row, int cell, Settings* s, T
     case COG_TAB_PICTURE * 100 + 8: s->notices = cell; break;
     case COG_TAB_PICTURE * 100 + 9: s->flatvr_start = cell; break;    // native (lane flatvr-140)
     case COG_TAB_PICTURE * 100 + 10: s->flatvr_window = cell; break;
-    case COG_TAB_PICTURE * 100 + 11: s->ten_bit = cell != 0; s->hdr = cell == 2; break;   // native (lane hdr10)
-    case COG_TAB_PICTURE * 100 + 12: s->cpu_all_cores = cell; break;   // native (1.4.0)
+    case COG_TAB_PICTURE * 100 + 11: s->ten_bit = cell; break;   // native (lane hdr10)
+    case COG_TAB_PICTURE * 100 + 12: s->hdr = cell; break;
+    case COG_TAB_PICTURE * 100 + 16: s->cpu_all_cores = cell; break;   // native (1.4.0)
     case COG_TAB_3D * 100 + 0: t->stereoLive = cell; break;
     case COG_TAB_3D * 100 + 1: s->stereo_source = cell; break;
     case COG_TAB_3D * 100 + 2:
@@ -599,8 +602,10 @@ static void everyRow(void) {
                             known = 1;
                         }
                     }
-                    // the Accessibility tab's dot size is dead with the controllers pointing
-                    CHECK(known || tab == COG_TAB_ACCESS);
+                    // the Accessibility tab's dot size is dead with the controllers pointing; (lane hdr10) HDR's tracks
+                    // with HDR off (test_prefs drives them)
+                    CHECK(known || tab == COG_TAB_ACCESS ||
+                          (tab == COG_TAB_PICTURE && row >= COG_PICTURE_ROW_HDR_WHITE && row <= COG_PICTURE_ROW_HDR_SATURATION));
                     tracks += known;
                     continue;
                 }

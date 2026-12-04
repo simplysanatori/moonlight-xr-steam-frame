@@ -11,6 +11,7 @@
 #include "xr_depth.h"
 #include "mlxr_log.h"
 #include "xr_stream_prefs.h"
+#include "../video/vk_import.h"
 
 #include <stdatomic.h>
 
@@ -335,7 +336,13 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     ctx->flatvrStart = s->flatvr_start;   // native (lane flatvr-140)
     ctx->flatvrWindow = s->flatvr_window;
     ctx->cpuAllCores = s->cpu_all_cores != 0;   // native (1.4.0)
-    ctx->tenBitCell = s->hdr ? 2 : s->ten_bit ? 1 : 0;   // native (lane hdr10)
+    ctx->tenBitOn = s->ten_bit != 0;   // native (lane hdr10)
+    ctx->hdrOn = s->hdr != 0;
+    ctx->hdrWhite = settings_hdr_white_nits(s->hdr_white);
+    ctx->hdrBlack = s->hdr_black;
+    ctx->hdrSaturation = s->hdr_saturation;
+    mlxr_vkimp_set_hdr_white((float)ctx->hdrWhite);
+    mlxr_vkimp_set_hdr_look(ctx->hdrBlack, ctx->hdrSaturation);
     if (!ctx->foveatedStartKnown) {
         ctx->foveatedStartOn = s->foveated == FOVEATED_AUTO ? FOVEATED_AUTO_IS_ON : s->foveated == FOVEATED_ON;
         ctx->foveatedStartKnown = 1;
@@ -467,8 +474,11 @@ void xrSettingsFromCtx(XrCtx* ctx, Settings* s) {
     s->flatvr_start = ctx->flatvrStart;   // native (lane flatvr-140): flatvr.ini's, not config.ini's
     s->flatvr_window = ctx->flatvrWindow;
     s->cpu_all_cores = ctx->cpuAllCores;   // native (1.4.0)
-    s->ten_bit = ctx->tenBitCell != 0;   // native (lane hdr10): HDR is 10-bit too
-    s->hdr = ctx->tenBitCell == 2;
+    s->ten_bit = ctx->tenBitOn;   // native (lane hdr10)
+    s->hdr = ctx->hdrOn;
+    s->hdr_white = ctx->hdrWhite;
+    s->hdr_black = ctx->hdrBlack;
+    s->hdr_saturation = ctx->hdrSaturation;
     xrZoomToSettings(ctx, s);
     s->bg_dim = ctx->bgDim;
     s->screen_light = ctx->roomLightOn;
@@ -634,9 +644,12 @@ int xrStoreSetting(XrCtx* ctx, Settings* s, int setting, int value) {
     case SETTING_FLATVR_START: s->flatvr_start = value >= 0 && value <= 2 ? value : 0; break;   // native (lane flatvr-140)
     case SETTING_FLAT_WINDOW: s->flatvr_window = value != 0; break;
     case SETTING_CPU_CORES: s->cpu_all_cores = value != 0; break;   // native (1.4.0)
-    case SETTING_TEN_BIT:   // native (lane hdr10): Off, On, HDR (HDR is 10-bit too)
-        s->ten_bit = value != 0;
-        s->hdr = value == 2;
+    case SETTING_TEN_BIT: s->ten_bit = value != 0; break;   // native (lane hdr10)
+    case SETTING_HDR: s->hdr = value != 0; break;
+    case SETTING_HDR_WHITE: s->hdr_white = settings_hdr_white_nits(value); break;
+    case SETTING_HDR_BLACK: s->hdr_black = value < HDR_BLACK_MIN ? HDR_BLACK_MIN : value > HDR_BLACK_MAX ? HDR_BLACK_MAX : value; break;
+    case SETTING_HDR_SATURATION:
+        s->hdr_saturation = value < HDR_SATURATION_MIN ? HDR_SATURATION_MIN : value > HDR_SATURATION_MAX ? HDR_SATURATION_MAX : value;
         break;
     case SETTING_FOVEATED:   // native (1.3.4): the row's cell, a choice made: 0 off, 1 on (auto is never chosen)
         s->foveated = value != 0 ? FOVEATED_ON : FOVEATED_OFF;

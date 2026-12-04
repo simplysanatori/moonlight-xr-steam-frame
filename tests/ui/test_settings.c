@@ -2151,16 +2151,16 @@ static void test_keep_file(void) {
     CHECK(settings_keep_from_text(&back, old, keep) == 1 && back.mouse_switching == 0);
     // config.ini set: it wins over the keep file. (1.4.0: these texts have no line for cpu_all_cores, the other kept
     // key, so the keep file's copy of it, at its default, is taken too: one more each; lane hdr10: and [stream]
-    // ten_bit and hdr, two more)
+    // ten_bit, hdr, hdr_white, hdr_black and hdr_saturation, five more)
     settings_defaults(&back);
     settings_from_text(&back, "[vr]\nmouse_switching = true\n", NULL);
-    CHECK(settings_keep_from_text(&back, "[vr]\nmouse_switching = true\n", keep) == 3 && back.mouse_switching == 1);
+    CHECK(settings_keep_from_text(&back, "[vr]\nmouse_switching = true\n", keep) == 6 && back.mouse_switching == 1);
     // commented out at its default (the user turned it back on in 1.4.0): config.ini wins too
     settings_defaults(&back);
-    CHECK(settings_keep_from_text(&back, "[vr]\n#mouse_switching = true\n", keep) == 3 && back.mouse_switching == 1);
-    CHECK(settings_keep_from_text(&back, "[vr]\n  ;  MOUSE_SWITCHING= true\n", keep) == 3 && back.mouse_switching == 1);
+    CHECK(settings_keep_from_text(&back, "[vr]\n#mouse_switching = true\n", keep) == 6 && back.mouse_switching == 1);
+    CHECK(settings_keep_from_text(&back, "[vr]\n  ;  MOUSE_SWITCHING= true\n", keep) == 6 && back.mouse_switching == 1);
     // a doc line that only names it in its text is no line for it
-    CHECK(settings_keep_from_text(&back, "[vr]\n# mouse_switching: off pins the mouse\n", keep) == 4 && back.mouse_switching == 0);
+    CHECK(settings_keep_from_text(&back, "[vr]\n# mouse_switching: off pins the mouse\n", keep) == 7 && back.mouse_switching == 0);
     CHECK(back.cpu_all_cores == 1);
     // nothing to take: no keep file, an empty one, a bad value, the key in the wrong section
     settings_defaults(&back);
@@ -2264,30 +2264,47 @@ static void test_ten_bit_keys(void) {
     settings_defaults(&s);
     CHECK(s.ten_bit == 0 && s.hdr == 0 && !settings_keep_needed(&s));
     char* text = settings_to_text(&s);
-    CHECK(text != NULL && strstr(text, "\n#ten_bit = false\n") != NULL && strstr(text, "\n#hdr = false\n") != NULL);
+    CHECK(text != NULL && strstr(text, "\n#ten_bit = false\n") != NULL && strstr(text, "\n#hdr = false\n") != NULL &&
+          strstr(text, "\n#hdr_white = 0\n") != NULL && strstr(text, "\n#hdr_black = 0\n") != NULL &&
+          strstr(text, "\n#hdr_saturation = 100\n") != NULL);
     free(text);
     s.ten_bit = 1;
     s.hdr = 1;
+    s.hdr_white = 300;
+    s.hdr_black = -2;
+    s.hdr_saturation = 120;
     CHECK(settings_keep_needed(&s));
     text = settings_to_text(&s);
-    CHECK(text != NULL && strstr(text, "\nten_bit = true\n") != NULL && strstr(text, "\nhdr = true\n") != NULL);
+    CHECK(text != NULL && strstr(text, "\nten_bit = true\n") != NULL && strstr(text, "\nhdr = true\n") != NULL &&
+          strstr(text, "\nhdr_white = 300\n") != NULL && strstr(text, "\nhdr_black = -2\n") != NULL);
     settings_defaults(&back);
     settings_from_text(&back, text, &info);
-    CHECK(back.ten_bit == 1 && back.hdr == 1 && info.bad == 0 && info.unknown == 0);
+    CHECK(back.ten_bit == 1 && back.hdr == 1 && back.hdr_white == 300 && back.hdr_black == -2 && back.hdr_saturation == 120 &&
+          info.bad == 0 && info.unknown == 0);
     char* keep = settings_keep_to_text(&s);
-    CHECK(keep != NULL && strstr(keep, "\n[stream]\nten_bit = true\nhdr = true\n") != NULL);
+    CHECK(keep != NULL &&
+          strstr(keep, "\n[stream]\nten_bit = true\nhdr = true\nhdr_white = 300\nhdr_black = -2\nhdr_saturation = 120\n") != NULL);
     // an older version's save drops both lines: the keep file brings them back
     char* old1 = without_lines(text, "ten_bit");
-    char* old = without_lines(old1, "hdr =");
+    char* old2 = without_lines(old1, "hdr =");
+    char* old3 = without_lines(old2, "hdr_white =");
+    char* old4 = without_lines(old3, "hdr_black =");
+    char* old = without_lines(old4, "hdr_saturation =");
     settings_defaults(&back);
     settings_from_text(&back, old, NULL);
     CHECK(back.ten_bit == 0 && back.hdr == 0);
-    CHECK(settings_keep_from_text(&back, old, keep) >= 2 && back.ten_bit == 1 && back.hdr == 1);
+    CHECK(settings_keep_from_text(&back, old, keep) >= 5 && back.ten_bit == 1 && back.hdr == 1 && back.hdr_white == 300 &&
+          back.hdr_black == -2 && back.hdr_saturation == 120);
     free(old1);
+    free(old2);
+    free(old3);
+    free(old4);
     free(old);
     free(keep);
     free(text);
-    CHECK(settings_find("stream.ten_bit") != NULL && settings_find("stream.hdr") != NULL);
+    CHECK(settings_find("stream.ten_bit") != NULL && settings_find("stream.hdr") != NULL &&
+          settings_find("stream.hdr_white") != NULL && settings_find("stream.hdr_black") != NULL &&
+          settings_find("stream.hdr_saturation") != NULL);
 }
 
 int main(void) {

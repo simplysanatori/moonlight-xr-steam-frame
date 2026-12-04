@@ -125,6 +125,21 @@ int main(int argc, char** argv) {
     scene_ray_to(s, hand(), panelPoint(c->cogPose, c->cogW, c->cogH, 0.7f, 0.55f));
     shot(s, "05b-cog-picture-all-cpus", NULL);
     c->cpuAllAlready = 0;
+    // Native (lane hdr10): the Picture tab with HDR on: 10-bit video greyed On, HDR's three tracks live
+    scene_reset(s);
+    c->cogOpen = 1;
+    c->cogTab = COG_TAB_PICTURE;
+    c->cogPose = cogPanelPose(c, &c->cogW, &c->cogH);
+    s->settings.hdr = 1;
+    s->settings.hdr_white = 203;
+    c->hdrOn = 1;
+    c->hdrWhite = 203;
+    scene_ray_to(s, hand(), panelPoint(c->cogPose, c->cogW, c->cogH, 0.7f, 0.55f));
+    shot(s, "05c-cog-picture-hdr", NULL);
+    s->settings.hdr = 0;
+    s->settings.hdr_white = 0;
+    c->hdrOn = 0;
+    c->hdrWhite = 0;
 
     // Native (lane eye-calibration): the Accessibility tab with eye gaze reaching the app and a
     // calibration stored (the Eye calibration row's Start, Reset and result), then a run up: its label in

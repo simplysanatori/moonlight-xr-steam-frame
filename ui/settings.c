@@ -170,6 +170,9 @@ static const SettingDesc TABLE[] = {
     DI("stream", "failover_burst_ms", failover_burst_ms, 500, 9000, 3000, "native: with failover on, how many ms of lost video within 10 s make the stream leave its link (3000)"),
     DB("stream", "ten_bit", ten_bit, 0, "native: true = ask the PC for 10-bit video (HEVC Main10, and AV1 Main10 where AV1 is offered): less banding in dark gradients, dithered to the screen's 8 bits. Only with hardware decoding on a headset whose GPU passed the 10-bit check; read at the stream's start, and the GPU part at the app's start. A PC whose display is in HDR sends HDR then, which is tone mapped. MLXR_TEN_BIT=0, 1 or 2 overrides this and hdr"),
     DB("stream", "hdr", hdr, 0, "native: true = 10-bit video and ask the PC for HDR too (hdrMode=1 at launch: Apollo and Vibepollo switch their display to HDR); HDR is tone mapped to the headset's SDR screen (BT.2390, after FramePlayerX)"),
+    DI("stream", "hdr_white", hdr_white, 0, HDR_WHITE_MAX, HDR_WHITE_AUTO, "native: Picture tab HDR brightness: paper white in nits as games use it, 80 to 480, higher brighter (203 is the reference); 0 Auto: the PC's SDR white is measured from the picture (the level a Windows HDR desktop draws SDR content at) and shown where 203 nits is. At once"),
+    DI("stream", "hdr_black", hdr_black, HDR_BLACK_MIN, HDR_BLACK_MAX, 0, "native: Picture tab Black level for HDR: -5 crushes shadows, +5 lifts them (about 2 % of the screen's range at most, on a smooth curve), black stays black. At once"),
+    DI("stream", "hdr_saturation", hdr_saturation, HDR_SATURATION_MIN, HDR_SATURATION_MAX, HDR_SATURATION_DEFAULT, "native: Picture tab HDR saturation, percent, keeping hue (after the gamut compression). At once"),
     // TODO(PLAN 6.4): auto_desktop (open the host's Desktop app without the app list) comes
     // back when something reads it. Dropped with vr_mode, check_updates, language and
     // doff_grace, which were written with descriptions and read by nothing; old files that
@@ -1036,6 +1039,9 @@ static const struct { const char* section; const char* key; } KEEP_KEYS[] = {
     { "display", "cpu_all_cores" },   // native (1.4.0)
     { "stream", "ten_bit" },          // native (lane hdr10)
     { "stream", "hdr" },              // native (lane hdr10)
+    { "stream", "hdr_white" },        // native (lane hdr10)
+    { "stream", "hdr_black" },        // native (lane hdr10)
+    { "stream", "hdr_saturation" },   // native (lane hdr10)
 };
 #define KEEP_COUNT ((int)(sizeof KEEP_KEYS / sizeof KEEP_KEYS[0]))
 
@@ -1587,7 +1593,8 @@ int settings_option_cell(const Settings* s, const SessionToggles* t, int option)
     case COG_OPTION_START_IN: return clamp_int(s->flatvr_start, 0, 2);   // native (lane flatvr-140)
     case COG_OPTION_FLAT_WINDOW: return s->flatvr_window != 0;
     case COG_OPTION_CPU_CORES: return s->cpu_all_cores != 0;   // native (1.4.0): Off, On
-    case COG_OPTION_TEN_BIT: return s->hdr ? 2 : s->ten_bit ? 1 : 0;   // native (lane hdr10): Off, On, HDR
+    case COG_OPTION_TEN_BIT: return s->ten_bit || s->hdr;   // native (lane hdr10): Off, On (On while HDR is)
+    case COG_OPTION_HDR: return s->hdr != 0;
     default: return -1;
     }
 }
@@ -1624,4 +1631,28 @@ int settings_ui_language(const Settings* s) {
     if (s->language <= 0) return ui_lang_from_env();
     int lang = s->language - 1;
     return lang < ui_lang_count() ? lang : 0;
+}
+
+int settings_hdr_white_nits(int hdrWhite) {   // native (lane hdr10)
+    return hdrWhite <= 0 ? 0 : clamp_int(hdrWhite, HDR_WHITE_MIN, HDR_WHITE_MAX);
+}
+
+float settings_hdr_white_ref(int hdrWhite) {
+    int p = settings_hdr_white_nits(hdrWhite);
+    return p ? (float)HDR_WHITE_REFERENCE * (float)HDR_WHITE_REFERENCE / (float)p : 0.0f;
+}
+
+// Native (lane hdr10): the paper whites games and players offer (research-hdr/6, 7)
+static const int HDR_WHITE_NOTCHES[] = { 80, 100, 150, 203, 250, 300, 400 };
+
+int settings_hdr_white_notches(const int** list) {
+    *list = HDR_WHITE_NOTCHES;
+    return (int)(sizeof HDR_WHITE_NOTCHES / sizeof HDR_WHITE_NOTCHES[0]);
+}
+
+int settings_hdr_white_snap(int nits) {
+    if (nits <= 0) return 0;
+    for (size_t i = 0; i < sizeof HDR_WHITE_NOTCHES / sizeof HDR_WHITE_NOTCHES[0]; i++)
+        if (abs(nits - HDR_WHITE_NOTCHES[i]) <= 10) return HDR_WHITE_NOTCHES[i];
+    return clamp_int(nits, HDR_WHITE_MIN, HDR_WHITE_MAX);
 }

@@ -169,6 +169,12 @@ bool mlxr_vkimp_ten_bit_has_failed(void);
 // HDR state and metadata, read by the frame loop. Atomic.
 void mlxr_vkimp_set_stream_colour(uint32_t colour, float peak_nits);
 uint32_t mlxr_vkimp_stream_colour(float *peak_nits);
+// HDR's controls as set (HDR brightness's paper white in nits, 0 Auto; Black level -5..5; HDR saturation percent).
+// Atomic, read by the frame loop every picture.
+void mlxr_vkimp_set_hdr_white(float nits);
+float mlxr_vkimp_hdr_white(void);
+void mlxr_vkimp_set_hdr_look(int black, int saturation);
+void mlxr_vkimp_hdr_look(int *black, int *saturation);
 
 // Prints the DRM format modifiers Turnip lists for
 // VK_FORMAT_G8_B8R8_2PLANE_420_UNORM (diagnostics).

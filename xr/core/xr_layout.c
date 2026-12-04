@@ -555,6 +555,10 @@ static const CogRow DISPLAY_ROWS[COG_PICTURE_ROW_COUNT] = {
     [COG_PICTURE_ROW_START_IN] = OPTION(COG_OPTION_START_IN, COG_START_IN_CELLS),
     [COG_PICTURE_ROW_FLAT_WINDOW] = OPTION(COG_OPTION_FLAT_WINDOW, COG_FLAT_WINDOW_CELLS),
     [COG_PICTURE_ROW_TEN_BIT] = OPTION(COG_OPTION_TEN_BIT, COG_TEN_BIT_CELLS),   // native (lane hdr10)
+    [COG_PICTURE_ROW_HDR] = OPTION(COG_OPTION_HDR, COG_HDR_CELLS),
+    [COG_PICTURE_ROW_HDR_WHITE] = TRACK(COG_HDR_WHITE_UNIT_MAX - COG_HDR_WHITE_UNIT_AUTO),
+    [COG_PICTURE_ROW_HDR_BLACK] = TRACK(10),
+    [COG_PICTURE_ROW_HDR_SATURATION] = TRACK(COG_HDR_SAT_UNIT_MAX - COG_HDR_SAT_UNIT_MIN),
     [COG_PICTURE_ROW_CPU_CORES] = OPTION(COG_OPTION_CPU_CORES, COG_CPU_CORES_CELLS),
 };
 
@@ -614,7 +618,7 @@ static const CogTab TABS[COG_TAB_COUNT] = {
     [COG_TAB_ROOM] = { ROOM_ROWS, COG_ROOM_ROW_COUNT, COG_ROOM_ROW_V0, COG_ROOM_ROW_STEP, COG_ROOM_ROW_HALF,
                        COG_ROOM_CELL_HALF, 0.07f, 1 },
     [COG_TAB_PICTURE] = { DISPLAY_ROWS, COG_PICTURE_ROW_COUNT, COG_PICTURE_ROW_V0, COG_PICTURE_ROW_STEP,
-                          COG_PICTURE_ROW_HALF, COG_PICTURE_CELL_HALF, 0.051f, 1 },   // lane hdr10: thirteen rows
+                          COG_PICTURE_ROW_HALF, COG_PICTURE_CELL_HALF, 0.039f, 1 },   // lane hdr10: seventeen rows
     [COG_TAB_3D] = { DEPTH_ROWS, COG_ROW3D_COUNT, COG_3D_ROW_V0, COG_3D_ROW_STEP, COG_3D_ROW_HALF, COG_3D_CELL_HALF,
                      0.06f, 1 },
     [COG_TAB_CONTROLS] = { CONTROLS_ROWS, COG_CONTROLS_ROW_COUNT, COG_CONTROLS_ROW_V0, COG_CONTROLS_ROW_STEP,
@@ -691,7 +695,11 @@ int cogRowWhy(const CogState* state, int tab, int row) {
     }
     if (tab == COG_TAB_PICTURE) {
         // Native (1.4.0): Use all CPU cores, only where the session left out some of the CPUs
-        return row == COG_PICTURE_ROW_CPU_CORES && state->cpuAllAlready ? COG_DEAD_HIDDEN : COG_LIVE;
+        if (row == COG_PICTURE_ROW_CPU_CORES && state->cpuAllAlready) return COG_DEAD_HIDDEN;
+        // Native (lane hdr10): HDR is 10-bit too (10-bit video greyed, On); HDR brightness only with HDR
+        if (row == COG_PICTURE_ROW_TEN_BIT && state->hdrOn) return COG_DEAD_GREYED;
+        if (row >= COG_PICTURE_ROW_HDR_WHITE && row <= COG_PICTURE_ROW_HDR_SATURATION && !state->hdrOn) return COG_DEAD_GREYED;
+        return COG_LIVE;
     }
     if (tab == COG_TAB_ROOM) {
         return row >= COG_ROOM_ROW_BRIGHTNESS && !state->inRoom ? COG_DEAD_ONLY_IN_ROOM : COG_LIVE;

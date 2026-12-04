@@ -576,6 +576,14 @@ static int hwVideoOf(const XrVk* vk, Video* vd, MlxrPasses* passes, const mlxr_v
         mv->texWidth = img->coded_width;
         mv->texHeight = img->coded_height;
         mv->colour = hwColour(f, &mv->hdrPeak);
+        // HDR's controls, at once. HDR brightness: paper white P shows as the tone mapping's white 203 x 203 / P; on Auto
+        // the PC's SDR white measured from the picture is the white (shown where 203 nits is), 203 until one is found
+        float paper = mlxr_vkimp_hdr_white();
+        mv->hdrWhite = paper > 0.0f ? settings_hdr_white_ref((int)paper) : vd->peak ? mlxr_hdr_peak_sdr_white(vd->peak) : 0.0f;
+        int black, saturation;
+        mlxr_vkimp_hdr_look(&black, &saturation);
+        mv->hdrBlack = (float)black;
+        mv->hdrSaturation = saturation / 100.0f;
         // the scene's peak as measured, once it is (else the PC's metadata, else the shader's 1000 nits)
         float measured = vd->peak ? mlxr_hdr_peak_nits(vd->peak) : 0.0f;
         if (measured > 0.0f && (mv->colour & (MLXR_COLOUR_PQ | MLXR_COLOUR_HLG))) mv->hdrPeak = measured;
@@ -619,8 +627,10 @@ static void hdrPeakMeasure(const XrVk* vk, Video* vd, VkCommandBuffer cmd, const
     if (vd->peakFrames++ % 600 == 0) {
         float meta = 0.0f;
         mlxr_vkimp_stream_colour(&meta);
-        LOGI("hdr: scene peak %.0f nits measured, %.0f from the PC's metadata, %.0f used", mlxr_hdr_peak_nits(vd->peak),
-             meta, mv->hdrPeak > 0.0f ? mv->hdrPeak : MLXR_HDR_DEFAULT_PEAK);
+        LOGI("hdr: scene peak %.0f nits measured, %.0f from the PC's metadata, %.0f used; SDR white %.0f measured, "
+             "%.0f set (0 Auto), %.0f used", mlxr_hdr_peak_nits(vd->peak), meta,
+             mv->hdrPeak > 0.0f ? mv->hdrPeak : MLXR_HDR_DEFAULT_PEAK, mlxr_hdr_peak_sdr_white(vd->peak),
+             mlxr_vkimp_hdr_white(), mv->hdrWhite > 0.0f ? mv->hdrWhite : 203.0f);
     }
 }
 

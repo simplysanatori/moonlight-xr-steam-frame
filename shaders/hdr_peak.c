@@ -6,6 +6,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static const uint32_t kPeakSpv[] =
 #include "hdr_peak.comp.inc"
@@ -19,6 +20,12 @@ static const uint32_t kPeakSpv[] =
 // jumps: a scene cut
 #define CUT_LOW 0.01f
 #define CUT_HIGH 0.03f
+
+static float pqFromNits(float nits) {
+    const float m1 = 0.1593017578125f, m2 = 78.84375f, c1 = 0.8359375f, c2 = 18.8515625f, c3 = 18.6875f;
+    float y = powf((nits > 0 ? nits : 0) / 10000.0f, m1);
+    return powf((c1 + c2 * y) / (1.0f + c3 * y), m2);
+}
 
 static float nitsFromPq(float e) {
     const float m1 = 0.1593017578125f, m2 = 78.84375f, c1 = 0.8359375f, c2 = 18.8515625f, c3 = 18.6875f;
@@ -63,6 +70,81 @@ float mlxr_peak_detector_nits(const MlxrPeakDetector* d) {
     return d->have ? nitsFromPq(d->peak) : MLXR_HDR_DEFAULT_PEAK;
 }
 
+// ---- the PC's SDR white (lane hdr10, ours)
+
+// A spike's least share of all the samples, its width (its three bins hold this share of the thirteen around them),
+// how long it must hold (seconds, within this much of itself), the change that moves the target, and how fast the
+// estimate follows (seconds)
+#define WHITE_SHARE 0.02f
+#define WHITE_NARROW 0.6f
+#define WHITE_HOLD 1.0
+#define WHITE_SAME 0.05f
+#define WHITE_MOVE 0.08f
+#define WHITE_GLIDE 2.0
+#define WHITE_START 203.0f
+
+float mlxr_white_bin_nits(int bin) {
+    float lo = pqFromNits(MLXR_HDR_WHITE_LO_NITS), hi = pqFromNits(MLXR_HDR_WHITE_HI_NITS);
+    return nitsFromPq(lo + (hi - lo) * ((float)bin + 0.5f) / (float)MLXR_HDR_WHITE_BINS);
+}
+
+void mlxr_white_detector_add(MlxrWhiteDetector* d, const uint32_t white[MLXR_HDR_WHITE_BINS], uint64_t total, double t) {
+    double dt = d->haveLast ? t - d->last : 0.0;
+    if (dt < 0.0) dt = 0.0;
+    if (dt > 0.5) dt = 0.5;
+    d->last = t;
+    d->haveLast = 1;
+    // the tallest narrow spike between 80 and 480 nits (a bin either side for the level between two bins)
+    int best = -1;
+    uint64_t bestSum = 0;
+    for (int i = 1; i + 1 < MLXR_HDR_WHITE_BINS; i++) {
+        float n = mlxr_white_bin_nits(i);
+        if (n < 76.0f || n > 504.0f) continue;
+        uint64_t s3 = (uint64_t)white[i - 1] + white[i] + white[i + 1];
+        if (s3 > bestSum) {
+            bestSum = s3;
+            best = i;
+        }
+    }
+    int spike = 0;
+    float level = 0.0f;
+    if (best > 0 && total > 0 && (double)bestSum >= WHITE_SHARE * (double)total) {
+        uint64_t around = 0;
+        for (int i = best - 6; i <= best + 6; i++)
+            if (i >= 0 && i < MLXR_HDR_WHITE_BINS) around += white[i];
+        if ((double)bestSum >= WHITE_NARROW * (double)around) {
+            double sum = 0.0;
+            for (int i = best - 1; i <= best + 1; i++) sum += (double)white[i] * mlxr_white_bin_nits(i);
+            level = (float)(sum / (double)bestSum);
+            spike = 1;
+        }
+    }
+    if (spike) {
+        if (d->haveCandidate && fabsf(level - d->candidate) <= WHITE_SAME * d->candidate) {
+            if (t - d->since >= WHITE_HOLD &&
+                (d->target <= 0.0f || fabsf(d->candidate - d->target) > WHITE_MOVE * d->target)) {
+                d->target = d->candidate;
+            }
+        }
+        else {
+            d->candidate = level;
+            d->since = t;
+            d->haveCandidate = 1;
+        }
+    }
+    else {
+        d->haveCandidate = 0;   // no spike: an HDR game or film; the estimate stays
+    }
+    if (d->target > 0.0f) {
+        if (d->estimate <= 0.0f) d->estimate = WHITE_START;
+        d->estimate += (d->target - d->estimate) * (float)(1.0 - exp(-dt / WHITE_GLIDE));
+    }
+}
+
+float mlxr_white_detector_nits(const MlxrWhiteDetector* d) {
+    return d->target > 0.0f ? d->estimate : 0.0f;
+}
+
 struct MlxrHdrPeak {
     VkDevice dev;
     PFN_vkCmdPushDescriptorSetKHR push;
@@ -77,6 +159,9 @@ struct MlxrHdrPeak {
     int next;
     int written[MLXR_HDR_PEAK_SLOTS];
     MlxrPeakDetector det;
+    MlxrWhiteDetector white;
+    int haveLast;
+    uint32_t last[MLXR_HDR_PEAK_BINS + MLXR_HDR_WHITE_BINS];
 };
 
 void mlxr_hdr_peak_destroy(MlxrHdrPeak* p) {
@@ -134,7 +219,7 @@ int mlxr_hdr_peak_create(VkPhysicalDevice phys, VkDevice dev, MlxrHdrPeak** out)
     vkDestroyShaderModule(dev, mod, NULL);
     if (r != VK_SUCCESS) goto fail;
     // The histograms, host visible and coherent, one buffer each over one allocation
-    const VkDeviceSize one = MLXR_HDR_PEAK_BINS * sizeof(uint32_t);
+    const VkDeviceSize one = (MLXR_HDR_PEAK_BINS + MLXR_HDR_WHITE_BINS) * sizeof(uint32_t);
     VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     bi.size = one;
     bi.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
@@ -177,7 +262,17 @@ void mlxr_hdr_peak_record(MlxrHdrPeak* p, VkCommandBuffer cmd, const MlxrVideo* 
     p->next = (p->next + 1) % MLXR_HDR_PEAK_SLOTS;
     // The measurement made MLXR_HDR_PEAK_SLOTS pictures ago in this slot is done (at most SLOTS - 1 frames are in
     // flight): into the detector before the slot is cleared
-    if (p->written[slot]) mlxr_peak_detector_add(&p->det, slotHist(p, slot));
+    if (p->written[slot]) {
+        const uint32_t* h = slotHist(p, slot);
+        memcpy(p->last, h, sizeof(p->last));
+        p->haveLast = 1;
+        mlxr_peak_detector_add(&p->det, h);
+        uint64_t total = 0;
+        for (int i = 0; i < MLXR_HDR_PEAK_BINS; i++) total += h[i];
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        mlxr_white_detector_add(&p->white, h + MLXR_HDR_PEAK_BINS, total, (double)ts.tv_sec + ts.tv_nsec * 1e-9);
+    }
     p->written[slot] = 1;
     vkCmdFillBuffer(cmd, p->buf[slot], 0, VK_WHOLE_SIZE, 0);
     VkBufferMemoryBarrier bb = {VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
@@ -221,8 +316,20 @@ float mlxr_hdr_peak_nits(const MlxrHdrPeak* p) {
     return p && p->det.have ? mlxr_peak_detector_nits(&p->det) : 0.0f;
 }
 
+int mlxr_hdr_peak_last(const MlxrHdrPeak* p, uint32_t coarse[MLXR_HDR_PEAK_BINS], uint32_t white[MLXR_HDR_WHITE_BINS]) {
+    if (!p || !p->haveLast) return 0;
+    memcpy(coarse, p->last, MLXR_HDR_PEAK_BINS * sizeof(uint32_t));
+    memcpy(white, p->last + MLXR_HDR_PEAK_BINS, MLXR_HDR_WHITE_BINS * sizeof(uint32_t));
+    return 1;
+}
+
+float mlxr_hdr_peak_sdr_white(const MlxrHdrPeak* p) {
+    return p ? mlxr_white_detector_nits(&p->white) : 0.0f;
+}
+
 void mlxr_hdr_peak_reset(MlxrHdrPeak* p) {
     if (!p) return;
     memset(&p->det, 0, sizeof(p->det));
+    memset(&p->white, 0, sizeof(p->white));
     memset(p->written, 0, sizeof(p->written));
 }

@@ -767,7 +767,14 @@ static void videoHeader(const MlxrVideo* v, float out[8]) {
     out[5] = 0.0f;
     if (v->kind == MLXR_VIDEO_P010) {
         // Native (lane hdr10): the colour and the scene's peak (a PQ code); the chroma shift is the shader's
-        out[4] = (float)v->colour;
+        // packed in one float's 24 exact bits: colour 4, white in nits 10 (0: 203), Black level 4 (level + 6, 0: as it
+        // is), HDR saturation 5 (percent / 5 - 9, 0: as it is)
+        uint32_t white = v->hdrWhite >= 1.0f && v->hdrWhite <= 1023.0f ? (uint32_t)(v->hdrWhite + 0.5f) : 0u;
+        int lvl = (int)lroundf(fminf(fmaxf(v->hdrBlack, -5.0f), 5.0f));
+        uint32_t black = lvl != 0 ? (uint32_t)(lvl + 6) : 0u;
+        int pct5 = v->hdrSaturation > 0.0f ? (int)lroundf(fminf(fmaxf(v->hdrSaturation, 0.5f), 1.5f) * 20.0f) : 20;
+        uint32_t sat = pct5 != 20 ? (uint32_t)(pct5 - 9) : 0u;
+        out[4] = (float)((v->colour & 15u) | (white << 4) | (black << 14) | (sat << 18));
         out[5] = mlxr_pq_from_nits(v->hdrPeak > 0.0f ? v->hdrPeak : MLXR_HDR_DEFAULT_PEAK);
     }
     out[6] = 1.0f / tw;
