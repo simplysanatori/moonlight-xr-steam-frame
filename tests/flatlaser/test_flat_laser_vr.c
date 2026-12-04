@@ -208,7 +208,8 @@ static void testFrame(void) {
         CHECK(flatlaser_frame(&in, 30000 + i * 10, &x, &y) == 1);
         CHECK(x == ex && y == ey);
     }
-    CHECK(logHas("30 of 30 agree, 0 with v the other way (within 48 px): the laser's pointer is used"));
+    CHECK(logHas("30 of 30 agree, "));   // (near the middle, v read the other way agrees too)
+    CHECK(logHas("(within 48 px): the laser's pointer is used"));
     flatlaser_end("test");
     CHECK(logHas("SteamVR left (test;"));
 

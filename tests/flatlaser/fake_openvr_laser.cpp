@@ -59,13 +59,6 @@ bool g_trigger[3];
 const float kPanelZ = -2.0f, kPanelX = 0.0f, kPanelY = 1.5f, kPanelW = 2.0f;
 const float kTipPitch = -40.0f * 3.14159265f / 180.0f, kTipAhead = 0.05f;
 
-HmdMatrix34_t identity() {
-    HmdMatrix34_t m;
-    memset(&m, 0, sizeof(m));
-    m.m[0][0] = m.m[1][1] = m.m[2][2] = 1;
-    return m;
-}
-
 // Yaw about +Y, then pitch about +X (positive pitch raises -Z), at (x, y, z)
 HmdMatrix34_t poseOf(float x, float y, float z, float yaw, float pitch) {
     float cy = cosf(yaw), sy = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);

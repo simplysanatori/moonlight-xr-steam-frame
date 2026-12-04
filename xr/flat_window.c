@@ -8,9 +8,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "../input/gamepads_sdl.h"
 #include "../ui/flat_ui.h"
+#include "flat_laser.h"
 #include "mlxr_log.h"
 
 // ui/flat_ui.c's key table is in SDL2's keycode numbers
@@ -43,7 +45,13 @@ static struct {
     int kbFocus;               // what SDL_GetKeyboardFocus() said last: 1 this window, 0 none, 2 another, -1 not read
     unsigned long keymaps;     // SDL_KEYMAPCHANGED events while the window was open
     unsigned keys, texts;      // key and text events since flatwin_take_input_counts (counted, never their contents)
-} g = { .cursor = -1, .kbFocus = -1 };
+    // Native (1.4.0, lane flat-laser): gamescope's pointer as SDL gave it (before the correction), the buttons held,
+    // and how many touch and button events were logged (what SDL makes of gamescope's laser, for the headset)
+    int rawX, rawY;
+    unsigned held;
+    unsigned fingersLogged, buttonsLogged;
+    int lonelyFingerSaid;
+} g = { .cursor = -1, .kbFocus = -1, .rawX = -1, .rawY = -1 };
 
 int flatwin_is_open(void) { return g.window != NULL && g.surface != VK_NULL_HANDLE; }
 
@@ -288,6 +296,7 @@ void flatwin_fade(int opaque) {
         g.shown = 1;
     }
     float o = opaque ? 1.0f : 0.0f;
+    if (!opaque) flatlaser_end("Flat ends"); // SteamVR left before VR's session (or the end)
     if (o == g.opacity) return;
     // _NET_WM_WINDOW_OPACITY: gamescope skips a window at 0, so VR keeps the theater (Azahar for Frame's rule)
     int r = SDL_SetWindowOpacity(g.window, o);
@@ -331,12 +340,43 @@ static void keyboardFocusCheck(const char* why) {
     }
 }
 
+// Native (1.4.0): under gamescope's OpenVR backend the laser's pointer is off when the window is smaller than its
+// 1920x1080 output (the fitted screen); moved back under the laser (MLXR_FLAT_POINTER_FIX=0: off). Used when the
+// client's own laser (flat_laser.h) has no hit.
+static void pointerFix(int* x, int* y, const char* what) {
+    static int fixOn = -1;
+    if (fixOn < 0) {
+        const char* f = getenv("MLXR_FLAT_POINTER_FIX");
+        fixOn = !(f && strcmp(f, "0") == 0);
+    }
+    if (!fixOn || !g.window) return;
+    int ww = 0, wh = 0, ow = 1920, oh = 1080;
+    flatmode_output(&ow, &oh);
+    SDL_GetWindowSize(g.window, &ww, &wh);
+    int rx = *x, ry = *y;
+    flatui_pointer_fix(ww, wh, ow, oh, x, y);
+    static unsigned long moves;
+    if ((rx != *x || ry != *y) && (++moves <= 5 || moves % 300 == 0))
+        MLOG_I("flat: %s %d,%d moved under the laser to %d,%d (window %dx%d in %dx%d)", what, rx, ry, *x, *y, ww, wh, ow, oh);
+}
+
+static int64_t pumpNowMs(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
 void flatwin_pump(FlatWinEvents* ev) {
     memset(ev, 0, sizeof(*ev));
     ev->focus = -1;
     ev->x = ev->y = -1;
     SDL_PumpEvents();
     SDL_Event e;
+    // Native (1.4.0, lane flat-laser): this pump's pointer activity from gamescope, for the client's laser
+    int activity = 0, rawFresh = 0, buttonEvent = 0, fixX = -1, fixY = -1;
+    int fingerFresh = 0, fingerDown = 0, touchButtonDown = 0, fingerX = 0, fingerY = 0;
+    int ww = 0, wh = 0;
+    if (g.window) SDL_GetWindowSize(g.window, &ww, &wh);
     // Everything but the controllers' (SDL_JOYAXISMOTION .. 0x6FF), which the pad thread takes
     while (SDL_PeepEvents(&e, 1, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_JOYAXISMOTION - 1) > 0
            || SDL_PeepEvents(&e, 1, SDL_GETEVENT, 0x700, SDL_LASTEVENT) > 0) {
@@ -363,37 +403,61 @@ void flatwin_pump(FlatWinEvents* ev) {
             break;
         case SDL_MOUSEMOTION: {
             ev->mouseMoved = 1;
+            activity = rawFresh = 1;
             int mx = e.motion.x, my = e.motion.y;
-            // Native (1.4.0): under gamescope's OpenVR backend the laser's pointer is off when the window is smaller
-            // than its 1920x1080 output (the fitted screen); moved back under the laser (MLXR_FLAT_POINTER_FIX=0: off)
-            static int fixOn = -1;
-            if (fixOn < 0) {
-                const char* f = getenv("MLXR_FLAT_POINTER_FIX");
-                fixOn = !(f && strcmp(f, "0") == 0);
-            }
-            if (fixOn && g.window) {
-                int ww = 0, wh = 0, ow = 1920, oh = 1080;
-                flatmode_output(&ow, &oh);
-                SDL_GetWindowSize(g.window, &ww, &wh);
-                int rx = mx, ry = my;
-                flatui_pointer_fix(ww, wh, ow, oh, &mx, &my);
-                static unsigned long moves;
-                if ((rx != mx || ry != my) && (++moves <= 5 || moves % 300 == 0))
-                    MLOG_I("flat: pointer %d,%d moved under the laser to %d,%d (window %dx%d in %dx%d)", rx, ry, mx, my,
-                           ww, wh, ow, oh);
-            }
-            ev->x = mx;
-            ev->y = my;
+            g.rawX = mx;
+            g.rawY = my;
+            pointerFix(&mx, &my, "pointer");
+            ev->x = fixX = mx;
+            ev->y = fixY = my;
             break;
         }
         case SDL_MOUSEBUTTONDOWN:
-        case SDL_MOUSEBUTTONUP:
+        case SDL_MOUSEBUTTONUP: {
+            activity = buttonEvent = 1;
+            int touch = e.button.which == SDL_TOUCH_MOUSEID;
             if (e.button.button >= 1 && e.button.button <= 3) {
-                if (e.type == SDL_MOUSEBUTTONDOWN) ev->buttonDown[e.button.button] = 1;
-                else ev->buttonUp[e.button.button] = 1;
+                unsigned bit = 1u << e.button.button;
+                if (e.type == SDL_MOUSEBUTTONDOWN) {
+                    ev->buttonDown[e.button.button] = 1;
+                    g.held |= bit;
+                }
+                else {
+                    ev->buttonUp[e.button.button] = 1;
+                    g.held &= ~bit;
+                }
             }
-            ev->x = e.button.x;
-            ev->y = e.button.y;
+            if (touch && e.type == SDL_MOUSEBUTTONDOWN) touchButtonDown = 1;
+            // SDL's mouse button made from a touch is held inside the window (SDL_touch.c clamps it); the touch's
+            // own position isn't, and gamescope doesn't clamp a touch: the bottom strip's clicks are there
+            int bx = touch && fingerFresh ? fingerX : e.button.x, by = touch && fingerFresh ? fingerY : e.button.y;
+            if (g.buttonsLogged < 8) {
+                g.buttonsLogged++;
+                MLOG_I("flat: button %d %s from %s at %d,%d%s", e.button.button, e.type == SDL_MOUSEBUTTONDOWN ? "down" : "up",
+                       touch ? "a touch (SDL's)" : "the mouse", e.button.x, e.button.y,
+                       touch && fingerFresh ? " (the touch itself further on)" : "");
+            }
+            pointerFix(&bx, &by, "button");
+            ev->x = fixX = bx;
+            ev->y = fixY = by;
+            break;
+        }
+        case SDL_FINGERDOWN:
+        case SDL_FINGERUP:
+        case SDL_FINGERMOTION:
+            // gamescope's passthrough touch (its laser clicks): SDL gives the touch in 0..1 of the window, not
+            // clamped, and makes mouse events of it (SDL_TOUCH_MOUSEID, clamped) that carry the buttons
+            activity = 1;
+            fingerFresh = 1;
+            fingerX = (int)(e.tfinger.x * (float)(ww > 1 ? ww - 1 : 1) + 0.5f);
+            fingerY = (int)(e.tfinger.y * (float)(wh > 1 ? wh - 1 : 1) + 0.5f);
+            if (e.type == SDL_FINGERDOWN) fingerDown = 1;
+            if (g.fingersLogged < 8 && (e.type != SDL_FINGERMOTION || g.fingersLogged < 4)) {
+                g.fingersLogged++;
+                MLOG_I("flat: touch %s %.4f,%.4f (window %d,%d of %dx%d), touch device %lld finger %lld",
+                       e.type == SDL_FINGERDOWN ? "down" : e.type == SDL_FINGERUP ? "up" : "moved", e.tfinger.x,
+                       e.tfinger.y, fingerX, fingerY, ww, wh, (long long)e.tfinger.touchId, (long long)e.tfinger.fingerId);
+            }
             break;
         case SDL_MOUSEWHEEL:
             ev->wheel += e.wheel.y;
@@ -444,6 +508,32 @@ void flatwin_pump(FlatWinEvents* ev) {
         }
     }
     keyboardFocusCheck("read after the events");
+    if (fingerDown && !touchButtonDown && !g.lonelyFingerSaid) {
+        g.lonelyFingerSaid = 1;
+        MLOG_I("flat: a touch came down with no mouse button from SDL (SDL's touch mouse events off?): no click");
+    }
+    // Native (1.4.0, lane flat-laser): the client's own laser, where it meets gamescope's panel, in place of
+    // gamescope's pointer (flat_laser.h; MLXR_FLAT_LASER=0: off)
+    if (g.window && ww > 0 && wh > 0) {
+        FlatLaserInput in;
+        memset(&in, 0, sizeof(in));
+        in.winW = ww;
+        in.winH = wh;
+        in.activity = activity;
+        in.held = g.held != 0;
+        in.rawX = g.rawX;
+        in.rawY = g.rawY;
+        in.rawFresh = rawFresh;
+        in.fixX = fixX;
+        in.fixY = fixY;
+        in.buttonEvent = buttonEvent;
+        int lx = 0, ly = 0;
+        if (flatlaser_frame(&in, pumpNowMs(), &lx, &ly)) {
+            ev->x = lx;
+            ev->y = ly;
+            ev->mouseMoved = 1;
+        }
+    }
 }
 
 void flatwin_pump_idle(void) {
@@ -481,4 +571,6 @@ void flatwin_destroy(const XrVk* vk) {
     g.shown = 0;
     g.cursor = -1;
     g.kbFocus = -1;
+    g.rawX = g.rawY = -1;
+    g.held = 0;
 }
