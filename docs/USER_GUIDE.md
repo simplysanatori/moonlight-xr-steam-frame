@@ -322,6 +322,7 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | Notices (UI) | All, Important, Off (press to step) | All | `[vr] notices` |
 | Foveated rendering (UI) | On, Off | Off. The cog's Foveated rendering row; applies from the next stream. Until you pick one, the file keeps it commented out as `auto`, which is Off. | `[display] foveated` |
 | Use all CPU cores (Video) | on, off | on. The cog's Use all CPU cores row; from the next stream. Shown only when SteamOS has left cores out. | `[display] cpu_all_cores` |
+| 10-bit video, HDR (Advanced) | on, off | off. The cog's 10-bit video row (On, HDR); from the next start of Moonlight XR. | `[stream] ten_bit`, `hdr` |
 | (none) | true, false | Written when you answer **I Understand** to "Controllers in Passthrough?" or "Glow in Passthrough?", here or in the headset. | `[vr] passthrough_controllers_ok`, `passthrough_glow_ok` |
 
 Left out on purpose: the `[debug]` keys, what the headset keeps by itself (the last PC and app, the cog's last tab, the zoom's centre, the hand hint), the screen's height, direction, tilt and rotation (set by grabbing the screen) and the place the bar's Bring here switch goes back to and each room's own brightness, glow, light and picture size (the cog's Room and Screen tabs, while you look at the room).
@@ -459,6 +460,7 @@ The Room tab is always there, in a room, in the void and in passthrough.
 | Start streams in | Last used, VR, Flat | Last used. Where a stream opens. From the next stream. See [Flat and VR](#flat-and-vr). |
 | Flat window | Off, On | On. Off: streams stay in VR. From the next stream. |
 | Use all CPU cores | Off, On | On. SteamOS keeps apps on 5 of the Frame's 8 CPU cores; On adds the fast cores it left out (never the two slowest). Turn off if you notice stutter. Applies at once. Shown only when SteamOS has left cores out. `MLXR_CPU_AFFINITY=keep` or `all` in the environment overrides it. |
+| 10-bit video | Off, On, HDR | Off. On asks the PC for 10-bit video (HEVC Main10, or AV1 10-bit when AV1 is used): less banding in dark scenes. HDR also asks the PC to turn HDR on; the headset's screen is SDR, so HDR is fitted to it. The PC's encoder must do 10-bit. From the next start of Moonlight XR. |
 
 **Reset** puts Brightness, Contrast, Gamma and Saturation back.
 
@@ -1221,6 +1223,7 @@ A crash waits in `~/.local/state/moonlight-xr` until you answer the offer, for 7
 | `[display] glow_spread` | 10 to 100 | 50. The Room tab's Glow spread row, in percent. |
 | `[display] foveated` | `auto`, `on`, `off` | `auto`, which is `off`. The Picture tab's Foveated rendering row, from the next stream. `MLXR_FDM_LAYER=0` in the environment turns it off whatever this says. |
 | `[display] cpu_all_cores` | `true`, `false` | `true`. The Picture tab's Use all CPU cores row: the cores SteamOS started the app on plus the fast ones it left out (each core's highest clock from `cpuinfo_max_freq`, else `cpu_capacity`; never the slowest cluster), or only those SteamOS started it on (the depth model keeps its own). Applied again at each switch between Flat and VR; `MLXR_CPU_FLAT=session` keeps Flat on SteamOS's cores whatever the row says (a trial). `MLXR_CPU_AFFINITY=keep` or `all` overrides it. |
+| `[stream] ten_bit`, `hdr` | `true`, `false` | `false`. The Picture tab's 10-bit video row (On sets `ten_bit`, HDR sets both). Read when the app starts. `MLXR_TEN_BIT=0`, `1` or `2` overrides both; `MLXR_HDR_PEAK=0` fits HDR to the PC's own figures instead of each scene's measured peak. |
 | `[vr] passthrough_controllers_ok`, `passthrough_glow_ok` | `true`, `false` | `false`. Written `true` by **I Understand** on "Controllers in Passthrough?" and "Glow in Passthrough?": Show controllers and the glow are then drawn in passthrough too. |
 | `[display] picture_filter` | `true`, `false` | `true`. A curved or 3D screen is drawn smaller than the stream's pixels, and each of the headset's pixels then averages the stream under it, so small text keeps its strokes. `false` is the softer single read of before. The `MLXR_PICTURE_FILTER=0` or `1` launch option overrides it for a comparison. |
 | `[display] chroma_from_luma` | `true`, `false` | `true`. The stream carries colour at half resolution. With this on, colour edges follow the sharp brightness edges, so red, blue and syntax-coloured text keeps its colour to the edge. `false` reads the colour plainly (softer coloured text). `MLXR_CHROMA_FROM_LUMA=0` or `1` overrides it. |
