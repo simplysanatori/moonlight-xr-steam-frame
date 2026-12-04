@@ -38,10 +38,9 @@ typedef struct {
 #define ENV_ID_HOME_THEATER 4
 #define ENV_ID_GRAND_CINEMA 5
 #define ENV_ID_SYNTHWAVE 6
-// Native (1.3.3, issue #6): depth_source's default, ZipDepth Light (zipdepth-int8, index 8). 0 is ZipDepth Full.
+// Native (1.3.3, issue #6): depth_source's default, ZipDepth (index 0).
 #define DEPTH_SOURCE_FULL 0
-#define DEPTH_SOURCE_LIGHT 8
-#define DEPTH_SOURCE_DEFAULT DEPTH_SOURCE_LIGHT
+#define DEPTH_SOURCE_DEFAULT DEPTH_SOURCE_FULL
 // Native (1.3.4): [display] foveated, the Foveated rendering row. Only a choice somebody made is stored:
 // auto (the default, written commented out) is what this release does when nobody chose, so a later
 // release can change it for those who never touched the row. Auto is Off in 1.3.4 (owner's choice: it looked
@@ -153,7 +152,7 @@ typedef struct Settings {
     int passthrough_controllers_ok;
     int passthrough_glow_ok;
     int environment;       // 0 auto (void, or passthrough when passthrough is on), 1 passthrough, 2 void, 3 theater, 4 grand cinema, 5 synthwave
-    int depth_source;      // 0 ZipDepth (Full), 1 MiDaS, 2 off (flat), 3..7 test patterns, 8 ZipDepth int8 (Light, native; the default, DEPTH_SOURCE_DEFAULT)
+    int depth_source;      // 0 ZipDepth (the default), 1 off (flat), 2..6 test patterns
     int env_res;           // ENV_RES_LOW..ULTRA
     int hand_hint_seen;
     int first_run_shown;   // native: the first-run controls card has been shown (once per install)

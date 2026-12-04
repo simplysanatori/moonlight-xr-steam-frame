@@ -73,8 +73,9 @@ const VrKey kVrKeys[] = {
     { "vr.passthrough_controllers_ok", 'b', 0, 0, 1, nullptr },
     { "vr.passthrough_glow_ok", 'b', 0, 0, 1, nullptr },
     { "vr.environment", 'e', 0, 0, 5, "auto|passthrough|void|home_theater|grand_cinema|synthwave" },
-    // Native (1.3.3, issue #6): ZipDepth Light (zipdepth-int8) by default, as ui/settings.c DEPTH_SOURCE_DEFAULT
-    { "vr.depth_source", 'e', 8, 0, 8, "zipdepth|midas|off|flat|ramp|blob|eyetest|shifttest|zipdepth-int8" },
+    // Native (1.3.3, issue #6; 1.4.x): ZipDepth, the one model, by default, as ui/settings.c DEPTH_NAMES;
+    // MiDaS was dropped with the ncnn runtime, and an old "midas" value falls back to the default
+    { "vr.depth_source", 'e', 0, 0, 6, "zipdepth|off|flat|ramp|blob|eyetest|shifttest" },
     { "vr.env_res", 'e', 1, 0, 3, "low|standard|high|ultra" },
     { "vr.picture_brightness", 'i', 0, -50, 50, nullptr },
     { "vr.picture_contrast", 'i', 100, 50, 150, nullptr },
@@ -401,7 +402,7 @@ void MlxrPrefs::load()
     renderMode = iniBool(iniValue(ini, "3d", "stereo", "true")) ? 1 : 0;
     const int sep = iniValue(ini, "3d", "separation", "-1").toInt();
     strengthIsDefault = sep < 0;
-    // the depth model's own: ZipDepth 6 (MiDaS 5); shown as Artemis's scale
+    // the depth model's own: ZipDepth 6; shown as Artemis's scale
     strength = strengthFromSeparation(sep < 0 ? 6 : sep);
     const int conv = iniValue(ini, "3d", "convergence", "-1").toInt();
     convergenceIsDefault = conv < 0;
@@ -511,7 +512,7 @@ void MlxrPrefs::load()
 
     // Native (lane launcher-bundle, PLAN 6.7): the rest, as the VR client reads them. Native (1.3.3): active
     // lines only, as the client does: a commented-out line is an older version's default (1.3.2 wrote
-    // "#depth_source = zipdepth" where 1.3.3's default is zipdepth-int8)
+    // "#depth_source = zipdepth" where the default is zipdepth)
     m_vr.clear();
     for (const VrKey& k : kVrKeys) {
         const QString id = QLatin1String(k.id);

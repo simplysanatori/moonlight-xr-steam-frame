@@ -1,33 +1,16 @@
 #!/usr/bin/env python3
 #
-# Shared by the depth model conversion scripts: the calibration data onnx2tf
-# asks for, the MiDaS download, the onnxruntime fold, the onnx2tf call and a
-# check that the written tflite has the shapes the app expects.
+# Shared by the depth model conversion scripts: the download checks and the
+# run of the written ncnn model against a torch reference.
 
 import hashlib
 import os
-import subprocess
-import sys
-import urllib.request
 
 import numpy as np
 
 # Downloads, clones and intermediate files. Covered by the build/ line in
-# .gitignore; only the tflite files under app/src/main/assets are kept.
+# .gitignore; only the model files under assets/depth are kept.
 BUILD_DIR = "tools/build"
-
-# onnx2tf downloads this for its strict mode accuracy correction, but the
-# bucket it used is gone (NoSuchBucket), so generate it locally. It only
-# needs plausible image statistics, not any particular picture.
-CALIB_FILE = "calibration_image_sample_data_20x128x128x3_float32.npy"
-
-# MiDaS v2.1 small as its authors publish it, with its length in bytes and
-# its SHA-256, both from a download of this URL on 2 Oct 2026. The release
-# asset has not been replaced since it went up in November 2020.
-MIDAS_ONNX_URL = ("https://github.com/isl-org/MiDaS/releases/download/v2_1"
-                  "/model-small.onnx")
-MIDAS_ONNX_BYTES = 66764249
-MIDAS_ONNX_SHA256 = "2d8c6cb8f415229daf1eb041024208e2608c9f98e17c81cc7c6ecb449c56fd58"
 
 
 def pattern(rng, width, height=None):
@@ -39,7 +22,7 @@ def pattern(rng, width, height=None):
     for c in range(3):
         img[..., c] = 0.3 + 0.4 * np.sin(
             6.28 * (rng.uniform(0.5, 3) * xx + rng.uniform(0, 1))
-        ) * np.cos(6.28 * (rng.uniform(0.5, 3) * yy + rng.uniform(0, 1)))
+        ) * np.cos(6.28 * (rng.uniform(0, 1) * yy + rng.uniform(0, 1)))
     for _ in range(6):
         cx, cy, r = rng.uniform(0.2, 0.8, 3)
         r *= 0.25
@@ -63,6 +46,8 @@ def download(url, path, size, digest):
     fresh download, so neither a replaced upload nor a file swapped in
     tools/build reaches the conversion.
     """
+    import urllib.request
+
     if os.path.isfile(path):
         if os.path.getsize(path) == size and sha256(path) == digest:
             return path
@@ -83,74 +68,48 @@ def download(url, path, size, digest):
     return path
 
 
-def make_calibration_data():
-    if os.path.isfile(CALIB_FILE):
-        return
-    rng = np.random.default_rng(0)
-    n, s = 20, 128
-    out = np.zeros((n, s, s, 3), np.float32)
-    for i in range(n):
-        out[i] = pattern(rng, s)
-    np.save(CALIB_FILE, out)
-
-
-def fold(onnx_file, folded_file):
+def verify(model, param, weight, width, height=None):
     """
-    Constant folds the shape arithmetic a torch export leaves behind.
+    Loads the ncnn pair the way the app does and runs one synthetic image
+    through it and through the torch model it was exported from.
 
-    A model that reads its own tensor shapes exports them as Shape and
-    Gather nodes, the intermediate shapes come out dynamic, and onnx2tf
-    gives up. onnxruntime's basic optimization pass folds them using
-    standard ops only. onnxsim would do the same but segfaults on ZipDepth.
+    The input is 1 x 3 x height x width float32 in 0..1 (ncnn's Mat is
+    planar NCHW, the same order the model was exported in) and the output
+    one value per pixel. The two runs have to agree closely: they are the
+    same arithmetic by different code paths, so anything past fp32 noise
+    means the conversion lost something.
     """
-    import onnxruntime as ort
+    import ncnn
+    import torch
 
-    options = ort.SessionOptions()
-    options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
-    options.optimized_model_filepath = folded_file
-    ort.InferenceSession(onnx_file, options, providers=["CPUExecutionProvider"])
-    return folded_file
-
-
-def run_onnx2tf(onnx_file, out_dir, extra=()):
-    """Runs onnx2tf and returns the path of the fp16 tflite it wrote."""
-    make_calibration_data()
-    env = dict(os.environ, TF_USE_LEGACY_KERAS="1")
-    subprocess.run([sys.executable, "-m", "onnx2tf", "-i", onnx_file,
-                    "-o", out_dir, "-osd"] + list(extra), env=env, check=True)
-    stem = os.path.splitext(os.path.basename(onnx_file))[0]
-    return os.path.join(out_dir, stem + "_float16.tflite")
-
-
-def verify(asset, width, height=None):
-    """
-    Loads the tflite the way the app does and runs one synthetic image.
-
-    The input has to be 1 x height x width x 3 float32 and the output one
-    value per pixel, finite and not flat.
-    """
-    import tensorflow as tf
-
-    interpreter = tf.lite.Interpreter(model_path=asset)
-    interpreter.allocate_tensors()
-    inp = interpreter.get_input_details()[0]
-    out = interpreter.get_output_details()[0]
-    print("input %s %s, output %s %s" % (inp["shape"], inp["dtype"].__name__,
-                                         out["shape"], out["dtype"].__name__))
     height = height or width
-    if list(inp["shape"]) != [1, height, width, 3] or inp["dtype"] != np.float32:
-        raise SystemExit("input is not 1x%dx%dx3 float32" % (height, width))
-    if int(np.prod(out["shape"])) != width * height:
-        raise SystemExit("output is not %d elements" % (width * height))
+    image = pattern(np.random.default_rng(1), width, height)
+    x = np.ascontiguousarray(image.transpose(2, 0, 1))[np.newaxis].astype(np.float32)
+    with torch.no_grad():
+        ref = model(torch.from_numpy(x)).numpy().reshape(-1)
+    if not np.isfinite(ref).all():
+        raise SystemExit("the torch reference is not finite")
 
-    image = pattern(np.random.default_rng(1), width, height)[None].astype(np.float32)
-    interpreter.set_tensor(inp["index"], image)
-    interpreter.invoke()
-    depth = interpreter.get_tensor(out["index"])
-    if not np.isfinite(depth).all():
-        raise SystemExit("output is not finite")
-    lo, hi = float(depth.min()), float(depth.max())
+    net = ncnn.Net()
+    net.load_param(param)
+    net.load_model(weight)
+    ex = net.create_extractor()
+    # ncnn.Mat from a buffer is a view on the array, which has to stay alive
+    mat = ncnn.Mat(x[0])
+    ex.input("in0", mat)
+    ret, out = ex.extract("out0")
+    got = np.asarray(out.numpy()).astype(np.float32).reshape(-1)
+    if (out.w, out.h, out.c) != (width, height, 1) or got.shape != ref.shape:
+        raise SystemExit("the ncnn output is %dx%dx%d, expected %dx%dx1"
+                         % (out.w, out.h, out.c, width, height))
+    if not np.isfinite(got).all():
+        raise SystemExit("the ncnn output is not finite")
+    lo, hi = float(got.min()), float(got.max())
     if hi - lo < 1e-3:
-        raise SystemExit("output range is flat: %f to %f" % (lo, hi))
-    print("calibration run: %f to %f, mean %f" % (lo, hi, float(depth.mean())))
-    print("wrote %s (%d bytes)" % (asset, os.path.getsize(asset)))
+        raise SystemExit("the ncnn output range is flat: %f to %f" % (lo, hi))
+    diff = np.abs(got - ref)
+    print("calibration run: %f to %f, mean %f" % (lo, hi, float(got.mean())))
+    print("vs the torch model: mean |d| %.5f, max |d| %.5f"
+          % (float(diff.mean()), float(diff.max())))
+    if float(diff.max()) > 5e-3:
+        raise SystemExit("the ncnn model and the torch model disagree")

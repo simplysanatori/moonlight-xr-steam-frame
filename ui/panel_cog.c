@@ -695,12 +695,11 @@ static void tab_3d(Dc* dc) {
     label(dc, ui_str(UIS_ROW_3D_SOURCE), y, 1);
     cells(dc, COG_TAB_3D, COG_ROW3D_SOURCE, SOURCES, COG_SOURCE_CELLS, y, 1, tick_half, src);
     depth_tracks(dc, ok && !host_drawn, tick_half);
-    // native (1.3.3, issue #6): the depth model, Light or Full (depth_source zipdepth-int8 or zipdepth); with
+    // native (1.3.3, issue #6; 1.4.x): the depth model, the one ZipDepth (depth_source zipdepth); with
     // the 3D off in settings its place says why instead
-    static const UiStr MODELS[COG_MODEL_CELLS] = { UIS_DEPTH_LIGHT, UIS_DEPTH_FULL };
+    static const UiStr MODELS[COG_MODEL_CELLS] = { UIS_DEPTH_FULL };
     y = row_y(dc, COG_TAB_3D, COG_ROW3D_MODEL);
-    int model = s->depth_source == DEPTH_SOURCE_LIGHT ? COG_MODEL_LIGHT
-              : s->depth_source == DEPTH_SOURCE_FULL ? COG_MODEL_FULL : -1;
+    int model = s->depth_source == DEPTH_SOURCE_FULL ? COG_MODEL_FULL : -1;
     if (!ok) {
         // (no hits there: the words take the row, and the ray passes over a dead row anyway)
         const char* why = v->stereo_reason ? v->stereo_reason : ui_str(UIS_THREE_D_OFF_IN_SETTINGS);

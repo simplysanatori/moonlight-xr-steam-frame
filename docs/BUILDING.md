@@ -20,7 +20,7 @@ env -u LD_LIBRARY_PATH ./build.sh
 `build.sh` does this:
 
 1. Checks the host tools and updates the submodules.
-2. Builds LiteRT, the depth model runtime, the first time. This takes about 12 minutes and downloads TensorFlow and its dependencies from GitHub. The result goes to `~/Games/MoonlightXRNative/third-party-build/litert`, outside the repository. `NO_DEPTH=1` skips it; the app then has no 3D.
+2. Builds ncnn, the depth model runtime, the first time. This takes about 10 minutes and downloads ncnn and its glslang submodule from GitHub. The result goes to `~/Games/MoonlightXRNative/third-party-build/ncnn`, outside the repository. `NO_DEPTH=1` skips it; the app then has no 3D.
 3. Builds FFmpeg 7.0.2 and libxml2 2.13.9 the first time (`tools/build-bundled-libs.sh`, a few minutes). It downloads the release tarballs from ffmpeg.org and gnome.org and checks their SHA-256. The result goes to `~/Games/MoonlightXRNative/third-party-build/bundled`. The binaries find these through `$ORIGIN/lib`, so they never use the system's FFmpeg or libxml2. `NO_BUNDLE=1` skips this and links the system's copies (not for releases).
 4. Configures and builds the VR client (`build/moonlight-xr`), the command line tool (`build/backend/mlxr-cli`), the native helpers (`build/tools/native/mlxr-frame-tools`) and the tests with CMake and Ninja.
 5. Builds the flat window (`build-launcher/moonlight-xr-launcher`): it copies moonlight-qt, applies `launcher/patches/*.patch` and builds it with qmake. `NO_LAUNCHER=1` skips it.
@@ -30,11 +30,11 @@ env -u LD_LIBRARY_PATH ./build.sh
 | --- | --- | --- |
 | `BUILD` | `build` | Build directory |
 | `JOBS` | 3 | Parallel jobs |
-| `NO_DEPTH` | 0 | 1: do not build LiteRT |
+| `NO_DEPTH` | 0 | 1: do not build ncnn |
 | `NO_LAUNCHER` | 0 | 1: do not build the flat window |
 | `NO_BUNDLE` | 0 | 1: link the system's FFmpeg and libxml2 instead of building them |
 | `MLXR_BUNDLE_ROOT` | `~/Games/MoonlightXRNative/third-party-build/bundled` | Where FFmpeg and libxml2 are built |
-| `MLXR_LITERT_ROOT` | `~/Games/MoonlightXRNative/third-party-build/litert` | Where LiteRT is built |
+| `MLXR_NCNN_ROOT` | `~/Games/MoonlightXRNative/third-party-build/ncnn` | Where ncnn is built |
 | `SKIP_AUDIT` | 0 | 1: skip the library audit |
 
 Run builds and binaries with `env -u LD_LIBRARY_PATH`. A shell started from Steam inherits Steam's runtime library path, which breaks the host tools.
@@ -75,7 +75,7 @@ The `launcher` job builds the flat launcher (the patched moonlight-qt) against Q
 OUT=dist ALLOW_MISSING_HOST=1 tools/release.sh
 ```
 
-The script strips the binaries, copies only tracked assets, and stops if config, pairing keys, logs, the LiteRT build or a converted Steam Frame controller model would be packed. It refuses to pack without the bundled libraries or the staged launcher (`LAUNCHER_STAGE`, default `build-launcher/stage`). `tools/check-bundle.sh` then checks every binary, library and plugin in `app/`. Each library one needs must be in `app/lib`, or on `tools/host-libs.allow` (glibc, the C++ runtime, Mesa and the other graphics libraries, Wayland, X11, PulseAudio, D-Bus, SDL2 and a few long-stable libraries) and present under that soname in every SteamOS build listed in `docs/probe/host-sonames/`. Nothing may need a glibc symbol newer than 2.39. The script runs `tools/privacy-check.sh` on the tarball. Then it unpacks the tarball, installs it twice into a temporary folder and compares the installed files. It starts the client (to its usage error) and the launcher (offscreen, until it draws its PC list), and runs the library audit where there is pacman. The version is the `VERSION` file. If the commit carries a `v*` tag, it must match.
+The script strips the binaries, copies only tracked assets, and stops if config, pairing keys, logs, the ncnn build or a converted Steam Frame controller model would be packed. It refuses to pack without the bundled libraries or the staged launcher (`LAUNCHER_STAGE`, default `build-launcher/stage`). `tools/check-bundle.sh` then checks every binary, library and plugin in `app/`. Each library one needs must be in `app/lib`, or on `tools/host-libs.allow` (glibc, the C++ runtime, Mesa and the other graphics libraries, Wayland, X11, PulseAudio, D-Bus, SDL2 and a few long-stable libraries) and present under that soname in every SteamOS build listed in `docs/probe/host-sonames/`. Nothing may need a glibc symbol newer than 2.39. The script runs `tools/privacy-check.sh` on the tarball. Then it unpacks the tarball, installs it twice into a temporary folder and compares the installed files. It starts the client (to its usage error) and the launcher (offscreen, until it draws its PC list), and runs the library audit where there is pacman. The version is the `VERSION` file. If the commit carries a `v*` tag, it must match.
 
 The `linux-arm64` job runs the tests. The tests that need a Vulkan device, the Iris decoder, PulseAudio or SteamVR either skip themselves (exit code 77) or are filtered out of the ctest run.
 

@@ -99,8 +99,8 @@ static const char* const ENV_NAMES[] = { "auto", "passthrough", "void", "home_th
                                          "grand_cinema", "synthwave" };
 static const int ENV_IDS[] = { ENV_ID_NONE, ENV_ID_PASSTHROUGH, ENV_ID_VOID, ENV_ID_HOME_THEATER,
                                ENV_ID_GRAND_CINEMA, ENV_ID_SYNTHWAVE };
-static const char* const DEPTH_NAMES[] = { "zipdepth", "midas", "off", "flat", "ramp", "blob",
-                                           "eyetest", "shifttest", "zipdepth-int8" };
+static const char* const DEPTH_NAMES[] = { "zipdepth", "off", "flat", "ramp", "blob",
+                                           "eyetest", "shifttest" };
 // STEREO_SOURCE_*
 static const char* const SOURCE3D_NAMES[] = { "depth", "sbs", "top-bottom" };
 _Static_assert(sizeof(SOURCE3D_NAMES) / sizeof(SOURCE3D_NAMES[0]) == STEREO_SOURCE_COUNT, "stereo_source names follow STEREO_SOURCE_");
@@ -236,10 +236,9 @@ static const SettingDesc TABLE[] = {
     DB("vr", "passthrough_controllers_ok", passthrough_controllers_ok, 0, "native: I Understand on \"Controllers in Passthrough?\": Show controllers draws its model in passthrough too (off until then: you can already see your controllers)"),
     DB("vr", "passthrough_glow_ok", passthrough_glow_ok, 0, "native: I Understand on \"Glow in Passthrough?\": the glow is drawn in passthrough too (off there until then; the void and the rooms always have it)"),
     DE("vr", "environment", environment, ENV_NAMES, 0, "list_vr_environment: auto = black void, or passthrough with passthrough on"),
-    // Native (1.3.3, issue #6): ZipDepth Light (zipdepth-int8) by default, about 60% less CPU than ZipDepth Full
-    // (zipdepth), which heated the Frame until it shut down. A default is written commented out, so a file that never
-    // chose a model takes the new default, and a saved zipdepth stays; 1.3.2 reads both names.
-    DE("vr", "depth_source", depth_source, DEPTH_NAMES, DEPTH_SOURCE_DEFAULT, "list_vr_depth_source: Realtime 3D mode (zipdepth-int8 ZipDepth Light, the default, lighter on the CPU; zipdepth ZipDepth Full, finer depth edges but much harder on the CPU, can overheat the headset at high refresh rates; midas older; off streams flat; flat, ramp, blob, eyetest, shifttest are test patterns)"),
+    // Native (1.3.3, issue #6; 1.4.x): ZipDepth fp16 (zipdepth) by default, on the GPU; it is the only ZipDepth.
+    // A default is written commented out, so a file that never chose a model takes the new default.
+    DE("vr", "depth_source", depth_source, DEPTH_NAMES, DEPTH_SOURCE_DEFAULT, "list_vr_depth_source: Realtime 3D mode (zipdepth ZipDepth, the default; off streams flat; flat, ramp, blob, eyetest, shifttest are test patterns)"),
     DI("vr", "background_dim", bg_dim, BG_DIM_MIN, BG_DIM_MAX, BG_DIM_DEFAULT, "native: Room tab Background dim, percent the room, the passthrough cameras or the void are dimmed (a black layer over passthrough, the room's lighting turned down, the void colour darkened); 0 leaves them as they are"),
     DS("vr", "void_color", void_color, "#000000", "native: the colour of the void environment, #rrggbb; black by default. Dimmed by background_dim"),
     DE("vr", "env_res", env_res, ENVRES_NAMES, 1, "list_vr_env_res: Environment Res, how sharp the rooms are drawn: low (half the headset's recommended eye size), standard, high or ultra (the runtime's largest); read when the rooms are built at the start of a stream"),
@@ -278,7 +277,7 @@ static const SettingDesc TABLE[] = {
     DB("display", "screen_light", screen_light, 1, "Room tab: screen light in rooms (checkbox_vr_room_light)"),
     DE("display", "cog_tab", cog_tab, COGTAB_NAMES, 0, "native: the tab the cog opens on, the one it was last left on: screen (Room is kept as this), display (Controls is kept as this; opens Picture), 3d, picture, accessibility or about"),
     // 3d
-    DI("3d", "separation", separation, -1, COG_SEP_STEPS, -1, "seekbar_vr_separation: tenths of a percent of frame width; -1 is the depth model's own (ZipDepth 6, MiDaS 5)"),
+    DI("3d", "separation", separation, -1, COG_SEP_STEPS, -1, "seekbar_vr_separation: tenths of a percent of frame width; -1 is the depth model's own (ZipDepth 6)"),
     DI("3d", "convergence", convergence, -1, 100, -1, "seekbar_vr_convergence: percent; -1 is the depth model's own (50)"),
     DB("3d", "stereo", stereo, 1, "native: the 3D switch (bar button, 3D tab) as it was last left; on to begin with, as upstream started every session"),
     DI("3d", "eye_balance", eye_balance, EYE_BALANCE_MIN, EYE_BALANCE_MAX, EYE_BALANCE_DEFAULT, "native: 3D Eye Balance, percent. How the depth shift is shared by the eyes: 0 evenly, +100 all in the left eye (the right eye keeps the picture as streamed), -100 all in the right. The total between the eyes does not change"),
@@ -1430,7 +1429,8 @@ int settings_environment_id(const Settings* s) {
 }
 
 int settings_model_default_separation(const Settings* s) {
-    return s->depth_source == 1 ? 5 : 6;   // MiDaS 5, ZipDepth 6 (MidasDepthSource)
+    (void)s;
+    return 6;   // ZipDepth 6; ZipDepth is the only model
 }
 
 int settings_separation_units(const Settings* s) {
@@ -1573,7 +1573,7 @@ void session_from_settings(const Settings* s, SessionToggles* t) {
     t->head_aim = s->head_aim;
     t->pad_mode = 0;               // every session starts with the controllers as the pointer
     t->ray = s->show_ray;
-    t->stereo_on = s->depth_source != 2 && s->stereo;   // "off" streams flat; native: the switch is remembered
+    t->stereo_on = s->depth_source != 1 && s->stereo;   // "off" (index 1) streams flat; native: the switch is remembered
 }
 
 int settings_option_cell(const Settings* s, const SessionToggles* t, int option) {

@@ -39,7 +39,7 @@
 // Draws a synthetic bar through the warp and reads back where it landed in
 // each eye, so the shift direction is measured rather than eyeballed
 #define DEPTH_MODE_SHIFTTEST 5
-// Real depth from a model, ZipDepth or MiDaS, run in Java on LiteRT
+// Real depth from the ZipDepth model, run on ncnn
 #define DEPTH_MODE_MODEL 6
 // Native (PLAN 4.3): the host renders the stereo pair itself, side by side or
 // top and bottom in the one video frame. Each eye is given its half and none
@@ -59,11 +59,9 @@
 // the host drew it
 #define SBS_SHIFT_MAX 0.02f
 
-// The depth map is the size of the model input it is made from, which Java
-// picks per session from the model and the headset and hands to nativeInit:
-// 512x288 for ZipDepth on a Gen 2 headset, 256 square for MiDaS and for the
-// Gen 1 ZipDepth. The default is what a size out of range falls back to, and
-// the maxima are the largest map any route runs at.
+// The depth map is the size of the model input it is made from: ZipDepth
+// 512x288 is the one model. The default is what a size out of range falls
+// back to, and the maxima are the largest map any route runs at.
 #define DEPTH_TEX_SIZE_DEFAULT 256
 #define DEPTH_TEX_W_MAX 512
 #define DEPTH_TEX_H_MAX 288
@@ -107,11 +105,11 @@
 #define DEPTH_SCALE_DEFAULT 100
 
 // Native (lane wave5-depth, PLAN 5.5): [debug] depth_threads, the depth
-// model's XNNPACK threads counting the depth thread itself. 2 is upstream's
-// CPU route. 3 on the Frame (docs/dev/reports/depth.md): 33.4 maps a second
-// unlimited against 27 for 2, about 7 ms less a map (the report's summary
-// says up to 10 ms of latency), for another core; at the held 20 a second the
-// model took 37 ms against 38. MLXR_DEPTH_THREADS still wins.
+// model's threads counting the depth thread itself. 3 on the Frame
+// (docs/dev/reports/depth.md, measured on the old LiteRT CPU path): 33.4 maps
+// a second unlimited against 27 for 2, about 7 ms less a map (the report's
+// summary says up to 10 ms of latency), for another core; at the held 20 a
+// second the model took 37 ms against 38. MLXR_DEPTH_THREADS still wins.
 #define DEPTH_THREADS_MIN 1
 #define DEPTH_THREADS_MAX 4
 #define DEPTH_THREADS_DEFAULT 2
@@ -685,9 +683,8 @@
 // which only pauses a session that started with 3D; where the 3D comes from
 // (the depth model, SBS, Top-bottom), live in every session, which switches
 // between the model and a host-rendered pair at once; which depth model,
-// ZipDepth Light or ZipDepth Full (config.ini depth_source zipdepth-int8 or
-// zipdepth; Full asks first on the hint sheet, HINT_KIND_DEPTH_FULL, and the
-// model restarts with the one chosen); a row of preset cells over the depth
+// the one ZipDepth (config.ini depth_source zipdepth, fp16, on the GPU);
+// the row is a label, and the model restarts with the one chosen); a row of preset cells over the depth
 // and convergence tracks; then the depth model's own five tracks, which act on
 // the next depth map. With a host-rendered pair only the switch, the source
 // and the convergence track act (which moves the two halves apart or together).
@@ -703,9 +700,8 @@
 #define COG_ROW3D_MOTION 9
 #define COG_ROW3D_BALANCE 10
 #define COG_ROW3D_COUNT 11
-#define COG_MODEL_LIGHT 0
-#define COG_MODEL_FULL 1
-#define COG_MODEL_CELLS 2
+#define COG_MODEL_FULL 0
+#define COG_MODEL_CELLS 1
 // Steps along those tracks, in the units their preferences are stored in:
 // Edge in 25s over 0..100, Depth detail and Depth shape in 10s over 0..200,
 // Motion reset in 5s over 0..50, Eye balance in 10s over -100..100
@@ -1089,11 +1085,8 @@
 #define HINT_ZONE_NONE  0
 #define HINT_ZONE_OK    1
 #define HINT_ZONE_NEVER 2
-// Native (1.3.3): what the hint sheet says. The hand lock hint, or the 3D
-// tab's question before ZipDepth Full: its title, its words, and I Understand
-// in the OK button's place and Cancel in the other's.
+// Native (1.3.3): what the hint sheet says, the hand lock hint.
 #define HINT_KIND_HANDS 0
-#define HINT_KIND_DEPTH_FULL 1
 // Native (1.3.4): and the passthrough questions, the Controls tab's Show controllers row and Glow's On
 // while passthrough is on: "Controllers in Passthrough?" and "Glow in Passthrough?"
 #define HINT_KIND_PT_CONTROLLERS 2

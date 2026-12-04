@@ -20,13 +20,12 @@
 #include "xr_native.h"
 #include "xr_vk.h"
 #include "xr_world.h"
-#include "xr_heat.h"
 
 // ---- the engine -----------------------------------------------------------------
 
 // None until the host hands the real one in (xr_depth_engine.c, built only
 // with the depth library), so the tests that link the renderer core do not
-// pull LiteRT in
+// pull ncnn in
 static const XrDepthEngineOps* g_ops;
 
 const XrDepthEngineOps* xrDepthEngineOps(void) {
@@ -210,19 +209,17 @@ static int depthParamsSame(const MlxrDepthParams* a, const MlxrDepthParams* b) {
 }
 
 // config.ini's depth_source to upstream's DEPTH_MODE_ and the model
-// (settings.c DEPTH_NAMES: zipdepth, midas, off, flat, ramp, blob, eyetest,
-// shifttest, zipdepth-int8)
+// (settings.c DEPTH_NAMES: zipdepth, off, flat, ramp, blob, eyetest,
+// shifttest)
 static int modeForSource(int source, int* model) {
     *model = -1;
     switch (source) {
-    case 0: *model = MLXR_DEPTH_ZIPDEPTH_512x288_FP16; return DEPTH_MODE_MODEL;
-    case 1: *model = MLXR_DEPTH_MIDAS_256_FP16; return DEPTH_MODE_MODEL;
-    case 8: *model = MLXR_DEPTH_ZIPDEPTH_256_INT8DR; return DEPTH_MODE_MODEL;
-    case 3: return DEPTH_MODE_FLAT;
-    case 4: return DEPTH_MODE_RAMP;
-    case 5: return DEPTH_MODE_BLOB;
-    case 6: return DEPTH_MODE_EYETEST;
-    case 7: return DEPTH_MODE_SHIFTTEST;
+    case 0: *model = MLXR_DEPTH_ZIPDEPTH_512x288; return DEPTH_MODE_MODEL;
+    case 2: return DEPTH_MODE_FLAT;
+    case 3: return DEPTH_MODE_RAMP;
+    case 4: return DEPTH_MODE_BLOB;
+    case 5: return DEPTH_MODE_EYETEST;
+    case 6: return DEPTH_MODE_SHIFTTEST;
     default: return DEPTH_MODE_OFF;
     }
 }
@@ -364,9 +361,7 @@ int xrDepthModelSource(XrCtx* ctx) {
         return -1;
     }
     int model = ctx->depthModelNext > 0 ? ctx->depthModelNext - 1 : ctx->depthModel;
-    return model == MLXR_DEPTH_ZIPDEPTH_256_INT8DR ? DEPTH_SOURCE_LIGHT
-         : model == MLXR_DEPTH_ZIPDEPTH_512x288_FP16 ? DEPTH_SOURCE_FULL
-         : model == MLXR_DEPTH_MIDAS_256_FP16 ? 1 : -1;
+    return model == MLXR_DEPTH_ZIPDEPTH_512x288 ? DEPTH_SOURCE_FULL : -1;
 }
 
 float xrDepthSbsShift(float convergence) {
@@ -755,17 +750,20 @@ static void engineStart(XrCtx* ctx, XrDepth* d) {
     MlxrDepthConfig cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.modelPath = path;
-    // Upstream's CPU route: two threads, and fp16 arithmetic on these cores
-    // (docs/dev/reports/depth.md: ZipDepth 512x288 27 maps/s at 2 threads in fp16).
-    // Native (lane wave5-depth, PLAN 5.5): [debug] depth_threads, 2 unless set
+    // Native (lane depth-gpu): ncnn's Vulkan backend on the Frame's Adreno,
+    // fp16 where the driver has it; MLXR_DEPTH_CPU forces the CPU path,
+    // which has no fp16. The CPU threads and affinity below are for the CPU
+    // path only.
     cfg.threads = ctx->depthThreads >= DEPTH_THREADS_MIN && ctx->depthThreads <= DEPTH_THREADS_MAX
             ? ctx->depthThreads : DEPTH_THREADS_DEFAULT;
     const char* threads = getenv("MLXR_DEPTH_THREADS");
     if (threads != NULL && atoi(threads) > 0) cfg.threads = atoi(threads);
-    cfg.flags = MLXR_DEPTH_FP16;
+    cfg.flags = MLXR_DEPTH_FP16 | MLXR_DEPTH_GPU;
     const char* fp32 = getenv("MLXR_DEPTH_FP32");
-    if (fp32 != NULL && atoi(fp32) != 0) cfg.flags = 0;
-    cfg.perSecond = heatDepthRate(ctx->depthGov.target, ctx->heatDepthCap);
+    if (fp32 != NULL && atoi(fp32) != 0) cfg.flags &= ~MLXR_DEPTH_FP16;
+    const char* cpu = getenv("MLXR_DEPTH_CPU");
+    if (cpu != NULL && atoi(cpu) != 0) cfg.flags &= ~(MLXR_DEPTH_GPU | MLXR_DEPTH_FP16);
+    cfg.perSecond = ctx->depthGov.target;
     // Native: which CPUs the model's threads run on (MLXR_DEPTH_CPUS, e.g.
     // "3-6" or "0x78", "any" for the scheduler's choice; docs/dev/M6_REPORT.md).
     // Native (1.3.3, issue #6): unset, the Frame's four Cortex-A720s, CPUs 3-6
@@ -787,8 +785,13 @@ static void engineStart(XrCtx* ctx, XrDepth* d) {
     d->rateSet = cfg.perSecond;
     d->paramsSet = cfg.params;
     d->paramsValid = 1;
-    LOGEV("depth model %s starting: %s, %d threads, %s, %d maps/s, cpus %s", spec->name, path, cfg.threads,
-          cfg.flags & MLXR_DEPTH_FP16 ? "fp16" : "fp32", cfg.perSecond, cpusText);
+    if (cfg.flags & MLXR_DEPTH_GPU) {
+        LOGEV("depth model %s starting: %s, GPU %s, %d maps/s", spec->name, path,
+              cfg.flags & MLXR_DEPTH_FP16 ? "fp16" : "fp32", cfg.perSecond);
+    } else {
+        LOGEV("depth model %s starting: %s, %d threads, %s, %d maps/s, cpus %s", spec->name, path,
+              cfg.threads, cfg.flags & MLXR_DEPTH_FP16 ? "fp16" : "fp32", cfg.perSecond, cpusText);
+    }
 }
 
 // LOADING to READY or FAILED, polled each frame
@@ -840,8 +843,8 @@ static void enginePoll(XrCtx* ctx, XrDepth* d) {
     d->state = MLXR_DEPTH_READY;
     MlxrDepthStats s;
     d->ops->stats(d->engine, &s);
-    LOGEV("depth model %s ready after %.0f ms: %dx%d, %d threads, load %.0f ms, warm up %.0f ms",
-          d->modelName, (nowMono() - d->startNs) / 1e6, w, h, s.threads, s.loadMs, s.warmupMs);
+    LOGEV("depth model %s ready after %.0f ms: %dx%d, %s, load %.0f ms, warm up %.0f ms",
+          d->modelName, (nowMono() - d->startNs) / 1e6, w, h, s.gpu ? "GPU" : "CPU", s.loadMs, s.warmupMs);
     // The 3D was on while it loaded: the frame in hand is the first capture
     d->forceCapture = ctx->stereoLive;
 }
@@ -1005,11 +1008,10 @@ void xrDepthFrame(XrCtx* ctx) {
     d->wasLive = ctx->stereoLive;
 
     // The governor's target (xr_display.c depthGovernorWindow) is the rate the
-    // model holds to. Native (lane heat-guard): under the heat guard's cap.
-    int rateNow = heatDepthRate(ctx->depthGov.target, ctx->heatDepthCap);
+    // model holds to.
+    int rateNow = ctx->depthGov.target;
     if (rateNow != d->rateSet) {
-        LOGI("depth rate: %d maps/s to the model (was %d)%s", rateNow, d->rateSet,
-             rateNow < ctx->depthGov.target ? ", capped for heat" : "");
+        LOGI("depth rate: %d maps/s to the model (was %d)", rateNow, d->rateSet);
         d->ops->setRate(d->engine, rateNow);
         d->rateSet = rateNow;
     }
@@ -1442,8 +1444,7 @@ void xrDepthStatsLine(XrCtx* ctx, char* buf, int len) {
              "3d on%s, %s %.1f maps/s (target %d%s), model %.1f ms (p95 %.1f), stage %.1f ms, capture to display "
              "%.0f ms avg (%.1f frames, worst %.0f), skipped %llu (no buffer %llu, replaced %llu), %d eyes drawn",
              ctx->stereoWaiting ? " (waiting)" : "", d->modelName, s.mapsPerSecond,
-             heatDepthRate(ctx->depthGov.target, ctx->heatDepthCap),
-             heatDepthRate(ctx->depthGov.target, ctx->heatDepthCap) < ctx->depthGov.target ? ", heat cap" : "",
+             ctx->depthGov.target, "",
              s.modelMsAvg, s.modelMsP95, stage, age, ageFrames, d->ageWorstMs,
              (unsigned long long)(skips + replaced), (unsigned long long)skips, (unsigned long long)replaced,
              ctx->drawnEyes);
@@ -1480,7 +1481,7 @@ void xrDepthOverlay(XrCtx* ctx, char* buf, int len) {
     MlxrDepthStats s;
     d->ops->stats(d->engine, &s);
     snprintf(buf, (size_t)len, "Depth %.1f/s (target %d), %s\nDepth inference %.1f ms, age %.0f ms, skipped %llu",
-             s.mapsPerSecond, heatDepthRate(ctx->depthGov.target, ctx->heatDepthCap), d->modelName, s.modelMsAvg,
+             s.mapsPerSecond, ctx->depthGov.target, d->modelName, s.modelMsAvg,
              d->lastAgeMs,
              (unsigned long long)(d->skipsNoPair + s.replaced));
 }

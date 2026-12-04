@@ -190,7 +190,7 @@ typedef struct {
     // Native: 1 draws the prompt as Quit app / Disconnect / Cancel (a stream is
     // up), 0 as Exit / Cancel
     int exit_disconnect;
-    // Native (1.3.3): what the hint sheet says, HINT_KIND_HANDS or HINT_KIND_DEPTH_FULL (1.3.4: or a
+    // Native (1.3.3): what the hint sheet says, HINT_KIND_HANDS (1.3.4: or a
     // passthrough question, HINT_KIND_PT_CONTROLLERS or HINT_KIND_PT_GLOW)
     int hint_kind;
     // Native (1.3.4): what passthrough holds back now, before its sheet's I Understand: UI_PT_HIDES_*.

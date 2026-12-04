@@ -55,7 +55,7 @@ Older commits still contain the values listed above, before this scrub: the PC h
 
 - copies only tracked files from `assets/`, so nothing generated locally gets in;
 - leaves out the converted Steam Frame controller models (Valve's), which `install.sh` makes on each Frame;
-- stops if the staged tree has `config.ini`, `hosts.ini`, `uniqueid`, keys, certificates, `servercerts`, logs, reports, `.conf` files, backup files or the LiteRT build;
+- stops if the staged tree has `config.ini`, `hosts.ini`, `uniqueid`, keys, certificates, `servercerts`, logs, reports, `.conf` files, backup files or the ncnn build;
 - runs `tools/privacy-check.sh` on the finished tarball and stops on any finding.
 
 `.gitignore` keeps build directories and the converted controller models out of git. Configuration, pairing and logs live outside the repository (`~/.config/moonlight-xr`, `~/Games/MoonlightXRNative`).

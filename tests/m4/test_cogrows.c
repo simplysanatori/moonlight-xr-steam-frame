@@ -129,7 +129,7 @@ static void start(const World* w, int tab, const Settings* file) {
     c->cylinderSupported = 1;
     c->stereoMode = w->stereo ? DEPTH_MODE_MODEL : DEPTH_MODE_OFF;
     c->depthModeSet = c->stereoMode;
-    c->depthModel = MLXR_DEPTH_ZIPDEPTH_256_INT8DR;
+    c->depthModel = MLXR_DEPTH_ZIPDEPTH_512x288;
     c->depthModelNext = 0;
     c->depthFailed = 0;
     c->stereoSource = w->source;
@@ -321,8 +321,7 @@ static void cellMakes(const World* w, int tab, int row, int cell, Settings* s, T
     case COG_TAB_3D * 100 + 0: t->stereoLive = cell; break;
     case COG_TAB_3D * 100 + 1: s->stereo_source = cell; break;
     case COG_TAB_3D * 100 + 2:
-        if (cell == COG_MODEL_FULL) { t->hint = HINT_KIND_DEPTH_FULL + 1; t->cogOpen = 0; }
-        break;   // Light is the one in force
+        break;   // the depth model's row is a label, it changes nothing
     case COG_TAB_3D * 100 + 3: {
         int presets[COG_PRESET_CELLS];
         ui_presets_for(s, presets);
@@ -417,7 +416,7 @@ static Settings startFile(const World* w) {
     f.screen_width_cm = 300;
     f.screen_height_cm = 0;
     f.lightgun = w->gun ? LIGHTGUN_ON : LIGHTGUN_OFF;
-    f.depth_source = DEPTH_SOURCE_LIGHT;
+    f.depth_source = DEPTH_SOURCE_FULL;
     f.stereo_source = w->source;
     f.foveated = FOVEATED_OFF;
     f.separation = 6;

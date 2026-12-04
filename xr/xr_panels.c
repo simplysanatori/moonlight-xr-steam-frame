@@ -171,7 +171,7 @@ int xrPanelsCreate(XrCtx* ctx) {
     ctx->padButtonReady = 1; // M3: the pad reaches the host
     ctx->stereoButtonReady = ctx->stereoMode != DEPTH_MODE_OFF;
     ctx->kofiReady = 1;
-    // Native (1.3.3): the sheet also asks before ZipDepth Full, with or without hands (the hand
+    // Native (1.3.3): the sheet asks with or without hands (the hand
     // lock hint itself still waits on hintWanted, which needs them)
     ctx->hintReady = 1;
     ctx->cogClockReady = 1;
@@ -754,7 +754,7 @@ static void buildView(XrCtx* ctx, const Settings* live, UiView* v) {
     v->env_selected = -1;
     v->exit_question = ctx->launcher != LAUNCHER_NONE ? ui_str(UIS_NATIVE_EXIT_APP) : NULL;
     v->exit_disconnect = exitPromptHasDisconnect(ctx);
-    v->hint_kind = ctx->hintKind;   // native (1.3.3): the hand lock hint or ZipDepth Full's question; (1.3.4) the passthrough sheets
+    v->hint_kind = ctx->hintKind;   // native (1.3.3): the hand lock hint; (1.3.4) the passthrough sheets
     v->pt_hides = (xrPassthroughHidesModels(ctx) ? UI_PT_HIDES_CONTROLLERS : 0u)
                 | (xrPassthroughHidesGlow(ctx) ? UI_PT_HIDES_GLOW : 0u);   // native (1.3.4)
     v->gun = ctx->lightgun.active;   // native (1.3.4): the light gun sets the pointer's rows
@@ -1513,16 +1513,12 @@ static char noticeTexts[TOAST_TEXT_SLOTS][160];
 static char noticeMores[TOAST_TEXT_SLOTS][256];   // native (lane wave3-hud): the quieter line under it
 static int noticeNext;
 
-void xrPanelsNoticeLong(XrCtx* ctx, const char* text, const char* more, int64_t showNs) {
+void xrPanelsNoticeMore(XrCtx* ctx, const char* text, const char* more) {
     int slot = noticeNext++ % TOAST_TEXT_SLOTS;
     snprintf(noticeTexts[slot], sizeof(noticeTexts[slot]), "%s", text);
     snprintf(noticeMores[slot], sizeof(noticeMores[slot]), "%s", more != NULL ? more : "");
-    noticePushFor(&ctx->notices, TOAST_TEXT, slot, showNs);
+    noticePush(&ctx->notices, TOAST_TEXT, slot);
     LOGI("toast: %s%s%s", text, more != NULL && more[0] ? " / " : "", more != NULL ? more : "");
-}
-
-void xrPanelsNoticeMore(XrCtx* ctx, const char* text, const char* more) {
-    xrPanelsNoticeLong(ctx, text, more, 0);
 }
 
 void xrPanelsNotice(XrCtx* ctx, const char* text) {

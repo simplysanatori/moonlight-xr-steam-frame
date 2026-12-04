@@ -3,3 +3,10 @@
 *.o
 __pycache__/
 /assets/models/frame_controller_*
+
+# Reference clones the depth work reads (docs/dev/reports/depth-runtime-evaluation.md)
+# and build output; neither is part of the repository
+/ncnn/
+/MNN/
+/ZipDepth/
+/tools/build/
