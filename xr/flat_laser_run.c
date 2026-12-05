@@ -22,6 +22,7 @@
 #define LASER_BUTTONS_LOGGED 6
 #define LASER_FIND_EVERY_MS 1000
 #define LASER_SHAPE_EVERY_MS 2000
+#define LASER_SHAPE_FAST_MS 200     // while mouse scale differs from window size (e.g. gamescope mode switch)
 #define LASER_NO_HIT_EVENTS 120     // gamescope's pointer events on the panel with no ray meeting it: said once
 #define LASER_TICK_MS 17            // the thread's period while the rays are wanted (about 60 a second)
 #define LASER_SLOW_TICK_MS 50       // ... once they haven't changed for LASER_SAME_TICKS
@@ -94,6 +95,8 @@ static struct {
     FlatLaserPick pick;
     FlatLaserFollow follow;
     FlatLaserCheck check;
+    float checkMsW, checkMsH;
+    int checkWinW, checkWinH;
     unsigned hitsLogged, buttonsLogged;
     unsigned noHitEvents, hits;
     int noHitSaid;
@@ -132,6 +135,8 @@ static void resetFlat(void) {
     flatlaser_pick_reset(&L.pick);
     memset(&L.follow, 0, sizeof(L.follow));
     memset(&L.check, 0, sizeof(L.check));
+    L.checkMsW = L.checkMsH = 0;
+    L.checkWinW = L.checkWinH = 0;
     L.hitsLogged = L.buttonsLogged = 0;
     L.noHitEvents = L.hits = 0;
     L.noHitSaid = 0;
@@ -206,7 +211,6 @@ static void findOverlay(int64_t now) {
 
 static void readShape(int winW, int winH, int64_t now) {
     if (now < V.nextShapeMs && winW == V.shapeWinW && winH == V.shapeWinH) return;
-    V.nextShapeMs = now + LASER_SHAPE_EVERY_MS;
     float mw = 0, mh = 0, b[4] = { 0, 0, 1, 1 };
     char err[96] = "";
     int ok = flvr_shape(V.handle, &mw, &mh, b, err, sizeof(err)) == 0;
@@ -220,6 +224,8 @@ static void readShape(int winW, int winH, int64_t now) {
     V.msH = mh;
     V.shapeWinW = winW;
     V.shapeWinH = winH;
+    int matched = ok && fabsf(mw - (float)winW) <= 1.0f && fabsf(mh - (float)winH) <= 1.0f;
+    V.nextShapeMs = now + (matched ? LASER_SHAPE_EVERY_MS : LASER_SHAPE_FAST_MS);
 }
 
 // ---- the laser thread's work (or the caller's with MLXR_FLAT_LASER_SYNC=1) ----
@@ -409,6 +415,21 @@ int flatlaser_frame(const FlatLaserInput* in, int64_t nowMs, int* x, int* y) {
     snprintf(key, sizeof(key), "%s", S.key);
     pthread_mutex_unlock(&S.lock);
     if (state <= 0 || !handle) return 0;
+    if (msW != L.checkMsW || msH != L.checkMsH || in->winW != L.checkWinW || in->winH != L.checkWinH) {
+        if (L.checkWinW > 0) {
+            if (L.check.state != FLATLASER_CHECKING)
+                MLOG_I("flat laser: panel or window size changed (%.0fx%.0f / %dx%d): checking again",
+                       msW, msH, in->winW, in->winH);
+            memset(&L.check, 0, sizeof(L.check));
+            L.fitSaid = 0;
+            L.hitsLogged = 0;
+            L.prevX = L.prevY = -1;
+        }
+        L.checkMsW = msW;
+        L.checkMsH = msH;
+        L.checkWinW = in->winW;
+        L.checkWinH = in->winH;
+    }
     if (L.check.state == FLATLASER_DISAGREES) return 0;
 
     int edge = in->rawX >= 0 && (in->rawY >= in->winH - 1 || in->rawX <= 0 || in->rawX >= in->winW - 1);
