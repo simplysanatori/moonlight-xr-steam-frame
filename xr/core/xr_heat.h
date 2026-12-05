@@ -30,7 +30,7 @@
 //
 // Warn: the toast says it once, and again only after the heat has gone back
 // under HEAT_WARN_C - HEAT_HYST_C and come up again
-#define HEAT_WARN_C 90
+#define HEAT_WARN_C 92
 // Ease, with the 3D on and the depth model running: its rate halved (20 maps/s
 // to 10), and halved again (to 5, DEPTH_RATE_MIN at the least) when it is
 // still this hot HEAT_HOLD_NS later
