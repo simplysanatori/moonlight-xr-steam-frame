@@ -1593,8 +1593,8 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         int heldCurved = winGrab ? 0 : curved;
         if (ctx->grabByGaze) {
             float gu, gv;
-            if (!screenProject(aims[hand], heldPose, heldW, heldH, heldR, heldCurved,
-                               &gu, &gv)) {
+            if (!screenProjectTwoSided(aims[hand], heldPose, heldW, heldH, heldR, heldCurved,
+                                       &gu, &gv, NULL)) {
                 ctx->grabByGaze = 0;
                 return;
             }
@@ -2327,12 +2327,13 @@ static void hoverSource(XrCtx* ctx, InputFrame* f, int h) {
     // hangs in front of the bar, so a ray that lands on it must not reach the
     // picture or the furniture behind.
     float kbU = 0.0f, kbV = 0.0f;
+    int kbBack = 0;
     int onKbPlane = ctx->kbOpen
-            && screenProject(f->aimPoses[h], ctx->kbPose, ctx->kbW, ctx->kbH, 0.0f, 0,
-                             &kbU, &kbV);
-    int onKeyboard = onKbPlane && kbU >= 0.0f && kbU <= 1.0f && kbV >= 0.0f && kbV <= 1.0f;
+            && screenProjectTwoSided(f->aimPoses[h], ctx->kbPose, ctx->kbW, ctx->kbH, 0.0f, 0,
+                                     &kbU, &kbV, &kbBack);
+    int onKeyboard = onKbPlane && !kbBack && kbU >= 0.0f && kbU <= 1.0f && kbV >= 0.0f && kbV <= 1.0f;
     // Native (owner's request): the keyboard's move bar, under it, with the
-    // same generous zone around the pill the picture's has
+    // same generous zone around the pill the picture's has (also reachable from behind)
     int onKbBar = onKbPlane && !onKeyboard && kbBarHit(ctx, kbU, kbV);
     if (onKeyboard) {
         f->hovers[h] = HOVER_KBPANEL;
@@ -2345,11 +2346,20 @@ static void hoverSource(XrCtx* ctx, InputFrame* f, int h) {
         f->hitV[h] = kbV;
     }
     else if (!f->roomOn) {
-        if (screenProject(f->aimPoses[h], f->screenPose, ctx->screenWidth, f->height,
-                          f->radius, f->curved, &f->hitU[h], &f->hitV[h])) {
+        int screenBack = 0;
+        if (screenProjectTwoSided(f->aimPoses[h], f->screenPose, ctx->screenWidth, f->height,
+                                  f->radius, f->curved, &f->hitU[h], &f->hitV[h], &screenBack)) {
             int hover = hoverTest(f->hitU[h], f->hitV[h], ctx->screenWidth, f->height,
                                   f->cornerSide, &f->corners[h]);
-            f->hovers[h] = furnitureHover(ctx, hover, f->hitU[h], f->hitV[h], &f->bar);
+            if (screenBack) {
+                // From behind a spun-around screen, keep only the move bar grabbable
+                if (hover == HOVER_BAR) {
+                    f->hovers[h] = HOVER_BAR;
+                }
+            }
+            else {
+                f->hovers[h] = furnitureHover(ctx, hover, f->hitU[h], f->hitV[h], &f->bar);
+            }
         }
     }
     else {
@@ -2359,11 +2369,11 @@ static void hoverSource(XrCtx* ctx, InputFrame* f, int h) {
     // behind it but not of the keyboard. A grip on it takes it (applyGrab);
     // the trigger is still whatever the thing behind it makes of it, and
     // where nothing is behind it the window is a hover of its own so the ray
-    // is known to be on something.
+    // is known to be on something. Also reachable from behind if spun around.
     f->onStats[h] = 0;
     if (statsShown(ctx) && !onKeyboard && !onKbBar) {
         float su, sv;
-        if (screenProject(f->aimPoses[h], ctx->statsPose, ctx->statsW, ctx->statsH, 0.0f, 0, &su, &sv)
+        if (screenProjectTwoSided(f->aimPoses[h], ctx->statsPose, ctx->statsW, ctx->statsH, 0.0f, 0, &su, &sv, NULL)
                 && su >= 0.0f && su <= 1.0f && sv >= 0.0f && sv <= 1.0f) {
             f->onStats[h] = 1;
             if (f->hovers[h] == HOVER_NONE) {

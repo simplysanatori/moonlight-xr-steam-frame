@@ -716,6 +716,15 @@ static void addOverlayLayer(XrCtx* ctx, const FrameView* view, FrameLayers* laye
     }
 }
 
+static int headBehindPose(const XrCtx* ctx, XrPosef pose) {
+    Vec3 zAxis = { 0.0f, 0.0f, 1.0f };
+    Vec3 fwd = quatRotate(pose.orientation, zAxis);
+    Vec3 toHead = { ctx->headPos.x - pose.position.x,
+                    ctx->headPos.y - pose.position.y,
+                    ctx->headPos.z - pose.position.z };
+    return vecDot(toHead, fwd) < 0.0f;
+}
+
 // The move bar or the resize corner, whichever the ray is over
 static void addHandleLayer(XrCtx* ctx, const FrameView* view, FrameLayers* layers) {
     int isBar = view->barArea && !view->roomOn;
@@ -724,6 +733,7 @@ static void addHandleLayer(XrCtx* ctx, const FrameView* view, FrameLayers* layer
         Vec3 local;
         float sizeW, sizeH;
         float roll = 0.0f;
+        int fromBack = isBar && !view->headLocked && headBehindPose(ctx, view->screenPose);
 
         if (isBar) {
             sizeW = view->bar.width * BAR_WIDTH_FRAC;
@@ -745,9 +755,12 @@ static void addHandleLayer(XrCtx* ctx, const FrameView* view, FrameLayers* layer
             else if (ctx->hoverCorner == 2) roll = 1.5707963f;
             else if (ctx->hoverCorner == 3) roll = 3.1415927f;
         }
-        local.z = 0.005f;
+        local.z = fromBack ? -0.005f : 0.005f;
         float yaw = 0.0f;
         curveLocal(&local, ctx->screenRadius, view->screenCurved, &yaw);
+        if (fromBack) {
+            yaw += (float)M_PI;
+        }
 
         XrQuaternionf rollQ = { 0.0f, 0.0f, sinf(roll * 0.5f), cosf(roll * 0.5f) };
         Vec3 yawAxis = { 0.0f, 1.0f, 0.0f };
@@ -1185,9 +1198,15 @@ static void addKeyboardLayers(XrCtx* ctx, const FrameView* view, FrameLayers* la
             float pillW, pillH, drop;
             kbBarGeometry(ctx, &pillW, &pillH, &drop);
             float grow = ctx->hoverKind == HOVER_KBBAR ? 1.25f : 1.0f;
-            Vec3 local = { 0.0f, -drop, 0.005f };
+            int kbBack = !view->headLocked && headBehindPose(ctx, ctx->kbPose);
+            Vec3 local = { 0.0f, -drop, kbBack ? -0.005f : 0.005f };
             atlasQuad(ctx, &layers->kbBar, NULL, ATLAS_HANDLE, view->space,
                       poseOffset(ctx->kbPose, local), pillW * grow, pillH * grow);
+            if (kbBack) {
+                Vec3 yawAxis = { 0.0f, 1.0f, 0.0f };
+                layers->kbBar.pose.orientation = quatNorm(
+                        quatMul(ctx->kbPose.orientation, axisAngleQuat(yawAxis, (float)M_PI)));
+            }
             pushLayer(ctx, layers, &layers->kbBar);
         }
     }

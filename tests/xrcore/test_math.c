@@ -447,6 +447,41 @@ static void testRecentre(void) {
     CHECK_NEAR(quatAgreement(zero.orientation, front.orientation), 1.0, 1e-6);
 }
 
+static void testTwoSided(void) {
+    // Screen flipped 180 degrees (facing away from origin)
+    XrPosef flipped = { screenAngles((float)M_PI, 0.0f, 0.0f), { 0.0f, 0.0f, -2.0f } };
+    XrPosef aimCenter = { { 0.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f } };
+    XrPosef aimAway = { screenAngles((float)M_PI, 0.0f, 0.0f), { 0.0f, 0.0f, 0.0f } };
+    float u = 0.0f, v = 0.0f;
+    int back = -1;
+
+    // Flat flipped screen: screenProject rejects, screenProjectTwoSided hits with fromBack=1
+    CHECK(!screenProject(aimCenter, flipped, 3.0f, 1.5f, 0.0f, 0, &u, &v));
+    CHECK(screenProjectTwoSided(aimCenter, flipped, 3.0f, 1.5f, 0.0f, 0, &u, &v, &back));
+    CHECK(back == 1);
+    CHECK_NEAR(u, 0.5, 1e-5);
+    CHECK_NEAR(v, 0.5, 1e-5);
+    // Pointing below bottom edge (where the move bar hangs): v > 1
+    XrPosef aimBar = { { 0.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, -0.9f, 0.0f } };
+    CHECK(screenProjectTwoSided(aimBar, flipped, 3.0f, 1.5f, 0.0f, 0, &u, &v, &back));
+    CHECK(back == 1 && u > 0.49f && u < 0.51f && v > 1.0f);
+    // Pointing away from flipped screen still misses
+    CHECK(!screenProjectTwoSided(aimAway, flipped, 3.0f, 1.5f, 0.0f, 0, &u, &v, &back));
+
+    // Curved flipped screen: convex back hit with fromBack=1
+    CHECK(screenProjectTwoSided(aimCenter, flipped, 3.0f, 1.5f, 2.5f, 1, &u, &v, &back));
+    CHECK(back == 1);
+    CHECK_NEAR(u, 0.5, 1e-4);
+    CHECK_NEAR(v, 0.5, 1e-4);
+
+    // Front-facing flat screen: fromBack=0
+    XrPosef front = { { 0.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, -2.0f } };
+    CHECK(screenProjectTwoSided(aimCenter, front, 3.0f, 1.5f, 0.0f, 0, &u, &v, &back));
+    CHECK(back == 0);
+    CHECK_NEAR(u, 0.5, 1e-5);
+    CHECK_NEAR(v, 0.5, 1e-5);
+}
+
 int main(void) {
     testVectors();
     testQuaternions();
@@ -459,5 +494,6 @@ int main(void) {
     testYawBetween();
     testPoseInFrame();
     testRecentre();
+    testTwoSided();
     return checksDone("xr_math");
 }

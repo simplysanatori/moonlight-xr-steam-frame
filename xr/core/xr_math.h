@@ -85,6 +85,8 @@ float cylinderFit(float width, float radius);
 // one drawn, at cylinderFit's scale.
 int screenProject(XrPosef aim, XrPosef screen, float width, float height,
                   float radius, int curved, float* outU, float* outV);
+int screenProjectTwoSided(XrPosef aim, XrPosef screen, float width, float height,
+                          float radius, int curved, float* outU, float* outV, int* fromBack);
 Vec3 screenPoint(float u, float v, XrPosef screen, float width, float height,
                  float radius, int curved);
 void curveLocal(Vec3* local, float radius, int curved, float* outYaw);
