@@ -27,6 +27,7 @@ Sean Gilleece's Moonlight XR is an Android app for headsets like the Quest. This
 - Before the stream you get Moonlight's own PC list, pairing and app list (a patched moonlight-qt), shown flat in the headset, with an Artemis-style settings page.
 - Apollo options are in that settings page: virtual display, resolution scale factor, custom refresh rate and clipboard sync.
 - An Aspect ratio setting (4:3, 16:9, 16:10, 21:9, 32:9) with real monitor sizes, such as 3440x1440 for 21:9. The default bitrate follows the picture's pixel count, as Moonlight's does, at twice Moonlight's figure up to 150 Mbps.
+- A heat guard: the headset's CPU and GPU temperatures on the stats, a notice at 90 °C (repeated every 2 minutes while it stays hot), and with 3D on the depth model run less often from 95 °C and 3D turned off at 100 °C.
 - ZipDepth as the one depth model, at 512 x 288, on ncnn's Vulkan backend (fp16 where the driver has it), with the CPU path kept as a fallback.
 - A Network connection setting for Wi-Fi, the Steam Frame Wireless Adapter or a USB cable, with a start bitrate for each (up to 500 Mbps). Automatic chooses by latency and drops.
 - A full tenkeyless keyboard with Ctrl, Alt, Shift and Win and key repeat, next to the compact one, with a move bar, AZERTY and QWERTZ layouts and a row of media keys.
@@ -70,13 +71,27 @@ What the user sets up on the PC is in [Setting up Apollo](docs/USER_GUIDE.md#set
 
 These points are also in the lists above; the developer notes in [docs/dev/README.md](docs/dev/README.md) have the reports for each.
 
-## Depth model
+## Depth model and heat guard
 
-2D to 3D runs a depth model on the Frame's GPU (ncnn's Vulkan backend). With 3D on for minutes, the Frame heated into the 90s °C and could shut down ([#6](https://github.com/simplysanatori/moonlight-xr-steam-frame/issues/6)); running the model on the GPU answers that.
+2D to 3D runs a depth model on the Frame's GPU (ncnn's Vulkan backend). With 3D on for minutes on the old CPU path, the Frame heated into the 90s °C and could shut down ([#6](https://github.com/simplysanatori/moonlight-xr-steam-frame/issues/6)); running the model on the GPU addresses that, and the heat guard stays on to protect the headset either way.
 
 ### ZipDepth
 
-One model: `zipdepth_512x288.ncnn.param` and `.ncnn.bin` (512 x 288), on ncnn's Vulkan backend with fp16 where the driver has it, with ncnn's CPU path kept as a fallback; on the CPU the model is pinned to the Frame's Cortex-A720s (CPUs 3-6), `MLXR_DEPTH_CPUS=any` to unpin. The setting is `[vr] depth_source` in `config.ini`: `zipdepth` (the default), `off`, plus the test patterns; a file that still says `midas` falls back to the default. It runs at 20 depth maps a second by default (`DEPTH_RATE_DEFAULT`, 5 to 45). The model is made by `tools/xr/convert_zipdepth.py` (ZipDepth's edge checkpoint, ONNX export through pnnx) and checked against the PyTorch model while it converts; `depth/tools/build-ncnn.sh` builds ncnn outside the repo.
+One model: `zipdepth_512x288.ncnn.param` and `.ncnn.bin` (512 x 288), on ncnn's Vulkan backend with fp16 where the driver has it, with ncnn's CPU path kept as a fallback; on the CPU the model is pinned to the Frame's Cortex-A720s (CPUs 3-6), `MLXR_DEPTH_CPUS=any` to unpin. The setting is `[vr] depth_source` in `config.ini`: `zipdepth` (the default), `off`, plus the test patterns; old files that say `zipdepth-int8` or `midas` load as `zipdepth`. It runs at 20 depth maps a second by default (`DEPTH_RATE_DEFAULT`, 5 to 45). The model is made by `tools/xr/convert_zipdepth.py` (ZipDepth's edge checkpoint, ONNX export through pnnx) and checked against the PyTorch model while it converts; `depth/tools/build-ncnn.sh` builds ncnn outside the repo.
+
+### Heat guard
+
+`xr/core/xr_heat.c` reads `/sys/class/thermal/thermal_zone*` every 5 seconds on the stats tick and takes the hottest CPU and GPU zone (on the Frame, `cpu-*` and `gpuss-*`). On a desktop without those zones, nothing is read and the guard stays out of the way.
+
+Three steps, against the hotter of the two:
+
+1. **90 °C, notice.** A toast stays up for 10 seconds ("Your headset is getting hot", with a second line suggesting turning off 3D when it is on). It repeats every 2 minutes while the headset stays hot, and clears once it drops below 80 °C.
+2. **95 °C, ease (3D on).** After 30 seconds at or above 95 °C, the depth model's target rate is halved (20 to 10 maps a second). Still at 95 °C 30 seconds later, it halves again, to 5, the lowest it goes. The model keeps running, so the 3D picture stays; its depth updates less often. The setting itself is not changed.
+3. **100 °C, stop (3D on).** 3D is turned off for the rest of the session, with a notice saying why. The saved 3D setting is left as it was, so the next stream starts in 3D again.
+
+**Coming back.** Once the heat is under 85 °C (10 below the ease level), the rate doubles back one step every 30 seconds, 5 to 10 to 20, until it is where it was.
+
+The log has a `heat:` line for each step, and the 5-second stats line carries the temperatures. For tests, `MLXR_HEAT_LIMITS="warn,ease,stop"` moves the three levels and `MLXR_HEAT_GUARD=0` logs without acting.
 
 ## Installer internals
 

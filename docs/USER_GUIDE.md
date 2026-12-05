@@ -754,7 +754,7 @@ The headset turns the 2D stream into 3D with a depth model running on the Frame.
 - Turn it on or off with the bar's 3D button, the 3D tab, or the 3D switch on the flat Settings page.
 - Comfort, Balanced and Strong set the depth. Depth and Convergence fine-tune it.
 - 3D is on by default and remembered.
-- The default model is ZipDepth (fp16, on the GPU). `depth_source` in `config.ini` chooses `zipdepth` or `off`; the flat window's Depth model row is a label that stores nothing.
+- The default model is ZipDepth (fp16, on the GPU). `depth_source` in `config.ini` (and the flat Settings page's **Depth model** row) chooses **ZipDepth** or **Off (2D only)**.
 - The depth model runs on the GPU (ncnn's CPU path is kept as a fallback).
 
 ### Edges
@@ -771,6 +771,10 @@ These four are on the flat window's Settings page, in `config.ini` (`[3d]`) and 
 | Depth Shape | `depth_global` | 0 to 200 (%) | 100. The depth of the picture as a whole, from the near ground to the far sky, scaled toward the screen plane. Lower is easier on the eyes; Depth Detail keeps things standing apart. |
 
 At their defaults all four leave the picture as before.
+
+### Heat
+
+3D keeps the Frame's processor busy, and over a long session the headset can get hot enough to shut itself down. The app checks the headset's CPU and GPU temperatures every 5 seconds. At 90 °C a notice says the headset is getting hot (once; it comes back only after the headset has cooled a little and heated up again). At 95 °C with 3D on, the depth model makes fewer depth maps a second (half, then half again if it stays that hot) and goes back up once the headset is under 85 °C; your `depth_rate` setting is not changed. At 100 °C, 3D turns off and a notice says why. That is not saved as your choice: the next session starts with 3D as you left it, and the bar's 3D button turns it back on. If the temperatures cannot be read, nothing changes. These levels may be adjusted in a later version.
 
 ## SBS 3D
 

@@ -2006,8 +2006,8 @@ PY
     fi
     # read back: the switch starts off now, a click turns it on again
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=vr.pointer_sleep \
-        MLXR_LAUNCHER_INVOKE='vrPick:headLockRow|1;saveAll;setSearch:steadiness' MLXR_LAUNCHER_SCREENSHOT="$t/vrk2.png@3000" "$RUN" >"$t/vrk2.out" 2>&1
-    refute "depth model: the row stores nothing" "$(sec vr)" "depth_source"
+        MLXR_LAUNCHER_INVOKE='vrPick:headLockRow|1;vrPick:vr.depth_source|1;saveAll;setSearch:steadiness' MLXR_LAUNCHER_SCREENSHOT="$t/vrk2.png@3000" "$RUN" >"$t/vrk2.out" 2>&1
+    expect "depth model: Off (2D only) writes depth_source = off" "$(sec vr | grep -x 'depth_source = off')" "depth_source = off"
     expect "the rows read config.ini back (Pointer sleep off -> on)" "$(sec vr)" "pointer_sleep = true"
     expect "Head locked On after Follow: head_locked = true" "$(sec display)" "head_locked = true"
     expect "and head_follow = false (the cog's one row)" "$(sec display)" "head_follow = false"

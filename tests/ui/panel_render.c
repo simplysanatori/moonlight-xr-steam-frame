@@ -351,6 +351,9 @@ int render_all_panels(const char* dir) {
         ui_cv_clear(&cv);
         ui_draw_toast(&cv, "Headset at 144 Hz, stream at 90 fps: start the stream again to match", NULL, 0);
         save(dir, "toast_long_rate", &cv, 0);
+        ui_cv_clear(&cv);
+        ui_draw_toast(&cv, "Your headset is getting hot. Turn off 3D before it shuts down.", NULL, 0);
+        save(dir, "toast_long_heat", &cv, 0);
         free(buf);
         cv = make(&buf, UI_PANEL_CLOCK, 1.0f);
         ui_draw_clock(&cv, "10:42");

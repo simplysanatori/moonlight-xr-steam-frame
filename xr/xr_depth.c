@@ -20,6 +20,7 @@
 #include "xr_native.h"
 #include "xr_vk.h"
 #include "xr_world.h"
+#include "xr_heat.h"
 
 // ---- the engine -----------------------------------------------------------------
 
@@ -762,8 +763,8 @@ static void engineStart(XrCtx* ctx, XrDepth* d) {
     const char* fp32 = getenv("MLXR_DEPTH_FP32");
     if (fp32 != NULL && atoi(fp32) != 0) cfg.flags &= ~MLXR_DEPTH_FP16;
     const char* cpu = getenv("MLXR_DEPTH_CPU");
-    if (cpu != NULL && atoi(cpu) != 0) cfg.flags &= ~(MLXR_DEPTH_GPU | MLXR_DEPTH_FP16);
-    cfg.perSecond = ctx->depthGov.target;
+    if (cpu != NULL && atoi(cpu) != 0) cfg.flags &= ~MLXR_DEPTH_GPU;
+    cfg.perSecond = heatDepthRate(ctx->depthGov.target, ctx->heatDepthCap);
     // Native: which CPUs the model's threads run on (MLXR_DEPTH_CPUS, e.g.
     // "3-6" or "0x78", "any" for the scheduler's choice; docs/dev/M6_REPORT.md).
     // Native (1.3.3, issue #6): unset, the Frame's four Cortex-A720s, CPUs 3-6
@@ -994,6 +995,10 @@ void xrDepthFrame(XrCtx* ctx) {
     if (d->state == MLXR_DEPTH_LOADING) {
         enginePoll(ctx, d);
     }
+    if (d->state == MLXR_DEPTH_READY && d->engine != NULL && d->ops->state(d->engine) == MLXR_DEPTH_FAILED) {
+        depthGaveUp(ctx, d, "runtime failure");
+        return;
+    }
     if (d->state != MLXR_DEPTH_READY) {
         return;
     }
@@ -1008,10 +1013,11 @@ void xrDepthFrame(XrCtx* ctx) {
     d->wasLive = ctx->stereoLive;
 
     // The governor's target (xr_display.c depthGovernorWindow) is the rate the
-    // model holds to.
-    int rateNow = ctx->depthGov.target;
+    // model holds to. Native (lane heat-guard): under the heat guard's cap.
+    int rateNow = heatDepthRate(ctx->depthGov.target, ctx->heatDepthCap);
     if (rateNow != d->rateSet) {
-        LOGI("depth rate: %d maps/s to the model (was %d)", rateNow, d->rateSet);
+        LOGI("depth rate: %d maps/s to the model (was %d)%s", rateNow, d->rateSet,
+             rateNow < ctx->depthGov.target ? ", capped for heat" : "");
         d->ops->setRate(d->engine, rateNow);
         d->rateSet = rateNow;
     }
@@ -1444,7 +1450,8 @@ void xrDepthStatsLine(XrCtx* ctx, char* buf, int len) {
              "3d on%s, %s %.1f maps/s (target %d%s), model %.1f ms (p95 %.1f), stage %.1f ms, capture to display "
              "%.0f ms avg (%.1f frames, worst %.0f), skipped %llu (no buffer %llu, replaced %llu), %d eyes drawn",
              ctx->stereoWaiting ? " (waiting)" : "", d->modelName, s.mapsPerSecond,
-             ctx->depthGov.target, "",
+             heatDepthRate(ctx->depthGov.target, ctx->heatDepthCap),
+             heatDepthRate(ctx->depthGov.target, ctx->heatDepthCap) < ctx->depthGov.target ? ", heat cap" : "",
              s.modelMsAvg, s.modelMsP95, stage, age, ageFrames, d->ageWorstMs,
              (unsigned long long)(skips + replaced), (unsigned long long)skips, (unsigned long long)replaced,
              ctx->drawnEyes);
@@ -1481,7 +1488,7 @@ void xrDepthOverlay(XrCtx* ctx, char* buf, int len) {
     MlxrDepthStats s;
     d->ops->stats(d->engine, &s);
     snprintf(buf, (size_t)len, "Depth %.1f/s (target %d), %s\nDepth inference %.1f ms, age %.0f ms, skipped %llu",
-             s.mapsPerSecond, ctx->depthGov.target, d->modelName, s.modelMsAvg,
+             s.mapsPerSecond, heatDepthRate(ctx->depthGov.target, ctx->heatDepthCap), d->modelName, s.modelMsAvg,
              d->lastAgeMs,
              (unsigned long long)(d->skipsNoPair + s.replaced));
 }

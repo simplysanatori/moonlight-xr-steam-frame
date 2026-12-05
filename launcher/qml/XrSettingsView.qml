@@ -338,13 +338,6 @@ Flickable {
     function stereoSourceIndex() {
         return Math.max(0, stereoSourceValues.indexOf(MlxrPrefs.stereoSource))
     }
-    // Native (1.4.x): the depth model row's one value, the one ZipDepth in force
-    readonly property var depthModelNames: ({ zipdepth: qsTr("ZipDepth"), off: qsTr("Off (2D only)") })
-    function depthModelName() {
-        var v = MlxrPrefs.vr["depth_source"]
-        var n = depthModelNames[v]
-        return n === undefined ? String(v) : n
-    }
 
     // [vr] notices of the VR client's config.ini
     readonly property var noticeValues: ["all", "important", "off"]
@@ -1611,13 +1604,12 @@ Flickable {
             onSwitched: function(on) { MlxrPrefs.sbsFull = on }
         }
 
-        // Native (1.4.x): the one ZipDepth (fp16, on the GPU), a label that stores nothing
-        PrefRow {
-            objectName: "depthModelRow"
+        VrChoice {
+            key: "vr.depth_source"
             title: qsTr("Depth model")
-            summary: qsTr("The one model the headset runs for 3D. The flat window does not change it.")
-            valueText: settingsPage.depthModelName()
             reason: MlxrPrefs.stereoSource === "depth" ? "" : qsTr("3D source is the PC's own pair")
+            values: ["zipdepth", "off"]
+            names: [qsTr("ZipDepth"), qsTr("Off (2D only)")]
         }
 
         PrefSlider {

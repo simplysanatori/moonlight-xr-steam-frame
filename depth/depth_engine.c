@@ -342,6 +342,7 @@ static void* depthThread(void* arg) {
     e->st.warmupMs = (float)(mlxr_depth_now_ns() - warmStart) / 1e6f;
     setState(e, MLXR_DEPTH_READY, NULL);
 
+    int runFailures = 0;
     pthread_mutex_lock(&e->lock);
     for (;;) {
         if (e->exit) {
@@ -407,12 +408,20 @@ static void* depthThread(void* arg) {
             pthread_mutex_lock(&e->lock);
             if (!ok) {
                 e->st.failed++;
+                runFailures++;
             } else {
                 e->st.noSlot++;
             }
             in->state = SLOT_FREE;
+            if (!ok && runFailures >= 5) {
+                e->state = MLXR_DEPTH_FAILED;
+                snprintf(e->err, sizeof e->err, "the depth model stopped running");
+                pthread_cond_broadcast(&e->stateCond);
+                break;
+            }
             continue;
         }
+        runFailures = 0;
         e->carry = 0;
 
         int64_t normStart = mlxr_depth_now_ns();

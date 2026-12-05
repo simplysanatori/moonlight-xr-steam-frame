@@ -29,8 +29,8 @@
 # Conversion is the repository's own ONNX export path (the patches scripts/
 # export.py applies, then torch.onnx.export) with the legacy exporter, since
 # pnnx reads the classic graph, and then pnnx, which writes the ncnn pair.
-# The weights stay fp32 in the .ncnn.bin; the app asks ncnn for fp16 storage
-# and arithmetic on the GPU, where the driver has them.
+# pnnx writes the conv/FC weights in fp16 in .ncnn.bin by default (fp32 bias/BN);
+# the app asks ncnn for fp16 storage and arithmetic on the GPU where supported.
 #
 # Any export other than 512x288 is written to tools/build rather than the
 # assets.

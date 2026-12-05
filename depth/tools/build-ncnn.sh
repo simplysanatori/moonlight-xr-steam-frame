@@ -33,6 +33,9 @@ if [ ! -d "$SRC/.git" ]; then
     git clone https://github.com/Tencent/ncnn.git "$SRC"
 fi
 # Land on the pinned commit, and bring its glslang submodule with it
+if ! git -C "$SRC" cat-file -e "$NCNN_COMMIT^{commit}" 2>/dev/null; then
+    git -C "$SRC" fetch -q origin
+fi
 git -C "$SRC" checkout -q "$NCNN_COMMIT"
 git -C "$SRC" submodule update --init glslang
 

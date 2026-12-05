@@ -4,7 +4,7 @@
 // headset does and fails on any cut, so a too long one shows here rather than in the headset.
 //
 // Covered: the string table's toasts and the launcher's notices in every language with a font,
-// and the English notices the app writes itself (app/main.c, backend/), with
+// and the English notices the app writes itself (app/main.c, xr/core/xr_heat.h, backend/), with
 // the longest numbers and names they take. A new notice belongs in one of the lists below.
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,6 +15,7 @@
 #include "panels.h"
 #include "text.h"
 #include "ui_strings.h"
+#include "../../xr/core/xr_heat.h"
 
 // What a %s stands for: a PC or app name of a usual length
 #define NAME "Living Room Gaming PC"
@@ -103,6 +104,8 @@ static const char* const ENGLISH[] = {
     "No server commands are set up in Apollo",
     "The host has no such command",
     "The host sees no stream from this client",
+    // xr/core/xr_heat.h
+    HEAT_TEXT_STOP,
     // backend/netpath.c: "%s not reachable: Using %s", its longest labels (the reason goes to the log)
     "Steam Frame Wireless Adapter not reachable: Using Wi-Fi",
     "Wi-Fi not reachable: Using Steam Frame Wireless Adapter",
@@ -121,7 +124,7 @@ int main(void) {
     g_buf = calloc((size_t)w * h, 4);
     ui_cv_init(&g_cv, g_buf, w, h);
 
-    // the English notices
+    // the English notices, and the heat warning with its second line
     for (size_t i = 0; i < sizeof ENGLISH / sizeof ENGLISH[0]; i++) check_one("en (app)", ENGLISH[i], NULL);
     // stream/host_app.h (1.3.4), filled with the longest: the longest link name, and the settings' largest
     // numbers (idle_disconnect 1440 min, doff_disconnect 3600 s)
@@ -137,6 +140,8 @@ int main(void) {
         snprintf(t, sizeof t, MLXR_HOSTAPP_TEXT_DOFF, 3600);
         check_one("en (host app)", t, NULL);
     }
+    check_one("en (heat)", HEAT_TEXT_WARN, HEAT_TEXT_WARN_3D_MORE);
+    check_one("en (heat)", HEAT_TEXT_WARN, HEAT_TEXT_WARN_FLAT_MORE);
 
     // the string table's toasts in every language there is a font for
     int skipped = 0, checked = 0;
