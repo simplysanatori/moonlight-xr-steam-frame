@@ -14,6 +14,7 @@
 
 #include <new>
 
+#include <ncnn/command.h>
 #include <ncnn/datareader.h>
 #include <ncnn/gpu.h>
 #include <ncnn/mat.h>
@@ -58,6 +59,8 @@ struct MlxrDepthModel {
     int threads;
     unsigned flags;    // what it really runs with
     int gpu;
+    int chunkBlobs[16];
+    int chunkCount;
     float loadMs;
 };
 
@@ -287,6 +290,26 @@ MlxrDepthModel* mlxr_depth_model_load(const char* path, const MlxrDepthModelOpti
                 m->flags |= MLXR_DEPTH_FP16;
             }
             m->threads = m->net.opt.num_threads > 0 ? m->net.opt.num_threads : threads;
+            // Slice Vulkan inference into ~1-2 ms submissions so VR rendering can
+            // preempt between chunks on single-queue GPUs (e.g. Adreno Turnip).
+            // Set MLXR_DEPTH_CHUNK=0 to submit the whole graph in one batch.
+            m->chunkCount = 0;
+            const char* chunkEnv = getenv("MLXR_DEPTH_CHUNK");
+            if (m->gpu && (chunkEnv == NULL || strcmp(chunkEnv, "0") != 0)) {
+                static const char* const MILESTONES[] = {
+                    "8", "10", "15", "31", "36", "38", "40", "58", "87", "105"
+                };
+                const int nm = (int)(sizeof MILESTONES / sizeof MILESTONES[0]);
+                const std::vector<ncnn::Blob>& blobs = m->net.blobs();
+                for (int i = 0; i < nm && m->chunkCount < 16; i++) {
+                    for (size_t b = 0; b < blobs.size(); b++) {
+                        if (blobs[b].name == MILESTONES[i]) {
+                            m->chunkBlobs[m->chunkCount++] = (int)b;
+                            break;
+                        }
+                    }
+                }
+            }
             if (mlxr_depth_model_run(m, NULL) == 0) {
                 m->loadMs = (float)(nowMs() - start);
                 return m;
@@ -368,11 +391,44 @@ int mlxr_depth_model_run(MlxrDepthModel* m, float* ms) {
         }
     }
 
-    ncnn::Extractor ex = m->net.create_extractor();
-    if (ex.input("in0", m->in) != 0) {
-        return -1;
+    int runRc = 0;
+    if (m->gpu && m->chunkCount > 0 && m->net.vulkan_device() != NULL) {
+        const ncnn::VulkanDevice* vkdev = m->net.vulkan_device();
+        ncnn::VkAllocator* blobAlloc = vkdev->acquire_blob_allocator();
+        ncnn::VkAllocator* stagingAlloc = vkdev->acquire_staging_allocator();
+        {
+            ncnn::Extractor ex = m->net.create_extractor();
+            ex.set_blob_vkallocator(blobAlloc);
+            ex.set_workspace_vkallocator(blobAlloc);
+            ex.set_staging_vkallocator(stagingAlloc);
+            if (ex.input("in0", m->in) != 0) {
+                runRc = -1;
+            } else {
+                {
+                    ncnn::VkCompute cmd(vkdev);
+                    for (int i = 0; i < m->chunkCount && runRc == 0; i++) {
+                        ncnn::VkMat tmp;
+                        if (ex.extract(m->chunkBlobs[i], tmp, cmd) != 0 ||
+                            cmd.submit_and_wait() != 0 ||
+                            cmd.reset() != 0) {
+                            runRc = -1;
+                        }
+                    }
+                }
+                if (runRc == 0 && ex.extract("out0", m->out) != 0) {
+                    runRc = -1;
+                }
+            }
+        }
+        vkdev->reclaim_blob_allocator(blobAlloc);
+        vkdev->reclaim_staging_allocator(stagingAlloc);
+    } else {
+        ncnn::Extractor ex = m->net.create_extractor();
+        if (ex.input("in0", m->in) != 0 || ex.extract("out0", m->out) != 0) {
+            runRc = -1;
+        }
     }
-    if (ex.extract("out0", m->out) != 0) {
+    if (runRc != 0) {
         return -1;
     }
     if (m->out.data == NULL || m->out.w != width || m->out.h != height ||

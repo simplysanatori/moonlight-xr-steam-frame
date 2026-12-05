@@ -368,6 +368,22 @@ int depthGovernorSetCap(DepthGovernor* g, int cap) {
     return 1;
 }
 
+int depthGovernorReset(DepthGovernor* g) {
+    int wasTarget = g->target;
+    int throttled = g->throttled;
+    int64_t cutNs = g->cutNs;
+    int changed = (g->failedTarget != 0 || g->recoverNs != DEPTH_RECOVER_NS
+                   || g->raisedNs != 0 || g->cappedSaid != 0
+                   || (!throttled && (g->target != g->cap || g->cutNs != 0)));
+    depthGovernorStart(g, g->cap);
+    g->throttled = throttled;
+    if (throttled) {
+        g->target = wasTarget;
+        g->cutNs = cutNs;
+    }
+    return changed;
+}
+
 int depthGovernorCeiling(const DepthGovernor* g) {
     if (g->failedTarget <= 0) {
         return g->cap;

@@ -13,13 +13,13 @@
 # step download ncnn and glslang from GitHub). GPLv3 (this script); ncnn is
 # BSD 3-Clause and so is the glslang it vendors (dist/LICENSE.*).
 #
-# Note (2026-12-04, dev PC): with a broken Vulkan ICD loaded (MangoHud's
-# overlay, on that machine only) ncnn's atexit teardown can segfault after
-# create_gpu_instance() fails — it calls vkDestroyInstance on a half-made
-# instance. The Frame (Turnip) and CI (lavapipe) have no such ICD, so no
-# patch is carried; if it ever bites, guard the vkDestroyInstance call in
-# ncnn's destroy_gpu_instance (src/gpu.cpp) with a patch applied here.
+# Patch applied here (ncnn-low-priority.patch):
+#   1. Guard vkDestroyInstance in destroy_gpu_instance() when instance is NULL.
+#   2. Request VK_KHR_global_priority / VK_EXT_global_priority LOW on ncnn's
+#      Vulkan compute/transfer queues so background depth compute yields to VR
+#      rendering on single-queue GPUs (disable with MLXR_NCNN_LOW_PRIORITY=0).
 set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${MLXR_NCNN_ROOT:-$HOME/Games/MoonlightXRNative/third-party-build/ncnn}"
 # The commit the depth lane was verified against (20261020 plus the x86
 # packed-weight fix); the glslang submodule pin comes with it
@@ -36,8 +36,12 @@ fi
 if ! git -C "$SRC" cat-file -e "$NCNN_COMMIT^{commit}" 2>/dev/null; then
     git -C "$SRC" fetch -q origin
 fi
+git -C "$SRC" checkout -q -- src/gpu.cpp 2>/dev/null || true
 git -C "$SRC" checkout -q "$NCNN_COMMIT"
 git -C "$SRC" submodule update --init glslang
+if [ -f "$SCRIPT_DIR/ncnn-low-priority.patch" ]; then
+    git -C "$SRC" apply "$SCRIPT_DIR/ncnn-low-priority.patch"
+fi
 
 mkdir -p "$B"
 # Reconfigure when the build dir is missing or was configured without Vulkan

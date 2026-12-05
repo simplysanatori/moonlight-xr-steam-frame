@@ -1,0 +1,100 @@
+diff --git a/src/gpu.cpp b/src/gpu.cpp
+index dad60b91..8b184d89 100644
+--- a/src/gpu.cpp
++++ b/src/gpu.cpp
+@@ -3743,7 +3743,7 @@ void destroy_gpu_instance()
+     }
+ #endif // ENABLE_VALIDATION_LAYER
+ 
+-    if (vkDestroyInstance)
++    if (vkDestroyInstance && g_instance.instance)
+     {
+         vkDestroyInstance(g_instance, 0);
+         vkDestroyInstance = 0;
+@@ -4276,14 +4276,57 @@ VulkanDevice::VulkanDevice(int device_index)
+ 
+     const void* enabledExtensionFeatures = info.queryExtensionFeatures();
+ 
+-    std::vector<float> compute_queue_priorities(info.compute_queue_count(), 1.f);   // 0.f ~ 1.f
+-    std::vector<float> transfer_queue_priorities(info.transfer_queue_count(), 1.f); // 0.f ~ 1.f
++    // Use low queue priority so background depth compute yields to VR rendering
++    // on single-queue GPUs (e.g. Adreno Turnip). Disable with MLXR_NCNN_LOW_PRIORITY=0.
++    const char* lowPrioEnv = getenv("MLXR_NCNN_LOW_PRIORITY");
++    const bool wantLowPrio = (lowPrioEnv == NULL || strcmp(lowPrioEnv, "0") != 0);
++    const char* globalPrioExt = NULL;
++    if (wantLowPrio)
++    {
++        uint32_t extCount = 0;
++        if (vkEnumerateDeviceExtensionProperties(info.physicalDevice(), NULL, &extCount, NULL) == VK_SUCCESS && extCount > 0)
++        {
++            std::vector<VkExtensionProperties> exts(extCount);
++            if (vkEnumerateDeviceExtensionProperties(info.physicalDevice(), NULL, &extCount, exts.data()) == VK_SUCCESS)
++            {
++                bool hasKhr = false;
++                bool hasExt = false;
++                for (uint32_t i = 0; i < extCount; i++)
++                {
++                    if (strcmp(exts[i].extensionName, "VK_KHR_global_priority") == 0)
++                        hasKhr = true;
++                    else if (strcmp(exts[i].extensionName, "VK_EXT_global_priority") == 0)
++                        hasExt = true;
++                }
++                if (hasKhr)
++                    globalPrioExt = "VK_KHR_global_priority";
++                else if (hasExt)
++                    globalPrioExt = "VK_EXT_global_priority";
++            }
++        }
++    }
++    struct MlxrVkDeviceQueueGlobalPriorityCreateInfo
++    {
++        VkStructureType sType;
++        const void* pNext;
++        uint32_t globalPriority;
++    };
++    MlxrVkDeviceQueueGlobalPriorityCreateInfo lowGlobalPrio;
++    lowGlobalPrio.sType = (VkStructureType)1000174000; // VK_STRUCTURE_TYPE_DEVICE_QUEUE_GLOBAL_PRIORITY_CREATE_INFO_KHR
++    lowGlobalPrio.pNext = 0;
++    lowGlobalPrio.globalPriority = 128; // VK_QUEUE_GLOBAL_PRIORITY_LOW_KHR
++    if (globalPrioExt != NULL)
++        enabledExtensions.push_back(globalPrioExt);
++
++    const float queuePrio = wantLowPrio ? 0.f : 1.f;
++    std::vector<float> compute_queue_priorities(info.compute_queue_count(), queuePrio);   // 0.f ~ 1.f
++    std::vector<float> transfer_queue_priorities(info.transfer_queue_count(), queuePrio); // 0.f ~ 1.f
+ 
+     VkDeviceQueueCreateInfo deviceQueueCreateInfos[3];
+ 
+     VkDeviceQueueCreateInfo deviceComputeQueueCreateInfo;
+     deviceComputeQueueCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+-    deviceComputeQueueCreateInfo.pNext = 0;
++    deviceComputeQueueCreateInfo.pNext = globalPrioExt != NULL ? &lowGlobalPrio : 0;
+     deviceComputeQueueCreateInfo.flags = 0;
+     deviceComputeQueueCreateInfo.queueFamilyIndex = info.compute_queue_family_index();
+     deviceComputeQueueCreateInfo.queueCount = info.compute_queue_count();
+@@ -4291,7 +4334,7 @@ VulkanDevice::VulkanDevice(int device_index)
+ 
+     VkDeviceQueueCreateInfo deviceTransferQueueCreateInfo;
+     deviceTransferQueueCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+-    deviceTransferQueueCreateInfo.pNext = 0;
++    deviceTransferQueueCreateInfo.pNext = globalPrioExt != NULL ? &lowGlobalPrio : 0;
+     deviceTransferQueueCreateInfo.flags = 0;
+     deviceTransferQueueCreateInfo.queueFamilyIndex = info.transfer_queue_family_index();
+     deviceTransferQueueCreateInfo.queueCount = info.transfer_queue_count();
+@@ -4321,6 +4364,16 @@ VulkanDevice::VulkanDevice(int device_index)
+     deviceCreateInfo.pEnabledFeatures = &info.physicalDevicefeatures();
+ 
+     VkResult ret = vkCreateDevice(info.physicalDevice(), &deviceCreateInfo, 0, &d->device);
++    if (ret != VK_SUCCESS && globalPrioExt != NULL)
++    {
++        enabledExtensions.pop_back();
++        deviceQueueCreateInfos[0].pNext = 0;
++        if (deviceCreateInfo.queueCreateInfoCount > 1)
++            deviceQueueCreateInfos[1].pNext = 0;
++        deviceCreateInfo.enabledExtensionCount = enabledExtensions.size();
++        deviceCreateInfo.ppEnabledExtensionNames = enabledExtensions.data();
++        ret = vkCreateDevice(info.physicalDevice(), &deviceCreateInfo, 0, &d->device);
++    }
+     if (ret != VK_SUCCESS)
+     {
+         NCNN_LOGE("vkCreateDevice failed %d", ret);

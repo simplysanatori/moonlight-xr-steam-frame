@@ -251,9 +251,14 @@ void main() {
         float h = 1.0 / u_frameWidth;
         for (int i = 0; i < 2 && hole < 0.5; i++) {
             float d0 = depthAt(tc.x);
+            float e = (tc.x - v_plain.x) + disp * (d0 - u_convergence);
+            // Always run step 0 to remove 8-bit u_offsets quantization bias
+            // (128/255 != 0.5); skip step 1's gradient fetches once converged.
+            if (i > 0 && abs(e) < 0.05 * h) {
+                break;
+            }
             float dm = texture(u_depth, vec2(tc.x - h, v_plain.y)).a;
             float dp = texture(u_depth, vec2(tc.x + h, v_plain.y)).a;
-            float e = (tc.x - v_plain.x) + disp * (d0 - u_convergence);
             float slope = 1.0 + disp * (dp - dm) / (2.0 * h);
             if (abs(slope) < 0.25) {
                 slope = 0.25;

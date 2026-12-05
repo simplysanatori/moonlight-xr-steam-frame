@@ -760,12 +760,14 @@ static int curvePicture(XrCtx* ctx, XrCurve* cv, int w, int h, int pics) {
     const XrVk* vk = ctx->vk;
     vkDeviceWaitIdle(vk->device);
     curveFreePicture(vk, cv);
-    // Native: a full mip chain, made after every warp (curveMips), so the
-    // panel pass shrinking a 2560 wide picture to the few hundred pixels it
-    // covers in an eye filters it rather than skipping texels (text crawled
-    // and broke up as the head moved, owner 2026-10-10)
+    // Native: mip chain made after every warp (curveMips), so the panel pass
+    // shrinking a 2560 wide picture into an eye filters it rather than skipping
+    // texels (text crawled and broke up as the head moved, owner 2026-10-10).
+    // Capped at 6 levels (1x..1/32x, e.g. 2560->80 px): panel.frag never reads
+    // past mip 5 at any viewable screen size, avoiding 12 extra blit barriers
+    // per 3D frame on tiled mobile GPUs.
     uint32_t mips = 1;
-    for (int m = w > h ? w : h; m > 1; m >>= 1) mips++;
+    for (int m = w > h ? w : h; m > 1 && mips < 6; m >>= 1) mips++;
     for (int i = 0; i < pics; i++) {
         if (curvePictureMake(vk, &cv->pic[i], w, h, mips) != 0) {
             curveFreePicture(vk, cv);
@@ -2179,12 +2181,16 @@ static void dispatchInput(Host* h, XrUiEvents* ev) {
     }
     int pick = (int)in[IN_PICKER_PICK];
     if (pick >= 0 && pick < ctx->pickerCells) {
+        int envChanged = pick != ctx->pickerChoice;
         xrSetEnvironment(ctx, pick);
         ctx->passthrough = pick == ENV_CELL_PASSTHROUGH;
         // environment: 1 passthrough, 2 void, 3..5 the rooms (settings.c ENV_NAMES)
         s->environment = xrEnvironmentSetting(pick);
         s->passthrough = pick == ENV_CELL_PASSTHROUGH;
         saveSettings(h, "environment");
+        if (envChanged) {
+            resetDepthGovernor(ctx, "environment changed");
+        }
     }
     if (in[IN_HINT] != 0.0f) {
         s->hand_hint_seen = 1;

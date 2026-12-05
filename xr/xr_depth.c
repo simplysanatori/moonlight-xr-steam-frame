@@ -614,6 +614,12 @@ static int fillSynthetic(XrCtx* ctx, XrDepth* d) {
 // initUpsample)
 static int ensureUpsample(XrCtx* ctx, XrDepth* d, int videoW, int videoH) {
     int uw = videoW / 4, uh = videoH / 4;
+    // Never downsample below the depth model's native resolution (e.g. 512x288
+    // on a 1080p stream where W/4 is 480x270), while staying within video size.
+    int minW = d->w < videoW ? d->w : videoW;
+    int minH = d->h < videoH ? d->h : videoH;
+    if (minW > 0 && uw < minW) uw = minW;
+    if (minH > 0 && uh < minH) uh = minH;
     if (uw < 1) uw = 1;
     if (uh < 1) uh = 1;
     if (d->upsample.image && d->upsample.width == uw && d->upsample.height == uh) {
