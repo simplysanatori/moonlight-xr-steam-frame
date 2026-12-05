@@ -298,11 +298,13 @@ void main() {
         float oMin = min(min(o00, o10), min(o01, o11));
         float oMax = max(max(o00, o10), max(o01, o11));
         bool anyHole = max(max(h00, h10), max(h01, h11)) > 0.5;
+        bool allHole = min(min(h00, h10), min(h01, h11)) > 0.5;
+        float span = (oMax - oMin) * 2.0 * float(reach);
         float off;
         float hole;
-        if (!anyHole && (oMax - oMin) * 2.0 * float(reach) < 1.25) {
+        if ((!anyHole && span < 1.25) || (allHole && span <= 2.5)) {
             off = mix(mix(o00, o10, of.x), mix(o01, o11, of.x), of.y);
-            hole = 0.0;
+            hole = allHole ? 1.0 : 0.0;
         } else {
             ivec2 cn = clamp(ivec2(floor(v_plain * vec2(offSize))), ivec2(0), offSize - 1);
             vec4 en = texelFetch(u_offsets, cn, 0);

@@ -111,12 +111,40 @@ void main() {
                 tNear -= dir;
             }
             // The climb shifted as its top is: where that puts this pixel's
-            // source, if it is still on the climb, else the background
+            // source, if it is still on the climb, else mirror the background
+            // outward from the foot of the climb (stopping before any nearer
+            // object) so wide disocclusion gaps fill with background texture
+            // instead of stretching one column across the hole.
             float kept = -disp * (depthAt(tNear) - u_convergence);
             if ((kept - float(tNear)) * fdir >= 0.0 && (float(tFar) - kept) * fdir >= 0.0) {
                 bestOff = kept;
             } else {
-                bestOff = float(tFar + dir);
+                int tBg = tFar + dir;
+                float dBg = depthAt(tBg);
+                float offBg = -disp * (dBg - u_convergence);
+                float wantF = max((float(tFar) - offBg) * fdir - 1.0, 0.0);
+                int maxWalk = min(int(ceil(wantF)), 2 * reach);
+                int avail = 0;
+                bool hitFg = false;
+                for (int k = 0; k < maxWalk; k++) {
+                    int nextT = tBg + (k + 1) * dir;
+                    int nextCol = col + nextT;
+                    if (abs(nextT) > reach || nextCol < 0 || nextCol >= depthSize.x) {
+                        break;
+                    }
+                    if (depthAt(nextT) > dBg + 0.06) {
+                        hitFg = true;
+                        break;
+                    }
+                    avail = k + 1;
+                }
+                float stepF = min(wantF, float(avail));
+                if (hitFg && avail > 0 && wantF > float(avail)) {
+                    float period = 2.0 * float(avail);
+                    float m = mod(wantF, period);
+                    stepF = m <= float(avail) ? m : period - m;
+                }
+                bestOff = float(tBg) + stepF * fdir;
             }
             bestOff = clamp(bestOff, -float(reach), float(reach));
             holes[eye] = 1.0;

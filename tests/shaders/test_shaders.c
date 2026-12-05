@@ -2096,8 +2096,33 @@ static float offsetCpu(const uint8_t* up, int w, int x, int y, float dispTexels,
         float kept = -disp * (D(x + tNear) - conv);
         if ((kept - (float)tNear) * (float)dir >= 0.0f && ((float)tFar - kept) * (float)dir >= 0.0f)
             bestOff = kept;
-        else
-            bestOff = (float)(tFar + dir);
+        else {
+            int tBg = tFar + dir;
+            float dBg = D(x + tBg);
+            float offBg = -disp * (dBg - conv);
+            float wantF = ((float)tFar - offBg) * (float)dir - 1.0f;
+            if (wantF < 0.0f) wantF = 0.0f;
+            int maxWalk = (int)ceilf(wantF);
+            if (maxWalk > 2 * reach) maxWalk = 2 * reach;
+            int avail = 0, hitFg = 0;
+            for (int k = 0; k < maxWalk; k++) {
+                int nextT = tBg + (k + 1) * dir;
+                int nextCol = x + nextT;
+                if (abs(nextT) > reach || nextCol < 0 || nextCol >= w) break;
+                if (D(nextCol) > dBg + 0.06f) {
+                    hitFg = 1;
+                    break;
+                }
+                avail = k + 1;
+            }
+            float stepF = wantF < (float)avail ? wantF : (float)avail;
+            if (hitFg && avail > 0 && wantF > (float)avail) {
+                float period = 2.0f * (float)avail;
+                float m = fmodf(wantF, period);
+                stepF = m <= (float)avail ? m : period - m;
+            }
+            bestOff = (float)tBg + stepF * (float)dir;
+        }
         bestOff = clampf(bestOff, -(float)reach, (float)reach);
         *isHole = 1;
     }
@@ -2147,8 +2172,29 @@ static void testOffset(void) {
         check(m <= 1, "offset search within 1/255 (%d)", m);
         check(flagOff <= 2, "holes flagged as the CPU copy flags them (%d off)", flagOff);
         if (hole == 0.0f) check(holes == 0, "no holes with the fill off (%d)", holes);
-        // The step at 0.05 (6.4 texels) opens a gap in the left eye on every row
-        if (hole > 0.0f && k == 2) check(holes >= 2 * (int)(H / 4), "the step's gap is flagged (%d)", holes);
+        // The step at 0.05 (6.4 texels) opens a gap in the left eye on every row;
+        // verify the hole fill mirrors across distinct background columns rather
+        // than repeating a single column.
+        if (hole > 0.0f && k == 2) {
+            check(holes >= 2 * (int)(H / 4), "the step's gap is flagged (%d)", holes);
+            int reach = (int)ceilf(fabsf(disp) * 0.5f) + 2;
+            float srcMin = 1e9f, srcMax = -1e9f;
+            int holeCols = 0;
+            uint32_t y = (H / 4) / 2;
+            for (uint32_t x = 0; x < W / 4; x++) {
+                const uint8_t* px = got + ((size_t)y * (W / 4) + x) * 4;
+                if (px[2] > 127) {
+                    float off = ((float)px[0] / 255.0f - 0.5f) * 2.0f * (float)reach;
+                    float sx = (float)x + off;
+                    if (sx < srcMin) srcMin = sx;
+                    if (sx > srcMax) srcMax = sx;
+                    holeCols++;
+                }
+            }
+            check(holeCols >= 3 && (srcMax - srcMin) >= 1.5f,
+                  "hole fill mirrors across background (%d hole cols, source span %.2f texels)",
+                  holeCols, srcMax - srcMin);
+        }
         if (k == 0) {
             int notZero = 0;
             for (uint32_t i = 0; i < (W / 4) * (H / 4); i++)
