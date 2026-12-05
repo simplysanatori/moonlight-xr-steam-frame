@@ -284,6 +284,8 @@ typedef struct Video {
     MlxrHdrPeak* peak;
     int peakFailed, peakOn;
     uint64_t peakFrames;
+    // Mono RGBA8 pre-pass image for 3D (decodes P010/HDR/guidedChroma once for downscale, upsample, and both eyes)
+    XrVkImage prepass;
 } Video;
 
 // Native (lane flatvr-140): what outlives one presenter in a run that can switch (g_flatCapable): the Vulkan
@@ -333,7 +335,30 @@ static void freePlane(const XrVk* vk, Plane* p) {
     memset(p, 0, sizeof(*p));
 }
 
+static void freePrepass(const XrVk* vk, Video* vd) {
+    if (vd->prepass.view) vkDestroyImageView(vk->device, vd->prepass.view, NULL);
+    if (vd->prepass.image) vkDestroyImage(vk->device, vd->prepass.image, NULL);
+    if (vd->prepass.memory) vkFreeMemory(vk->device, vd->prepass.memory, NULL);
+    memset(&vd->prepass, 0, sizeof(vd->prepass));
+}
+
+static int ensurePrepass(XrCtx* ctx, Video* vd, int w, int h) {
+    if (vd->prepass.image && vd->prepass.width == w && vd->prepass.height == h) return 1;
+    if (vd->prepass.image) {
+        vkDeviceWaitIdle(ctx->vk->device);
+        freePrepass(ctx->vk, vd);
+    }
+    if (!xrVkImageMake(ctx, &vd->prepass, w, h, MLXR_PASS_FORMAT,
+                       VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                       VK_IMAGE_ASPECT_COLOR_BIT)) {
+        return 0;
+    }
+    LOGEV("3d pre-pass image ready at %dx%d", w, h);
+    return 1;
+}
+
 static void freeSwPlanes(const XrVk* vk, Video* vd) {
+    freePrepass(vk, vd);
     for (int i = 0; i < 3; i++) freePlane(vk, &vd->planes[i]);
     if (vd->staging) {
         vkUnmapMemory(vk->device, vd->stagingMem);
@@ -687,6 +712,12 @@ typedef struct XrCurve {
     XrView drawnViews[2];
     uint64_t drawnKey;
     int kept;                  // display frames in a row it went up again unchanged
+    // Half-res offscreen room colour + depth targets when roomInPicture is active
+    // (avoids 3408x3408 room shading & 46 MB full-res room depth buffer while keeping 1 OpenXR layer)
+    XrVkImage roomOff[ROOM_EYES];
+    XrVkImage roomOffDepth;
+    int roomOffW, roomOffH;
+    VkFormat roomOffFmt;
 } XrCurve;
 
 static void curveFreePicture(const XrVk* vk, XrCurve* cv) {
@@ -703,7 +734,57 @@ static void curveFreePicture(const XrVk* vk, XrCurve* cv) {
     cv->valid = 0;
 }
 
+static void curveFreeRoomOff(XrCtx* ctx, XrCurve* cv) {
+    for (int e = 0; e < ROOM_EYES; e++) xrVkImageFree(ctx, &cv->roomOff[e]);
+    xrVkImageFree(ctx, &cv->roomOffDepth);
+    cv->roomOffW = cv->roomOffH = 0;
+    cv->roomOffFmt = VK_FORMAT_UNDEFINED;
+}
+
+static int curveEnsureRoomOff(XrCtx* ctx, XrCurve* cv, int w, int h, VkFormat fmt) {
+    if (cv->roomOff[0].image && cv->roomOffW == w && cv->roomOffH == h && cv->roomOffFmt == fmt) return 1;
+    if (cv->roomOff[0].image || cv->roomOffDepth.image) {
+        vkDeviceWaitIdle(ctx->vk->device);
+        curveFreeRoomOff(ctx, cv);
+    }
+    for (int e = 0; e < ROOM_EYES; e++) {
+        if (!xrVkImageMake(ctx, &cv->roomOff[e], w, h, fmt,
+                           VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                           VK_IMAGE_ASPECT_COLOR_BIT)) {
+            curveFreeRoomOff(ctx, cv);
+            return 0;
+        }
+    }
+    if (!xrVkImageMake(ctx, &cv->roomOffDepth, w, h, VK_FORMAT_D32_SFLOAT,
+                       VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT)) {
+        curveFreeRoomOff(ctx, cv);
+        return 0;
+    }
+    cv->roomOffW = w;
+    cv->roomOffH = h;
+    cv->roomOffFmt = fmt;
+    LOGEV("offscreen room target ready at %dx%d per eye (%.1f MB depth, replaces %dx%d room pass)",
+          w, h, w * (double)h * 4.0 / (1024.0 * 1024.0), cv->eyeW, cv->eyeH);
+    return 1;
+}
+
+static int curveRoomOffSize(const XrCtx* ctx, const XrCurve* cv, int* outW, int* outH) {
+    if (ctx->envResTier == ENV_RES_ULTRA || cv->eyeW <= 0 || cv->eyeH <= 0) return 0;
+    int num = 1, den = 2; // standard: half resolution (1712x1712 on 3408x3408)
+    if (ctx->envResTier == ENV_RES_LOW) { num = 1; den = 3; }
+    else if (ctx->envResTier == ENV_RES_HIGH) { num = 2; den = 3; }
+    int w = ((cv->eyeW * num) / den + 15) & ~15;
+    int h = ((cv->eyeH * num) / den + 15) & ~15;
+    if (w < 64) w = 64;
+    if (h < 64) h = 64;
+    if (w >= cv->eyeW || h >= cv->eyeH) return 0;
+    *outW = w;
+    *outH = h;
+    return 1;
+}
+
 static void curveDestroy(XrCtx* ctx, XrCurve* cv) {
+    curveFreeRoomOff(ctx, cv);
     curveFreePicture(ctx->vk, cv);
     for (int e = 0; e < ROOM_EYES; e++) {
         for (uint32_t i = 0; i < cv->count[e]; i++) vkDestroyImageView(ctx->vk->device, cv->views[e][i], NULL);
@@ -763,11 +844,10 @@ static int curvePicture(XrCtx* ctx, XrCurve* cv, int w, int h, int pics) {
     // Native: mip chain made after every warp (curveMips), so the panel pass
     // shrinking a 2560 wide picture into an eye filters it rather than skipping
     // texels (text crawled and broke up as the head moved, owner 2026-10-10).
-    // Capped at 6 levels (1x..1/32x, e.g. 2560->80 px): panel.frag never reads
-    // past mip 5 at any viewable screen size, avoiding 12 extra blit barriers
-    // per 3D frame on tiled mobile GPUs.
+    // Capped at 4 levels (1x..1/8x, e.g. 2560->320 px): panel.frag never reads
+    // past mip 3 at normal viewing sizes, cutting blit barriers on tiled GPUs.
     uint32_t mips = 1;
-    for (int m = w > h ? w : h; m > 1 && mips < 6; m >>= 1) mips++;
+    for (int m = w > h ? w : h; m > 1 && mips < 4; m >>= 1) mips++;
     for (int i = 0; i < pics; i++) {
         if (curvePictureMake(vk, &cv->pic[i], w, h, mips) != 0) {
             curveFreePicture(vk, cv);
@@ -1082,6 +1162,30 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
         occ.segments = pp.segments;
         tg.occluder = &occ;
     }
+    // Half-res offscreen room pass: renders the room + depth into a smaller
+    // per-eye texture (~1712x1712 standard), then composites it into the sharp
+    // 3408x3408 eye layer without a 3408x3408 room depth buffer.
+    int offW = 0, offH = 0, roomOffDrawn = 0;
+    if (ctx->roomInPicture && gpuKnob("MLXR_ROOM_OFFSCREEN", 1)
+            && curveRoomOffSize(ctx, cv, &offW, &offH)
+            && curveEnsureRoomOff(ctx, cv, offW, offH, (VkFormat)format)) {
+        VkImage offImgs[ROOM_EYES] = { cv->roomOff[0].image, cv->roomOff[1].image };
+        VkImageView offViews[ROOM_EYES] = { cv->roomOff[0].view, cv->roomOff[1].view };
+        for (int e = 0; e < ROOM_EYES; e++) {
+            xrVkImageTo(ctx, &cv->roomOff[e], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        }
+        xrVkImageTo(ctx, &cv->roomOffDepth, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        XrEyeTargets rtg = xrEyesPerImage(offImgs, offViews, (VkFormat)format, offW, offH);
+        rtg.depthView = cv->roomOffDepth.view;
+        rtg.depthImage = cv->roomOffDepth.image;
+        rtg.occluder = tg.occluder;
+        if (xrRoomRecordInto(ctx, cmd, &rtg, views)) {
+            for (int e = 0; e < ROOM_EYES; e++) {
+                xrVkImageTo(ctx, &cv->roomOff[e], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            }
+            roomOffDrawn = 1;
+        }
+    }
     // Native (lane gpu-144): one rendering per eye's image for the room, the glow, the picture and
     // the models (MLXR_CURVE_ONEPASS): no store of the image and load of it back between them,
     // the depth the room and the models use attached by whichever opens it. Else a pass each, as
@@ -1090,9 +1194,10 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
     int modelsOver = ctx->modelsInPicture && ctx->modelsShowing && ctx->model != NULL;
     if (onepass) {
         tg.chain = 1;
-        if (ctx->roomInPicture || modelsOver) xrEyesWorldDepth(ctx, &tg);
+        if ((ctx->roomInPicture && !roomOffDrawn) || modelsOver) xrEyesWorldDepth(ctx, &tg);
         g_gpu144.chained++;
     }
+    MlxrPasses* usePasses = passes ? passes : ctx->passes;
     int chains = onepass && !xrEyesShared(&tg) ? ROOM_EYES : 1;
     for (int c = 0; c < chains; c++) {
         XrEyeTargets et = tg;
@@ -1108,7 +1213,19 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
         }
         // Native: the room first, as this layer's opaque background, and then the
         // glow and the picture over it in the order their layers had
-        if (ctx->roomInPicture && xrRoomRecordInto(ctx, cmd, &et, views)) {
+        if (roomOffDrawn) {
+            if (chains > 1) {
+                MlxrTarget bt = xrEyeTarget(&et, c);
+                mlxr_pass_blit(usePasses, cmd, &bt, cv->roomOff[c].view);
+            } else {
+                for (int e = 0; e < ROOM_EYES; e++) {
+                    MlxrTarget bt = xrEyeTarget(&et, e);
+                    mlxr_pass_blit(usePasses, cmd, &bt, cv->roomOff[e].view);
+                }
+                if (!onepass) xrEyesBarrier(cmd, &et);
+            }
+            et.clear = 0;
+        } else if (ctx->roomInPicture && xrRoomRecordInto(ctx, cmd, &et, views)) {
             if (!onepass) xrEyesBarrier(cmd, &et);
             et.clear = 0;
         }
@@ -1129,7 +1246,7 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
         if (ctx->modelsInPicture) {
             xrModelRecordOver(ctx, cmd, &et, views);
         }
-        if (onepass) mlxr_pass_chain_end(passes ? passes : ctx->passes, cmd);
+        if (onepass) mlxr_pass_chain_end(usePasses, cmd);
     }
     // Native (lane gpu-144): chained, the room's and the models' time is in the curve's
     if (onepass) xrGpuTimeEnd(ctx, GPU_CURVE);
@@ -1168,9 +1285,40 @@ static void curveMips(VkCommandBuffer cmd, XrCurve* cv, int i) {
 // for the quad)
 static void recordWarp(XrCtx* ctx, Video* vd, MlxrPasses* passes, VkCommandBuffer cmd, uint32_t idx,
                        const MlxrVideo* video, XrCurve* curve, int newFrame, uint64_t frameIndex) {
-    (void)passes;
+    // Mono RGBA8 pre-pass for 3D: decode P010/HDR + guidedChroma ONCE into an
+    // RGBA8 image so downscale, upsample, and both 3D warp eyes sample cheap
+    // RGBA8 instead of repeating P010/HDR/5-tap chroma reconstruction.
+    MlxrVideo activeVideo = *video;
+    int prepassed = 0;
+    int guidedOn = chromaFromLumaOn(ctx);
+    if (gpuKnob("MLXR_3D_PREPASS", 1) && ctx->stereoMode != DEPTH_MODE_OFF && ctx->stereoMode != DEPTH_MODE_SBS
+            && ctx->stereoLive && !ctx->depthDebug && (video->kind == MLXR_VIDEO_P010 || guidedOn)
+            && ensurePrepass(ctx, vd, (int)video->width, (int)video->height)) {
+        xrGpuTimeBegin(ctx, GPU_PREPASS);
+        xrVkImageTo(ctx, &vd->prepass, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        MlxrTarget pt;
+        memset(&pt, 0, sizeof(pt));
+        pt.view = vd->prepass.view;
+        pt.format = MLXR_PASS_FORMAT;
+        pt.rect.extent = (VkExtent2D){ video->width, video->height };
+        MlxrWarpParams pw;
+        memset(&pw, 0, sizeof(pw));
+        pw.video = *video;
+        pw.tint[0] = pw.tint[1] = pw.tint[2] = 1.0f;
+        pw.srcInset = ctx->srcInsetOn ? 0.5f / (float)video->width : -1.0f;
+        pw.chromaGuided = guidedOn;
+        mlxr_pass_warp(passes ? passes : ctx->passes, cmd, &pt, &pw);
+        xrVkImageTo(ctx, &vd->prepass, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        xrGpuTimeEnd(ctx, GPU_PREPASS);
+        memset(&activeVideo, 0, sizeof(activeVideo));
+        activeVideo.kind = MLXR_VIDEO_RGBA;
+        activeVideo.planes[0] = vd->prepass.view;
+        activeVideo.width = activeVideo.texWidth = video->width;
+        activeVideo.height = activeVideo.texHeight = video->height;
+        prepassed = 1;
+    }
     XrDepthDraw dd;
-    xrDepthPicture(ctx, video, newFrame, frameIndex, nowNs(), &dd);
+    xrDepthPicture(ctx, &activeVideo, newFrame, frameIndex, nowNs(), &dd);
     if (curve != NULL && dd.eyes > curve->pics) {
         // Never: only a stereo chain warps two eyes, and its own image is two
         dd.eyes = curve->pics;
@@ -1206,7 +1354,7 @@ static void recordWarp(XrCtx* ctx, Video* vd, MlxrPasses* passes, VkCommandBuffe
     }
     MlxrWarpParams w;
     memset(&w, 0, sizeof(w));
-    w.video = *video;
+    w.video = activeVideo;
     w.gradeOn = ctx->gradeOn;
     w.grade[0] = ctx->grade.offset;
     w.grade[1] = ctx->grade.contrast;
@@ -1215,12 +1363,19 @@ static void recordWarp(XrCtx* ctx, Video* vd, MlxrPasses* passes, VkCommandBuffe
     w.tint[0] = w.tint[1] = w.tint[2] = 1.0f;
     // The curved or 3D picture is sharpened by the panel pass (curveRecord)
     w.sharpen = curve != NULL && curve->mode == 1 ? 0.0f : sharpenFor(ctx->sharpenMode);
-    w.chromaGuided = chromaFromLumaOn(ctx);
+    w.chromaGuided = prepassed ? 0 : guidedOn;
     xrDepthRecordWarpEyes(ctx, cmd, tg, &w, &dd);
     if (curve != NULL) {
-        for (int e = 0; e < dd.eyes; e++) {
-            curveMips(cmd, curve, e);
-            curve->pic[e].layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        if (dd.eyes == 2) {
+            mlxr_record_mips_pair(cmd, curve->pic[0].image, curve->pic[1].image, (uint32_t)curve->w,
+                                  (uint32_t)curve->h, curve->mips);
+            curve->pic[0].layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            curve->pic[1].layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        } else {
+            for (int e = 0; e < dd.eyes; e++) {
+                curveMips(cmd, curve, e);
+                curve->pic[e].layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            }
         }
         curve->valid = 1;
     }
@@ -1231,7 +1386,7 @@ static void recordWarp(XrCtx* ctx, Video* vd, MlxrPasses* passes, VkCommandBuffe
     vd->drawnGradeOn = ctx->gradeOn;
     vd->drawnGrade = ctx->grade;
     vd->drawnSharpen = ctx->sharpenMode;
-    vd->drawnChroma = w.chromaGuided;
+    vd->drawnChroma = guidedOn;
     vd->drawnEyes = dd.eyes;
     vd->drawnSep = ctx->separationCurrent;
     vd->drawnConv = ctx->convergence;

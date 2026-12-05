@@ -170,7 +170,7 @@ void xrRoomWaitLoader(XrCtx* ctx);
 // ---- GPU time ----------------------------------------------------------------------------
 // M6: the depth model's capture (downscale + readback copy), the depth
 // upsample and the offset search have their own
-enum { GPU_WARP, GPU_GLOW, GPU_ROOM, GPU_MODELS, GPU_CURVE, GPU_DOWNSCALE, GPU_UPSAMPLE, GPU_OFFSET, GPU_SECTIONS };
+enum { GPU_WARP, GPU_GLOW, GPU_ROOM, GPU_MODELS, GPU_CURVE, GPU_DOWNSCALE, GPU_UPSAMPLE, GPU_OFFSET, GPU_PREPASS, GPU_SECTIONS };
 void xrGpuTimeBegin(XrCtx* ctx, int section);
 void xrGpuTimeEnd(XrCtx* ctx, int section);
 // The averages since the last call, for the stats line ("" when none)

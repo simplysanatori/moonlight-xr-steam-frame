@@ -684,15 +684,15 @@ void xrRoomRecord(XrCtx* ctx, VkCommandBuffer cmd, const XrEyeTargets* target, c
         }
         rp.occluder = &occ;
     }
-    // Coarse fragment shading rate when the room is folded into the full-res
-    // 3408x3408 3D/curved eye layer (keeps the screen 1x1 while cutting room
-    // pixel shading 4x at 2x2 or 16x at 4x4). Override with MLXR_ROOM_FSR=1|2|4.
+    // Coarse fragment shading rate when the room is drawn directly into the
+    // full-res 3408x3408 3D/curved eye layer (when rendered into the half-res
+    // offscreen room target, keep 1x1 so the room stays crisp).
     uint32_t fsr = 1u;
     const char* fsrEnv = getenv("MLXR_ROOM_FSR");
     if (fsrEnv != NULL && fsrEnv[0] != '\0') {
         int v = atoi(fsrEnv);
         fsr = v >= 4 ? 4u : (v >= 2 ? 2u : 1u);
-    } else if (ctx->roomInPicture) {
+    } else if (ctx->roomInPicture && target->eyeW > 2400) {
         if (ctx->envResTier == ENV_RES_LOW) fsr = 4u;
         else if (ctx->envResTier == ENV_RES_ULTRA) fsr = 1u;
         else fsr = 2u;
@@ -815,7 +815,7 @@ int xrRoomRecordInto(XrCtx* ctx, VkCommandBuffer cmd, const XrEyeTargets* target
         return 0;
     }
     XrEyeTargets t = *target;
-    if (!xrEyesWorldDepth(ctx, &t)) {
+    if (t.depthView == VK_NULL_HANDLE && !xrEyesWorldDepth(ctx, &t)) {
         g_roomStale++;
         return 0;
     }

@@ -28,7 +28,7 @@
 #define VIDEO_NV12 0
 #endif
 
-#if VIDEO_NV12 == 1
+#if VIDEO_NV12 == 1 || VIDEO_NV12 == 3
 layout(set = 0, binding = 0) uniform sampler2D videoTex;
 vec3 videoAt(vec2 tc) {
     return texture(videoTex, tc).rgb;

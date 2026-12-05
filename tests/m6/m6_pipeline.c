@@ -334,7 +334,7 @@ int main(int argc, char** argv) {
            (unsigned long long)info.skipsNoPair, (unsigned long long)info.replaced, info.stageWaitMsAvg,
            info.submitMsAvg, (unsigned long long)info.uploads, (unsigned long long)info.uploadBlocked);
     static const char* const NAMES[GPU_SECTIONS] = { "warp (2 eyes)", "glow", "room", "models", "curve",
-                                                      "downscale+readback", "upsample", "offset" };
+                                                      "downscale+readback", "upsample", "offset", "prepass" };
     printf("gpu:");
     for (int i = 0; i < GPU_SECTIONS; i++)
         if (gs[i]) printf(" %s %.3f ms (%d);", NAMES[i], gms[i], gs[i]);
