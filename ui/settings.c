@@ -159,6 +159,7 @@ static const SettingDesc TABLE[] = {
     DE("stream", "codec", codec, CODEC_NAMES, 0, "list_video_format: auto, av1, hevc, h264"),
     DE("stream", "audio_config", audio_config, AUDIO_NAMES, 0, "list_audio_config: stereo, 5.1, 7.1"),
     DB("stream", "virtual_surround", virtual_surround, 0, "checkbox_vr_virtual_surround: place stereo, 5.1 and 7.1 speakers around you, held to the screen as you turn"),
+    DB("stream", "microphone", microphone, 0, "native: send the headset microphone to the PC (Artemis/Apollo negotiated Opus stream into Steam Streaming Microphone)"),
     DE("stream", "frame_pacing", frame_pacing, PACING_NAMES, 0, "frame_pacing"),
     DE("stream", "network_path", network_path, NETWORK_NAMES, 0, "native: which link reaches the PC: auto (probe all), home (Wi-Fi), adapter (Steam Frame Wireless Adapter) or usb (a USB cable between the headset and the PC); the --network flag and MLXR_NETWORK override it"),
     DB("stream", "vpn_only_away", vpn_only_away, 1, "native: true = a VPN address of the PC (100.64.0.0/10, fd7a:115c:a1e0::/48, an address reached through a VPN interface such as wg0 or tun0) is used only when the PC answers on none of its direct addresses (away from home); false = whichever address scores best"),

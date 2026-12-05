@@ -49,6 +49,11 @@ int stream_offer_ten_bit(int formats, int mode);
 int stream_codec_for_format(int videoFormat);
 // Hardware (V4L2) decode on by default; off = FFmpeg software decode.
 void stream_set_hw_decode(int on);
+// Artemis/Apollo-compatible microphone passthrough (call before stream_start;
+// runtime mute/unmute and status query safe from any thread).
+void stream_set_mic_enabled(int on);
+void stream_set_mic_muted(int muted);
+int stream_mic_active(void);
 // Closes the hardware decoder; call after xr_app_run returned and after stream_stop.
 void stream_close_video(void);
 int stream_running(void);   // 1 while connected

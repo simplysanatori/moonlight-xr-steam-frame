@@ -41,6 +41,11 @@ target_link_libraries(test_servercmd PRIVATE mlxr_stream mlxr_xr)
 target_compile_definitions(test_servercmd PRIVATE
   SERVERCMD_INC="${PROJECT_SOURCE_DIR}/stream/commonc_servercmd.inc")
 add_test(NAME stream_servercmd COMMAND test_servercmd)
+# Artemis/Apollo microphone passthrough packet framing & AES-128-CBC encryption
+add_executable(test_mic_stream test_mic_stream.c)
+target_link_libraries(test_mic_stream PRIVATE mlxr_stream OpenSSL::Crypto)
+target_include_directories(test_mic_stream PRIVATE ${CMAKE_SOURCE_DIR}/stream)
+add_test(NAME stream_mic_stream COMMAND test_mic_stream)
 # Lane wave1-failover: the failover loop against a fake session
 add_executable(test_failover test_failover.c)
 target_link_libraries(test_failover PRIVATE mlxr_stream)

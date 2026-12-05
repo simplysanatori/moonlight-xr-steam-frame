@@ -13,3 +13,15 @@
 // (no control connection up, or not a Sunshine-family host with the encrypted control stream). There
 // is no answer: the host runs the command, or has no such command or no permission, and says nothing.
 int mlxrSendExecServerCmd(uint8_t cmdId);
+
+// Artemis/Apollo-compatible negotiated UDP microphone stream (ClassicOldSong/moonlight-common-c PR #1).
+// Enabled before LiStartConnection(); negotiates streamid=mic/0/0 + SS_ENC_MICROPHONE (0x08) when
+// the host advertises a=rtpmap:96 opus/48000/1 or /2 in RTSP DESCRIBE.
+void mlxrMicSetEnabled(int enabled);
+int mlxrSendMicrophoneOpusDataEx(const unsigned char* opusData, int opusLength, uint32_t frameDurationSamples);
+int mlxrIsMicrophoneStreamActive(void);
+int mlxrIsMicrophoneEncryptionEnabled(void);
+// Pure packet builder (exposed for unit tests of header layout & AES-128-CBC encryption).
+int mlxrMicBuildPacket(const unsigned char* opusData, int opusLength, uint16_t seq, uint32_t ts,
+                       int encrypted, const unsigned char key[16], uint32_t riKeyId,
+                       unsigned char* outBuf, int outCap);

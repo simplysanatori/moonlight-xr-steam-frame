@@ -34,4 +34,90 @@ set_property(TARGET moonlight-common-c PROPERTY SOURCES ${MLXR_CC_SOURCES_NEW})
 set_property(SOURCE ${CMAKE_CURRENT_BINARY_DIR}/ControlStream_mlxr.c APPEND PROPERTY OBJECT_DEPENDS
   ${CMAKE_CURRENT_SOURCE_DIR}/commonc_servercmd.inc)
 
+# Artemis/Apollo-compatible negotiated UDP microphone passthrough (without modifying the upstream
+# moonlight-common-c submodule): generate wrapped Connection.c, RtspConnection.c, SdpGenerator.c
+# and add stream/mic_stream.c to moonlight-common-c.
+target_include_directories(moonlight-common-c PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+function(mlxr_cc_replace text_var from_str to_str label)
+  string(FIND "${${text_var}}" "${from_str}" _pos)
+  if(_pos LESS 0)
+    message(FATAL_ERROR "moonlight-common-c anchor not found for mic passthrough (${label}): ${from_str}")
+  endif()
+  string(REPLACE "${from_str}" "${to_str}" _out "${${text_var}}")
+  set(${text_var} "${_out}" PARENT_SCOPE)
+endfunction()
+
+function(mlxr_cc_write_if_changed path content)
+  set(_write TRUE)
+  if(EXISTS "${path}")
+    file(READ "${path}" _old)
+    if("${_old}" STREQUAL "${content}")
+      set(_write FALSE)
+    endif()
+  endif()
+  if(_write)
+    file(WRITE "${path}" "${content}")
+  endif()
+endfunction()
+
+# 1. Connection.c
+file(READ "${MLXR_CC_SRC}/Connection.c" MLXR_CC_CONN)
+mlxr_cc_replace(MLXR_CC_CONN
+  "uint16_t VideoPortNumber;"
+  "uint16_t VideoPortNumber;\nextern uint16_t MicPortNumber;\nextern int g_mlxrMicEnabled;\nextern int initializeMicrophoneStream(void);\nextern void destroyMicrophoneStream(void);"
+  "Connection.c externs")
+mlxr_cc_replace(MLXR_CC_CONN
+  "    if (stage == STAGE_INPUT_STREAM_START) {"
+  "    destroyMicrophoneStream();\n    if (stage == STAGE_INPUT_STREAM_START) {"
+  "Connection.c stop")
+mlxr_cc_replace(MLXR_CC_CONN
+  "    // Wiggle the mouse a bit to wake the display up"
+  "    if (g_mlxrMicEnabled && MicPortNumber != 0) {\n        Limelog(\"Initializing microphone stream...\");\n        int micErr = initializeMicrophoneStream();\n        if (micErr != 0) {\n            Limelog(\"failed: %d (microphone will be unavailable)\\n\", micErr);\n        } else {\n            Limelog(\"done\\n\");\n        }\n    }\n    // Wiggle the mouse a bit to wake the display up"
+  "Connection.c start")
+mlxr_cc_write_if_changed("${CMAKE_CURRENT_BINARY_DIR}/Connection_mlxr.c" "${MLXR_CC_CONN}")
+
+# 2. RtspConnection.c
+file(READ "${MLXR_CC_SRC}/RtspConnection.c" MLXR_CC_RTSP)
+mlxr_cc_replace(MLXR_CC_RTSP
+  "int performRtspHandshake(PSERVER_INFORMATION serverInfo) {"
+  "extern uint16_t MicPortNumber;\nextern SS_PING MicPingPayload;\nextern int g_mlxrMicEnabled;\nint performRtspHandshake(PSERVER_INFORMATION serverInfo) {\n    bool hostSupportsMic = false;"
+  "RtspConnection.c entry")
+mlxr_cc_replace(MLXR_CC_RTSP
+  "    AudioEncryptionEnabled = false;"
+  "    AudioEncryptionEnabled = false;\n    MicPortNumber = 0;\n    memset(&MicPingPayload, 0, sizeof(MicPingPayload));"
+  "RtspConnection.c reset")
+mlxr_cc_replace(MLXR_CC_RTSP
+  "        // Parse the Opus surround parameters out of the RTSP DESCRIBE response."
+  "        hostSupportsMic = strstr(response.payload, \"a=rtpmap:96 opus/48000/1\") != NULL ||\n                          strstr(response.payload, \"a=rtpmap:96 opus/48000/2\") != NULL;\n        if (g_mlxrMicEnabled && !hostSupportsMic) {\n            Limelog(\"Host does not advertise negotiated microphone support; continuing without microphone passthrough\\n\");\n        }\n        // Parse the Opus surround parameters out of the RTSP DESCRIBE response."
+  "RtspConnection.c describe")
+mlxr_cc_replace(MLXR_CC_RTSP
+  "            Limelog(\"Video port: %u\\n\", VideoPortNumber);\n        }\n\n        freeMessage(&response);\n    }\n\n    if (AppVersionQuad[0] >= 5) {"
+  "            Limelog(\"Video port: %u\\n\", VideoPortNumber);\n        }\n\n        freeMessage(&response);\n    }\n    if (g_mlxrMicEnabled && hostSupportsMic) {\n        RTSP_MESSAGE response;\n        int error = -1;\n        char* pingPayload;\n        if (!setupStream(&response, AppVersionQuad[0] >= 5 ? \"streamid=mic/0/0\" : \"streamid=mic\", &error)) {\n            Limelog(\"RTSP SETUP streamid=mic request failed: %d\\n\", error);\n            ret = error;\n            goto Exit;\n        }\n        if (response.message.response.statusCode != 200) {\n            Limelog(\"RTSP SETUP streamid=mic request failed: %d\\n\", response.message.response.statusCode);\n            ret = response.message.response.statusCode;\n            freeMessage(&response);\n            goto Exit;\n        }\n        if (!parseServerPortFromTransport(&response, &MicPortNumber)) {\n            MicPortNumber = 47996;\n            Limelog(\"Microphone port: %u (RTSP parsing failed)\\n\", MicPortNumber);\n        } else {\n            Limelog(\"Microphone port: %u\\n\", MicPortNumber);\n        }\n        pingPayload = getOptionContent(response.options, \"X-SS-Ping-Payload\");\n        if (pingPayload != NULL && strlen(pingPayload) == sizeof(MicPingPayload.payload)) {\n            memcpy(MicPingPayload.payload, pingPayload, sizeof(MicPingPayload.payload));\n        }\n        freeMessage(&response);\n    }\n\n    if (AppVersionQuad[0] >= 5) {"
+  "RtspConnection.c setup")
+mlxr_cc_replace(MLXR_CC_RTSP
+  "            if (response.message.response.statusCode != 200) {\n                Limelog(\"RTSP PLAY streamid=audio failed: %d\\n\",\n                    response.message.response.statusCode);\n                ret = response.message.response.statusCode;\n                goto Exit;\n            }\n\n            freeMessage(&response);\n        }"
+  "            if (response.message.response.statusCode != 200) {\n                Limelog(\"RTSP PLAY streamid=audio failed: %d\\n\",\n                    response.message.response.statusCode);\n                ret = response.message.response.statusCode;\n                goto Exit;\n            }\n\n            freeMessage(&response);\n        }\n        if (g_mlxrMicEnabled && hostSupportsMic) {\n            RTSP_MESSAGE response;\n            int error = -1;\n            if (!playStream(&response, \"streamid=mic\", &error)) {\n                Limelog(\"RTSP PLAY streamid=mic request failed: %d\\n\", error);\n                ret = error;\n                goto Exit;\n            }\n            if (response.message.response.statusCode != 200) {\n                Limelog(\"RTSP PLAY streamid=mic failed: %d\\n\", response.message.response.statusCode);\n                ret = response.message.response.statusCode;\n                freeMessage(&response);\n                goto Exit;\n            }\n            freeMessage(&response);\n        }"
+  "RtspConnection.c play")
+mlxr_cc_write_if_changed("${CMAKE_CURRENT_BINARY_DIR}/RtspConnection_mlxr.c" "${MLXR_CC_RTSP}")
+
+# 3. SdpGenerator.c
+file(READ "${MLXR_CC_SRC}/SdpGenerator.c" MLXR_CC_SDP)
+mlxr_cc_replace(MLXR_CC_SDP
+  "static PSDP_OPTION getAttributesList(char*urlSafeAddr) {"
+  "extern int g_mlxrMicEnabled;\nstatic PSDP_OPTION getAttributesList(char*urlSafeAddr) {"
+  "SdpGenerator.c extern")
+mlxr_cc_replace(MLXR_CC_SDP
+  "        snprintf(payloadStr, sizeof(payloadStr), \"%\" PRIu32, EncryptionFeaturesEnabled);"
+  "        if (g_mlxrMicEnabled && ((EncryptionFeaturesSupported & 0x08u) || (EncryptionFeaturesRequested & 0x08u))) {\n            EncryptionFeaturesEnabled |= 0x08u;\n        }\n        snprintf(payloadStr, sizeof(payloadStr), \"%\" PRIu32, EncryptionFeaturesEnabled);"
+  "SdpGenerator.c enc")
+mlxr_cc_write_if_changed("${CMAKE_CURRENT_BINARY_DIR}/SdpGenerator_mlxr.c" "${MLXR_CC_SDP}")
+
+get_target_property(MLXR_CC_SOURCES2 moonlight-common-c SOURCES)
+list(TRANSFORM MLXR_CC_SOURCES2 REPLACE "^.*src/Connection[.]c$" "${CMAKE_CURRENT_BINARY_DIR}/Connection_mlxr.c")
+list(TRANSFORM MLXR_CC_SOURCES2 REPLACE "^.*src/RtspConnection[.]c$" "${CMAKE_CURRENT_BINARY_DIR}/RtspConnection_mlxr.c")
+list(TRANSFORM MLXR_CC_SOURCES2 REPLACE "^.*src/SdpGenerator[.]c$" "${CMAKE_CURRENT_BINARY_DIR}/SdpGenerator_mlxr.c")
+list(APPEND MLXR_CC_SOURCES2 "${CMAKE_CURRENT_SOURCE_DIR}/mic_stream.c")
+set_property(TARGET moonlight-common-c PROPERTY SOURCES ${MLXR_CC_SOURCES2})
+
 add_subdirectory(${PROJECT_SOURCE_DIR}/tests/stream ${CMAKE_CURRENT_BINARY_DIR}/tests)

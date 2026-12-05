@@ -80,6 +80,7 @@ typedef struct Settings {
     int codec;             // 0 auto, 1 AV1, 2 HEVC, 3 H.264
     int audio_config;      // 0 stereo, 1 5.1, 2 7.1
     int virtual_surround;  // HRTF virtual surround for headsets
+    int microphone;        // Artemis/Apollo-compatible microphone passthrough to the PC
     int frame_pacing;      // 0 latency, 1 balanced, 2 cap fps, 3 smoothness
     int network_path;      // 0 auto, 1 home (Wi-Fi), 2 adapter (Steam Frame Wireless Adapter), 3 usb (USB cable)
     int vpn_only_away;     // native (lane vpn-fallback): 1 = a VPN address of the PC is used only when it does not answer directly

@@ -279,7 +279,9 @@ static void updateKeyboard(void) {
 // Sound follows the session: quiet while the dashboard or a system menu is up (not focused) and while the
 // headset is off. Native (lane wave3-session): the headset-off half comes from XR_EXT_user_presence.
 static void applyMute(void) {
-    mlxr_opus_out_set_muted(!g_focused || atomic_load(&g_doffed));
+    int muted = !g_focused || atomic_load(&g_doffed);
+    mlxr_opus_out_set_muted(muted);
+    stream_set_mic_muted(muted);
 }
 
 static void statsHook(void* user, char* buf, int len) {
@@ -1687,6 +1689,7 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
     g_job.audioCfg.hrtfDir = access("assets/hrtf/kemar", R_OK) == 0 ? "assets/hrtf/kemar"
                                                                      : MLXR_SOURCE_ASSETS "/hrtf/kemar";
     g_job.audioCfg.surround = g_settings.virtual_surround != 0;
+    stream_set_mic_enabled(g_settings.microphone != 0);
     stream_set_hw_decode(!g_args.swDecode);
     n->streamPc = pc;
     n->streamApp = appId;

@@ -6,7 +6,7 @@ pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
 pkg_check_modules(PULSE_SIMPLE REQUIRED IMPORTED_TARGET libpulse-simple)
 
 add_library(mlxr_audio STATIC
-  hrtf.c surround.c pcmq.c jitter.c pulse_out.c opus_out.c click.c
+  hrtf.c surround.c pcmq.c jitter.c pulse_out.c opus_out.c mic_in.c click.c
   thread_prio.c)
 target_include_directories(mlxr_audio PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}

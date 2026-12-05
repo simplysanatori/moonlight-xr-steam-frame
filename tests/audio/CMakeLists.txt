@@ -1,5 +1,5 @@
 # Tests for the audio lane (ctest names audio_*), built with -Werror.
-set(AUDIO_TESTS surround hrtf pcmq jitter opus pulse click)
+set(AUDIO_TESTS surround hrtf pcmq jitter opus pulse click mic_in)
 foreach(t ${AUDIO_TESTS})
   add_executable(test_audio_${t} test_${t}.c)
   target_link_libraries(test_audio_${t} PRIVATE mlxr_audio m pthread)
