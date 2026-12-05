@@ -22,22 +22,19 @@ UiRectPx xrAtlasRect(int slot) {
     // (the splash, x 1408..2048, y 3072..3432); tests/m4 checks none
     // of them overlap each other or lane U's panels
     static const UiRectPx R[ATLAS_SLOTS - UI_PANEL_COUNT] = {
-        [ATLAS_BEAM - UI_PANEL_COUNT] = { 1280, 2240, PTR_TEX_W, PTR_BEAM_H },
-        [ATLAS_DOT - UI_PANEL_COUNT] = { 1344, 2240, PTR_TEX_W, PTR_DOT_H },
-        [ATLAS_OUTLINE - UI_PANEL_COUNT] = { 1408, 2240, OUTLINE_TEX, OUTLINE_TEX },
-        [ATLAS_CORNER - UI_PANEL_COUNT] = { 1536, 2240, CORNER_TEX_W, CORNER_TEX_H },
-        [ATLAS_HANDLE - UI_PANEL_COUNT] = { 1600, 2240, BAR_TEX_W, BAR_TEX_H },
-        [ATLAS_OVERLAY - UI_PANEL_COUNT] = { 1632, 1840, ATLAS_OVERLAY_W, ATLAS_OVERLAY_H },
-        [ATLAS_BEAM_FAINT - UI_PANEL_COUNT] = { 1280, 2240 + PTR_BEAM_H, PTR_TEX_W, ATLAS_BEAM_FAINT_H },
-        [ATLAS_SPLASH - UI_PANEL_COUNT] = { 1408, 3072, ATLAS_SPLASH_W, ATLAS_SPLASH_H },
-        // Native (lane radial-dwell): under the Ko-fi sheet (16 x 4 frames), right of the pad card
-        // (4 x 5), and the menu's frames right of the report sheet (1 x 4), under the exit prompt
-        // (3 x 1) and right of the picker's art (4 x 2)
-        [ATLAS_DWELL_RING - UI_PANEL_COUNT] = { 0, 1536, 16 * DWELL_ART_PX, 4 * DWELL_ART_PX },
-        [ATLAS_DWELL_HOLLOW - UI_PANEL_COUNT] = { 1792, 3472, 4 * DWELL_ART_PX, 5 * DWELL_ART_PX },
-        [ATLAS_DWELL_MENU_A - UI_PANEL_COUNT] = { 1792, 0, DWELL_MENU_PX, 4 * DWELL_MENU_PX },
-        [ATLAS_DWELL_MENU_B - UI_PANEL_COUNT] = { 1024, 2048, 3 * DWELL_MENU_PX, DWELL_MENU_PX },
-        [ATLAS_DWELL_MENU_C - UI_PANEL_COUNT] = { 1344, 2368, 4 * DWELL_MENU_PX, 2 * DWELL_MENU_PX },
+        [ATLAS_BEAM - UI_PANEL_COUNT] = { 1280, 2000, PTR_TEX_W, PTR_BEAM_H },
+        [ATLAS_DOT - UI_PANEL_COUNT] = { 1344, 2000, PTR_TEX_W, PTR_DOT_H },
+        [ATLAS_OUTLINE - UI_PANEL_COUNT] = { 1408, 2000, OUTLINE_TEX, OUTLINE_TEX },
+        [ATLAS_CORNER - UI_PANEL_COUNT] = { 1344, 2064, CORNER_TEX_W, CORNER_TEX_H },
+        [ATLAS_HANDLE - UI_PANEL_COUNT] = { 1536, 2000, BAR_TEX_W, BAR_TEX_H },
+        [ATLAS_OVERLAY - UI_PANEL_COUNT] = { 1120, 2552, ATLAS_OVERLAY_W, ATLAS_OVERLAY_H },
+        [ATLAS_BEAM_FAINT - UI_PANEL_COUNT] = { 1280, 2000 + PTR_BEAM_H, PTR_TEX_W, ATLAS_BEAM_FAINT_H },
+        [ATLAS_SPLASH - UI_PANEL_COUNT] = { 1024, 3384, ATLAS_SPLASH_W, ATLAS_SPLASH_H },
+        [ATLAS_DWELL_RING - UI_PANEL_COUNT] = { 0, 3768, 16 * DWELL_ART_PX, 4 * DWELL_ART_PX },
+        [ATLAS_DWELL_HOLLOW - UI_PANEL_COUNT] = { 1664, 3448, 4 * DWELL_ART_PX, 5 * DWELL_ART_PX },
+        [ATLAS_DWELL_MENU_A - UI_PANEL_COUNT] = { 1888, 2808, DWELL_MENU_PX, 4 * DWELL_MENU_PX },
+        [ATLAS_DWELL_MENU_B - UI_PANEL_COUNT] = { 1536, 2064, 3 * DWELL_MENU_PX, DWELL_MENU_PX },
+        [ATLAS_DWELL_MENU_C - UI_PANEL_COUNT] = { 1024, 3744, 4 * DWELL_MENU_PX, 2 * DWELL_MENU_PX },
     };
     if (slot >= 0 && slot < UI_PANEL_COUNT) {
         return ui_atlas_rect((UiPanelId)slot);

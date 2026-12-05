@@ -57,7 +57,7 @@ const char* ui_panel_name(UiPanelId id);
 // through its XrSwapchainSubImage.imageRect. Draw a panel into its slot with
 // ui_cv_sub (canvas.h); upload only the rectangles that changed.
 #define UI_ATLAS_W 2048
-#define UI_ATLAS_H 4048
+#define UI_ATLAS_H 4096
 typedef struct { int x, y, w, h; } UiRectPx;
 UiRectPx ui_atlas_rect(UiPanelId id);
 

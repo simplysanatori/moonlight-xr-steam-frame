@@ -233,7 +233,7 @@ static inline float nativePointerTunable(const char* env, float def) {
 #define PICKER_WIDTH_FRAC 0.91f
 #define OUTLINE_TEX 128
 
-#define COG_WIDTH_FRAC 0.36f
+#define COG_WIDTH_FRAC 0.48f
 #define COG_THUMB_TEX 64
 
 // Metres. Deliberately well under the settings slider's 1 m floor, so the
