@@ -2892,6 +2892,7 @@ int xr_app_run(const XrAppConfig* cfg) {
     // The room's atlas at a glancing angle (upstream's roomAnisotropy cap;
     // xr_vk enables samplerAnisotropy)
     pi.atlasAnisotropy = ROOM_ANISOTROPY_MAX;
+    pi.fsrPipeline = vk.fsrPipeline;
     int passesReused = coreReused && g_core.passes != NULL;
     if (passesReused) {
         passes = g_core.passes;

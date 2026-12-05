@@ -123,6 +123,7 @@ struct MlxrPasses {
     PFN_vkCmdBeginRenderingKHR beginRendering;
     PFN_vkCmdEndRenderingKHR endRendering;
     PFN_vkCmdPushDescriptorSetKHR pushDescriptors;
+    PFN_vkCmdSetFragmentShadingRateKHR setFsr;
     VkShaderModule mod[MOD_COUNT];
     VkSampler linear, nearest, atlas, nv12Sampler;
     VkSamplerYcbcrConversion nv12;
@@ -280,6 +281,9 @@ int mlxr_passes_create(const MlxrPassesInfo* info, MlxrPasses** out) {
     p->endRendering = (PFN_vkCmdEndRenderingKHR)vkGetDeviceProcAddr(dev, "vkCmdEndRenderingKHR");
     p->pushDescriptors = (PFN_vkCmdPushDescriptorSetKHR)vkGetDeviceProcAddr(dev, "vkCmdPushDescriptorSetKHR");
     if (!p->beginRendering || !p->endRendering || !p->pushDescriptors) goto fail;
+    if (info->fsrPipeline) {
+        p->setFsr = (PFN_vkCmdSetFragmentShadingRateKHR)vkGetDeviceProcAddr(dev, "vkCmdSetFragmentShadingRateKHR");
+    }
 
     static const struct {
         const uint32_t* code;
@@ -561,9 +565,12 @@ static VkPipeline buildPipeline(MlxrPasses* p, int pass, int kind, VkFormat colo
     VkPipelineColorBlendStateCreateInfo cb = {VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
     cb.attachmentCount = 1;
     cb.pAttachments = &cba;
-    VkDynamicState dyn[3] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_BLEND_CONSTANTS};
+    VkDynamicState dyn[4] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    uint32_t dynCount = 2;
+    if (d->blend == BLEND_CONSTANT) dyn[dynCount++] = VK_DYNAMIC_STATE_BLEND_CONSTANTS;
+    if (pass == MLXR_PASS_ROOM && p->setFsr != NULL) dyn[dynCount++] = VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR;
     VkPipelineDynamicStateCreateInfo dy = {VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
-    dy.dynamicStateCount = d->blend == BLEND_CONSTANT ? 3 : 2;
+    dy.dynamicStateCount = dynCount;
     dy.pDynamicStates = dyn;
     VkPipelineRenderingCreateInfoKHR rci = {VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO_KHR};
     rci.colorAttachmentCount = 1;
@@ -989,6 +996,15 @@ void mlxr_pass_room(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, con
         drawOccluder(p, cmd, t, r);
     }
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+    if (p->setFsr != NULL) {
+        uint32_t sz = r->shadingRate >= 4 ? 4u : (r->shadingRate >= 2 ? 2u : 1u);
+        VkExtent2D fragSize = {sz, sz};
+        VkFragmentShadingRateCombinerOpKHR ops[2] = {
+            VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR,
+            VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR,
+        };
+        p->setFsr(cmd, &fragSize, ops);
+    }
     if (r->partCount > 0) {
         VkDeviceSize off = 0;
         vkCmdBindVertexBuffers(cmd, 0, 1, &r->vertices, &off);
@@ -1012,6 +1028,14 @@ void mlxr_pass_room(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, con
             vkCmdPushConstants(cmd, layout, PUSH_STAGES, 0, sizeof(pc), pc);
             vkCmdDrawIndexed(cmd, part->indexCount, 1, part->firstIndex, 0, 0);
         }
+    }
+    if (p->setFsr != NULL && r->shadingRate >= 2) {
+        VkExtent2D one = {1u, 1u};
+        VkFragmentShadingRateCombinerOpKHR ops[2] = {
+            VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR,
+            VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR,
+        };
+        p->setFsr(cmd, &one, ops);
     }
     endUnlessChained(p, cmd, t);
 }

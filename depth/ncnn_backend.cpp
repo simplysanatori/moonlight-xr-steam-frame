@@ -290,20 +290,32 @@ MlxrDepthModel* mlxr_depth_model_load(const char* path, const MlxrDepthModelOpti
                 m->flags |= MLXR_DEPTH_FP16;
             }
             m->threads = m->net.opt.num_threads > 0 ? m->net.opt.num_threads : threads;
-            // Slice Vulkan inference into ~1-2 ms submissions so VR rendering can
-            // preempt between chunks on single-queue GPUs (e.g. Adreno Turnip).
-            // Set MLXR_DEPTH_CHUNK=0 to submit the whole graph in one batch.
+            // Slice Vulkan inference into balanced ~4 ms submissions so VR
+            // rendering can preempt without starving depth across 11 round-trips.
+            // MLXR_DEPTH_CHUNK=0 disables chunking; 3, 4 (default), or 11 selects
+            // the milestone preset.
             m->chunkCount = 0;
             const char* chunkEnv = getenv("MLXR_DEPTH_CHUNK");
-            if (m->gpu && (chunkEnv == NULL || strcmp(chunkEnv, "0") != 0)) {
-                static const char* const MILESTONES[] = {
+            int chunkPreset = (chunkEnv != NULL && chunkEnv[0] != '\0') ? atoi(chunkEnv) : 4;
+            if (m->gpu && chunkPreset != 0) {
+                static const char* const MILESTONES_3[] = { "15", "40" };
+                static const char* const MILESTONES_4[] = { "15", "38", "70" };
+                static const char* const MILESTONES_11[] = {
                     "8", "10", "15", "31", "36", "38", "40", "58", "87", "105"
                 };
-                const int nm = (int)(sizeof MILESTONES / sizeof MILESTONES[0]);
+                const char* const* ms = MILESTONES_4;
+                int nm = (int)(sizeof MILESTONES_4 / sizeof MILESTONES_4[0]);
+                if (chunkPreset == 3) {
+                    ms = MILESTONES_3;
+                    nm = (int)(sizeof MILESTONES_3 / sizeof MILESTONES_3[0]);
+                } else if (chunkPreset >= 10) {
+                    ms = MILESTONES_11;
+                    nm = (int)(sizeof MILESTONES_11 / sizeof MILESTONES_11[0]);
+                }
                 const std::vector<ncnn::Blob>& blobs = m->net.blobs();
                 for (int i = 0; i < nm && m->chunkCount < 16; i++) {
                     for (size_t b = 0; b < blobs.size(); b++) {
-                        if (blobs[b].name == MILESTONES[i]) {
+                        if (blobs[b].name == ms[i]) {
                             m->chunkBlobs[m->chunkCount++] = (int)b;
                             break;
                         }

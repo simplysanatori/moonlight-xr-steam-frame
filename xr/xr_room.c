@@ -684,6 +684,20 @@ void xrRoomRecord(XrCtx* ctx, VkCommandBuffer cmd, const XrEyeTargets* target, c
         }
         rp.occluder = &occ;
     }
+    // Coarse fragment shading rate when the room is folded into the full-res
+    // 3408x3408 3D/curved eye layer (keeps the screen 1x1 while cutting room
+    // pixel shading 4x at 2x2 or 16x at 4x4). Override with MLXR_ROOM_FSR=1|2|4.
+    uint32_t fsr = 1u;
+    const char* fsrEnv = getenv("MLXR_ROOM_FSR");
+    if (fsrEnv != NULL && fsrEnv[0] != '\0') {
+        int v = atoi(fsrEnv);
+        fsr = v >= 4 ? 4u : (v >= 2 ? 2u : 1u);
+    } else if (ctx->roomInPicture) {
+        if (ctx->envResTier == ENV_RES_LOW) fsr = 4u;
+        else if (ctx->envResTier == ENV_RES_ULTRA) fsr = 1u;
+        else fsr = 2u;
+    }
+    rp.shadingRate = fsr;
     int shared = xrEyesShared(target);
     for (int eye = 0; eye < ROOM_EYES; eye++) {
         if (target->eyeMask && !shared && !(target->eyeMask & (1 << eye))) continue; // native (lane gpu-144)

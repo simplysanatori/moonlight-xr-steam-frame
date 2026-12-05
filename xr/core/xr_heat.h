@@ -54,6 +54,9 @@
 #define HEAT_HOLD_NS 30000000000LL
 // How often the zones are read: the 5 s stats line's cadence
 #define HEAT_PERIOD_NS 5000000000LL
+// Consecutive readings at or over warnC required before firing the warn toast
+// (suppresses single-sample teardown spikes; easeC/stopC act immediately)
+#define HEAT_WARN_STREAK 2
 
 // The toasts, PROPOSED wording awaiting the owner's approval. The first line
 // is the toast's, the second the quieter line under it. English only until
@@ -184,6 +187,8 @@ typedef struct {
     HeatLimits lim;
     // The warning has been said and the heat not yet gone back under its gap
     int warned;
+    // Consecutive readings at or over warnC (debounces transient 1-sample spikes)
+    int warnStreak;
     // When it was last said (or the stop's toast said it), for HEAT_REWARN_NS
     int64_t warnedNs;
     // The depth rate's cap, maps a second; 0 for none

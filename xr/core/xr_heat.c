@@ -440,6 +440,11 @@ int heatGuardStep(HeatGuard* g, int64_t nowNs, const HeatReading* r, int stereoO
     if (g->warned && hot < (float)(l->warnC - l->hystC)) {
         g->warned = 0;
     }
+    if (hot >= (float)l->warnC) {
+        g->warnStreak++;
+    } else {
+        g->warnStreak = 0;
+    }
     if (stereoOn && hot >= (float)l->stopC) {
         acts |= HEAT_ACT_STOP;
         g->stops++;
@@ -447,8 +452,11 @@ int heatGuardStep(HeatGuard* g, int64_t nowNs, const HeatReading* r, int stereoO
         g->warned = 1;
         g->warnedNs = nowNs;
     }
-    else if (hot >= (float)l->warnC && (!g->warned || nowNs - g->warnedNs >= HEAT_REWARN_NS)) {
-        // said once, and again every HEAT_REWARN_NS while it stays this hot
+    else if (hot >= (float)l->warnC
+             && (g->warnStreak >= HEAT_WARN_STREAK || hot >= (float)l->easeC)
+             && (!g->warned || nowNs - g->warnedNs >= HEAT_REWARN_NS)) {
+        // said once after sustained heat (or immediately at easeC+), and again
+        // every HEAT_REWARN_NS while it stays this hot
         acts |= HEAT_ACT_WARN;
         g->warned = 1;
         g->warnedNs = nowNs;

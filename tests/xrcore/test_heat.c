@@ -307,8 +307,14 @@ static void testWarn(void) {
     HeatReading r = at(60, 50);
     int64_t t = 0;
     CHECK(heatGuardStep(&g, t, &r, 1, 1, 20) == 0);
-    // the GPU alone reaching the level is enough
+    // a single transient 90 C spike is debounced (does not fire yet)
     r = at(70, 90);
+    CHECK(heatGuardStep(&g, t += 5 * SEC, &r, 0, 0, 20) == 0);
+    r = at(70, 82);
+    CHECK(heatGuardStep(&g, t += 5 * SEC, &r, 0, 0, 20) == 0);
+    // sustained over HEAT_WARN_STREAK readings: GPU alone reaching the level is enough
+    r = at(70, 90);
+    CHECK(heatGuardStep(&g, t += 5 * SEC, &r, 0, 0, 20) == 0);
     CHECK(heatGuardStep(&g, t += 5 * SEC, &r, 0, 0, 20) == HEAT_ACT_WARN);
     // said once: still hot, hotter, or just under the level is not news
     r = at(70, 92);
@@ -317,7 +323,7 @@ static void testWarn(void) {
     CHECK(heatGuardStep(&g, t += 5 * SEC, &r, 0, 0, 20) == 0);
     r = at(90, 70);
     CHECK(heatGuardStep(&g, t += 5 * SEC, &r, 0, 0, 20) == 0);
-    // under the gap and back: said again
+    // under the gap and back: said again once sustained
     r = at(85.5f, 70);
     CHECK(heatGuardStep(&g, t += 5 * SEC, &r, 0, 0, 20) == 0);
     r = at(90, 70);
@@ -325,6 +331,7 @@ static void testWarn(void) {
     r = at(84.9f, 70);
     CHECK(heatGuardStep(&g, t += 5 * SEC, &r, 0, 0, 20) == 0);
     r = at(90.2f, 70);
+    CHECK(heatGuardStep(&g, t += 5 * SEC, &r, 1, 1, 20) == 0);
     CHECK(heatGuardStep(&g, t += 5 * SEC, &r, 1, 1, 20) == HEAT_ACT_WARN);
 
     // nothing read: nothing changes, whatever was said before
@@ -372,7 +379,8 @@ static void testWarnRepeats(void) {
     heatGuardStart(&g, NULL);
     HeatReading r = at(92, 88);
     int64_t t = 10 * SEC;
-    CHECK(heatGuardStep(&g, t, &r, 1, 0, 20) == HEAT_ACT_WARN);
+    CHECK(heatGuardStep(&g, t, &r, 1, 0, 20) == 0);
+    CHECK(heatGuardStep(&g, t += 5 * SEC, &r, 1, 0, 20) == HEAT_ACT_WARN);
     int64_t said = t;
     int warns = 0;
     while (t < said + HEAT_REWARN_NS - 5 * SEC) {
@@ -385,11 +393,12 @@ static void testWarnRepeats(void) {
     CHECK(heatGuardStep(&g, said + HEAT_REWARN_NS + 5 * SEC, &r, 1, 0, 20) == 0);
     r = at(91, 80);
     CHECK(heatGuardStep(&g, said + HEAT_REWARN_NS + 10 * SEC, &r, 1, 0, 20) == 0);
-    // under the level when its time comes: nothing; back over it: said
+    // under the level when its time comes: nothing; back over it and sustained: said
     r = at(89, 80);
     CHECK(heatGuardStep(&g, said + 2 * HEAT_REWARN_NS, &r, 1, 0, 20) == 0);
     r = at(90, 80);
-    CHECK(heatGuardStep(&g, said + 2 * HEAT_REWARN_NS + 5 * SEC, &r, 1, 0, 20) == HEAT_ACT_WARN);
+    CHECK(heatGuardStep(&g, said + 2 * HEAT_REWARN_NS + 5 * SEC, &r, 1, 0, 20) == 0);
+    CHECK(heatGuardStep(&g, said + 2 * HEAT_REWARN_NS + 10 * SEC, &r, 1, 0, 20) == HEAT_ACT_WARN);
 }
 
 static void testEase(void) {
@@ -456,7 +465,8 @@ static void testStop(void) {
     heatGuardStart(&g, NULL);
     int64_t t = 0;
     HeatReading r = at(92, 80);
-    CHECK(heatGuardStep(&g, t, &r, 1, 1, 20) == HEAT_ACT_WARN);
+    CHECK(heatGuardStep(&g, t, &r, 1, 1, 20) == 0);
+    CHECK(heatGuardStep(&g, t += 5 * SEC, &r, 1, 1, 20) == HEAT_ACT_WARN);
     r = at(100, 80);
     // the 3D goes off; the stop says why, so no warning beside it and no cut
     CHECK(heatGuardStep(&g, t += 5 * SEC, &r, 1, 1, 20) == HEAT_ACT_STOP);
@@ -471,11 +481,12 @@ static void testStop(void) {
     heatGuardStart(&g, NULL);
     r = at(60, 101);
     CHECK(heatGuardStep(&g, 0, &r, 1, 1, 20) == HEAT_ACT_STOP);
-    // and once cooled, the warning is said again with the 3D off
+    // and once cooled, the warning is said again with the 3D off once sustained
     r = at(80, 70);
     CHECK(heatGuardStep(&g, 5 * SEC, &r, 0, 0, 20) == 0);
     r = at(91, 70);
-    CHECK(heatGuardStep(&g, 10 * SEC, &r, 0, 0, 20) == HEAT_ACT_WARN);
+    CHECK(heatGuardStep(&g, 10 * SEC, &r, 0, 0, 20) == 0);
+    CHECK(heatGuardStep(&g, 15 * SEC, &r, 0, 0, 20) == HEAT_ACT_WARN);
     // the stop level with the 3D off is only the warning's business
     heatGuardStart(&g, NULL);
     r = at(101, 70);

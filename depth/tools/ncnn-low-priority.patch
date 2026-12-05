@@ -1,5 +1,5 @@
 diff --git a/src/gpu.cpp b/src/gpu.cpp
-index dad60b91..8b184d89 100644
+index dad60b91..32076310 100644
 --- a/src/gpu.cpp
 +++ b/src/gpu.cpp
 @@ -3743,7 +3743,7 @@ void destroy_gpu_instance()
@@ -11,16 +11,17 @@ index dad60b91..8b184d89 100644
      {
          vkDestroyInstance(g_instance, 0);
          vkDestroyInstance = 0;
-@@ -4276,14 +4276,57 @@ VulkanDevice::VulkanDevice(int device_index)
+@@ -4276,14 +4276,58 @@ VulkanDevice::VulkanDevice(int device_index)
  
      const void* enabledExtensionFeatures = info.queryExtensionFeatures();
  
 -    std::vector<float> compute_queue_priorities(info.compute_queue_count(), 1.f);   // 0.f ~ 1.f
 -    std::vector<float> transfer_queue_priorities(info.transfer_queue_count(), 1.f); // 0.f ~ 1.f
-+    // Use low queue priority so background depth compute yields to VR rendering
-+    // on single-queue GPUs (e.g. Adreno Turnip). Disable with MLXR_NCNN_LOW_PRIORITY=0.
++    // Optional low queue priority (opt-in via MLXR_NCNN_LOW_PRIORITY=1).
++    // Default is standard priority with chunked submissions in ncnn_backend.cpp
++    // so Turnip does not starve depth compute behind 144 Hz VR graphics.
 +    const char* lowPrioEnv = getenv("MLXR_NCNN_LOW_PRIORITY");
-+    const bool wantLowPrio = (lowPrioEnv == NULL || strcmp(lowPrioEnv, "0") != 0);
++    const bool wantLowPrio = (lowPrioEnv != NULL && strcmp(lowPrioEnv, "1") == 0);
 +    const char* globalPrioExt = NULL;
 +    if (wantLowPrio)
 +    {
@@ -72,7 +73,7 @@ index dad60b91..8b184d89 100644
      deviceComputeQueueCreateInfo.flags = 0;
      deviceComputeQueueCreateInfo.queueFamilyIndex = info.compute_queue_family_index();
      deviceComputeQueueCreateInfo.queueCount = info.compute_queue_count();
-@@ -4291,7 +4334,7 @@ VulkanDevice::VulkanDevice(int device_index)
+@@ -4291,7 +4335,7 @@ VulkanDevice::VulkanDevice(int device_index)
  
      VkDeviceQueueCreateInfo deviceTransferQueueCreateInfo;
      deviceTransferQueueCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
@@ -81,7 +82,7 @@ index dad60b91..8b184d89 100644
      deviceTransferQueueCreateInfo.flags = 0;
      deviceTransferQueueCreateInfo.queueFamilyIndex = info.transfer_queue_family_index();
      deviceTransferQueueCreateInfo.queueCount = info.transfer_queue_count();
-@@ -4321,6 +4364,16 @@ VulkanDevice::VulkanDevice(int device_index)
+@@ -4321,6 +4365,16 @@ VulkanDevice::VulkanDevice(int device_index)
      deviceCreateInfo.pEnabledFeatures = &info.physicalDevicefeatures();
  
      VkResult ret = vkCreateDevice(info.physicalDevice(), &deviceCreateInfo, 0, &d->device);

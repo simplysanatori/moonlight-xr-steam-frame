@@ -15,9 +15,10 @@
 #
 # Patch applied here (ncnn-low-priority.patch):
 #   1. Guard vkDestroyInstance in destroy_gpu_instance() when instance is NULL.
-#   2. Request VK_KHR_global_priority / VK_EXT_global_priority LOW on ncnn's
-#      Vulkan compute/transfer queues so background depth compute yields to VR
-#      rendering on single-queue GPUs (disable with MLXR_NCNN_LOW_PRIORITY=0).
+#   2. Optional VK_KHR_global_priority / VK_EXT_global_priority LOW on ncnn's
+#      Vulkan queues (opt-in via MLXR_NCNN_LOW_PRIORITY=1; default normal
+#      priority paired with chunked submissions in ncnn_backend.cpp avoids
+#      Turnip GPU starvation behind 144 Hz VR rendering).
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${MLXR_NCNN_ROOT:-$HOME/Games/MoonlightXRNative/third-party-build/ncnn}"

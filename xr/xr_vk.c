@@ -142,15 +142,31 @@ static int createIn(XrInstance instance, XrSystemId system, const char* const* e
     exts[n++] = VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME;
     exts[n++] = VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME; // mlxr_passes binds textures as push descriptors
     for (uint32_t i = 0; i < nExtra && n < 32; i++) exts[n++] = extraDeviceExts[i];
-    // Native (lane flat-vr): the window's swapchain, with the surface extensions only
-    if (window && vk->instanceExtCount > 0 && n < 32) {
+    // Native (lane flat-vr): the window's swapchain, with the surface extensions only,
+    // plus optional VK_KHR_fragment_shading_rate for coarse-shaded rooms in 3D/curved mode.
+    vk->fsrPipeline = 0;
+    {
         uint32_t nd = 0;
         vkEnumerateDeviceExtensionProperties(vk->phys, NULL, &nd, NULL);
         VkExtensionProperties* dp = nd ? calloc(nd, sizeof(*dp)) : NULL;
-        if (dp && vkEnumerateDeviceExtensionProperties(vk->phys, NULL, &nd, dp) == VK_SUCCESS
-            && listed(dp, nd, VK_KHR_SWAPCHAIN_EXTENSION_NAME)) {
-            exts[n++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
-            vk->deviceSwapchain = 1;
+        if (dp && vkEnumerateDeviceExtensionProperties(vk->phys, NULL, &nd, dp) == VK_SUCCESS) {
+            if (window && vk->instanceExtCount > 0 && n < 32
+                && listed(dp, nd, VK_KHR_SWAPCHAIN_EXTENSION_NAME)) {
+                exts[n++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+                vk->deviceSwapchain = 1;
+            }
+            if (n < 32 && listed(dp, nd, VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME)) {
+                VkPhysicalDeviceFragmentShadingRateFeaturesKHR fsrQ = {
+                    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR
+                };
+                VkPhysicalDeviceFeatures2 qf2 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+                qf2.pNext = &fsrQ;
+                vkGetPhysicalDeviceFeatures2(vk->phys, &qf2);
+                if (fsrQ.pipelineFragmentShadingRate) {
+                    exts[n++] = VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME;
+                    vk->fsrPipeline = 1;
+                }
+            }
         }
         free(dp);
     }
@@ -187,6 +203,14 @@ static int createIn(XrInstance instance, XrSystemId system, const char* const* e
         fdb.descriptorBuffer = VK_TRUE;
         f12.pNext = &fdb;
         f12.bufferDeviceAddress = VK_TRUE;
+    }
+    VkPhysicalDeviceFragmentShadingRateFeaturesKHR fsrFeat = {
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR
+    };
+    if (vk->fsrPipeline) {
+        fsrFeat.pNext = f12.pNext;
+        fsrFeat.pipelineFragmentShadingRate = VK_TRUE;
+        f12.pNext = &fsrFeat;
     }
     VkPhysicalDeviceFeatures2 f2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
     f2.pNext = &f12;
@@ -226,6 +250,8 @@ static int createIn(XrInstance instance, XrSystemId system, const char* const* e
     mlxr_vkimp_ten_bit_set_decided();
     vk->cmdBeginRendering = (PFN_vkCmdBeginRenderingKHR)vkGetDeviceProcAddr(vk->device, "vkCmdBeginRenderingKHR");
     vk->cmdEndRendering = (PFN_vkCmdEndRenderingKHR)vkGetDeviceProcAddr(vk->device, "vkCmdEndRenderingKHR");
+    MLOG_I("vulkan: room fragment shading rate %s",
+           vk->fsrPipeline ? "enabled (VK_KHR_fragment_shading_rate)" : "not available");
     if (instance != XR_NULL_HANDLE) {
         MLOG_I("vulkan: %s, device api %u.%u, runtime accepts %u.%u..%u.%u, %u extra device extensions",
                props.deviceName, VK_API_VERSION_MAJOR(props.apiVersion), VK_API_VERSION_MINOR(props.apiVersion),

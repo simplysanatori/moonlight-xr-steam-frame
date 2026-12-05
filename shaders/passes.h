@@ -86,6 +86,7 @@ typedef struct MlxrPassesInfo {
     int nv12;                    // also build the NV12 variants (VkSamplerYcbcrConversion)
     MlxrChroma nv12Chroma;       // chroma siting the NV12 conversion assumes
     float atlasAnisotropy;       // room atlas sampler; 0 or 1 is off
+    int fsrPipeline;             // device enabled VK_KHR_fragment_shading_rate pipelineFragmentShadingRate
 } MlxrPassesInfo;
 
 int mlxr_passes_create(const MlxrPassesInfo* info, MlxrPasses** out);
@@ -314,6 +315,9 @@ typedef struct MlxrRoomParams {
     // room's), so the room is not shaded behind it: the opaque middle of the picture drawn over the
     // room later in the same image. NULL draws none.
     const struct MlxrPanelParams* occluder;
+    // Coarse fragment shading rate for the room draw (0/1 = 1x1, 2 = 2x2, 4 = 4x4)
+    // when pipelineFragmentShadingRate is enabled; screen/panel stays 1x1.
+    uint32_t shadingRate;
 } MlxrRoomParams;
 void mlxr_pass_room(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, const MlxrRoomParams* r);
 
