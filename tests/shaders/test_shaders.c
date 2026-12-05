@@ -940,6 +940,55 @@ static void testP010(void) {
             targetFree(&t);
         }
     }
+    // 4. HDR + chromaGuided: 1-px red PQ stroke on dark grey recovers colour cleanly in raw YCbCr
+    {
+        const uint32_t W = 64, H = 32;
+        uint32_t colour = MLXR_COLOUR_BT2020 | MLXR_COLOUR_PQ;
+        double bgRgb[3] = {nitsToPq(10.0), nitsToPq(10.0), nitsToPq(10.0)};
+        double fgRgb[3] = {nitsToPq(250.0), nitsToPq(10.0), nitsToPq(10.0)};
+        int bg[3], fg[3];
+        rgbToCodes(bgRgb, 1, bg);
+        rgbToCodes(fgRgb, 1, fg);
+        Video10 d = {W, H, malloc((size_t)W * H * 2), malloc((size_t)W * H * 2)};
+        for (uint32_t y = 0; y < H; y++)
+            for (uint32_t x = 0; x < W; x++) d.Y[y * W + x] = (uint16_t)(y == 16 ? fg[0] : bg[0]);
+        for (uint32_t y = 0; y < H / 2; y++)
+            for (uint32_t x = 0; x < W / 2; x++) {
+                // 4:2:0 box average over the 2x2 luma block (stroke at y=16 fills half of chroma row 8)
+                int cb = y == 8 ? (fg[1] + bg[1]) / 2 : bg[1];
+                int cr = y == 8 ? (fg[2] + bg[2]) / 2 : bg[2];
+                d.C[(y * (W / 2) + x) * 2] = (uint16_t)cb;
+                d.C[(y * (W / 2) + x) * 2 + 1] = (uint16_t)cr;
+            }
+        Target t;
+        if (video10Upload(&d, colour, 1000.0f) || targetMake(&t, W, H, UNORM)) {
+            check(0, "HDR guidedChroma fixture");
+            return;
+        }
+        MlxrWarpParams w = warpDefaults(&d.v);
+        w.chromaGuided = 0;
+        uint8_t* plain = runWarp(&t, &w);
+        w.chromaGuided = 1;
+        uint8_t* guided = runWarp(&t, &w);
+        // Stroke at x=32, y=16: guided should recover much stronger red than plain bilinear
+        size_t pIdx = ((size_t)16 * W + 32) * 4;
+        int plainRed = (int)plain[pIdx] - (int)plain[pIdx + 1];
+        int guidedRed = (int)guided[pIdx] - (int)guided[pIdx + 1];
+        // Flat background at x=32, y=4 should stay identical (within 2/255)
+        size_t bIdx = ((size_t)4 * W + 32) * 4;
+        int bgDiff = 0;
+        for (int c = 0; c < 3; c++) {
+            int e = abs((int)guided[bIdx + c] - (int)plain[bIdx + c]);
+            if (e > bgDiff) bgDiff = e;
+        }
+        note("HDR guidedChroma 1px red stroke: R-G plain=%d guided=%d, flat bg diff=%d/255", plainRed, guidedRed, bgDiff);
+        check(guidedRed > plainRed + 40, "HDR guidedChroma recovers red stroke (%d vs %d)", guidedRed, plainRed);
+        check(bgDiff <= 2, "HDR guidedChroma keeps flat background unchanged (%d/255)", bgDiff);
+        free(plain);
+        free(guided);
+        video10Free(&d);
+        targetFree(&t);
+    }
 }
 
 // Three planes and NV12 through the conversion give the same RGB

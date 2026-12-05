@@ -156,6 +156,39 @@ vec3 sharpened(vec2 tc, vec3 c) {
 // siting) rather than on the even ones (left, the H.264/HEVC default); bit
 // 64: sites on the even rows rather than between two (a conversion that only
 // offers cosited siting).
+#if VIDEO_NV12 == 2
+// Run chroma-from-luma directly on raw P010 YCbCr before YUV->RGB and HDR
+// tone-mapping so the expensive HDR pipeline executes once per pixel instead of
+// five times (eliminating the ~4.6x HDR slowdown when chroma_from_luma is on).
+vec3 guidedChromaP010(vec2 tc, vec3 ycc, uint mode, vec4 rect) {
+    vec2 texel = pc.vidChroma.zw;
+    vec2 p = tc / texel;
+    float sx = (u_switches & 32) != 0 ? 1.0 : 0.5, sy = (u_switches & 64) != 0 ? 0.5 : 1.0;
+    float i0 = floor((p.x - sx) * 0.5), j0 = floor((p.y - sy) * 0.5);
+    vec2 lo = rect.xy + 0.5 * texel, hi = rect.xy + rect.zw - 0.5 * texel;
+    float mY = 0.0, mY2 = 0.0;
+    vec2 mC = vec2(0.0), mYC = vec2(0.0), mC2 = vec2(0.0);
+    for (int k = 0; k < 4; k++) {
+        vec2 site = vec2(2.0 * (i0 + float(k & 1)) + sx, 2.0 * (j0 + float(k >> 1)) + sy);
+        vec3 s = p010Ycbcr(clamp(site * texel, lo, hi), mode);
+        float y = s.x;
+        vec2 ch = s.yz;
+        mY += 0.25 * y;
+        mY2 += 0.25 * y * y;
+        mC += 0.25 * ch;
+        mYC += 0.25 * y * ch;
+        mC2 += 0.25 * ch * ch;
+    }
+    float varY = mY2 - mY * mY;
+    vec2 cov = mYC - mY * mC, varC = mC2 - mC * mC;
+    if (varY < 1e-5) return ycc;
+    vec2 pred = mC + cov / varY * (ycc.x - mY);
+    vec2 fit = clamp(cov * cov / max(varY * varC, vec2(1e-8)), 0.0, 1.0);
+    vec2 ch = clamp(mix(ycc.yz, pred, fit), vec2(-0.5), vec2(0.5));
+    return vec3(ycc.x, ch);
+}
+#endif
+
 const vec3 LUMA709 = vec3(0.2126, 0.7152, 0.0722);
 vec3 guidedChroma(vec2 tc, vec3 c, vec4 rect) {
     vec2 texel = pc.vidChroma.zw;
@@ -277,10 +310,29 @@ void main() {
     // picture's edge whatever the shift did
     tc.x = clamp(tc.x, u_srcInset, 1.0 - u_srcInset);
     vec2 vtc = u_split > 0.5 ? halfTc(tc) : videoTc(tc);
+#if VIDEO_NV12 == 2
+    {
+        uint packed = uint(pc.vidChroma.x + 0.5);
+        uint mode = packed & 15u;
+        uint whiteBits = (packed >> 4u) & 1023u;
+        float white = whiteBits != 0u ? float(whiteBits) : HDR_SDR_WHITE;
+        uint look = uint(pc.vidChroma.y + 0.5);
+        vec3 ycc = p010Ycbcr(vtc, mode);
+        if ((u_switches & 16) != 0) {
+            ycc = guidedChromaP010(vtc, ycc, mode, u_split > 0.5 ? halfRect() : pc.vidRect);
+        }
+        vec3 rgb = p010FromYcbcr(ycc, mode, white, look);
+        if ((u_switches & 16) != 0) {
+            rgb = clamp(rgb, 0.0, 1.0);
+        }
+        fragColor = vec4(rgb, 1.0);
+    }
+#else
     fragColor = vec4(videoAt(vtc), 1.0);
     if ((u_switches & 16) != 0) {
         fragColor.rgb = guidedChroma(vtc, fragColor.rgb, u_split > 0.5 ? halfRect() : pc.vidRect);
     }
+#endif
     if (pc.extra.x > 0.0) {
         fragColor.rgb = sharpened(vtc, fragColor.rgb);
     }

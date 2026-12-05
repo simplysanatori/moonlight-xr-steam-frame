@@ -45,30 +45,23 @@ vec3 linearToSrgb(vec3 c) {
     return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
 }
 
-vec3 videoAt(vec2 tc) {
-    // packed (passes.c videoHeader): x colour 4 bits, white in nits 10 (0: 200); y the peak as a 12-bit PQ code,
-    // HDR saturation 5 (percent / 5 + 1, 0: as it is), Black level 7 (level + 51, 0: as it is)
-    uint packed = uint(pc.vidChroma.x + 0.5);
-    uint mode = packed & 15u;
-    uint whiteBits = (packed >> 4u) & 1023u;
-    float white = whiteBits != 0u ? float(whiteBits) : HDR_SDR_WHITE;
-    uint look = uint(pc.vidChroma.y + 0.5);
-    float peakPq = float(look & 4095u) / 4095.0;
-    uint satBits = (look >> 12u) & 31u;
-    uint blackBits = (look >> 17u) & 127u;
+vec3 p010Ycbcr(vec2 tc, uint mode) {
     // A left sited chroma sample: half a luma texel right of a centred one's read (see video's three planes)
     vec2 ctc = tc + vec2(0.5 * pc.vidChroma.z, 0.0);
     float y = texture(videoY, tc).r * P010_TO_CODE;
     vec2 c = texture(videoC, ctc).rg * P010_TO_CODE;
-    float Y;
-    vec2 C;
     if ((mode & 1u) != 0u) {
-        Y = y;
-        C = c - 512.0 / 1023.0;
-    } else {
-        Y = (y * 1023.0 - 64.0) / 876.0;
-        C = (c * 1023.0 - 512.0) / 896.0;
+        return vec3(y, c - 512.0 / 1023.0);
     }
+    return vec3((y * 1023.0 - 64.0) / 876.0, (c * 1023.0 - 512.0) / 896.0);
+}
+
+vec3 p010FromYcbcr(vec3 ycc, uint mode, float white, uint look) {
+    float peakPq = float(look & 4095u) / 4095.0;
+    uint satBits = (look >> 12u) & 31u;
+    uint blackBits = (look >> 17u) & 127u;
+    float Y = ycc.x;
+    vec2 C = ycc.yz;
     bool wide = (mode & 2u) != 0u;
     float kr = wide ? 0.2627 : 0.2126, kb = wide ? 0.0593 : 0.0722;
     float r = Y + 2.0 * (1.0 - kr) * C.y;
@@ -95,6 +88,17 @@ vec3 videoAt(vec2 tc) {
         return pow(lin, vec3(1.0 / 2.2));
     }
     return rgb;
+}
+
+vec3 videoAt(vec2 tc) {
+    // packed (passes.c videoHeader): x colour 4 bits, white in nits 10 (0: 200); y the peak as a 12-bit PQ code,
+    // HDR saturation 5 (percent / 5 + 1, 0: as it is), Black level 7 (level + 51, 0: as it is)
+    uint packed = uint(pc.vidChroma.x + 0.5);
+    uint mode = packed & 15u;
+    uint whiteBits = (packed >> 4u) & 1023u;
+    float white = whiteBits != 0u ? float(whiteBits) : HDR_SDR_WHITE;
+    uint look = uint(pc.vidChroma.y + 0.5);
+    return p010FromYcbcr(p010Ycbcr(tc, mode), mode, white, look);
 }
 #else
 layout(set = 0, binding = 0) uniform sampler2D videoY;
