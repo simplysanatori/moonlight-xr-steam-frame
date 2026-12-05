@@ -1944,7 +1944,7 @@ static float upsampleCpu(const Video* vd, const uint8_t* map, int mw, int mh, fl
     videoCpu(vd, MLXR_CHROMA_CENTER, u, v, hi);
     float lpx = u * mw - 0.5f, lpy = v * mh - 0.5f;
     int bx = (int)floorf(lpx), by = (int)floorf(lpy);
-    float num = 0, den = 0, dlo = 1, dhi = 0;
+    float num = 0, den = 0, numS = 0, denS = 0, dlo = 1, dhi = 0;
     for (int dy = -2; dy <= 2; dy++)
         for (int dx = -2; dx <= 2; dx++) {
             int qx = bx + dx, qy = by + dy;
@@ -1962,15 +1962,20 @@ static float upsampleCpu(const Video* vd, const uint8_t* map, int mw, int mh, fl
             float sa = s[3] / 255.0f;
             num += ws * wr * sa;
             den += ws * wr;
+            numS += ws * sa;
+            denS += ws;
             dlo = fminf(dlo, sa);
             dhi = fmaxf(dhi, sa);
         }
-    float d = num / fmaxf(den, 1e-6f);
+    float dSpatial = numS / fmaxf(denS, 1e-6f);
+    float dBilateral = den > 1e-7f * denS ? (num / den) : dSpatial;
+    float trust = clampf(den / fmaxf(0.02f * denS, 1e-6f), 0.0f, 1.0f);
+    float d = dSpatial + (dBilateral - dSpatial) * trust;
     float span = dhi - dlo;
     if (sharp > 0 && span >= 0.05f) {
         float t = clampf((d - dlo) / fmaxf(span, 1e-6f), 0, 1);
         float snapped = dlo + span / (1.0f + expf(-24.0f * (t - 0.5f)));
-        d = d + (snapped - d) * sharp;
+        d = d + (snapped - d) * (sharp * trust);
     }
     return d;
 }
@@ -2022,6 +2027,29 @@ static void testUpsample(void) {
     for (uint32_t i = 0; i < (W / 4) * (H / 4); i++)
         if (abs(got[i * 4 + 3] - 128) > 1) off++;
     check(off == 0, "flat depth stays flat through the upsample (%d)", off);
+    free(got);
+    free(map);
+    depthFree(&d);
+    videoFree(&vd);
+
+    // Colour-mismatched moving object (dark foreground moving over bright guide
+    // at tight sigmaR=0.10) must hold its spatial depth (~191) instead of collapsing
+    // toward 0 when every range weight underflows.
+    videoMake(&vd, W, H, fillStep);
+    map = malloc((size_t)MW * MH * 4);
+    for (uint32_t i = 0; i < MW * MH; i++) {
+        map[i * 4 + 0] = 245;
+        map[i * 4 + 1] = 245;
+        map[i * 4 + 2] = 245;
+        map[i * 4 + 3] = 191;
+    }
+    depthChainEx(&d, &vd, MW, MH, map, 0.0f, 0.5f, 1.0f, 0.10f, 0.0f);
+    got = readTarget(&d.up);
+    int badMove = 0;
+    for (uint32_t i = 0; i < (W / 4) * (H / 4); i++)
+        if (abs(got[i * 4 + 3] - 191) > 2) badMove++;
+    note("upsample colour-mismatched moving edge (sigmaR 0.10): %d bad pixels of %u", badMove, (W / 4) * (H / 4));
+    check(badMove == 0, "upsample does not collapse to 0 on colour mismatch (%d)", badMove);
     free(got);
     free(map);
     depthFree(&d);

@@ -36,6 +36,8 @@ void main() {
     ivec2 base = ivec2(floor(lp));
     float num = 0.0;
     float den = 0.0;
+    float numS = 0.0;
+    float denS = 0.0;
     float dlo = 1.0;
     float dhi = 0.0;
     for (int dy = -2; dy <= 2; dy++) {
@@ -49,19 +51,27 @@ void main() {
             float w = ws * wr;
             num += w * s.a;
             den += w;
+            numS += ws * s.a;
+            denS += ws;
             dlo = min(dlo, s.a);
             dhi = max(dhi, s.a);
         }
     }
-    float d = num / max(den, 1e-6);
+    // When a moving object or sharp UI edge no longer matches any neighbour in
+    // the older guide frame, den collapses toward zero; fall back smoothly to
+    // the spatial Gaussian instead of dividing by 1e-6 and driving depth to 0.
+    float dSpatial = numS / max(denS, 1e-6);
+    float dBilateral = den > 1e-7 * denS ? (num / den) : dSpatial;
+    float trust = clamp(den / max(0.02 * denS, 1e-6), 0.0, 1.0);
+    float d = mix(dSpatial, dBilateral, trust);
     // Pushes each texel to whichever side of the local range it is nearer,
     // turning a soft ramp across a silhouette back into a step. Flat
-    // neighbourhoods are left alone.
+    // neighbourhoods and colour-mismatched moving edges are left alone.
     float span = dhi - dlo;
     if (u_sharp > 0.0 && span >= FLAT) {
         float u = clamp((d - dlo) / max(span, 1e-6), 0.0, 1.0);
         float snapped = dlo + span / (1.0 + exp(-24.0 * (u - 0.5)));
-        d = mix(d, snapped, u_sharp);
+        d = mix(d, snapped, u_sharp * trust);
     }
     fragColor = vec4(d);
 }

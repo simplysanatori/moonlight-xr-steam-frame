@@ -272,15 +272,47 @@ void main() {
     }
     else if (u_occlusion > 0.5) {
         // The offset map already picked the right surface; two Newton steps
-        // against the full resolution depth settle the position on it
+        // against the full resolution depth settle the position on it.
+        // Sample u_offsets with discontinuity-aware 4-tap fetch: smoothly
+        // interpolate across continuous surfaces, but snap to the nearest
+        // texel at silhouette/hole boundaries so foreground and background
+        // offsets never blend into a mid-air ghost outline.
         int reach = int(ceil(abs(u_dispTexels) * max(u_convergence, 1.0 - u_convergence))) + 2;
-        vec4 enc = texture(u_offsets, v_plain);
-        float off = (u_eyeIndex < 0.5 ? enc.r : enc.g) - 0.5;
+        ivec2 offSize = textureSize(u_offsets, 0);
+        vec2 op = v_plain * vec2(offSize) - 0.5;
+        ivec2 ob = ivec2(floor(op));
+        vec2 of = fract(op);
+        vec4 e00 = texelFetch(u_offsets, clamp(ob, ivec2(0), offSize - 1), 0);
+        vec4 e10 = texelFetch(u_offsets, clamp(ob + ivec2(1, 0), ivec2(0), offSize - 1), 0);
+        vec4 e01 = texelFetch(u_offsets, clamp(ob + ivec2(0, 1), ivec2(0), offSize - 1), 0);
+        vec4 e11 = texelFetch(u_offsets, clamp(ob + ivec2(1, 1), ivec2(0), offSize - 1), 0);
+        bool leftEye = u_eyeIndex < 0.5;
+        float o00 = (leftEye ? e00.r : e00.g) - 0.5;
+        float o10 = (leftEye ? e10.r : e10.g) - 0.5;
+        float o01 = (leftEye ? e01.r : e01.g) - 0.5;
+        float o11 = (leftEye ? e11.r : e11.g) - 0.5;
+        float h00 = leftEye ? e00.b : e00.a;
+        float h10 = leftEye ? e10.b : e10.a;
+        float h01 = leftEye ? e01.b : e01.a;
+        float h11 = leftEye ? e11.b : e11.a;
+        float oMin = min(min(o00, o10), min(o01, o11));
+        float oMax = max(max(o00, o10), max(o01, o11));
+        bool anyHole = max(max(h00, h10), max(h01, h11)) > 0.5;
+        float off;
+        float hole;
+        if (!anyHole && (oMax - oMin) * 2.0 * float(reach) < 1.25) {
+            off = mix(mix(o00, o10, of.x), mix(o01, o11, of.x), of.y);
+            hole = 0.0;
+        } else {
+            ivec2 cn = clamp(ivec2(floor(v_plain * vec2(offSize))), ivec2(0), offSize - 1);
+            vec4 en = texelFetch(u_offsets, cn, 0);
+            off = (leftEye ? en.r : en.g) - 0.5;
+            hole = leftEye ? en.b : en.a;
+        }
         tc.x = v_plain.x + edgeW * off * 2.0 * float(reach) / u_lowResWidth;
         // Native (lane wave5-depth, PLAN 5.2): a hole the shift opened
         // (offset.frag) already has its fill from the background side; the
         // Newton steps would only walk it back onto the stretched edge
-        float hole = u_eyeIndex < 0.5 ? enc.b : enc.a;
         float h = 1.0 / u_frameWidth;
         for (int i = 0; i < 2 && hole < 0.5; i++) {
             float d0 = depthAt(tc.x);
