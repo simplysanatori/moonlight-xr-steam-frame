@@ -2170,16 +2170,16 @@ static void test_keep_file(void) {
     CHECK(settings_keep_from_text(&back, old, keep) == 1 && back.mouse_switching == 0);
     // config.ini set: it wins over the keep file. (1.4.0: these texts have no line for cpu_all_cores, the other kept
     // key, so the keep file's copy of it, at its default, is taken too: one more each; lane hdr10: and [stream]
-    // ten_bit, hdr, hdr_white, hdr_black and hdr_saturation, five more; lane flatfix2: [network] hotspot_off; lane vrrate: [display] vr_rate_restart)
+    // ten_bit, hdr, hdr_white, hdr_black and hdr_saturation, five more; lane flatfix2: [network] hotspot_off; lane vrrate: [display] vr_rate_restart; [stream] microphone)
     settings_defaults(&back);
     settings_from_text(&back, "[vr]\nmouse_switching = true\n", NULL);
-    CHECK(settings_keep_from_text(&back, "[vr]\nmouse_switching = true\n", keep) == 8 && back.mouse_switching == 1);
+    CHECK(settings_keep_from_text(&back, "[vr]\nmouse_switching = true\n", keep) == 9 && back.mouse_switching == 1);
     // commented out at its default (the user turned it back on in 1.4.0): config.ini wins too
     settings_defaults(&back);
-    CHECK(settings_keep_from_text(&back, "[vr]\n#mouse_switching = true\n", keep) == 8 && back.mouse_switching == 1);
-    CHECK(settings_keep_from_text(&back, "[vr]\n  ;  MOUSE_SWITCHING= true\n", keep) == 8 && back.mouse_switching == 1);
+    CHECK(settings_keep_from_text(&back, "[vr]\n#mouse_switching = true\n", keep) == 9 && back.mouse_switching == 1);
+    CHECK(settings_keep_from_text(&back, "[vr]\n  ;  MOUSE_SWITCHING= true\n", keep) == 9 && back.mouse_switching == 1);
     // a doc line that only names it in its text is no line for it
-    CHECK(settings_keep_from_text(&back, "[vr]\n# mouse_switching: off pins the mouse\n", keep) == 9 && back.mouse_switching == 0);
+    CHECK(settings_keep_from_text(&back, "[vr]\n# mouse_switching: off pins the mouse\n", keep) == 10 && back.mouse_switching == 0);
     CHECK(back.cpu_all_cores == 1);
     // nothing to take: no keep file, an empty one, a bad value, the key in the wrong section
     settings_defaults(&back);

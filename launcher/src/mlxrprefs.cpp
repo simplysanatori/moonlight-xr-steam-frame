@@ -40,6 +40,7 @@ struct VrKey {
 };
 const VrKey kVrKeys[] = {
     { "stream.virtual_surround", 'b', 0, 0, 1, nullptr },
+    { "stream.microphone", 'b', 0, 0, 1, nullptr },
     { "stream.vpn_only_away", 'b', 1, 0, 1, nullptr },   // Native (lane vpn-fallback)
     // Native (lane hdr10): 10-bit video and HDR, as ui/settings.c (kept in config.keep.ini too, isKeepKey)
     { "stream.ten_bit", 'b', 0, 0, 1, nullptr },
@@ -116,7 +117,8 @@ static bool isKeepKey(const QString& id)
            id == QLatin1String("display.vr_rate_restart") ||
            id == QLatin1String("stream.ten_bit") || id == QLatin1String("stream.hdr") ||
            id == QLatin1String("stream.hdr_white") || id == QLatin1String("stream.hdr_black") ||
-           id == QLatin1String("stream.hdr_saturation") || id == QLatin1String("network.hotspot_off");
+           id == QLatin1String("stream.hdr_saturation") || id == QLatin1String("stream.microphone") ||
+           id == QLatin1String("network.hotspot_off");
 }
 
 const VrKey* findVrKey(const QString& id)

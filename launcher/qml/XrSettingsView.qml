@@ -1781,6 +1781,12 @@ Flickable {
             summary: qsTr("Places stereo, 5.1 and 7.1 speakers around you, held to the screen.")
         }
 
+        VrSwitch {
+            key: "stream.microphone"
+            title: qsTr("Enable microphone streaming")
+            summary: qsTr("Sends the headset microphone to the PC's Steam Streaming Microphone when the host supports it. Takes effect on the next stream.")
+        }
+
         // ======== Gamepad settings ========
         PrefCategory { text: qsTr("Gamepad settings"); icon: "gamepad" }
 

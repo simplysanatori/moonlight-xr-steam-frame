@@ -1055,6 +1055,7 @@ static const struct { const char* section; const char* key; } KEEP_KEYS[] = {
     { "stream", "hdr_white" },        // native (lane hdr10)
     { "stream", "hdr_black" },        // native (lane hdr10)
     { "stream", "hdr_saturation" },   // native (lane hdr10)
+    { "stream", "microphone" },       // native: Artemis/Apollo mic passthrough
 };
 #define KEEP_COUNT ((int)(sizeof KEEP_KEYS / sizeof KEEP_KEYS[0]))
 
