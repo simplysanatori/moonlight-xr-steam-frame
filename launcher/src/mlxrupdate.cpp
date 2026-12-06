@@ -101,7 +101,9 @@ bool MlxrUpdate::parseRelease(const QByteArray& json, Release* out, QString* why
 void MlxrUpdate::offer(const Release& r)
 {
     const QString installed = installedVersion();
-    if (compareVersions(r.version, installed) > 0) {
+    // A pre-release (1.5.0-beta.1) is older than the release of the same numbers (1.5.0)
+    const int cmp = compareVersions(r.version, installed);
+    if (cmp > 0 || (cmp == 0 && installed.contains('-'))) {
         m_Version = r.version;
         m_Url = r.url;
         say(QString("version %1 is out (installed %2): %3").arg(r.version, installed, r.url));

@@ -670,10 +670,17 @@ rel v999.0.0
 o="$(upd MLXR_LAUNCHER_UPDATE_JSON="$t/rel.json")"
 expect "update: a newer release is offered with its page" "$o" "SELFTEST: update available 999.0.0 $REL/tag/v999.0.0"
 expect "update: and logged with the installed version" "$o" "version 999.0.0 is out (installed $VER)"
-rel "v$VER"
+# a pre-release VERSION (1.5.0-beta.1): the tag's numbers are what the check reads
+NUM="${VER%%-*}"
+rel "v$NUM"
 o="$(upd MLXR_LAUNCHER_UPDATE_JSON="$t/rel.json")"
-expect "update: the installed version is up to date" "$o" "up to date (latest release $VER, installed $VER)"
-refute "update: no notice for the same version" "$o" "available"
+if [ "$NUM" = "$VER" ]; then
+    expect "update: the installed version is up to date" "$o" "up to date (latest release $VER, installed $VER)"
+    refute "update: no notice for the same version" "$o" "available"
+else
+    # installed is a pre-release of this release: the release is offered
+    expect "update: the release after an installed pre-release is offered" "$o" "SELFTEST: update available $NUM $REL/tag/v$NUM"
+fi
 rel v0.0.1
 refute "update: no notice for an older release" "$(upd MLXR_LAUNCHER_UPDATE_JSON="$t/rel.json")" "available"
 rel v999.0.0 "" true
