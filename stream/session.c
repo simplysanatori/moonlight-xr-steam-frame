@@ -701,9 +701,13 @@ int stream_start(const StreamHost* host, STREAM_CONFIGURATION* cfg, FrameSlot* v
     MLOG_I("starting stream to %s: %dx%d %d fps %d kbps%s%s%s, formats 0x%x", host->address, cfg->width, cfg->height,
            cfg->fps, cfg->bitrate, g_bitrateWhy[0] ? " (from " : "", g_bitrateWhy, g_bitrateWhy[0] ? ")" : "",
            cfg->supportedVideoFormats);
+    // MLXR_MIC=0 can only turn the mic off for a run (debugging); the setting alone turns it on
     int micWant = g_micEnabled;
     const char* micEnv = getenv("MLXR_MIC");
-    if (micEnv != NULL && micEnv[0] != '\0') micWant = atoi(micEnv) != 0;
+    if (micWant && micEnv != NULL && micEnv[0] != '\0' && atoi(micEnv) == 0) {
+        micWant = 0;
+        MLOG_I("mic: off for this run (MLXR_MIC=0)");
+    }
     mlxrMicSetEnabled(micWant);
     xrPadBridgeStart();
     int r = LiStartConnection(&si, cfg, &cl, &dr, audio ? audio : &noAudio, NULL, 0, audioContext, 0);
@@ -751,13 +755,6 @@ void stream_set_mic_muted(int muted) {
     pthread_mutex_lock(&g_micLock);
     if (g_micIn != NULL) mlxr_mic_in_set_muted(g_micIn, muted != 0);
     pthread_mutex_unlock(&g_micLock);
-}
-
-int stream_mic_active(void) {
-    pthread_mutex_lock(&g_micLock);
-    int on = g_micIn != NULL;
-    pthread_mutex_unlock(&g_micLock);
-    return on && mlxrIsMicrophoneStreamActive();
 }
 
 void stream_set_hw_decode(int on) { g_useHw = on; }
