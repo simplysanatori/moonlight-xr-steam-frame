@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "depth_engine.h"
 #include "ncnn_backend.h"
@@ -128,7 +129,21 @@ static void groupSpec(void) {
         CHECK(s != NULL && (int)s->id == i, "spec %d", i);
         CHECK(mlxr_depth_model_find(s->key) == s, "find key %s", s->key);
         CHECK(mlxr_depth_model_find(s->file) == s, "find file %s", s->file);
+        // Every model's weights are in the assets (Light loads Full's)
+        char bin[512];
+        snprintf(bin, sizeof bin, "%s/%s", MLXR_DEPTH_ASSETS, s->weights);
+        CHECK(access(bin, R_OK) == 0, "%s weights %s", s->key, bin);
     }
+    // ZipDepth Full and ZipDepth Light: config.ini's depth_source names, one
+    // set of weights, Light the smaller map
+    const MlxrDepthModelSpec* full = mlxr_depth_model_find("zipdepth");
+    const MlxrDepthModelSpec* light = mlxr_depth_model_find("zipdepth-light");
+    CHECK(full != NULL && full->id == MLXR_DEPTH_ZIPDEPTH_512x288, "zipdepth is Full");
+    CHECK(light != NULL && light->id == MLXR_DEPTH_ZIPDEPTH_352x192, "zipdepth-light is Light");
+    CHECK(light != NULL && full != NULL && strcmp(light->weights, full->weights) == 0, "Light shares Full's weights");
+    CHECK(light != NULL && full != NULL && light->width * light->height < full->width * full->height / 2,
+          "Light is under half Full's pixels");
+    CHECK(mlxr_depth_model_find("/some/dir/zipdepth_352x192.ncnn.param") == light, "find by path");
     CHECK(mlxr_depth_model_find("nope") == NULL, "unknown key");
     char err[256] = "";
     MlxrDepthModelOptions o = { 1, 0 };

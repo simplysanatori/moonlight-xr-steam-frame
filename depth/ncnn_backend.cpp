@@ -36,7 +36,9 @@ int mlxr_depth_gpu_hung(void) {
 
 static const MlxrDepthModelSpec SPECS[MLXR_DEPTH_MODEL_COUNT] = {
     { MLXR_DEPTH_ZIPDEPTH_512x288, "zipdepth", "ZipDepth 512x288",
-      "zipdepth_512x288.ncnn.param", 512, 288, 6 },
+      "zipdepth_512x288.ncnn.param", "zipdepth_512x288.ncnn.bin", 512, 288, 6 },
+    { MLXR_DEPTH_ZIPDEPTH_352x192, "zipdepth-light", "ZipDepth 352x192",
+      "zipdepth_352x192.ncnn.param", "zipdepth_512x288.ncnn.bin", 352, 192, 6 },
 };
 
 const MlxrDepthModelSpec* mlxr_depth_model_spec(MlxrDepthModelId id) {
@@ -127,21 +129,20 @@ static char* readFile(const char* path, size_t* size) {
     return buf;
 }
 
-// The .ncnn.bin beside the .ncnn.param, by stem. 1 when the param name
-// really is a .ncnn.param and the bin path was written.
-static int binPathFor(const char* param, char* out, size_t outLen) {
+// The model's .ncnn.bin (spec->weights) in the .ncnn.param's directory: its
+// own stem for Full, Full's for Light. 1 when the param name really is a
+// .ncnn.param and the bin path was written.
+static int binPathFor(const char* param, const MlxrDepthModelSpec* spec, char* out, size_t outLen) {
     size_t n = strlen(param);
     static const char suffix[] = ".ncnn.param";
     size_t slen = sizeof suffix - 1;
     if (n < slen || strcmp(param + n - slen, suffix) != 0) {
         return 0;
     }
-    if (n - slen + 10 > outLen) {
-        return 0;
-    }
-    memcpy(out, param, n - slen);
-    memcpy(out + n - slen, ".ncnn.bin", 10);
-    return 1;
+    const char* base = strrchr(param, '/');
+    size_t dir = base != NULL ? (size_t)(base + 1 - param) : 0;
+    int w = snprintf(out, outLen, "%.*s%s", (int)dir, param, spec->weights);
+    return w > 0 && (size_t)w < outLen;
 }
 
 static void mkdirParents(const char* path) {
@@ -217,7 +218,7 @@ MlxrDepthModel* mlxr_depth_model_load(const char* path, const MlxrDepthModelOpti
     // weights from there for as long as the model lives, so the paths may
     // go away
     char bin[1024];
-    if (!binPathFor(path, bin, sizeof bin)) {
+    if (!binPathFor(path, spec, bin, sizeof bin)) {
         fail(err, errLen, "%s is not a .ncnn.param", path);
         goto bad;
     }
@@ -317,8 +318,9 @@ MlxrDepthModel* mlxr_depth_model_load(const char* path, const MlxrDepthModelOpti
             // get the GPU between them. MLXR_DEPTH_CHUNK picks the preset:
             // 4 (the default, three milestones), 3 (two), 10 or more (ten
             // milestones, eleven submissions), 0 one submission. The
-            // milestones are blob names of the shipped ZipDepth export
-            // (tools/xr/convert_zipdepth.py): a new export renames them, so
+            // milestones are blob names of the shipped ZipDepth exports, the
+            // same in Full and Light, which differ only in the pooling and
+            // resize sizes (tools/xr/convert_zipdepth.py): a new export renames them, so
             // the count found against the count wanted is in the stats
             // (mlxr_depth_model_chunks) for the app to log.
             m->chunkCount = 0;

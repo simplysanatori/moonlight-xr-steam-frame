@@ -1,7 +1,7 @@
 // The depth model on ncnn: ZipDepth on the Frame's Vulkan stack (the
 // Adreno GPU, fp16 where the driver has it), ncnn's CPU path as the
-// fallback. One model, the export tools/xr/convert_zipdepth.py writes
-// (ONNX through pnnx). Every model takes plain RGB in 0..1, NHWC, rows top
+// fallback. Two exports of the one model, which tools/xr/convert_zipdepth.py
+// writes (ONNX through pnnx): ZipDepth Full and ZipDepth Light. Every model takes plain RGB in 0..1, NHWC, rows top
 // first (the graph normalises it itself), and gives relative inverse depth
 // on an arbitrary scale, larger is nearer; depth_engine.h turns that into
 // the map the warp samples. Not thread safe: one thread owns a model. Its
@@ -19,19 +19,23 @@
 extern "C" {
 #endif
 
-// The shipped export, the only model
+// The shipped exports
 typedef enum MlxrDepthModelId {
-    // ZipDepth (base head) at 16:9: 512x288, the pixels of 384 square
+    // ZipDepth Full: ZipDepth (base head) at 16:9, 512x288, the pixels of
+    // 384 square
     MLXR_DEPTH_ZIPDEPTH_512x288 = 0,
+    // ZipDepth Light: the same weights at 352x192, about the pixels of 256
+    // square, so about 46% of Full's work
+    MLXR_DEPTH_ZIPDEPTH_352x192 = 1,
     MLXR_DEPTH_MODEL_COUNT
 } MlxrDepthModelId;
 
 typedef struct MlxrDepthModelSpec {
     MlxrDepthModelId id;
-    const char* key;        // "zipdepth"
+    const char* key;        // "zipdepth", "zipdepth-light"
     const char* name;       // for logs: "ZipDepth 512x288"
-    const char* file;       // file name under assets/depth/; the .ncnn.bin
-                            // sits beside it under the same stem
+    const char* file;       // the .ncnn.param's file name under assets/depth/
+    const char* weights;    // the .ncnn.bin beside it: Light shares Full's
     int width, height;      // the input and output size the export takes
     // Upstream's 3D pair for the model, in its preference units (tenths of a
     // percent of frame width): ZipDepth 6
@@ -59,7 +63,7 @@ typedef struct MlxrDepthModelOptions {
 
 typedef struct MlxrDepthModel MlxrDepthModel;
 
-// Reads the .ncnn.param and the .ncnn.bin beside it (both copied into
+// Reads the .ncnn.param and its spec's .ncnn.bin beside it (both copied into
 // memory, so the paths may go away; ncnn references the weights from there
 // for as long as the model lives), builds the net and transposes the input.
 // Checks the input is 1x3xHxW float and the output H x W floats. NULL on

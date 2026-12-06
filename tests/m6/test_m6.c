@@ -73,7 +73,10 @@ struct MlxrDepthEngine {
 };
 
 static MlxrDepthModelSpec fakeSpecs[MLXR_DEPTH_MODEL_COUNT] = {
-    { MLXR_DEPTH_ZIPDEPTH_512x288, "zipdepth", "fake ZipDepth", "zipdepth_512x288.ncnn.param", FAKE_W, FAKE_H, 6 },
+    { MLXR_DEPTH_ZIPDEPTH_512x288, "zipdepth", "fake ZipDepth", "zipdepth_512x288.ncnn.param", "zipdepth_512x288.ncnn.bin",
+      FAKE_W, FAKE_H, 6 },
+    { MLXR_DEPTH_ZIPDEPTH_352x192, "zipdepth-light", "fake ZipDepth Light", "zipdepth_352x192.ncnn.param",
+      "zipdepth_512x288.ncnn.bin", FAKE_W, FAKE_H, 6 },
 };
 static int fakeStarts, fakeStops, fakeFailNext, fakeNullNext, fakeLoadPolls = 3;
 static MlxrDepthEngine* fakeLive;
