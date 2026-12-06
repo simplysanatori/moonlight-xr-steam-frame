@@ -1,0 +1,137 @@
+diff --git a/src/command.cpp b/src/command.cpp
+index cfc5dd88..fb7598ed 100644
+--- a/src/command.cpp
++++ b/src/command.cpp
+@@ -8,8 +8,42 @@
+ #include "option.h"
+ #include "pipeline.h"
+ 
++#include <stdlib.h>
++
+ namespace ncnn {
+ 
++// Moonlight XR: fence waits have a time limit (MLXR_NCNN_FENCE_TIMEOUT_MS,
++// 2000 by default, 0 waits forever), so a GPU hang turns into an error the
++// caller sees instead of a thread blocked for good. After a timeout the
++// GPU work may still be in flight: its objects are leaked, not destroyed,
++// and destroy_gpu_instance() leaves the device alone (gpu.cpp).
++extern int g_mlxr_gpu_hung;
++
++static uint64_t mlxr_fence_timeout_ns()
++{
++    static uint64_t timeout = 0;
++    if (timeout == 0)
++    {
++        uint64_t ms = 2000;
++        const char* env = getenv("MLXR_NCNN_FENCE_TIMEOUT_MS");
++        if (env != NULL && env[0] != '\0')
++            ms = strtoull(env, NULL, 10);
++        timeout = ms == 0 ? (uint64_t)-1 : ms * 1000000ull;
++    }
++    return timeout;
++}
++
++static VkResult mlxr_wait_fences(VkDevice device, uint32_t count, const VkFence* fences)
++{
++    VkResult ret = vkWaitForFences(device, count, fences, VK_TRUE, mlxr_fence_timeout_ns());
++    if (ret == VK_TIMEOUT || ret == VK_ERROR_DEVICE_LOST)
++    {
++        NCNN_LOGE("vkWaitForFences gave up %d, the GPU looks hung", ret);
++        g_mlxr_gpu_hung = 1;
++    }
++    return ret;
++}
++
+ static bool is_deferred_buffer(const VkBufferMemory* memory)
+ {
+     return memory && memory->storage_type != 0;
+@@ -283,10 +317,12 @@ VkComputePrivate::VkComputePrivate(const VulkanDevice* _vkdev)
+ 
+ VkComputePrivate::~VkComputePrivate()
+ {
+-    if (executing)
+-        wait_compute_command_buffer();
+-    if (upload_upload_pending)
+-        wait_upload_command_buffer();
++    // Moonlight XR: work that never finished may still use every object
++    // below, so they are leaked rather than destroyed under the GPU
++    if (executing && wait_compute_command_buffer() != 0)
++        return;
++    if (upload_upload_pending && wait_upload_command_buffer() != 0)
++        return;
+     vkDestroySemaphore(vkdev->vkdevice(), compute_compute_semaphore, 0);
+     vkDestroySemaphore(vkdev->vkdevice(), upload_upload_semaphore, 0);
+     vkDestroySemaphore(vkdev->vkdevice(), compute_upload_semaphore, 0);
+@@ -561,7 +597,7 @@ int VkComputePrivate::reset_compute_command_buffer()
+ 
+ int VkComputePrivate::wait_compute_command_buffer()
+ {
+-    VkResult ret = vkWaitForFences(vkdev->vkdevice(), 1, &compute_command_fence, VK_TRUE, (uint64_t)-1);
++    VkResult ret = mlxr_wait_fences(vkdev->vkdevice(), 1, &compute_command_fence);
+     if (ret != VK_SUCCESS)
+     {
+         NCNN_LOGE("vkWaitForFences failed %d", ret);
+@@ -614,7 +650,7 @@ int VkComputePrivate::reset_upload_command_buffer()
+ 
+ int VkComputePrivate::wait_upload_command_buffer()
+ {
+-    VkResult ret = vkWaitForFences(vkdev->vkdevice(), 1, &upload_command_fence, VK_TRUE, (uint64_t)-1);
++    VkResult ret = mlxr_wait_fences(vkdev->vkdevice(), 1, &upload_command_fence);
+     if (ret != VK_SUCCESS)
+     {
+         NCNN_LOGE("vkWaitForFences failed %d", ret);
+@@ -3908,7 +3944,7 @@ int VkTransfer::submit_and_wait()
+     // wait
+     if (vkdev->info.unified_compute_transfer_queue())
+     {
+-        VkResult ret = vkWaitForFences(vkdev->vkdevice(), 1, &d->compute_command_fence, VK_TRUE, (uint64_t)-1);
++        VkResult ret = mlxr_wait_fences(vkdev->vkdevice(), 1, &d->compute_command_fence);
+         if (ret != VK_SUCCESS)
+         {
+             NCNN_LOGE("vkWaitForFences failed %d", ret);
+@@ -3919,7 +3955,7 @@ int VkTransfer::submit_and_wait()
+     {
+         VkFence fences[2] = {d->upload_command_fence, d->compute_command_fence};
+ 
+-        VkResult ret = vkWaitForFences(vkdev->vkdevice(), 2, fences, VK_TRUE, (uint64_t)-1);
++        VkResult ret = mlxr_wait_fences(vkdev->vkdevice(), 2, fences);
+         if (ret != VK_SUCCESS)
+         {
+             NCNN_LOGE("vkWaitForFences failed %d", ret);
+diff --git a/src/gpu.cpp b/src/gpu.cpp
+index 32076310..8198a9f3 100644
+--- a/src/gpu.cpp
++++ b/src/gpu.cpp
+@@ -49,6 +49,16 @@ void record_shader_coverage_barrier(const VulkanShaderCoverage* coverage, VkComm
+ // global
+ static Mutex g_instance_lock;
+ 
++// Moonlight XR: set by a fence wait that timed out (command.cpp). The app
++// asks through mlxr_ncnn_gpu_hung(), C linkage so it can declare it weak and
++// still link against an ncnn built without this patch.
++int g_mlxr_gpu_hung = 0;
++
++extern "C" NCNN_EXPORT int mlxr_ncnn_gpu_hung(void)
++{
++    return g_mlxr_gpu_hung;
++}
++
+ class __ncnn_vulkan_instance_holder
+ {
+ public:
+@@ -3705,6 +3715,15 @@ void destroy_gpu_instance()
+     if (g_instance.created == 0)
+         return;
+ 
++    // Moonlight XR: a hung GPU would block vkDeviceWaitIdle for good, and
++    // destroying the devices under work still in flight is undefined: left
++    // to the process exit instead
++    if (g_mlxr_gpu_hung)
++    {
++        NCNN_LOGE("destroy_gpu_instance skipped, the GPU hung");
++        return;
++    }
++
+     for (int i = 0; i < NCNN_MAX_GPU_COUNT; i++)
+     {
+         VulkanDevice* vulkan_device = g_default_vkdev[i];
