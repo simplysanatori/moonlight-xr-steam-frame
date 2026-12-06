@@ -716,13 +716,19 @@ static void addOverlayLayer(XrCtx* ctx, const FrameView* view, FrameLayers* laye
     }
 }
 
-static int headBehindPose(const XrCtx* ctx, XrPosef pose) {
+// Whether a handle is reached from behind its panel: judged from where the ray
+// on it starts, as hoverSource judges the hover (screenProjectTwoSided), so a
+// controller held behind a panel the head is in front of (or the other way
+// round) gets the pill on the side its ray meets; the head's side while no
+// ray is drawn
+static int viewerBehindPose(const XrCtx* ctx, XrPosef pose) {
+    XrVector3f from = ctx->beamVisible ? ctx->beamStart : ctx->headPos;
     Vec3 zAxis = { 0.0f, 0.0f, 1.0f };
     Vec3 fwd = quatRotate(pose.orientation, zAxis);
-    Vec3 toHead = { ctx->headPos.x - pose.position.x,
-                    ctx->headPos.y - pose.position.y,
-                    ctx->headPos.z - pose.position.z };
-    return vecDot(toHead, fwd) < 0.0f;
+    Vec3 toViewer = { from.x - pose.position.x,
+                      from.y - pose.position.y,
+                      from.z - pose.position.z };
+    return vecDot(toViewer, fwd) < 0.0f;
 }
 
 // The move bar or the resize corner, whichever the ray is over
@@ -733,7 +739,7 @@ static void addHandleLayer(XrCtx* ctx, const FrameView* view, FrameLayers* layer
         Vec3 local;
         float sizeW, sizeH;
         float roll = 0.0f;
-        int fromBack = isBar && !view->headLocked && headBehindPose(ctx, view->screenPose);
+        int fromBack = isBar && !view->headLocked && viewerBehindPose(ctx, view->screenPose);
 
         if (isBar) {
             sizeW = view->bar.width * BAR_WIDTH_FRAC;
@@ -1199,7 +1205,7 @@ static void addKeyboardLayers(XrCtx* ctx, const FrameView* view, FrameLayers* la
             float pillW, pillH, drop;
             kbBarGeometry(ctx, &pillW, &pillH, &drop);
             float grow = ctx->hoverKind == HOVER_KBBAR ? 1.25f : 1.0f;
-            int kbBack = !view->headLocked && headBehindPose(ctx, ctx->kbPose);
+            int kbBack = !view->headLocked && viewerBehindPose(ctx, ctx->kbPose);
             Vec3 local = { 0.0f, -drop, kbBack ? -0.005f : 0.005f };
             atlasQuad(ctx, &layers->kbBar, NULL, ATLAS_HANDLE, view->space,
                       poseOffset(ctx->kbPose, local), pillW * grow, pillH * grow);
