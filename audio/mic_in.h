@@ -2,9 +2,11 @@
 // VOIP encoding for Artemis/Apollo-compatible microphone passthrough. GPLv3.
 //
 // Captures 48 kHz mono S16LE audio from the default (or named) PulseAudio
-// source on the shared mlxr_pulse mainloop, buffers up to 240 ms (12 x 20 ms),
-// encodes 960-sample (20 ms) Opus VOIP frames with in-band FEC enabled, and
-// hands each encoded packet to the caller's send callback paced at 20 ms.
+// source on the shared mlxr_pulse mainloop, encodes 960-sample (20 ms) Opus VOIP
+// frames with in-band FEC enabled as soon as each is captured (the capture clock
+// paces the sends), and hands each encoded packet to the caller's send callback.
+// A backlog (only while sends are held up) is cut to the newest 80 ms, or the
+// newest delivery when that is longer.
 #ifndef MLXR_MIC_IN_H
 #define MLXR_MIC_IN_H
 
@@ -20,20 +22,24 @@ extern "C" {
 #define MLXR_MIC_CHANNELS 1
 #define MLXR_MIC_FRAME_SAMPLES 960
 #define MLXR_MIC_DEFAULT_BITRATE 24000
+#define MLXR_MIC_MAX_BACKLOG_FRAMES 4
 
 typedef struct MlxrMicIn MlxrMicIn;
 
+// Returns >= 0 when the packet went out, < 0 when it did not (counted in sendErrors).
 typedef int (*MlxrMicSendFn)(const unsigned char* opusData, int opusLen, uint32_t frameSamples,
                              void* user);
+// One line for the log, e.g. that the capture stream failed (called on the Pulse thread).
+typedef void (*MlxrMicLogFn)(const char* msg, void* user);
 
 typedef struct {
     const char* source;      // PulseAudio source name; NULL = default source
     const char* streamName;  // PipeWire / PulseAudio node name
     int bitrate;             // Opus target bitrate in bps (0 = MLXR_MIC_DEFAULT_BITRATE)
     bool noPulse;            // true in tests: caller feeds PCM via mlxr_mic_in_push_pcm()
-    bool unpaced;            // true in tests: do not sleep 20 ms between frames
     MlxrMicSendFn send;      // called on the encoder thread for each encoded Opus packet
-    void* user;
+    MlxrMicLogFn log;        // optional: capture problems worth a log line
+    void* user;              // passed to send and log
 } MlxrMicInParams;
 
 typedef struct {

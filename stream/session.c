@@ -42,6 +42,7 @@ static atomic_int g_micMuted = 0;
 static pthread_mutex_t g_micLock = PTHREAD_MUTEX_INITIALIZER;
 static MlxrMicIn* g_micIn = NULL;
 static int micSendCb(const unsigned char* opusData, int opusLen, uint32_t frameSamples, void* user);
+static void micLogCb(const char* msg, void* user);
 static HwVideo* g_hw;
 static SwDecoder* g_dec;
 static uint8_t* g_au;
@@ -700,9 +701,13 @@ int stream_start(const StreamHost* host, STREAM_CONFIGURATION* cfg, FrameSlot* v
     MLOG_I("starting stream to %s: %dx%d %d fps %d kbps%s%s%s, formats 0x%x", host->address, cfg->width, cfg->height,
            cfg->fps, cfg->bitrate, g_bitrateWhy[0] ? " (from " : "", g_bitrateWhy, g_bitrateWhy[0] ? ")" : "",
            cfg->supportedVideoFormats);
+    // MLXR_MIC=0 can only turn the mic off for a run (debugging); the setting alone turns it on
     int micWant = g_micEnabled;
     const char* micEnv = getenv("MLXR_MIC");
-    if (micEnv != NULL && micEnv[0] != '\0') micWant = atoi(micEnv) != 0;
+    if (micWant && micEnv != NULL && micEnv[0] != '\0' && atoi(micEnv) == 0) {
+        micWant = 0;
+        MLOG_I("mic: off for this run (MLXR_MIC=0)");
+    }
     mlxrMicSetEnabled(micWant);
     xrPadBridgeStart();
     int r = LiStartConnection(&si, cfg, &cl, &dr, audio ? audio : &noAudio, NULL, 0, audioContext, 0);
@@ -714,6 +719,7 @@ int stream_start(const StreamHost* host, STREAM_CONFIGURATION* cfg, FrameSlot* v
             MlxrMicInParams mp;
             mlxr_mic_in_params_default(&mp);
             mp.send = micSendCb;
+            mp.log = micLogCb;
             char merr[160] = "";
             MlxrMicIn* mi = mlxr_mic_in_open(&mp, merr, sizeof(merr));
             if (mi != NULL) {
@@ -721,13 +727,12 @@ int stream_start(const StreamHost* host, STREAM_CONFIGURATION* cfg, FrameSlot* v
                 pthread_mutex_lock(&g_micLock);
                 g_micIn = mi;
                 pthread_mutex_unlock(&g_micLock);
-                MLOG_I("mic: passthrough active (48 kHz mono Opus, %s)",
-                       mlxrIsMicrophoneEncryptionEnabled() ? "AES-128-CBC encrypted" : "plaintext");
+                MLOG_I("mic: passthrough active (48 kHz mono Opus, AES-128-CBC encrypted)");
             } else {
                 MLOG_W("mic: host negotiated microphone stream, but capture failed to open: %s", merr);
             }
         } else {
-            MLOG_I("mic: enabled, but host did not advertise negotiated microphone passthrough");
+            MLOG_I("mic: enabled, but the host gave no encrypted microphone stream");
         }
     }
     return r;
@@ -738,6 +743,11 @@ static int micSendCb(const unsigned char* opusData, int opusLen, uint32_t frameS
     return mlxrSendMicrophoneOpusDataEx(opusData, opusLen, frameSamples);
 }
 
+static void micLogCb(const char* msg, void* user) {
+    (void)user;
+    MLOG_W("mic: %s; the stream goes on without the microphone", msg);
+}
+
 void stream_set_mic_enabled(int on) { g_micEnabled = on ? 1 : 0; }
 
 void stream_set_mic_muted(int muted) {
@@ -745,13 +755,6 @@ void stream_set_mic_muted(int muted) {
     pthread_mutex_lock(&g_micLock);
     if (g_micIn != NULL) mlxr_mic_in_set_muted(g_micIn, muted != 0);
     pthread_mutex_unlock(&g_micLock);
-}
-
-int stream_mic_active(void) {
-    pthread_mutex_lock(&g_micLock);
-    int on = g_micIn != NULL;
-    pthread_mutex_unlock(&g_micLock);
-    return on && mlxrIsMicrophoneStreamActive();
 }
 
 void stream_set_hw_decode(int on) { g_useHw = on; }

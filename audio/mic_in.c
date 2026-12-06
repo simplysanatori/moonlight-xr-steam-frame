@@ -1,6 +1,7 @@
 // Moonlight XR Native: PulseAudio/PipeWire microphone capture + Opus VOIP encoder.
-// Encoder configuration and 20 ms pacing match Artemis (ClassicOldSong/moonlight-android).
-// GPLv3.
+// Encoder configuration matches Artemis (ClassicOldSong/moonlight-android). The capture clock paces
+// the sends: a frame is encoded and sent as soon as 20 ms of audio is in, so there is no second clock
+// to drift against the device's. GPLv3.
 #include "mic_in.h"
 
 #include "pulse_out.h"
@@ -13,10 +14,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #define MIC_MAX_ENCODED_PACKET 1024
-#define MIC_MAX_BUFFERED_SAMPLES (MLXR_MIC_FRAME_SAMPLES * 12)
+// The worker sends each frame as it completes, so a backlog only builds while it is held up (a slow
+// send). Then audio older than 4 frames (80 ms) is dropped, so the latency does not stay behind; the
+// newest delivery is always kept whole, so a large capture chunk is never cut.
+#define MIC_MAX_BUFFERED_SAMPLES (MLXR_MIC_FRAME_SAMPLES * MLXR_MIC_MAX_BACKLOG_FRAMES)
 
 struct MlxrMicIn {
     pa_threaded_mainloop* loop;
@@ -25,8 +28,8 @@ struct MlxrMicIn {
     OpusEncoder* enc;
 
     MlxrMicSendFn send;
+    MlxrMicLogFn log;
     void* user;
-    bool unpaced;
     bool noPulse;
 
     pthread_t worker;
@@ -41,6 +44,7 @@ struct MlxrMicIn {
 
     _Atomic int muted;
     _Atomic int dead;
+    char lostWhy[128];
     _Atomic uint64_t packetsSent;
     _Atomic uint64_t sendErrors;
     _Atomic uint64_t encodeErrors;
@@ -61,32 +65,10 @@ void mlxr_mic_in_params_default(MlxrMicInParams* p) {
     p->bitrate = MLXR_MIC_DEFAULT_BITRATE;
 }
 
-static int compareTimespec(const struct timespec* a, const struct timespec* b) {
-    if (a->tv_sec != b->tv_sec) return a->tv_sec < b->tv_sec ? -1 : 1;
-    if (a->tv_nsec != b->tv_nsec) return a->tv_nsec < b->tv_nsec ? -1 : 1;
-    return 0;
-}
-
-static int64_t diffTimespecNs(const struct timespec* a, const struct timespec* b) {
-    return ((int64_t)a->tv_sec - b->tv_sec) * 1000000000LL + ((int64_t)a->tv_nsec - b->tv_nsec);
-}
-
-static void addTimespecNs(struct timespec* ts, int64_t deltaNs) {
-    ts->tv_sec += (time_t)(deltaNs / 1000000000LL);
-    ts->tv_nsec += (long)(deltaNs % 1000000000LL);
-    if (ts->tv_nsec >= 1000000000L) {
-        ts->tv_sec++;
-        ts->tv_nsec -= 1000000000L;
-    }
-}
-
 static void* workerMain(void* arg) {
     MlxrMicIn* mi = (MlxrMicIn*)arg;
     int16_t frame[MLXR_MIC_FRAME_SAMPLES];
     unsigned char encoded[MIC_MAX_ENCODED_PACKET];
-    const int64_t frameNs = (1000000000LL * MLXR_MIC_FRAME_SAMPLES) / MLXR_MIC_SAMPLE_RATE;
-    struct timespec nextDeadline = {0};
-    bool pacing = false;
 
     for (;;) {
         pthread_mutex_lock(&mi->lock);
@@ -106,7 +88,6 @@ static void* workerMain(void* arg) {
 
         if (atomic_load(&mi->muted)) {
             atomic_store(&mi->level, 0.0f);
-            pacing = false;
             continue;
         }
 
@@ -117,19 +98,6 @@ static void* workerMain(void* arg) {
         }
         float rms = (float)sqrt(sumSq / (double)MLXR_MIC_FRAME_SAMPLES);
         atomic_store(&mi->level, rms);
-
-        if (!mi->unpaced) {
-            struct timespec now;
-            clock_gettime(CLOCK_MONOTONIC, &now);
-            if (!pacing || diffTimespecNs(&now, &nextDeadline) > frameNs * 2) {
-                nextDeadline = now;
-                pacing = true;
-            }
-            if (compareTimespec(&nextDeadline, &now) > 0) {
-                clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &nextDeadline, NULL);
-            }
-            addTimespecNs(&nextDeadline, frameNs);
-        }
 
         int n = opus_encode(mi->enc, frame, MLXR_MIC_FRAME_SAMPLES, encoded, (opus_int32)sizeof(encoded));
         if (n <= 0) {
@@ -174,10 +142,11 @@ int mlxr_mic_in_push_pcm(MlxrMicIn* mi, const int16_t* samples, size_t count) {
     memcpy(mi->pcm + mi->pcmCount, samples, count * sizeof(int16_t));
     mi->pcmCount += count;
     atomic_fetch_add(&mi->samplesCaptured, count);
-    if (mi->pcmCount > MIC_MAX_BUFFERED_SAMPLES) {
-        size_t trim = mi->pcmCount - MIC_MAX_BUFFERED_SAMPLES;
-        memmove(mi->pcm, mi->pcm + trim, (mi->pcmCount - trim) * sizeof(int16_t));
-        mi->pcmCount = MIC_MAX_BUFFERED_SAMPLES;
+    size_t keep = count > MIC_MAX_BUFFERED_SAMPLES ? count : MIC_MAX_BUFFERED_SAMPLES;
+    if (mi->pcmCount > keep) {
+        size_t trim = mi->pcmCount - keep;
+        memmove(mi->pcm, mi->pcm + trim, keep * sizeof(int16_t));
+        mi->pcmCount = keep;
         atomic_fetch_add(&mi->samplesTrimmed, trim);
     }
     if (mi->pcmCount >= MLXR_MIC_FRAME_SAMPLES) {
@@ -201,11 +170,22 @@ static void readCallback(pa_stream* s, size_t nbytes, void* userdata) {
     }
 }
 
+// Runs on the Pulse mainloop. mlxr_mic_in_close() takes this callback off before it disconnects, so
+// either state here means the capture went away under us (PipeWire restarted, the source vanished).
+// Not reopened: the shared connection is usually gone too, and the stream goes on without the mic.
 static void stateCallback(pa_stream* s, void* userdata) {
     MlxrMicIn* mi = (MlxrMicIn*)userdata;
     pa_stream_state_t st = pa_stream_get_state(s);
     if (st == PA_STREAM_FAILED || st == PA_STREAM_TERMINATED) {
-        atomic_store(&mi->dead, 1);
+        if (atomic_exchange(&mi->dead, 1) == 0) {
+            if (st == PA_STREAM_FAILED) {
+                snprintf(mi->lostWhy, sizeof(mi->lostWhy), "capture stream failed: %s",
+                         pa_strerror(pa_context_errno(pa_stream_get_context(s))));
+            } else {
+                snprintf(mi->lostWhy, sizeof(mi->lostWhy), "capture stream ended");
+            }
+            if (mi->log != NULL) mi->log(mi->lostWhy, mi->user);
+        }
     }
 }
 
@@ -220,8 +200,8 @@ MlxrMicIn* mlxr_mic_in_open(const MlxrMicInParams* p, char* err, int errLen) {
         return NULL;
     }
     mi->send = p->send;
+    mi->log = p->log;
     mi->user = p->user;
-    mi->unpaced = p->unpaced;
     mi->noPulse = p->noPulse;
     pthread_mutex_init(&mi->lock, NULL);
     pthread_cond_init(&mi->cond, NULL);

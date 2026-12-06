@@ -18,7 +18,6 @@
 #define SS_ENC_MICROPHONE 0x08u
 
 uint16_t MicPortNumber = 0;
-SS_PING MicPingPayload;
 int g_mlxrMicEnabled = 0;
 
 static SOCKET micSocket = INVALID_SOCKET;
@@ -26,6 +25,7 @@ static PPLT_CRYPTO_CONTEXT micEncryptionCtx = NULL;
 static uint32_t micRiKeyId = 0;
 static uint16_t micSequenceNumber = 0;
 static uint32_t micTimestamp = 0;
+static bool micSendErrorLogged = false;
 
 #pragma pack(push, 1)
 typedef struct _MICROPHONE_PACKET_HEADER {
@@ -45,6 +45,10 @@ int initializeMicrophoneStream(void) {
     if (micSocket != INVALID_SOCKET) {
         return 0;
     }
+    // Voice only ever goes out encrypted: no mic without SS_ENC_MICROPHONE in the negotiated features
+    if ((EncryptionFeaturesEnabled & SS_ENC_MICROPHONE) == 0 || MicPortNumber == 0) {
+        return -1;
+    }
     micEncryptionCtx = PltCreateCryptoContext();
     if (micEncryptionCtx == NULL) {
         return -1;
@@ -53,6 +57,7 @@ int initializeMicrophoneStream(void) {
     micRiKeyId = BE32(micRiKeyId);
     micSequenceNumber = 0;
     micTimestamp = 0;
+    micSendErrorLogged = false;
 
     micSocket = bindUdpSocket(RemoteAddr.ss_family, &LocalAddr, AddrLen, 0, SOCK_QOS_TYPE_AUDIO);
     if (micSocket == INVALID_SOCKET) {
@@ -76,14 +81,13 @@ void destroyMicrophoneStream(void) {
     micSequenceNumber = 0;
     micTimestamp = 0;
     MicPortNumber = 0;
-    memset(&MicPingPayload, 0, sizeof(MicPingPayload));
 }
 
 int mlxrMicBuildPacket(const unsigned char* opusData, int opusLength, uint16_t seq, uint32_t ts,
-                       int encrypted, const unsigned char key[16], uint32_t riKeyId,
+                       const unsigned char key[16], uint32_t riKeyId,
                        unsigned char* outBuf, int outCap) {
     MICROPHONE_PACKET_HEADER header;
-    if (opusData == NULL || opusLength <= 0 || outBuf == NULL || outCap < (int)sizeof(header)) {
+    if (opusData == NULL || opusLength <= 0 || key == NULL || outBuf == NULL || outCap < (int)sizeof(header)) {
         return -1;
     }
     if (opusLength > MAX_MIC_PACKET_SIZE - (int)sizeof(header)) {
@@ -97,48 +101,38 @@ int mlxrMicBuildPacket(const unsigned char* opusData, int opusLength, uint16_t s
     header.timestamp = LE32(ts);
     header.ssrc = LE32(MIC_PACKET_MAGIC);
 
-    if (encrypted) {
-        PPLT_CRYPTO_CONTEXT ctx = micEncryptionCtx != NULL ? micEncryptionCtx : PltCreateCryptoContext();
-        int ownCtx = (ctx != micEncryptionCtx);
-        if (ctx == NULL || key == NULL) {
-            return -1;
-        }
-        unsigned char iv[MIC_IV_LEN] = {0};
-        unsigned char encryptedData[ROUND_TO_PKCS7_PADDED_LEN(MAX_MIC_PACKET_SIZE)];
-        int encryptedLength = (int)sizeof(encryptedData);
-        uint32_t ivSeq = BE32(riKeyId + seq);
-        memcpy(iv, &ivSeq, sizeof(ivSeq));
-
-        bool ok = PltEncryptMessage(ctx,
-                                    ALGORITHM_AES_CBC,
-                                    CIPHER_FLAG_RESET_IV | CIPHER_FLAG_FINISH,
-                                    (unsigned char*)key,
-                                    16,
-                                    iv, sizeof(iv),
-                                    NULL, 0,
-                                    (unsigned char*)opusData, opusLength,
-                                    encryptedData, &encryptedLength);
-        if (ownCtx) {
-            PltDestroyCryptoContext(ctx);
-        }
-        if (!ok) {
-            return -1;
-        }
-        int total = (int)sizeof(header) + encryptedLength;
-        if (total > MAX_MIC_PACKET_SIZE || total > outCap) {
-            return -1;
-        }
-        memcpy(outBuf, &header, sizeof(header));
-        memcpy(outBuf + sizeof(header), encryptedData, (size_t)encryptedLength);
-        return total;
+    PPLT_CRYPTO_CONTEXT ctx = micEncryptionCtx != NULL ? micEncryptionCtx : PltCreateCryptoContext();
+    int ownCtx = (ctx != micEncryptionCtx);
+    if (ctx == NULL) {
+        return -1;
     }
+    unsigned char iv[MIC_IV_LEN] = {0};
+    unsigned char encryptedData[ROUND_TO_PKCS7_PADDED_LEN(MAX_MIC_PACKET_SIZE)];
+    int encryptedLength = (int)sizeof(encryptedData);
+    uint32_t ivSeq = BE32(riKeyId + seq);
+    memcpy(iv, &ivSeq, sizeof(ivSeq));
 
-    int total = (int)sizeof(header) + opusLength;
+    bool ok = PltEncryptMessage(ctx,
+                                ALGORITHM_AES_CBC,
+                                CIPHER_FLAG_RESET_IV | CIPHER_FLAG_FINISH,
+                                (unsigned char*)key,
+                                16,
+                                iv, sizeof(iv),
+                                NULL, 0,
+                                (unsigned char*)opusData, opusLength,
+                                encryptedData, &encryptedLength);
+    if (ownCtx) {
+        PltDestroyCryptoContext(ctx);
+    }
+    if (!ok) {
+        return -1;
+    }
+    int total = (int)sizeof(header) + encryptedLength;
     if (total > MAX_MIC_PACKET_SIZE || total > outCap) {
         return -1;
     }
     memcpy(outBuf, &header, sizeof(header));
-    memcpy(outBuf + sizeof(header), opusData, (size_t)opusLength);
+    memcpy(outBuf + sizeof(header), encryptedData, (size_t)encryptedLength);
     return total;
 }
 
@@ -149,13 +143,13 @@ int mlxrSendMicrophoneOpusDataEx(const unsigned char* opusData, int opusLength,
     int packetLength;
     int err;
 
-    if (micSocket == INVALID_SOCKET || MicPortNumber == 0 || opusData == NULL || opusLength <= 0) {
+    if (micSocket == INVALID_SOCKET || MicPortNumber == 0 || opusData == NULL || opusLength <= 0 ||
+        micEncryptionCtx == NULL || (EncryptionFeaturesEnabled & SS_ENC_MICROPHONE) == 0) {
         return -1;
     }
 
-    int encrypted = (EncryptionFeaturesEnabled & SS_ENC_MICROPHONE) != 0 && micEncryptionCtx != NULL;
     packetLength = mlxrMicBuildPacket(opusData, opusLength, micSequenceNumber, micTimestamp,
-                                      encrypted, (const unsigned char*)StreamConfig.remoteInputAesKey,
+                                      (const unsigned char*)StreamConfig.remoteInputAesKey,
                                       micRiKeyId, packet, (int)sizeof(packet));
     if (packetLength < 0) {
         Limelog("MIC: Failed to build microphone packet (%d bytes)\n", opusLength);
@@ -170,15 +164,17 @@ int mlxrSendMicrophoneOpusDataEx(const unsigned char* opusData, int opusLength,
 
     err = sendto(micSocket, (const char*)packet, packetLength, 0, (struct sockaddr*)&saddr, AddrLen);
     if (err < 0) {
-        return LastSocketError();
+        // A failed send is a failure (-1) for the caller's counters; the error itself is logged once
+        if (!micSendErrorLogged) {
+            micSendErrorLogged = true;
+            Limelog("MIC: send failed: %d\n", (int)LastSocketError());
+        }
+        return -1;
     }
     return err;
 }
 
-int mlxrIsMicrophoneEncryptionEnabled(void) {
-    return (EncryptionFeaturesEnabled & SS_ENC_MICROPHONE) != 0 ? 1 : 0;
-}
-
 int mlxrIsMicrophoneStreamActive(void) {
-    return (micSocket != INVALID_SOCKET && MicPortNumber != 0) ? 1 : 0;
+    return (micSocket != INVALID_SOCKET && MicPortNumber != 0 &&
+            (EncryptionFeaturesEnabled & SS_ENC_MICROPHONE) != 0) ? 1 : 0;
 }
