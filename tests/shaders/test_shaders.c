@@ -989,6 +989,67 @@ static void testP010(void) {
         video10Free(&d);
         targetFree(&t);
     }
+    // 5. HDR + Sharpen: sharpened on Y' before the decode, the HDR pipeline once per pixel. A PQ grey step
+    // (50 to 400 nits) against the CPU: the same CAS on the luma codes, then the tone map
+    {
+        const uint32_t W = 64, H = 16;
+        uint32_t colour = MLXR_COLOUR_BT2020 | MLXR_COLOUR_PQ;
+        double lo[3] = {nitsToPq(50.0), nitsToPq(50.0), nitsToPq(50.0)};
+        double hi[3] = {nitsToPq(400.0), nitsToPq(400.0), nitsToPq(400.0)};
+        int cl[3], ch[3];
+        rgbToCodes(lo, 1, cl);
+        rgbToCodes(hi, 1, ch);
+        Video10 d = {W, H, malloc((size_t)W * H * 2), malloc((size_t)W * H * 2)};
+        for (uint32_t y = 0; y < H; y++)
+            for (uint32_t x = 0; x < W; x++) d.Y[y * W + x] = (uint16_t)(x < W / 2 ? cl[0] : ch[0]);
+        for (size_t i = 0; i < (size_t)W * H / 2; i++) d.C[i] = 512;
+        Target t;
+        if (video10Upload(&d, colour, 1000.0f) || targetMake(&t, W, H, UNORM)) {
+            check(0, "HDR sharpen fixture");
+            return;
+        }
+        MlxrWarpParams w = warpDefaults(&d.v);
+        uint8_t* plain = runWarp(&t, &w);
+        w.sharpen = 1.0f;
+        uint8_t* sharp = runWarp(&t, &w);
+        double peakShown = pqToNits(round(nitsToPq(1000.0) * 4095.0) / 4095.0);
+        int m = 0, far = 0;
+        uint32_t y = H / 2;
+        for (uint32_t x = 1; x + 1 < W; x++) {
+            double c = (d.Y[y * W + x] - 64.0) / 876.0, n[4];
+            uint32_t nx[4] = {x, x, x - 1, x + 1}, ny[4] = {y - 1, y + 1, y, y};
+            double mn = fmin(fmax(c, 0), 1), mx = mn, sum = 0;
+            c = mn;
+            for (int k = 0; k < 4; k++) {
+                n[k] = fmin(fmax((d.Y[ny[k] * W + nx[k]] - 64.0) / 876.0, 0), 1);
+                mn = fmin(mn, n[k]);
+                mx = fmax(mx, n[k]);
+                sum += n[k];
+            }
+            double amp = sqrt(fmin(fmax(fmin(mn, 1 - mx) / fmax(mx, 1e-5), 0), 1));
+            double wt = -amp * 0.2;
+            double ys = fmin(fmax((c + wt * sum) / (1 + 4 * wt), 0), 1);
+            double rgb[3], want[3];
+            ycbcr10ToRgb(64.0 + 876.0 * ys, 512, 512, colour, rgb);
+            shownCpuLook(rgb, colour, peakShown, 200.0, 1.0, 0.0, want);
+            for (int k = 0; k < 3; k++) {
+                int e = abs((int)sharp[((size_t)y * W + x) * 4 + k] - (int)lround(want[k] * 255.0));
+                if (e > m) m = e;
+            }
+            if (abs((int)x - (int)W / 2) > 2 && sharp[((size_t)y * W + x) * 4 + 1] != plain[((size_t)y * W + x) * 4 + 1])
+                far++;
+        }
+        size_t a = ((size_t)y * W + W / 2 - 1) * 4, b = ((size_t)y * W + W / 2) * 4;
+        note("HDR sharpen step: off %d %d, sharpened %d %d; max diff from the CPU (luma CAS, then the tone map) %d/255",
+             plain[a + 1], plain[b + 1], sharp[a + 1], sharp[b + 1], m);
+        check(sharp[a + 1] < plain[a + 1] && sharp[b + 1] > plain[b + 1], "HDR sharpen steepens the edge");
+        check(far == 0, "HDR sharpen touches only the edge (%d px)", far);
+        check(m <= tol, "HDR sharpen within %d/255 of the CPU (%d)", tol, m);
+        free(plain);
+        free(sharp);
+        video10Free(&d);
+        targetFree(&t);
+    }
 }
 
 // Three planes and NV12 through the conversion give the same RGB
@@ -1479,6 +1540,15 @@ static void testWarpSbs(void) {
                 check(d <= tol, "%s %s: swapped, eye %d reads half %d (%d/255)", layoutName[layout],
                       k ? "NV12" : "three-plane", 1 - half, half, d);
                 free(px);
+                // Chroma from luma reads its sites inside the half too
+                w.eye = half;
+                w.chromaGuided = 1;
+                px = runWarp(&t, &w);
+                d = solidDiff(px, ew, eh, want, &at);
+                check(d <= tol, "%s %s: eye %d with chroma from luma keeps to its half (%d/255 at column %u)",
+                      layoutName[layout], k ? "NV12" : "three-plane", half, d, at);
+                free(px);
+                w.chromaGuided = 0;
                 // Depth and disparity are not read with a split
                 w.eye = half;
                 w.depth = noise.view;

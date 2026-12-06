@@ -140,6 +140,31 @@ vec3 sharpened(vec2 tc, vec3 c) {
     return clamp((c + wt * (n + s + w + e)) / (1.0 + 4.0 * wt), 0.0, 1.0);
 }
 
+#if VIDEO_NV12 == 2
+// The same sharpening for an HDR picture, on the luma (Y', before the PQ/HLG
+// decode and the tone map) alone: the four extra taps read only the Y plane,
+// and the expensive HDR pipeline runs once per pixel. With the chroma kept, a
+// change of Y' moves R', G' and B' together, as the RGB version does on grey.
+float p010Luma(vec2 tc, uint mode) {
+    float y = texture(videoY, tc).r * P010_TO_CODE;
+    return (mode & 1u) != 0u ? y : (y * 1023.0 - 64.0) / 876.0;
+}
+
+float sharpenedLuma(vec2 tc, float c, uint mode) {
+    vec2 t = pc.vidChroma.zw;
+    float n = clamp(p010Luma(tc - vec2(0.0, t.y), mode), 0.0, 1.0);
+    float s = clamp(p010Luma(tc + vec2(0.0, t.y), mode), 0.0, 1.0);
+    float w = clamp(p010Luma(tc - vec2(t.x, 0.0), mode), 0.0, 1.0);
+    float e = clamp(p010Luma(tc + vec2(t.x, 0.0), mode), 0.0, 1.0);
+    c = clamp(c, 0.0, 1.0);
+    float mn = min(c, min(min(n, s), min(w, e)));
+    float mx = max(c, max(max(n, s), max(w, e)));
+    float amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, 1e-5), 0.0, 1.0));
+    float wt = -amp * mix(0.125, 0.2, clamp(pc.extra.x, 0.0, 1.0));
+    return clamp((c + wt * (n + s + w + e)) / (1.0 + 4.0 * wt), 0.0, 1.0);
+}
+#endif
+
 // Native (lane text-clarity): chroma from luma. A 4:2:0 frame carries chroma
 // at half the resolution each way, and the bilinear read under videoAt smears
 // it across a coloured stroke's edge (red text, syntax colours): a 1 px red
@@ -165,7 +190,8 @@ vec3 guidedChromaP010(vec2 tc, vec3 ycc, uint mode, vec4 rect) {
     vec2 p = tc / texel;
     float sx = (u_switches & 32) != 0 ? 1.0 : 0.5, sy = (u_switches & 64) != 0 ? 0.5 : 1.0;
     float i0 = floor((p.x - sx) * 0.5), j0 = floor((p.y - sy) * 0.5);
-    vec2 lo = rect.xy + 0.5 * texel, hi = rect.xy + rect.zw - 0.5 * texel;
+    vec2 hold = (u_split > 0.5 ? 1.5 : 0.5) * texel; // as guidedChroma
+    vec2 lo = rect.xy + hold, hi = rect.xy + rect.zw - hold;
     float mY = 0.0, mY2 = 0.0;
     vec2 mC = vec2(0.0), mYC = vec2(0.0), mC2 = vec2(0.0);
     for (int k = 0; k < 4; k++) {
@@ -181,7 +207,10 @@ vec3 guidedChromaP010(vec2 tc, vec3 ycc, uint mode, vec4 rect) {
     }
     float varY = mY2 - mY * mY;
     vec2 cov = mYC - mY * mC, varC = mC2 - mC * mC;
-    if (varY < 1e-5) return ycc;
+    // PQ puts SDR white at about 0.58 rather than 1, so a given edge's luma
+    // spread is that much smaller: the flat-patch floor scales with it
+    float floorY = (mode & 4u) != 0u ? 1e-5 * HDR_SDR_WHITE_PQ * HDR_SDR_WHITE_PQ : 1e-5;
+    if (varY < floorY) return ycc;
     vec2 pred = mC + cov / varY * (ycc.x - mY);
     vec2 fit = clamp(cov * cov / max(varY * varC, vec2(1e-8)), 0.0, 1.0);
     vec2 ch = clamp(mix(ycc.yz, pred, fit), vec2(-0.5), vec2(0.5));
@@ -195,8 +224,11 @@ vec3 guidedChroma(vec2 tc, vec3 c, vec4 rect) {
     vec2 p = tc / texel;
     float sx = (u_switches & 32) != 0 ? 1.0 : 0.5, sy = (u_switches & 64) != 0 ? 0.5 : 1.0;
     float i0 = floor((p.x - sx) * 0.5), j0 = floor((p.y - sy) * 0.5);
-    // Every site read is held inside the picture (or the eye's half of it)
-    vec2 lo = rect.xy + 0.5 * texel, hi = rect.xy + rect.zw - 0.5 * texel;
+    // Every site read is held inside the picture (or the eye's half of it:
+    // there a texel and a half clear, as halfTc, so the half resolution
+    // chroma under the site never reaches into the other eye's half)
+    vec2 hold = (u_split > 0.5 ? 1.5 : 0.5) * texel;
+    vec2 lo = rect.xy + hold, hi = rect.xy + rect.zw - hold;
     float mY = 0.0, mY2 = 0.0;
     vec2 mC = vec2(0.0), mYC = vec2(0.0), mC2 = vec2(0.0);
     for (int k = 0; k < 4; k++) {
@@ -306,8 +338,8 @@ void main() {
             off = mix(mix(o00, o10, of.x), mix(o01, o11, of.x), of.y);
             hole = allHole ? 1.0 : 0.0;
         } else {
-            ivec2 cn = clamp(ivec2(floor(v_plain * vec2(offSize))), ivec2(0), offSize - 1);
-            vec4 en = texelFetch(u_offsets, cn, 0);
+            // the nearest of the four (floor(v_plain * offSize) is ob, plus one where of reaches a half)
+            vec4 en = of.y < 0.5 ? (of.x < 0.5 ? e00 : e10) : (of.x < 0.5 ? e01 : e11);
             off = (leftEye ? en.r : en.g) - 0.5;
             hole = leftEye ? en.b : en.a;
         }
@@ -344,6 +376,8 @@ void main() {
     // picture's edge whatever the shift did
     tc.x = clamp(tc.x, u_srcInset, 1.0 - u_srcInset);
     vec2 vtc = u_split > 0.5 ? halfTc(tc) : videoTc(tc);
+    // HDR is sharpened on its luma, before the decode (sharpenedLuma)
+    bool lumaSharpened = false;
 #if VIDEO_NV12 == 2
     {
         uint packed = uint(pc.vidChroma.x + 0.5);
@@ -354,6 +388,10 @@ void main() {
         vec3 ycc = p010Ycbcr(vtc, mode);
         if ((u_switches & 16) != 0) {
             ycc = guidedChromaP010(vtc, ycc, mode, u_split > 0.5 ? halfRect() : pc.vidRect);
+        }
+        lumaSharpened = pc.extra.x > 0.0 && (mode & 12u) != 0u;
+        if (lumaSharpened) {
+            ycc.x = sharpenedLuma(vtc, ycc.x, mode);
         }
         vec3 rgb = p010FromYcbcr(ycc, mode, white, look);
         if ((u_switches & 16) != 0) {
@@ -367,7 +405,7 @@ void main() {
         fragColor.rgb = guidedChroma(vtc, fragColor.rgb, u_split > 0.5 ? halfRect() : pc.vidRect);
     }
 #endif
-    if (pc.extra.x > 0.0) {
+    if (pc.extra.x > 0.0 && !lumaSharpened) {
         fragColor.rgb = sharpened(vtc, fragColor.rgb);
     }
     // On the colour alone, after the shift
