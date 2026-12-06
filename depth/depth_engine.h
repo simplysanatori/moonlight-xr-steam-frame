@@ -60,6 +60,8 @@ typedef struct MlxrDepthConfig {
     uint64_t cpuMask;     // CPUs for the depth thread and its workers; 0 leaves it
     int warmupRuns;       // runs on a grey image before ready; < 0 none, 0 means 3
     int keepRaw;          // also hand out the model's raw output
+    int stopTimeoutMs;    // mlxr_depth_stop's wait for the thread; 0 means
+                          // 3000, < 0 forever
     MlxrDepthParams params;
 } MlxrDepthConfig;
 
@@ -90,6 +92,7 @@ typedef struct MlxrDepthStats {
     MlxrDepthState state;
     int width, height, threads;
     int gpu;              // the GPU is in force (0: the CPU path)
+    int chunks, chunksWanted;  // mlxr_depth_model_chunks: found, named
     float loadMs;         // read, build, allocate
     float warmupMs;       // all warmup runs
     uint64_t submitted;   // captures submitted
@@ -107,11 +110,19 @@ typedef struct MlxrDepthEngine MlxrDepthEngine;
 
 // Starts the depth thread, which loads the model (its worker threads inherit
 // cpuMask) and warms it up. Does not wait: see mlxr_depth_state and
-// mlxr_depth_wait_ready. NULL only when the thread cannot start.
+// mlxr_depth_wait_ready. NULL when the thread cannot start, and for good once
+// a run hung on the GPU or a stop had to let a thread go (the GPU may still
+// be busy with its work).
 MlxrDepthEngine* mlxr_depth_start(const MlxrDepthConfig* cfg);
-// Ends the thread, waiting out a run in progress, and frees everything. Any
+// Ends the thread, waiting out a run in progress (up to cfg.stopTimeoutMs),
+// and frees everything; 0. When the thread does not end in time (a GPU
+// hang), it is let go to free the engine itself if it ever ends, and stop
+// says 1: no engine starts again in this process. Either way e is gone. Any
 // acquired result must have been released.
-void mlxr_depth_stop(MlxrDepthEngine* e);
+int mlxr_depth_stop(MlxrDepthEngine* e);
+// Depth threads started and not yet ended in this process, the ones a stop
+// let go included (for tests and the log)
+int mlxr_depth_threads_live(void);
 
 MlxrDepthState mlxr_depth_state(MlxrDepthEngine* e);
 // Waits up to timeoutMs (< 0 forever) for READY or FAILED and returns it.
@@ -128,6 +139,10 @@ void mlxr_depth_set_rate(MlxrDepthEngine* e, int perSecond);
 void mlxr_depth_set_params(MlxrDepthEngine* e, const MlxrDepthParams* p);
 // Forget the averages and the cut detector, as when the 3D comes back on
 void mlxr_depth_reset(MlxrDepthEngine* e);
+// The model idles (the 3D is off): the depth thread hands back the GPU
+// memory ncnn pools for its runs (mlxr_depth_model_trim) before its next
+// run. The model itself stays loaded, so the 3D comes back at once.
+void mlxr_depth_trim(MlxrDepthEngine* e);
 
 // Frame loop, once per new video frame: whether to capture this one. Runs
 // the rate gate (xr_rate.h depthGateDue) and says no while the engine is not

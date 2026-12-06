@@ -39,7 +39,7 @@ struct Settings;
 typedef struct XrDepthEngineOps {
     const MlxrDepthModelSpec* (*spec)(MlxrDepthModelId id);
     MlxrDepthEngine* (*start)(const MlxrDepthConfig* cfg);
-    void (*stop)(MlxrDepthEngine* e);
+    int (*stop)(MlxrDepthEngine* e);  // 1: the thread was let go (mlxr_depth_stop)
     MlxrDepthState (*state)(MlxrDepthEngine* e);
     MlxrDepthState (*waitReady)(MlxrDepthEngine* e, int timeoutMs, char* err, size_t errLen);
     void (*size)(MlxrDepthEngine* e, int* w, int* h);
@@ -52,6 +52,7 @@ typedef struct XrDepthEngineOps {
     const MlxrDepthResult* (*acquire)(MlxrDepthEngine* e, uint64_t haveSeq);
     void (*release)(MlxrDepthEngine* e, const MlxrDepthResult* r);
     void (*stats)(MlxrDepthEngine* e, MlxrDepthStats* s);
+    void (*trim)(MlxrDepthEngine* e);  // may be NULL
 } XrDepthEngineOps;
 
 // The engine in use (NULL: none, the models are unavailable). Set before

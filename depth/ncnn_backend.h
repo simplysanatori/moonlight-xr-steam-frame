@@ -45,8 +45,8 @@ const MlxrDepthModelSpec* mlxr_depth_model_find(const char* keyOrFile);
 // Flags for MlxrDepthModelOptions.flags
 // fp16 on the GPU: ncnn's fp16 storage and arithmetic on the Vulkan
 // backend. ncnn turns the flags off itself where the driver has not the
-// feature, so this asks, it does not demand. The CPU path has no fp16 and
-// ignores the flag.
+// feature, so this asks, it does not demand. The CPU path (asked for, or a
+// fallback) runs fp32 whatever the flag says.
 #define MLXR_DEPTH_FP16 0x1
 // Run the model on the GPU: ncnn's Vulkan backend, the Frame's Adreno. ncnn
 // falls back to its CPU path when there is no usable Vulkan device.
@@ -78,6 +78,11 @@ int mlxr_depth_model_threads(const MlxrDepthModel* m);
 unsigned mlxr_depth_model_flags(const MlxrDepthModel* m);
 // 1 when the model really runs on the GPU (0: ncnn's CPU path)
 int mlxr_depth_model_gpu(const MlxrDepthModel* m);
+// The milestone blobs the GPU run is sliced at (MLXR_DEPTH_CHUNK) that the
+// graph has, and in *wanted the ones the preset names (0 and 0 on the CPU
+// or with slicing off). Fewer found than wanted: the export renamed its
+// blobs and the slices are coarser than meant.
+int mlxr_depth_model_chunks(const MlxrDepthModel* m, int* wanted);
 // Time to read, build and allocate, in ms
 float mlxr_depth_model_load_ms(const MlxrDepthModel* m);
 
@@ -86,7 +91,19 @@ float mlxr_depth_model_load_ms(const MlxrDepthModel* m);
 // and transposed into the model's planar NCHW tensor there
 float* mlxr_depth_model_input(MlxrDepthModel* m);
 // Runs the model; 0 on success. Wall time of the run in *ms when not NULL.
+// MLXR_DEPTH_RUN_HUNG when it failed on the GPU because a fence wait ran out
+// (ncnn-fence-timeout.patch, MLXR_NCNN_FENCE_TIMEOUT_MS, 2 s): the GPU stopped
+// answering and its work may still be in flight, so the model is never freed
+// from then on (mlxr_depth_model_free leaves it). Other failures are -1.
+#define MLXR_DEPTH_RUN_HUNG (-2)
 int mlxr_depth_model_run(MlxrDepthModel* m, float* ms);
+// Whether any of ncnn's fence waits ran out in this process (the GPU hung).
+// No GPU work should be started after it. 0 with an ncnn without the patch.
+int mlxr_depth_gpu_hung(void);
+// Hands back the GPU memory ncnn pools for the run's blobs and staging (it
+// comes back with the next run, which allocates again): for a model left
+// idle. Nothing on the CPU path.
+void mlxr_depth_model_trim(MlxrDepthModel* m);
 // The output, width x height floats, rows top first, larger is nearer.
 // Valid until the next run.
 const float* mlxr_depth_model_output(const MlxrDepthModel* m);

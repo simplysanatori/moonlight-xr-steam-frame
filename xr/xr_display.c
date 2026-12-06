@@ -567,11 +567,10 @@ void displayFrameEnded(XrCtx* ctx) {
     if (warpRunning(ctx) != ctx->rateWarpOn) {
         int nowOn = warpRunning(ctx);
         applyRate(ctx, nowOn ? "3D on" : "3D off");
-        if (nowOn) {
-            resetDepthGovernor(ctx, "3D turned on");
-        } else {
-            rateBudgetStart(&ctx->rateBudget, now, RATE_SETTLE_WINDOWS);
-        }
+        // The governor keeps its failed target and backoff across the switch:
+        // the same model on the same display fails at the same rate. Only an
+        // environment or display rate change forgets them (resetDepthGovernor).
+        rateBudgetStart(&ctx->rateBudget, now, RATE_SETTLE_WINDOWS);
     }
 
     // Out of focus the system has the display, and the budget would measure a

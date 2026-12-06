@@ -21,6 +21,19 @@
 #include <ncnn/net.h>
 #include <ncnn/pipelinecache.h>
 
+// ncnn-fence-timeout.patch: whether a fence wait ran out (the GPU stopped
+// answering). Weak, so an ncnn built without the patch still links: then
+// fence waits never run out and this is never asked.
+extern "C" int mlxr_ncnn_gpu_hung(void) __attribute__((weak));
+
+static int gpuHung(void) {
+    return mlxr_ncnn_gpu_hung != NULL && mlxr_ncnn_gpu_hung() != 0;
+}
+
+int mlxr_depth_gpu_hung(void) {
+    return gpuHung();
+}
+
 static const MlxrDepthModelSpec SPECS[MLXR_DEPTH_MODEL_COUNT] = {
     { MLXR_DEPTH_ZIPDEPTH_512x288, "zipdepth", "ZipDepth 512x288",
       "zipdepth_512x288.ncnn.param", 512, 288, 6 },
@@ -60,7 +73,10 @@ struct MlxrDepthModel {
     unsigned flags;    // what it really runs with
     int gpu;
     int chunkBlobs[16];
-    int chunkCount;
+    int chunkCount;    // the milestones found in the graph
+    int chunkWanted;   // the milestones the preset names
+    int hung;          // a run ran out of time on the GPU: its work may still
+                       // be in flight, so nothing of it is ever freed
     float loadMs;
 };
 
@@ -242,27 +258,33 @@ MlxrDepthModel* mlxr_depth_model_load(const char* path, const MlxrDepthModelOpti
         }
         if (wantGpu) {
             ncnn::create_gpu_instance();
-            if (ncnn::get_gpu_count() > 0) {
+            // The device ncnn would pick, checked as load_param does, so a
+            // device it would drop never leaves the fp16 flags on for its
+            // CPU fallback
+            ncnn::VulkanDevice* dev = ncnn::get_gpu_count() > 0
+                    ? ncnn::get_gpu_device(ncnn::get_default_gpu_index()) : NULL;
+            if (dev != NULL && dev->is_valid()) {
                 m->net.opt.use_vulkan_compute = 1;
                 // The pipeline cache: the shaders the first run compiles, saved
                 // for the next start
                 cachePathFor(path, m->cachePath, sizeof m->cachePath);
                 if (m->cachePath[0] != 0) {
-                    ncnn::VulkanDevice* dev =
-                        ncnn::get_gpu_device(ncnn::get_default_gpu_index());
-                    if (dev != NULL && dev->is_valid()) {
-                        m->cache = new (std::nothrow) ncnn::PipelineCache(dev);
-                        if (m->cache != NULL) {
-                            m->cache->load_cache(m->cachePath);  // quiet when missing
-                            m->net.opt.pipeline_cache = m->cache;
-                        }
+                    m->cache = new (std::nothrow) ncnn::PipelineCache(dev);
+                    if (m->cache != NULL) {
+                        m->cache->load_cache(m->cachePath);  // quiet when missing
+                        m->net.opt.pipeline_cache = m->cache;
                     }
                 }
             }
         }
-        m->net.opt.use_fp16_packed = (flags & MLXR_DEPTH_FP16) ? 1 : 0;
-        m->net.opt.use_fp16_storage = (flags & MLXR_DEPTH_FP16) ? 1 : 0;
-        m->net.opt.use_fp16_arithmetic = (flags & MLXR_DEPTH_FP16) ? 1 : 0;
+        // fp16 on the GPU only: on the CPU (MLXR_DEPTH_CPU, no device, or the
+        // fallback after a failed GPU load) ncnn's fp16 storage and
+        // arithmetic would turn on its ARMv8.2 fp16 kernels, which the CPU
+        // path was never checked against
+        const int fp16 = (flags & MLXR_DEPTH_FP16) && m->net.opt.use_vulkan_compute;
+        m->net.opt.use_fp16_packed = fp16;
+        m->net.opt.use_fp16_storage = fp16;
+        m->net.opt.use_fp16_arithmetic = fp16;
         m->net.opt.num_threads = threads;
 
         int loaded = 1;
@@ -290,11 +312,17 @@ MlxrDepthModel* mlxr_depth_model_load(const char* path, const MlxrDepthModelOpti
                 m->flags |= MLXR_DEPTH_FP16;
             }
             m->threads = m->net.opt.num_threads > 0 ? m->net.opt.num_threads : threads;
-            // Slice Vulkan inference into balanced ~4 ms submissions so VR
-            // rendering can preempt without starving depth across 11 round-trips.
-            // MLXR_DEPTH_CHUNK=0 disables chunking; 3, 4 (default), or 11 selects
-            // the milestone preset.
+            // On the GPU the run goes in slices, one submission up to each
+            // milestone blob and the last to out0, so the 144 Hz VR frames
+            // get the GPU between them. MLXR_DEPTH_CHUNK picks the preset:
+            // 4 (the default, three milestones), 3 (two), 10 or more (ten
+            // milestones, eleven submissions), 0 one submission. The
+            // milestones are blob names of the shipped ZipDepth export
+            // (tools/xr/convert_zipdepth.py): a new export renames them, so
+            // the count found against the count wanted is in the stats
+            // (mlxr_depth_model_chunks) for the app to log.
             m->chunkCount = 0;
+            m->chunkWanted = 0;
             const char* chunkEnv = getenv("MLXR_DEPTH_CHUNK");
             int chunkPreset = (chunkEnv != NULL && chunkEnv[0] != '\0') ? atoi(chunkEnv) : 4;
             if (m->gpu && chunkPreset != 0) {
@@ -312,6 +340,7 @@ MlxrDepthModel* mlxr_depth_model_load(const char* path, const MlxrDepthModelOpti
                     ms = MILESTONES_11;
                     nm = (int)(sizeof MILESTONES_11 / sizeof MILESTONES_11[0]);
                 }
+                m->chunkWanted = nm;
                 const std::vector<ncnn::Blob>& blobs = m->net.blobs();
                 for (int i = 0; i < nm && m->chunkCount < 16; i++) {
                     for (size_t b = 0; b < blobs.size(); b++) {
@@ -328,6 +357,15 @@ MlxrDepthModel* mlxr_depth_model_load(const char* path, const MlxrDepthModelOpti
             }
             fail(err, errLen, "the model does not run at %dx%d", width, height);
         }
+        if (m->net.opt.use_vulkan_compute && gpuHung()) {
+            // An upload or the trial run never came back: the GPU may still
+            // be working on the net's buffers and pipelines, so it is left
+            // as it is (a CPU fallback would clear it under the GPU)
+            fail(err, errLen, "the GPU stopped answering while the depth model loaded");
+            m->hung = 1;
+            mlxr_depth_model_free(m);
+            return NULL;
+        }
         if (!wantGpu || !m->net.opt.use_vulkan_compute) {
             break;
         }
@@ -340,7 +378,8 @@ bad:
 }
 
 void mlxr_depth_model_free(MlxrDepthModel* m) {
-    if (m == NULL) {
+    if (m == NULL || m->hung) {
+        // (hung: left to the process exit, see MlxrDepthModel.hung)
         return;
     }
     // Tear down the net first so its layers release any pipeline-cache and
@@ -371,6 +410,13 @@ unsigned mlxr_depth_model_flags(const MlxrDepthModel* m) {
 
 int mlxr_depth_model_gpu(const MlxrDepthModel* m) {
     return m != NULL ? m->gpu : 0;
+}
+
+int mlxr_depth_model_chunks(const MlxrDepthModel* m, int* wanted) {
+    if (wanted != NULL) {
+        *wanted = m != NULL ? m->chunkWanted : 0;
+    }
+    return m != NULL ? m->chunkCount : 0;
 }
 
 float mlxr_depth_model_load_ms(const MlxrDepthModel* m) {
@@ -441,6 +487,10 @@ int mlxr_depth_model_run(MlxrDepthModel* m, float* ms) {
         }
     }
     if (runRc != 0) {
+        if (m->gpu && gpuHung()) {
+            m->hung = 1;
+            return MLXR_DEPTH_RUN_HUNG;
+        }
         return -1;
     }
     if (m->out.data == NULL || m->out.w != width || m->out.h != height ||
@@ -464,6 +514,21 @@ int mlxr_depth_model_run(MlxrDepthModel* m, float* ms) {
         *ms = (float)(nowMs() - start);
     }
     return 0;
+}
+
+void mlxr_depth_model_trim(MlxrDepthModel* m) {
+    if (m == NULL || !m->gpu || m->net.vulkan_device() == NULL) {
+        return;
+    }
+    // The run takes the device's first free allocators and hands them back
+    // (one thread, so always the same ones): those are the ones that pool
+    const ncnn::VulkanDevice* vkdev = m->net.vulkan_device();
+    ncnn::VkAllocator* blobAlloc = vkdev->acquire_blob_allocator();
+    ncnn::VkAllocator* stagingAlloc = vkdev->acquire_staging_allocator();
+    blobAlloc->clear();
+    stagingAlloc->clear();
+    vkdev->reclaim_blob_allocator(blobAlloc);
+    vkdev->reclaim_staging_allocator(stagingAlloc);
 }
 
 const float* mlxr_depth_model_output(const MlxrDepthModel* m) {

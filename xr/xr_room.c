@@ -688,10 +688,9 @@ void xrRoomRecord(XrCtx* ctx, VkCommandBuffer cmd, const XrEyeTargets* target, c
     // full-res 3408x3408 3D/curved eye layer (when rendered into the half-res
     // offscreen room target, keep 1x1 so the room stays crisp).
     uint32_t fsr = 1u;
-    const char* fsrEnv = getenv("MLXR_ROOM_FSR");
-    if (fsrEnv != NULL && fsrEnv[0] != '\0') {
-        int v = atoi(fsrEnv);
-        fsr = v >= 4 ? 4u : (v >= 2 ? 2u : 1u);
+    int fsrSwitch = xrRoomFsrSwitch();
+    if (fsrSwitch > 0) {
+        fsr = (uint32_t)fsrSwitch;
     } else if (ctx->roomInPicture && target->eyeW > 2400) {
         if (ctx->envResTier == ENV_RES_LOW) fsr = 4u;
         else if (ctx->envResTier == ENV_RES_ULTRA) fsr = 1u;
@@ -739,9 +738,31 @@ void xrRoomRecord(XrCtx* ctx, VkCommandBuffer cmd, const XrEyeTargets* target, c
     }
 }
 
+// MLXR_ROOM_FSR, read once: the room's fragment shading rate in the eyes'
+// own pass (1, 2 or 4), 0 when unset (chosen by the environment's
+// resolution)
+int xrRoomFsrSwitch(void) {
+    static int value = -1;
+    if (value < 0) {
+        const char* v = getenv("MLXR_ROOM_FSR");
+        int n = v != NULL && v[0] != '\0' ? atoi(v) : 0;
+        value = v == NULL || v[0] == '\0' ? 0 : (n >= 4 ? 4 : (n >= 2 ? 2 : 1));
+    }
+    return value;
+}
+
 // Native: frames the room was drawn on and frames it was asked for but kept an
-// older image (eyes not located, image not acquired), for the 5 s stats line
+// older image (eyes not located, image not acquired), for the 5 s stats line.
+// A frame counts once however many times it asks (the picture's layer asks
+// once for its offscreen room and again per eye's chain).
 static int g_roomDrawn, g_roomStale;
+static uint64_t g_roomStaleSerial;
+
+static void roomStale(XrCtx* ctx) {
+    if (g_roomStale > 0 && g_roomStaleSerial == ctx->gpuSerial) return;
+    g_roomStaleSerial = ctx->gpuSerial;
+    g_roomStale++;
+}
 
 void xrRoomTakeCounts(int* drawn, int* stale) {
     *drawn = g_roomDrawn;
@@ -758,7 +779,7 @@ void renderRoom(XrCtx* ctx) {
     // A frame the eyes could not be located for keeps the image it already
     // has. The layer still goes up, with the poses that image was drawn from.
     if (!locateRoomViews(ctx)) {
-        g_roomStale++;
+        roomStale(ctx);
         return;
     }
     // Native (lane eye-swapchains): an image of each eye's swapchain
@@ -769,7 +790,7 @@ void renderRoom(XrCtx* ctx) {
                 XrSwapchainImageReleaseInfo rl = { XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
                 xrReleaseSwapchainImage(ctx->roomSwapchain[0], &rl);
             }
-            g_roomStale++;
+            roomStale(ctx);
             return;
         }
     }
@@ -811,12 +832,12 @@ void renderRoom(XrCtx* ctx) {
 // size, clearing it. Returns whether it drew.
 int xrRoomRecordInto(XrCtx* ctx, VkCommandBuffer cmd, const XrEyeTargets* target, const XrView* views) {
     if (!ctx->roomReady || cmd == VK_NULL_HANDLE || ctx->ambiTexture.view == VK_NULL_HANDLE) {
-        g_roomStale++;
+        roomStale(ctx);
         return 0;
     }
     XrEyeTargets t = *target;
     if (t.depthView == VK_NULL_HANDLE && !xrEyesWorldDepth(ctx, &t)) {
-        g_roomStale++;
+        roomStale(ctx);
         return 0;
     }
     // Native (lane gpu-144): chained, inside the curve's own time (a timestamp inside a rendering

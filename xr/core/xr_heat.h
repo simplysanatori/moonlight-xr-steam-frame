@@ -197,7 +197,7 @@ typedef struct {
     int64_t movedNs;
     // The rate before the first cut, which a full restore goes back to
     int capFrom;
-    // How many times the 3D was turned off this session
+    // How many times the 3D was turned off (the app keeps one guard across VR runs)
     int stops;
 } HeatGuard;
 

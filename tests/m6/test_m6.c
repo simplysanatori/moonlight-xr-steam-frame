@@ -102,11 +102,12 @@ static MlxrDepthEngine* fStart(const MlxrDepthConfig* cfg) {
     fakeLive = e;
     return e;
 }
-static void fStop(MlxrDepthEngine* e) {
+static int fStop(MlxrDepthEngine* e) {
     fakeStops++;
     if (fakeLive == e) fakeLive = NULL;
     pthread_mutex_destroy(&e->lock);
     free(e);
+    return 0;
 }
 static MlxrDepthState fState(MlxrDepthEngine* e) {
     if (e->fail) return MLXR_DEPTH_FAILED;
@@ -468,6 +469,28 @@ static void testGovernor(void) {
     setDepthRate(ctx, 30, "test");
     frames(ctx, 1, &fid, 0);
     CHECK(fakeLive != NULL && fakeLive->rate == 30);
+    // The 3D switched off and on keeps the failed target and the cut (the same
+    // model on the same display fails at the same rate); a display rate
+    // change forgets them. Out of focus, so only the switch's own step runs.
+    CHECK(depthGovernorWindow(&ctx->depthGov, nowNs(), RATE_WINDOW_OVER, 1) == DEPTH_MOVE_CUT);
+    ctx->depthGov.failedTarget = 30;
+    int cutTo = ctx->depthGov.target;
+    XrSessionState stateWas = ctx->sessionState;
+    ctx->sessionState = XR_SESSION_STATE_IDLE;
+    ctx->refreshRateSupported = 1;
+    ctx->rateAsked = 90.0f;
+    ctx->rateWarpOn = 1;
+    ctx->stereoLive = 0;
+    displayFrameEnded(ctx);
+    CHECK(ctx->rateWarpOn == 0);
+    ctx->stereoLive = 1;
+    displayFrameEnded(ctx);
+    CHECK(ctx->rateWarpOn == 1);
+    CHECK(ctx->depthGov.failedTarget == 30 && ctx->depthGov.target == cutTo);
+    displayRateChanged(ctx, 90.0f, 120.0f);
+    CHECK(ctx->depthGov.failedTarget == 0 && ctx->depthGov.target == ctx->depthGov.cap);
+    ctx->refreshRateSupported = 0;
+    ctx->sessionState = stateWas;
     m6_ctx_free(ctx);
 }
 

@@ -138,7 +138,7 @@ struct MlxrPasses {
     PFN_vkCmdPushDescriptorSetKHR pushDescriptors;
     PFN_vkCmdSetFragmentShadingRateKHR setFsr;
     VkShaderModule mod[MOD_COUNT];
-    VkSampler linear, nearest, atlas, nv12Sampler;
+    VkSampler linear, atlas, nv12Sampler;
     VkSamplerYcbcrConversion nv12;
     VkFilter nv12Filter;
     VkChromaLocation nv12X, nv12Y;
@@ -191,6 +191,20 @@ static int isSrgb(VkFormat f) {
     case VK_FORMAT_R8G8B8A8_SRGB:
     case VK_FORMAT_B8G8R8A8_SRGB:
     case VK_FORMAT_A8B8G8R8_SRGB_PACK32:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+// More than 8 bits a channel: a warp into it keeps a 10-bit picture's steps without the dither
+static int isDeep(VkFormat f) {
+    switch (f) {
+    case VK_FORMAT_A2B10G10R10_UNORM_PACK32:
+    case VK_FORMAT_A2R10G10B10_UNORM_PACK32:
+    case VK_FORMAT_R16G16B16A16_UNORM:
+    case VK_FORMAT_R16G16B16A16_SFLOAT:
+    case VK_FORMAT_R32G32B32A32_SFLOAT:
         return 1;
     default:
         return 0;
@@ -353,11 +367,6 @@ int mlxr_passes_create(const MlxrPassesInfo* info, MlxrPasses** out) {
     si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     si.maxLod = 0.0f;
     if (vkCreateSampler(dev, &si, NULL, &p->linear) != VK_SUCCESS) goto fail;
-    // Offset map (u_offsets) carries discontinuous jump offsets and binary hole
-    // flags: linear filtering blends across silhouette edges and smears holes.
-    si.magFilter = si.minFilter = VK_FILTER_NEAREST;
-    if (vkCreateSampler(dev, &si, NULL, &p->nearest) != VK_SUCCESS) goto fail;
-    si.magFilter = si.minFilter = VK_FILTER_LINEAR;
     // The room's atlases: GL_LINEAR_MIPMAP_LINEAR over their whole chain, and
     // anisotropy when the device has it (upstream caps it at
     // ROOM_ANISOTROPY_MAX and passes ctx->roomAnisotropy)
@@ -441,7 +450,6 @@ void mlxr_passes_destroy(MlxrPasses* p) {
     if (p->nv12Sampler) vkDestroySampler(dev, p->nv12Sampler, NULL);
     if (p->nv12) vkDestroySamplerYcbcrConversion(dev, p->nv12, NULL);
     if (p->atlas) vkDestroySampler(dev, p->atlas, NULL);
-    if (p->nearest) vkDestroySampler(dev, p->nearest, NULL);
     if (p->linear) vkDestroySampler(dev, p->linear, NULL);
     for (int i = 0; i < MOD_COUNT; i++)
         if (p->mod[i]) vkDestroyShaderModule(dev, p->mod[i], NULL);
@@ -864,8 +872,10 @@ void mlxr_pass_warp(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, con
     int chroma = w->chromaGuided && w->video.kind != MLXR_VIDEO_RGBA
                      ? 16 | (centreX ? 32 : 0) | (cositedY ? 64 : 0)
                      : 0;
-    // Native (lane hdr10): 128 dithers the 10-bit picture down to the 8-bit target
-    int dither = w->video.kind == MLXR_VIDEO_P010 ? 128 : 0;
+    // Native (lane hdr10): 128 dithers the 10-bit picture (or its deep pre-pass, MlxrVideo.deep) down to an
+    // 8-bit target; a deep target (the pre-pass itself) keeps the steps as they are
+    int deepSrc = w->video.kind == MLXR_VIDEO_P010 || (w->video.kind == MLXR_VIDEO_RGBA && w->video.deep);
+    int dither = deepSrc && !isDeep(t->format) ? 128 : 0;
     pc[24] = (float)((w->occlusion ? 1 : 0) | (w->depthCubic ? 2 : 0) | (w->showDepth ? 4 : 0) | (w->barTest ? 8 : 0) |
                      chroma | dither);
     int zoomed = w->zoomSize > 0.0f && w->zoomSize < 1.0f;

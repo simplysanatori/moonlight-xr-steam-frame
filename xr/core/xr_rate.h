@@ -291,9 +291,10 @@ void depthGovernorStart(DepthGovernor* g, int cap);
 // and returns 1; the same one changes nothing and returns 0.
 int depthGovernorSetCap(DepthGovernor* g, int cap);
 
-// Forget any failed target and backoff when the workload changes (room switch,
-// display rate change, or 3D toggled back on), restoring the preference cap
-// unless a runtime thermal throttle is active. Returns 1 if anything changed.
+// Forget any failed target and backoff when the workload changes (room switch
+// or display rate change; not the 3D switch, which keeps them), restoring the
+// preference cap unless a runtime thermal throttle is active. Returns 1 if
+// anything changed.
 int depthGovernorReset(DepthGovernor* g);
 
 // The most the target climbs back to: the preference, or half the failed

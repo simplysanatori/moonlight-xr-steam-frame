@@ -31,13 +31,13 @@ jobs:
 
       # ncnn is built outside the tree by depth/tools/build-ncnn.sh (about 10
       # minutes); keep the result between runs. The key changes when the
-      # script does.
+      # script or one of its patches does.
       - name: Cache ncnn
         id: ncnn
         uses: actions/cache@v4
         with:
           path: ~/Games/MoonlightXRNative/third-party-build/ncnn/dist
-          key: ncnn-${{ runner.arch }}-${{ hashFiles('depth/tools/build-ncnn.sh') }}
+          key: ncnn-${{ runner.arch }}-${{ hashFiles('depth/tools/build-ncnn.sh', 'depth/tools/*.patch') }}
 
       - name: Build ncnn
         if: steps.ncnn.outputs.cache-hit != 'true'
@@ -132,7 +132,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/Games/MoonlightXRNative/third-party-build/ncnn/dist
-          key: ncnn-${{ runner.arch }}-${{ hashFiles('depth/tools/build-ncnn.sh') }}
+          key: ncnn-${{ runner.arch }}-${{ hashFiles('depth/tools/build-ncnn.sh', 'depth/tools/*.patch') }}
 
       - name: Build ncnn
         if: steps.ncnn.outputs.cache-hit != 'true'

@@ -814,6 +814,40 @@ static void testP010(void) {
         check(worst <= 0.1, "dithered blocks keep the 10-bit level (%.3f)", worst);
         ppm("p010_ramp", got, W, H);
         free(got);
+        // 2b. The same through the 3D pre-pass: the 10-bit picture warped into the 10-bit pre-pass image (no
+        // dither there), then the eye's warp from it (MlxrVideo.deep) dithers to the 8-bit target, so the
+        // blocks keep the 10-bit level as without the pre-pass. Through an 8-bit pre-pass image they could not.
+        Target pre;
+        if (targetMake(&pre, W, H, MLXR_PREPASS_DEEP_FORMAT)) {
+            check(0, "deep pre-pass fixture");
+        } else {
+            MlxrWarpParams pw = warpDefaults(&d.v);
+            free(runWarp(&pre, &pw));
+            MlxrVideo rv;
+            memset(&rv, 0, sizeof(rv));
+            rv.kind = MLXR_VIDEO_RGBA;
+            rv.planes[0] = pre.img.view;
+            rv.width = rv.texWidth = W;
+            rv.height = rv.texHeight = H;
+            rv.deep = 1;
+            MlxrWarpParams ew = warpDefaults(&rv);
+            uint8_t* viaPre = runWarp(&t, &ew);
+            double worstPre = 0;
+            for (uint32_t by = 0; by < H; by += 8)
+                for (uint32_t bx = 0; bx < W; bx += 8) {
+                    double sum = 0;
+                    for (uint32_t y = by; y < by + 8; y++)
+                        for (uint32_t x = bx; x < bx + 8; x++) sum += viaPre[((size_t)y * W + x) * 4 + 1];
+                    double want = (d.Y[bx] - 64.0) / 876.0 * 255.0;
+                    double e = fabs(sum / 64.0 - want);
+                    if (e > worstPre) worstPre = e;
+                }
+            note("10-bit ramp through the 10-bit pre-pass: block means within %.3f of the 10-bit level", worstPre);
+            // (a 10-bit image's own step is a quarter of an 8-bit one: 255 / 1023)
+            check(worstPre <= 255.0 / 1023.0, "the pre-pass keeps the 10-bit level (%.3f)", worstPre);
+            free(viaPre);
+            targetFree(&pre);
+        }
         video10Free(&d);
         targetFree(&t);
     }

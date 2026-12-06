@@ -150,6 +150,8 @@ int xrRoomResident(XrCtx* ctx);
 // Native: frames the room was drawn on and frames it kept an older image on,
 // since the last call (the 5 s stats line)
 void xrRoomTakeCounts(int* drawn, int* stale);
+// MLXR_ROOM_FSR, read once: the room's shading rate in the eyes' own pass (1, 2 or 4), 0 when unset
+int xrRoomFsrSwitch(void);
 // Native: one projection layer a frame (XrCtx roomInPicture and the rest).
 // pictureProjected: the picture's own projection layer goes up this frame.
 // Decided after updateControllerModels and before anything draws.

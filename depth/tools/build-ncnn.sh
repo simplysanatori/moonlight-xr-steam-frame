@@ -19,6 +19,12 @@
 #      Vulkan queues (opt-in via MLXR_NCNN_LOW_PRIORITY=1; default normal
 #      priority paired with chunked submissions in ncnn_backend.cpp avoids
 #      Turnip GPU starvation behind 144 Hz VR rendering).
+# Patch applied after it (ncnn-fence-timeout.patch):
+#   3. Fence waits time out after MLXR_NCNN_FENCE_TIMEOUT_MS (2000 by default,
+#      0 waits forever) and return an error, so a GPU hang cannot block the
+#      depth thread for good; after one, the work's objects are leaked rather
+#      than destroyed under the GPU and destroy_gpu_instance() skips the
+#      device.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${MLXR_NCNN_ROOT:-$HOME/Games/MoonlightXRNative/third-party-build/ncnn}"
@@ -37,12 +43,13 @@ fi
 if ! git -C "$SRC" cat-file -e "$NCNN_COMMIT^{commit}" 2>/dev/null; then
     git -C "$SRC" fetch -q origin
 fi
-git -C "$SRC" checkout -q -- src/gpu.cpp 2>/dev/null || true
+# The files the patches touch, back to the pinned state first
+git -C "$SRC" checkout -q -- src/gpu.cpp src/command.cpp 2>/dev/null || true
 git -C "$SRC" checkout -q "$NCNN_COMMIT"
 git -C "$SRC" submodule update --init glslang
-if [ -f "$SCRIPT_DIR/ncnn-low-priority.patch" ]; then
-    git -C "$SRC" apply "$SCRIPT_DIR/ncnn-low-priority.patch"
-fi
+for patch in ncnn-low-priority.patch ncnn-fence-timeout.patch; do
+    git -C "$SRC" apply "$SCRIPT_DIR/$patch"
+done
 
 mkdir -p "$B"
 # Reconfigure when the build dir is missing or was configured without Vulkan
