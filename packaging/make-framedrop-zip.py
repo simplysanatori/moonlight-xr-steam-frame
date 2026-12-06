@@ -2,10 +2,13 @@
 """Builds the FrameDrop zip and its manifest from the release archive Frametanium installs.
 
   make-framedrop-zip.py ARCHIVE.tar.gz|ARCHIVE.zip --run-sh run.sh --repo Repo --tag vX.Y.Z \
-        --name "Display name" --zip-name NAME.zip --version X.Y.Z [--out DIR]
+        --name "Display name" --zip-name NAME.zip --version X.Y.Z [--out DIR] [--launcher FILE]
 
 The zip holds the same files as the archive (a single top-level folder is dropped, as Frametanium does),
-plus run.sh at the top and a VERSION file when the archive has none. Symbolic links are not stored (zip
+plus run.sh at the top and a VERSION file when the archive has none. --launcher FILE puts a compiled
+launch file at the top too, under its own name (packaging/framedrop-launcher.c, built by
+tools/build-framedrop-launcher.sh): FrameDrop only takes a compiled program as the launch file, the one in
+the shallowest folder first, so without it FrameDrop picks a program in app/. Symbolic links are not stored (zip
 tools on other systems turn them into files); they are listed in .framedrop-symlinks and run.sh makes
 them again. Writes DIR/NAME.zip and DIR/<repo-lowercase>.framedrop.json (the url is the release's
 download url for that tag) and prints the sha256 of the zip. Nothing is downloaded or uploaded here.
@@ -16,6 +19,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("archive"); ap.add_argument("--run-sh", required=True); ap.add_argument("--repo", required=True)
 ap.add_argument("--tag", required=True); ap.add_argument("--name", required=True); ap.add_argument("--zip-name", required=True)
 ap.add_argument("--version", required=True); ap.add_argument("--out", default=".")
+ap.add_argument("--launcher", help="compiled arm64 launch file to put at the top of the zip (no spaces in its name)")
 a = ap.parse_args()
 out = os.path.abspath(a.out); os.makedirs(out, exist_ok=True)
 work = tempfile.mkdtemp(prefix="framedrop-", dir=out)
@@ -35,6 +39,10 @@ try:
     if len(ents) == 1 and os.path.isdir(os.path.join(root, ents[0])) and not os.path.islink(os.path.join(root, ents[0])):
         root = os.path.join(root, ents[0])
     shutil.copy2(a.run_sh, os.path.join(root, "run.sh")); os.chmod(os.path.join(root, "run.sh"), 0o755)
+    if a.launcher:
+        ln = os.path.basename(a.launcher)
+        if " " in ln or open(a.launcher, "rb").read(4) != b"\x7fELF": sys.exit("--launcher must be an ELF file with no spaces in its name")
+        shutil.copy2(a.launcher, os.path.join(root, ln)); os.chmod(os.path.join(root, ln), 0o755)
     vf = os.path.join(root, "VERSION")
     if os.path.exists(vf):
         have = open(vf).readline().strip()
