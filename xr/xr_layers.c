@@ -1131,7 +1131,8 @@ static void addPickerRings(XrCtx* ctx, const FrameView* view, FrameLayers* layer
 static void addEyeCalLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layers, int up) {
     XrPosef pic = view->screenPose;
     if (up && ctx->cogDrawnCal > 0) {
-        float w = ctx->cogW < 0.36f * ctx->screenWidth ? ctx->cogW : 0.36f * ctx->screenWidth;
+        float capW = COG_WIDTH_FRAC * ctx->screenWidth;
+        float w = ctx->cogW < capW ? ctx->cogW : capW;
         Vec3 ahead = { 0.0f, 0.0f, 0.01f };
         ahead = curvePanelLocal(ctx, ahead, w);   // native (owner's request): in front of a curve
         atlasQuad(ctx, &layers->cogPanel, NULL, UI_PANEL_COG, view->space, poseOffset(pic, ahead), w,
