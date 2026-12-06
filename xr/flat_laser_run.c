@@ -23,6 +23,7 @@
 #define LASER_FIND_EVERY_MS 1000
 #define LASER_SHAPE_EVERY_MS 2000
 #define LASER_SHAPE_FAST_MS 200     // while mouse scale differs from window size (e.g. gamescope mode switch)
+#define LASER_SHAPE_FAST_READS 5    // ... for this many unchanged reads; then every LASER_SHAPE_EVERY_MS (letterboxed)
 #define LASER_NO_HIT_EVENTS 120     // gamescope's pointer events on the panel with no ray meeting it: said once
 #define LASER_TICK_MS 17            // the thread's period while the rays are wanted (about 60 a second)
 #define LASER_SLOW_TICK_MS 50       // ... once they haven't changed for LASER_SAME_TICKS
@@ -43,6 +44,7 @@ static struct {
     int shapeWinW, shapeWinH;
     int64_t nextShapeMs;
     int shapeSaid;
+    int shapeSame;                  // reads in a row that found the same shape
     int sameTicks;
     FlvrRay last[LASER_RAYS];
     int lastN;
@@ -95,6 +97,7 @@ static struct {
     FlatLaserPick pick;
     FlatLaserFollow follow;
     FlatLaserCheck check;
+    int vFlip;                      // the check found v counts the other way: kept through later size changes
     float checkMsW, checkMsH;
     int checkWinW, checkWinH;
     unsigned hitsLogged, buttonsLogged;
@@ -135,6 +138,7 @@ static void resetFlat(void) {
     flatlaser_pick_reset(&L.pick);
     memset(&L.follow, 0, sizeof(L.follow));
     memset(&L.check, 0, sizeof(L.check));
+    L.vFlip = 0;
     L.checkMsW = L.checkMsH = 0;
     L.checkWinW = L.checkWinH = 0;
     L.hitsLogged = L.buttonsLogged = 0;
@@ -220,12 +224,14 @@ static void readShape(int winW, int winH, int64_t now) {
         MLOG_I("flat laser: the panel's mouse scale %s%.0fx%.0f, texture bounds %.3f,%.3f..%.3f,%.3f%s%s; window %dx%d",
                ok ? "" : "unread, ", mw, mh, b[0], b[1], b[2], b[3], err[0] ? ": " : "", err, winW, winH);
     V.shapeSaid = 1;
+    V.shapeSame = changed ? 0 : V.shapeSame + 1;
     V.msW = mw;
     V.msH = mh;
     V.shapeWinW = winW;
     V.shapeWinH = winH;
     int matched = ok && fabsf(mw - (float)winW) <= 1.0f && fabsf(mh - (float)winH) <= 1.0f;
-    V.nextShapeMs = now + (matched ? LASER_SHAPE_EVERY_MS : LASER_SHAPE_FAST_MS);
+    int settled = matched || V.shapeSame >= LASER_SHAPE_FAST_READS;
+    V.nextShapeMs = now + (settled ? LASER_SHAPE_EVERY_MS : LASER_SHAPE_FAST_MS);
 }
 
 // ---- the laser thread's work (or the caller's with MLXR_FLAT_LASER_SYNC=1) ----
@@ -415,6 +421,12 @@ int flatlaser_frame(const FlatLaserInput* in, int64_t nowMs, int* x, int* y) {
     snprintf(key, sizeof(key), "%s", S.key);
     pthread_mutex_unlock(&S.lock);
     if (state <= 0 || !handle) return 0;
+    // A mouse scale read as 0 (unread for a moment) is a blip, not a new size: the last one read stays, and so
+    // does the check's verdict
+    if ((msW <= 0 || msH <= 0) && L.checkMsW > 0 && L.checkMsH > 0) {
+        msW = L.checkMsW;
+        msH = L.checkMsH;
+    }
     if (msW != L.checkMsW || msH != L.checkMsH || in->winW != L.checkWinW || in->winH != L.checkWinH) {
         if (L.checkWinW > 0) {
             if (L.check.state != FLATLASER_CHECKING)
@@ -503,7 +515,7 @@ int flatlaser_frame(const FlatLaserInput* in, int64_t nowMs, int* x, int* y) {
     L.noHitEvents = 0;
     L.hits++;
     const FlvrRay* r = &L.rays[idx];
-    int vDown = L.vDown ^ (L.check.state == FLATLASER_FLIPPED);
+    int vDown = L.vDown ^ L.vFlip;
     int px = 0, py = 0;
     int where = flatlaser_uv_to_window(r->u, r->v, vDown, msW, msH, in->winW, in->winH, &px, &py);
     if (!where) {
@@ -539,7 +551,11 @@ int flatlaser_frame(const FlatLaserInput* in, int64_t nowMs, int* x, int* y) {
                    : st == FLATLASER_FLIPPED ? "v counts the other way from now on"
                                              : "they disagree: gamescope's pointer, corrected, is used from now on");
             if (st == FLATLASER_DISAGREES) return 0;
-            if (st == FLATLASER_FLIPPED) flatlaser_uv_to_window(r->u, r->v, !vDown, msW, msH, in->winW, in->winH, &px, &py);
+            if (st == FLATLASER_FLIPPED) {
+                // checked with the flip so far: a second flip undoes it
+                L.vFlip ^= 1;
+                flatlaser_uv_to_window(r->u, r->v, !vDown, msW, msH, in->winW, in->winH, &px, &py);
+            }
         }
     }
     if (!in->activity && px == L.lastX && py == L.lastY) return 0;
