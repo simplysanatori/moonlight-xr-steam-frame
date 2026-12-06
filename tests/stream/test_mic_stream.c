@@ -21,24 +21,22 @@ int main(void) {
     const int payloadLen = (int)sizeof(payload);
     unsigned char pkt[256];
 
-    // 1. Plaintext packet layout matches Artemis MICROPHONE_PACKET_HEADER
-    int n = mlxrMicBuildPacket(payload, payloadLen, 42, 960 * 42, 0, NULL, 0, pkt, (int)sizeof(pkt));
-    CHECK(n == 12 + payloadLen);
-    CHECK(pkt[0] == 0x00);
-    CHECK(pkt[1] == 0x61);
-    CHECK(readLe16(pkt + 2) == 42);
-    CHECK(readLe32(pkt + 4) == 960u * 42u);
-    CHECK(readLe32(pkt + 8) == 0x12345678u);
-    CHECK(memcmp(pkt + 12, payload, (size_t)payloadLen) == 0);
+    // 1. No key, no packet: voice is never framed in the clear
+    int n = mlxrMicBuildPacket(payload, payloadLen, 42, 960 * 42, NULL, 0, pkt, (int)sizeof(pkt));
+    CHECK(n == -1);
 
-    // 2. Encrypted packet decrypts cleanly with AES-128-CBC + PKCS7 and BE32(riKeyId + seq) IV
+    // 1b. Not negotiated (no stream, no SS_ENC_MICROPHONE): nothing is sent, and that is a failure
+    CHECK(mlxrIsMicrophoneStreamActive() == 0);
+    CHECK(mlxrSendMicrophoneOpusDataEx(payload, payloadLen, 960) == -1);
+
+    // 2. Encrypted packet (header layout matches Artemis MICROPHONE_PACKET_HEADER) decrypts cleanly with AES-128-CBC + PKCS7 and BE32(riKeyId + seq) IV
     const unsigned char key[16] = {
         0x10, 0x21, 0x32, 0x43, 0x54, 0x65, 0x76, 0x87,
         0x98, 0xa9, 0xba, 0xcb, 0xdc, 0xed, 0xfe, 0x0f
     };
     const uint32_t riKeyId = 0x01020304u;
     const uint16_t seq = 7;
-    n = mlxrMicBuildPacket(payload, payloadLen, seq, 960 * seq, 1, key, riKeyId, pkt, (int)sizeof(pkt));
+    n = mlxrMicBuildPacket(payload, payloadLen, seq, 960 * seq, key, riKeyId, pkt, (int)sizeof(pkt));
     CHECK(n == 12 + 16); // 11 bytes padded to 16-byte AES block
     CHECK(pkt[0] == 0x00 && pkt[1] == 0x61);
     CHECK(readLe16(pkt + 2) == seq);
@@ -69,7 +67,7 @@ int main(void) {
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
     };
     const uint16_t seq2 = 8;
-    n = mlxrMicBuildPacket(blockPayload, 16, seq2, 960 * seq2, 1, key, riKeyId, pkt, (int)sizeof(pkt));
+    n = mlxrMicBuildPacket(blockPayload, 16, seq2, 960 * seq2, key, riKeyId, pkt, (int)sizeof(pkt));
     CHECK(n == 12 + 32);
     uint32_t ivNum2 = riKeyId + seq2;
     memset(iv, 0, sizeof(iv));
@@ -91,7 +89,7 @@ int main(void) {
     // 3. Oversized payload is rejected cleanly
     unsigned char big[1500];
     memset(big, 0xaa, sizeof(big));
-    CHECK(mlxrMicBuildPacket(big, (int)sizeof(big), 0, 0, 0, NULL, 0, pkt, (int)sizeof(pkt)) == -1);
+    CHECK(mlxrMicBuildPacket(big, (int)sizeof(big), 0, 0, key, 0, pkt, (int)sizeof(pkt)) == -1);
 
     printf("test_mic_stream: ok\n");
     return 0;

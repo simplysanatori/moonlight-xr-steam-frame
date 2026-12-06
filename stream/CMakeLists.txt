@@ -77,39 +77,121 @@ mlxr_cc_replace(MLXR_CC_CONN
   "Connection.c start")
 mlxr_cc_write_if_changed("${CMAKE_CURRENT_BINARY_DIR}/Connection_mlxr.c" "${MLXR_CC_CONN}")
 
-# 2. RtspConnection.c
+# 2. RtspConnection.c. The microphone is optional: it is only asked for when the host offers the mono
+# Opus mic stream and can encrypt it (SS_ENC_MICROPHONE, 0x08), and any failure on the way (SETUP or
+# PLAY refused, no port in the reply) leaves MicPortNumber at 0, says so in the log and lets the stream
+# go on without it. There is no well-known mic port to guess.
 file(READ "${MLXR_CC_SRC}/RtspConnection.c" MLXR_CC_RTSP)
 mlxr_cc_replace(MLXR_CC_RTSP
   "int performRtspHandshake(PSERVER_INFORMATION serverInfo) {"
-  "extern uint16_t MicPortNumber;\nextern SS_PING MicPingPayload;\nextern int g_mlxrMicEnabled;\nint performRtspHandshake(PSERVER_INFORMATION serverInfo) {\n    bool hostSupportsMic = false;"
+  [=[extern uint16_t MicPortNumber;
+extern int g_mlxrMicEnabled;
+int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
+    bool hostSupportsMic = false;]=]
   "RtspConnection.c entry")
 mlxr_cc_replace(MLXR_CC_RTSP
   "    AudioEncryptionEnabled = false;"
-  "    AudioEncryptionEnabled = false;\n    MicPortNumber = 0;\n    memset(&MicPingPayload, 0, sizeof(MicPingPayload));"
+  [=[    AudioEncryptionEnabled = false;
+    MicPortNumber = 0;]=]
   "RtspConnection.c reset")
 mlxr_cc_replace(MLXR_CC_RTSP
   "        // Parse the Opus surround parameters out of the RTSP DESCRIBE response."
-  "        hostSupportsMic = strstr(response.payload, \"a=rtpmap:96 opus/48000/1\") != NULL ||\n                          strstr(response.payload, \"a=rtpmap:96 opus/48000/2\") != NULL;\n        if (g_mlxrMicEnabled && !hostSupportsMic) {\n            Limelog(\"Host does not advertise negotiated microphone support; continuing without microphone passthrough\\n\");\n        }\n        // Parse the Opus surround parameters out of the RTSP DESCRIBE response."
+  [=[        hostSupportsMic = strstr(response.payload, "a=rtpmap:96 opus/48000/1") != NULL &&
+                          (EncryptionFeaturesSupported & 0x08u) != 0;
+        if (g_mlxrMicEnabled && !hostSupportsMic) {
+            Limelog("Host does not offer an encrypted microphone stream; continuing without microphone passthrough\n");
+        }
+        // Parse the Opus surround parameters out of the RTSP DESCRIBE response.]=]
   "RtspConnection.c describe")
 mlxr_cc_replace(MLXR_CC_RTSP
-  "            Limelog(\"Video port: %u\\n\", VideoPortNumber);\n        }\n\n        freeMessage(&response);\n    }\n\n    if (AppVersionQuad[0] >= 5) {"
-  "            Limelog(\"Video port: %u\\n\", VideoPortNumber);\n        }\n\n        freeMessage(&response);\n    }\n    if (g_mlxrMicEnabled && hostSupportsMic) {\n        RTSP_MESSAGE response;\n        int error = -1;\n        char* pingPayload;\n        if (!setupStream(&response, AppVersionQuad[0] >= 5 ? \"streamid=mic/0/0\" : \"streamid=mic\", &error)) {\n            Limelog(\"RTSP SETUP streamid=mic request failed: %d\\n\", error);\n            ret = error;\n            goto Exit;\n        }\n        if (response.message.response.statusCode != 200) {\n            Limelog(\"RTSP SETUP streamid=mic request failed: %d\\n\", response.message.response.statusCode);\n            ret = response.message.response.statusCode;\n            freeMessage(&response);\n            goto Exit;\n        }\n        if (!parseServerPortFromTransport(&response, &MicPortNumber)) {\n            MicPortNumber = 47996;\n            Limelog(\"Microphone port: %u (RTSP parsing failed)\\n\", MicPortNumber);\n        } else {\n            Limelog(\"Microphone port: %u\\n\", MicPortNumber);\n        }\n        pingPayload = getOptionContent(response.options, \"X-SS-Ping-Payload\");\n        if (pingPayload != NULL && strlen(pingPayload) == sizeof(MicPingPayload.payload)) {\n            memcpy(MicPingPayload.payload, pingPayload, sizeof(MicPingPayload.payload));\n        }\n        freeMessage(&response);\n    }\n\n    if (AppVersionQuad[0] >= 5) {"
+  [=[            Limelog("Video port: %u\n", VideoPortNumber);
+        }
+
+        freeMessage(&response);
+    }
+
+    if (AppVersionQuad[0] >= 5) {]=]
+  [=[            Limelog("Video port: %u\n", VideoPortNumber);
+        }
+
+        freeMessage(&response);
+    }
+    if (g_mlxrMicEnabled && hostSupportsMic) {
+        RTSP_MESSAGE response;
+        int error = -1;
+        if (!setupStream(&response, AppVersionQuad[0] >= 5 ? "streamid=mic/0/0" : "streamid=mic", &error)) {
+            Limelog("RTSP SETUP streamid=mic request failed: %d (continuing without microphone)\n", error);
+        }
+        else {
+            if (response.message.response.statusCode != 200) {
+                Limelog("RTSP SETUP streamid=mic failed: %d (continuing without microphone)\n",
+                    response.message.response.statusCode);
+            }
+            else if (!parseServerPortFromTransport(&response, &MicPortNumber)) {
+                MicPortNumber = 0;
+                Limelog("RTSP SETUP streamid=mic gave no port (continuing without microphone)\n");
+            }
+            else {
+                Limelog("Microphone port: %u\n", MicPortNumber);
+            }
+            freeMessage(&response);
+        }
+    }
+
+    if (AppVersionQuad[0] >= 5) {]=]
   "RtspConnection.c setup")
 mlxr_cc_replace(MLXR_CC_RTSP
-  "            if (response.message.response.statusCode != 200) {\n                Limelog(\"RTSP PLAY streamid=audio failed: %d\\n\",\n                    response.message.response.statusCode);\n                ret = response.message.response.statusCode;\n                goto Exit;\n            }\n\n            freeMessage(&response);\n        }"
-  "            if (response.message.response.statusCode != 200) {\n                Limelog(\"RTSP PLAY streamid=audio failed: %d\\n\",\n                    response.message.response.statusCode);\n                ret = response.message.response.statusCode;\n                goto Exit;\n            }\n\n            freeMessage(&response);\n        }\n        if (g_mlxrMicEnabled && hostSupportsMic) {\n            RTSP_MESSAGE response;\n            int error = -1;\n            if (!playStream(&response, \"streamid=mic\", &error)) {\n                Limelog(\"RTSP PLAY streamid=mic request failed: %d\\n\", error);\n                ret = error;\n                goto Exit;\n            }\n            if (response.message.response.statusCode != 200) {\n                Limelog(\"RTSP PLAY streamid=mic failed: %d\\n\", response.message.response.statusCode);\n                ret = response.message.response.statusCode;\n                freeMessage(&response);\n                goto Exit;\n            }\n            freeMessage(&response);\n        }"
+  [=[            if (response.message.response.statusCode != 200) {
+                Limelog("RTSP PLAY streamid=audio failed: %d\n",
+                    response.message.response.statusCode);
+                ret = response.message.response.statusCode;
+                goto Exit;
+            }
+
+            freeMessage(&response);
+        }]=]
+  [=[            if (response.message.response.statusCode != 200) {
+                Limelog("RTSP PLAY streamid=audio failed: %d\n",
+                    response.message.response.statusCode);
+                ret = response.message.response.statusCode;
+                goto Exit;
+            }
+
+            freeMessage(&response);
+        }
+        if (g_mlxrMicEnabled && MicPortNumber != 0) {
+            RTSP_MESSAGE response;
+            int error = -1;
+            if (!playStream(&response, "streamid=mic", &error)) {
+                Limelog("RTSP PLAY streamid=mic request failed: %d (continuing without microphone)\n", error);
+                MicPortNumber = 0;
+            }
+            else {
+                if (response.message.response.statusCode != 200) {
+                    Limelog("RTSP PLAY streamid=mic failed: %d (continuing without microphone)\n",
+                        response.message.response.statusCode);
+                    MicPortNumber = 0;
+                }
+                freeMessage(&response);
+            }
+        }]=]
   "RtspConnection.c play")
 mlxr_cc_write_if_changed("${CMAKE_CURRENT_BINARY_DIR}/RtspConnection_mlxr.c" "${MLXR_CC_RTSP}")
 
-# 3. SdpGenerator.c
+# 3. SdpGenerator.c: mic encryption is switched on only for a microphone that was set up
 file(READ "${MLXR_CC_SRC}/SdpGenerator.c" MLXR_CC_SDP)
 mlxr_cc_replace(MLXR_CC_SDP
   "static PSDP_OPTION getAttributesList(char*urlSafeAddr) {"
-  "extern int g_mlxrMicEnabled;\nstatic PSDP_OPTION getAttributesList(char*urlSafeAddr) {"
+  [=[extern int g_mlxrMicEnabled;
+extern uint16_t MicPortNumber;
+static PSDP_OPTION getAttributesList(char*urlSafeAddr) {]=]
   "SdpGenerator.c extern")
 mlxr_cc_replace(MLXR_CC_SDP
-  "        snprintf(payloadStr, sizeof(payloadStr), \"%\" PRIu32, EncryptionFeaturesEnabled);"
-  "        if (g_mlxrMicEnabled && ((EncryptionFeaturesSupported & 0x08u) || (EncryptionFeaturesRequested & 0x08u))) {\n            EncryptionFeaturesEnabled |= 0x08u;\n        }\n        snprintf(payloadStr, sizeof(payloadStr), \"%\" PRIu32, EncryptionFeaturesEnabled);"
+  [=[        snprintf(payloadStr, sizeof(payloadStr), "%" PRIu32, EncryptionFeaturesEnabled);]=]
+  [=[        if (g_mlxrMicEnabled && MicPortNumber != 0 && (EncryptionFeaturesSupported & 0x08u)) {
+            EncryptionFeaturesEnabled |= 0x08u;
+        }
+        snprintf(payloadStr, sizeof(payloadStr), "%" PRIu32, EncryptionFeaturesEnabled);]=]
   "SdpGenerator.c enc")
 mlxr_cc_write_if_changed("${CMAKE_CURRENT_BINARY_DIR}/SdpGenerator_mlxr.c" "${MLXR_CC_SDP}")
 

@@ -46,6 +46,14 @@ add_executable(test_mic_stream test_mic_stream.c)
 target_link_libraries(test_mic_stream PRIVATE mlxr_stream OpenSSL::Crypto)
 target_include_directories(test_mic_stream PRIVATE ${CMAKE_SOURCE_DIR}/stream)
 add_test(NAME stream_mic_stream COMMAND test_mic_stream)
+# The mic part of the patched RTSP handshake (stream/CMakeLists.txt) against a fake host on 127.0.0.1,
+# and the mic send path: needs common-c's internal headers, as common-c itself is built
+add_executable(test_mic_rtsp test_mic_rtsp.c)
+target_link_libraries(test_mic_rtsp PRIVATE mlxr_stream OpenSSL::Crypto pthread)
+target_include_directories(test_mic_rtsp PRIVATE ${PROJECT_SOURCE_DIR}/third_party/moonlight-common-c/enet/include)
+target_compile_definitions(test_mic_rtsp PRIVATE HAS_SOCKLEN_T)
+add_test(NAME stream_mic_rtsp COMMAND test_mic_rtsp)
+set_tests_properties(stream_mic_rtsp PROPERTIES TIMEOUT 120)
 # Lane wave1-failover: the failover loop against a fake session
 add_executable(test_failover test_failover.c)
 target_link_libraries(test_failover PRIVATE mlxr_stream)

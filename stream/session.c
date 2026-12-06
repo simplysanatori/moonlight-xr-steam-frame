@@ -721,13 +721,12 @@ int stream_start(const StreamHost* host, STREAM_CONFIGURATION* cfg, FrameSlot* v
                 pthread_mutex_lock(&g_micLock);
                 g_micIn = mi;
                 pthread_mutex_unlock(&g_micLock);
-                MLOG_I("mic: passthrough active (48 kHz mono Opus, %s)",
-                       mlxrIsMicrophoneEncryptionEnabled() ? "AES-128-CBC encrypted" : "plaintext");
+                MLOG_I("mic: passthrough active (48 kHz mono Opus, AES-128-CBC encrypted)");
             } else {
                 MLOG_W("mic: host negotiated microphone stream, but capture failed to open: %s", merr);
             }
         } else {
-            MLOG_I("mic: enabled, but host did not advertise negotiated microphone passthrough");
+            MLOG_I("mic: enabled, but the host gave no encrypted microphone stream");
         }
     }
     return r;
