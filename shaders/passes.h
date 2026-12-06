@@ -166,7 +166,15 @@ typedef struct MlxrVideo {
     // 150 %, 0 as it is)
     float hdrBlack;
     float hdrSaturationLess1;
+    // RGBA only: the image holds more than 8 bits a channel (the 10-bit picture's 3D pre-pass,
+    // MLXR_PREPASS_DEEP_FORMAT), so the warp dithers it down to an 8-bit target as it does P010
+    int deep;
 } MlxrVideo;
+
+// The 3D pre-pass's image for a 10-bit picture: 10 bits a channel in the bytes of RGBA8 (a format
+// every Vulkan device renders to and filters). The pre-pass of an 8-bit picture stays
+// MLXR_PASS_FORMAT.
+#define MLXR_PREPASS_DEEP_FORMAT VK_FORMAT_A2B10G10R10_UNORM_PACK32
 
 // FRAGMENT_SRC. One eye per call: target.rect picks the half of a double
 // wide image, as upstream's glViewport(eye * videoWidth, ...) did.

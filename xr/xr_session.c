@@ -284,8 +284,12 @@ typedef struct Video {
     MlxrHdrPeak* peak;
     int peakFailed, peakOn;
     uint64_t peakFrames;
-    // Mono RGBA8 pre-pass image for 3D (decodes P010/HDR/guidedChroma once for downscale, upsample, and both eyes)
+    // Mono pre-pass image for 3D (decodes P010/HDR/guidedChroma once for downscale, upsample, and both eyes):
+    // RGBA8 for an 8-bit picture, MLXR_PREPASS_DEEP_FORMAT for a 10-bit one. Freed once the pre-pass has not
+    // run for PREPASS_IDLE_NS and the GPU is past its last use.
     XrVkImage prepass;
+    uint64_t prepassUse;        // the serial of the last frame that drew or read it
+    int64_t prepassIdleNs;      // since when it has not run, 0 while it runs
 } Video;
 
 // Native (lane flatvr-140): what outlives one presenter in a run that can switch (g_flatCapable): the Vulkan
@@ -342,20 +346,25 @@ static void freePrepass(const XrVk* vk, Video* vd) {
     memset(&vd->prepass, 0, sizeof(vd->prepass));
 }
 
-static int ensurePrepass(XrCtx* ctx, Video* vd, int w, int h) {
-    if (vd->prepass.image && vd->prepass.width == w && vd->prepass.height == h) return 1;
+static int ensurePrepass(XrCtx* ctx, Video* vd, int w, int h, VkFormat format) {
+    if (vd->prepass.image && vd->prepass.width == w && vd->prepass.height == h && vd->prepass.format == format) {
+        return 1;
+    }
     if (vd->prepass.image) {
         vkDeviceWaitIdle(ctx->vk->device);
         freePrepass(ctx->vk, vd);
     }
-    if (!xrVkImageMake(ctx, &vd->prepass, w, h, MLXR_PASS_FORMAT,
+    if (!xrVkImageMake(ctx, &vd->prepass, w, h, format,
                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                        VK_IMAGE_ASPECT_COLOR_BIT)) {
         return 0;
     }
-    LOGEV("3d pre-pass image ready at %dx%d", w, h);
+    LOGEV("3d pre-pass image ready at %dx%d, %s", w, h, format == MLXR_PASS_FORMAT ? "8-bit" : "10-bit");
     return 1;
 }
+
+// The pre-pass image or the offscreen room targets unused this long are freed (when the GPU is past them)
+#define PREPASS_IDLE_NS (10LL * 1000000000LL)
 
 static void freeSwPlanes(const XrVk* vk, Video* vd) {
     freePrepass(vk, vd);
@@ -718,6 +727,8 @@ typedef struct XrCurve {
     XrVkImage roomOffDepth;
     int roomOffW, roomOffH;
     VkFormat roomOffFmt;
+    uint64_t roomOffUse;       // the serial of the last frame that drew or read them
+    int64_t roomOffIdleNs;     // since when they have not been drawn, 0 while they are (PREPASS_IDLE_NS)
 } XrCurve;
 
 static void curveFreePicture(const XrVk* vk, XrCurve* cv) {
@@ -1203,6 +1214,20 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
                 xrVkImageTo(ctx, &cv->roomOff[e], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             }
             roomOffDrawn = 1;
+            cv->roomOffUse = ctx->gpuSerial;
+            cv->roomOffIdleNs = 0;
+        }
+    }
+    if (!roomOffDrawn && cv->roomOff[0].image) {
+        // No room in the picture (or drawn in the eyes' own pass): the targets go after a while
+        int64_t t = nowNs();
+        if (cv->roomOffIdleNs == 0) {
+            cv->roomOffIdleNs = t;
+        }
+        else if (t - cv->roomOffIdleNs >= PREPASS_IDLE_NS && ctx->gpuDone >= cv->roomOffUse) {
+            LOGI("offscreen room targets freed, unused for %lld s", (long long)(PREPASS_IDLE_NS / 1000000000LL));
+            curveFreeRoomOff(ctx, cv);
+            cv->roomOffIdleNs = 0;
         }
     }
     // Native (lane gpu-144): one rendering per eye's image for the room, the glow, the picture and
@@ -1304,21 +1329,27 @@ static void curveMips(VkCommandBuffer cmd, XrCurve* cv, int i) {
 // for the quad)
 static void recordWarp(XrCtx* ctx, Video* vd, MlxrPasses* passes, VkCommandBuffer cmd, uint32_t idx,
                        const MlxrVideo* video, XrCurve* curve, int newFrame, uint64_t frameIndex) {
-    // Mono RGBA8 pre-pass for 3D: decode P010/HDR + guidedChroma ONCE into an
-    // RGBA8 image so downscale, upsample, and both 3D warp eyes sample cheap
-    // RGBA8 instead of repeating P010/HDR/5-tap chroma reconstruction.
+    // Mono pre-pass for 3D: decode P010/HDR + guidedChroma ONCE into an
+    // RGBA image so downscale, upsample, and both 3D warp eyes sample one
+    // cheap texture instead of repeating P010/HDR/5-tap chroma reconstruction.
+    // A 10-bit picture goes into a 10-bit image (no dither there), which the
+    // eyes' warps dither down to their 8-bit targets as they would the P010
+    // (MlxrVideo.deep), so the grade after it does not band dark gradients;
+    // an 8-bit picture into RGBA8.
     MlxrVideo activeVideo = *video;
     int prepassed = 0;
     int guidedOn = chromaFromLumaOn(ctx);
+    int deep = video->kind == MLXR_VIDEO_P010;
+    VkFormat prepassFormat = deep ? MLXR_PREPASS_DEEP_FORMAT : MLXR_PASS_FORMAT;
     if (gpuKnob("MLXR_3D_PREPASS", 1) && ctx->stereoMode != DEPTH_MODE_OFF && ctx->stereoMode != DEPTH_MODE_SBS
-            && ctx->stereoLive && !ctx->depthDebug && (video->kind == MLXR_VIDEO_P010 || guidedOn)
-            && ensurePrepass(ctx, vd, (int)video->width, (int)video->height)) {
+            && ctx->stereoLive && !ctx->depthDebug && (deep || guidedOn)
+            && ensurePrepass(ctx, vd, (int)video->width, (int)video->height, prepassFormat)) {
         xrGpuTimeBegin(ctx, GPU_PREPASS);
         xrVkImageTo(ctx, &vd->prepass, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         MlxrTarget pt;
         memset(&pt, 0, sizeof(pt));
         pt.view = vd->prepass.view;
-        pt.format = MLXR_PASS_FORMAT;
+        pt.format = prepassFormat;
         pt.rect.extent = (VkExtent2D){ video->width, video->height };
         MlxrWarpParams pw;
         memset(&pw, 0, sizeof(pw));
@@ -1334,7 +1365,22 @@ static void recordWarp(XrCtx* ctx, Video* vd, MlxrPasses* passes, VkCommandBuffe
         activeVideo.planes[0] = vd->prepass.view;
         activeVideo.width = activeVideo.texWidth = video->width;
         activeVideo.height = activeVideo.texHeight = video->height;
+        activeVideo.deep = deep;
         prepassed = 1;
+        vd->prepassUse = ctx->gpuSerial;
+        vd->prepassIdleNs = 0;
+    }
+    else if (vd->prepass.image) {
+        // Not needed now (3D off, an 8-bit picture without chroma from luma, ...): gone after a while
+        int64_t t = nowNs();
+        if (vd->prepassIdleNs == 0) {
+            vd->prepassIdleNs = t;
+        }
+        else if (t - vd->prepassIdleNs >= PREPASS_IDLE_NS && ctx->gpuDone >= vd->prepassUse) {
+            LOGI("3d pre-pass image freed, unused for %lld s", (long long)(PREPASS_IDLE_NS / 1000000000LL));
+            freePrepass(ctx->vk, vd);
+            vd->prepassIdleNs = 0;
+        }
     }
     XrDepthDraw dd;
     xrDepthPicture(ctx, &activeVideo, newFrame, frameIndex, nowNs(), &dd);

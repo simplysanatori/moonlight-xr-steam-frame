@@ -197,6 +197,20 @@ static int isSrgb(VkFormat f) {
     }
 }
 
+// More than 8 bits a channel: a warp into it keeps a 10-bit picture's steps without the dither
+static int isDeep(VkFormat f) {
+    switch (f) {
+    case VK_FORMAT_A2B10G10R10_UNORM_PACK32:
+    case VK_FORMAT_A2R10G10B10_UNORM_PACK32:
+    case VK_FORMAT_R16G16B16A16_UNORM:
+    case VK_FORMAT_R16G16B16A16_SFLOAT:
+    case VK_FORMAT_R32G32B32A32_SFLOAT:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 static uint32_t memoryType(VkPhysicalDevice phys, uint32_t bits, VkMemoryPropertyFlags want) {
     VkPhysicalDeviceMemoryProperties mp;
     vkGetPhysicalDeviceMemoryProperties(phys, &mp);
@@ -858,8 +872,10 @@ void mlxr_pass_warp(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, con
     int chroma = w->chromaGuided && w->video.kind != MLXR_VIDEO_RGBA
                      ? 16 | (centreX ? 32 : 0) | (cositedY ? 64 : 0)
                      : 0;
-    // Native (lane hdr10): 128 dithers the 10-bit picture down to the 8-bit target
-    int dither = w->video.kind == MLXR_VIDEO_P010 ? 128 : 0;
+    // Native (lane hdr10): 128 dithers the 10-bit picture (or its deep pre-pass, MlxrVideo.deep) down to an
+    // 8-bit target; a deep target (the pre-pass itself) keeps the steps as they are
+    int deepSrc = w->video.kind == MLXR_VIDEO_P010 || (w->video.kind == MLXR_VIDEO_RGBA && w->video.deep);
+    int dither = deepSrc && !isDeep(t->format) ? 128 : 0;
     pc[24] = (float)((w->occlusion ? 1 : 0) | (w->depthCubic ? 2 : 0) | (w->showDepth ? 4 : 0) | (w->barTest ? 8 : 0) |
                      chroma | dither);
     int zoomed = w->zoomSize > 0.0f && w->zoomSize < 1.0f;
