@@ -52,6 +52,7 @@ typedef struct XrDepthEngineOps {
     const MlxrDepthResult* (*acquire)(MlxrDepthEngine* e, uint64_t haveSeq);
     void (*release)(MlxrDepthEngine* e, const MlxrDepthResult* r);
     void (*stats)(MlxrDepthEngine* e, MlxrDepthStats* s);
+    void (*trim)(MlxrDepthEngine* e);  // may be NULL
 } XrDepthEngineOps;
 
 // The engine in use (NULL: none, the models are unavailable). Set before

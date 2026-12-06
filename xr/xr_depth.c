@@ -45,6 +45,8 @@ void xrDepthSetEngineOps(const XrDepthEngineOps* ops) {
 #define PAIR_STAGING 3    // the stage thread has it
 
 #define DEPTH_IDLE -1     // engine not started (or stopped)
+// The 3D off this long: the engine hands back ncnn's pooled GPU memory
+#define DEPTH_TRIM_NS (30LL * 1000000000LL)
 
 typedef struct HostBuf {
     VkBuffer buf;
@@ -101,6 +103,8 @@ typedef struct XrDepth {
     int wasLive;
     int forceCapture;
     int64_t backNs;           // when the 3D last came back on
+    int64_t offNs;            // when it last went off, 0 while on
+    int trimmed;              // the engine was asked to trim since then
     int rateSet;
     // the stage thread's knobs the engine was last given (paramsValid 0:
     // not yet)
@@ -858,8 +862,16 @@ static void enginePoll(XrCtx* ctx, XrDepth* d) {
     d->state = MLXR_DEPTH_READY;
     MlxrDepthStats s;
     d->ops->stats(d->engine, &s);
-    LOGEV("depth model %s ready after %.0f ms: %dx%d, %s, load %.0f ms, warm up %.0f ms",
-          d->modelName, (nowMono() - d->startNs) / 1e6, w, h, s.gpu ? "GPU" : "CPU", s.loadMs, s.warmupMs);
+    LOGEV("depth model %s ready after %.0f ms: %dx%d, %s, load %.0f ms, warm up %.0f ms, %d GPU slices",
+          d->modelName, (nowMono() - d->startNs) / 1e6, w, h, s.gpu ? "GPU" : "CPU", s.loadMs, s.warmupMs,
+          s.gpu ? s.chunks + 1 : 0);
+    if (s.chunks < s.chunksWanted) {
+        // The slicing milestones are blob names of the shipped export
+        // (depth/ncnn_backend.cpp): a re-export that renamed them runs in
+        // fewer, longer submissions that hold the GPU from the VR frames
+        LOGW("3d: only %d of the %d depth slicing milestones are in the model, its GPU runs go in longer pieces",
+             s.chunks, s.chunksWanted);
+    }
     // The 3D was on while it loaded: the frame in hand is the first capture
     d->forceCapture = ctx->stereoLive;
 }
@@ -1023,6 +1035,21 @@ void xrDepthFrame(XrCtx* ctx) {
         d->ops->reset(d->engine);
         d->forceCapture = 1;
         d->backNs = now;
+    }
+    // Off a while: the model stays loaded (the 3D comes back at once), but
+    // ncnn's pooled GPU memory for its runs goes back (DEPTH_TRIM_NS)
+    if (ctx->stereoLive) {
+        d->offNs = 0;
+        d->trimmed = 0;
+    }
+    else if (d->offNs == 0) {
+        d->offNs = now;
+    }
+    else if (!d->trimmed && now - d->offNs >= DEPTH_TRIM_NS && d->ops->trim != NULL) {
+        d->ops->trim(d->engine);
+        d->trimmed = 1;
+        LOGI("3d: off for %lld s, the depth model's GPU memory for its runs handed back",
+             (long long)(DEPTH_TRIM_NS / 1000000000LL));
     }
     d->wasLive = ctx->stereoLive;
 

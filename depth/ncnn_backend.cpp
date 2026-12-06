@@ -312,11 +312,17 @@ MlxrDepthModel* mlxr_depth_model_load(const char* path, const MlxrDepthModelOpti
                 m->flags |= MLXR_DEPTH_FP16;
             }
             m->threads = m->net.opt.num_threads > 0 ? m->net.opt.num_threads : threads;
-            // Slice Vulkan inference into balanced ~4 ms submissions so VR
-            // rendering can preempt without starving depth across 11 round-trips.
-            // MLXR_DEPTH_CHUNK=0 disables chunking; 3, 4 (default), or 11 selects
-            // the milestone preset.
+            // On the GPU the run goes in slices, one submission up to each
+            // milestone blob and the last to out0, so the 144 Hz VR frames
+            // get the GPU between them. MLXR_DEPTH_CHUNK picks the preset:
+            // 4 (the default, three milestones), 3 (two), 10 or more (ten
+            // milestones, eleven submissions), 0 one submission. The
+            // milestones are blob names of the shipped ZipDepth export
+            // (tools/xr/convert_zipdepth.py): a new export renames them, so
+            // the count found against the count wanted is in the stats
+            // (mlxr_depth_model_chunks) for the app to log.
             m->chunkCount = 0;
+            m->chunkWanted = 0;
             const char* chunkEnv = getenv("MLXR_DEPTH_CHUNK");
             int chunkPreset = (chunkEnv != NULL && chunkEnv[0] != '\0') ? atoi(chunkEnv) : 4;
             if (m->gpu && chunkPreset != 0) {
@@ -334,6 +340,7 @@ MlxrDepthModel* mlxr_depth_model_load(const char* path, const MlxrDepthModelOpti
                     ms = MILESTONES_11;
                     nm = (int)(sizeof MILESTONES_11 / sizeof MILESTONES_11[0]);
                 }
+                m->chunkWanted = nm;
                 const std::vector<ncnn::Blob>& blobs = m->net.blobs();
                 for (int i = 0; i < nm && m->chunkCount < 16; i++) {
                     for (size_t b = 0; b < blobs.size(); b++) {
@@ -403,6 +410,13 @@ unsigned mlxr_depth_model_flags(const MlxrDepthModel* m) {
 
 int mlxr_depth_model_gpu(const MlxrDepthModel* m) {
     return m != NULL ? m->gpu : 0;
+}
+
+int mlxr_depth_model_chunks(const MlxrDepthModel* m, int* wanted) {
+    if (wanted != NULL) {
+        *wanted = m != NULL ? m->chunkWanted : 0;
+    }
+    return m != NULL ? m->chunkCount : 0;
 }
 
 float mlxr_depth_model_load_ms(const MlxrDepthModel* m) {
@@ -500,6 +514,21 @@ int mlxr_depth_model_run(MlxrDepthModel* m, float* ms) {
         *ms = (float)(nowMs() - start);
     }
     return 0;
+}
+
+void mlxr_depth_model_trim(MlxrDepthModel* m) {
+    if (m == NULL || !m->gpu || m->net.vulkan_device() == NULL) {
+        return;
+    }
+    // The run takes the device's first free allocators and hands them back
+    // (one thread, so always the same ones): those are the ones that pool
+    const ncnn::VulkanDevice* vkdev = m->net.vulkan_device();
+    ncnn::VkAllocator* blobAlloc = vkdev->acquire_blob_allocator();
+    ncnn::VkAllocator* stagingAlloc = vkdev->acquire_staging_allocator();
+    blobAlloc->clear();
+    stagingAlloc->clear();
+    vkdev->reclaim_blob_allocator(blobAlloc);
+    vkdev->reclaim_staging_allocator(stagingAlloc);
 }
 
 const float* mlxr_depth_model_output(const MlxrDepthModel* m) {

@@ -259,6 +259,7 @@ struct MlxrDepthEngine {
     MlxrDepthParams params;
     int resetAll;
     int cutClear;
+    int trim;                 // mlxr_depth_trim asked, the depth thread does it
 
     // Submit side (one thread)
     DepthCut cut;
@@ -361,6 +362,7 @@ static void depthRun(MlxrDepthEngine* e) {
     e->st.loadMs = mlxr_depth_model_load_ms(m);
     e->st.threads = mlxr_depth_model_threads(m);
     e->st.gpu = mlxr_depth_model_gpu(m);
+    e->st.chunks = mlxr_depth_model_chunks(m, &e->st.chunksWanted);
 
     int warm = e->cfg.warmupRuns < 0 ? 0 : (e->cfg.warmupRuns == 0 ? 3 : e->cfg.warmupRuns);
     float* input = mlxr_depth_model_input(m);
@@ -388,6 +390,13 @@ static void depthRun(MlxrDepthEngine* e) {
     for (;;) {
         if (e->exit) {
             break;
+        }
+        if (e->trim) {
+            e->trim = 0;
+            pthread_mutex_unlock(&e->lock);
+            mlxr_depth_model_trim(m);
+            pthread_mutex_lock(&e->lock);
+            continue;
         }
         if (e->pending < 0) {
             pthread_cond_wait(&e->wake, &e->lock);
@@ -677,6 +686,13 @@ void mlxr_depth_reset(MlxrDepthEngine* e) {
     e->resetAll = 1;
     e->cutClear = 1;
     e->gate.dueNs = 0;
+    pthread_mutex_unlock(&e->lock);
+}
+
+void mlxr_depth_trim(MlxrDepthEngine* e) {
+    pthread_mutex_lock(&e->lock);
+    e->trim = 1;
+    pthread_cond_broadcast(&e->wake);
     pthread_mutex_unlock(&e->lock);
 }
 

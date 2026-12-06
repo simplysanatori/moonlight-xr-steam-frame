@@ -92,6 +92,7 @@ typedef struct MlxrDepthStats {
     MlxrDepthState state;
     int width, height, threads;
     int gpu;              // the GPU is in force (0: the CPU path)
+    int chunks, chunksWanted;  // mlxr_depth_model_chunks: found, named
     float loadMs;         // read, build, allocate
     float warmupMs;       // all warmup runs
     uint64_t submitted;   // captures submitted
@@ -138,6 +139,10 @@ void mlxr_depth_set_rate(MlxrDepthEngine* e, int perSecond);
 void mlxr_depth_set_params(MlxrDepthEngine* e, const MlxrDepthParams* p);
 // Forget the averages and the cut detector, as when the 3D comes back on
 void mlxr_depth_reset(MlxrDepthEngine* e);
+// The model idles (the 3D is off): the depth thread hands back the GPU
+// memory ncnn pools for its runs (mlxr_depth_model_trim) before its next
+// run. The model itself stays loaded, so the 3D comes back at once.
+void mlxr_depth_trim(MlxrDepthEngine* e);
 
 // Frame loop, once per new video frame: whether to capture this one. Runs
 // the rate gate (xr_rate.h depthGateDue) and says no while the engine is not

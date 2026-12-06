@@ -78,6 +78,11 @@ int mlxr_depth_model_threads(const MlxrDepthModel* m);
 unsigned mlxr_depth_model_flags(const MlxrDepthModel* m);
 // 1 when the model really runs on the GPU (0: ncnn's CPU path)
 int mlxr_depth_model_gpu(const MlxrDepthModel* m);
+// The milestone blobs the GPU run is sliced at (MLXR_DEPTH_CHUNK) that the
+// graph has, and in *wanted the ones the preset names (0 and 0 on the CPU
+// or with slicing off). Fewer found than wanted: the export renamed its
+// blobs and the slices are coarser than meant.
+int mlxr_depth_model_chunks(const MlxrDepthModel* m, int* wanted);
 // Time to read, build and allocate, in ms
 float mlxr_depth_model_load_ms(const MlxrDepthModel* m);
 
