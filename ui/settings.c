@@ -100,10 +100,11 @@ static const char* const ENV_NAMES[] = { "auto", "passthrough", "void", "home_th
 static const int ENV_IDS[] = { ENV_ID_NONE, ENV_ID_PASSTHROUGH, ENV_ID_VOID, ENV_ID_HOME_THEATER,
                                ENV_ID_GRAND_CINEMA, ENV_ID_SYNTHWAVE };
 static const char* const DEPTH_NAMES[] = { "zipdepth", "off", "flat", "ramp", "blob",
-                                           "eyetest", "shifttest" };
-// Legacy numeric depth_source indices before midas and zipdepth-int8 were dropped:
-// 0 zipdepth, 1 midas (-> zipdepth), 2 off, 3..7 test patterns, 8 zipdepth-int8 (-> zipdepth).
-static const int DEPTH_OLD_INDEX[] = { DEPTH_SOURCE_FULL, DEPTH_SOURCE_FULL, 1, 2, 3, 4, 5, 6, DEPTH_SOURCE_FULL };
+                                           "eyetest", "shifttest", "zipdepth-light" };
+_Static_assert(DEPTH_SOURCE_LIGHT == 7, "zipdepth-light is DEPTH_NAMES[7]");
+// Legacy numeric depth_source indices, 1.4.0's: 0 zipdepth, 1 midas (-> zipdepth), 2 off,
+// 3..7 test patterns, 8 zipdepth-int8 (-> zipdepth-light).
+static const int DEPTH_OLD_INDEX[] = { DEPTH_SOURCE_FULL, DEPTH_SOURCE_FULL, 1, 2, 3, 4, 5, 6, DEPTH_SOURCE_LIGHT };
 // STEREO_SOURCE_*
 static const char* const SOURCE3D_NAMES[] = { "depth", "sbs", "top-bottom" };
 _Static_assert(sizeof(SOURCE3D_NAMES) / sizeof(SOURCE3D_NAMES[0]) == STEREO_SOURCE_COUNT, "stereo_source names follow STEREO_SOURCE_");
@@ -240,9 +241,10 @@ static const SettingDesc TABLE[] = {
     DB("vr", "passthrough_controllers_ok", passthrough_controllers_ok, 0, "native: I Understand on \"Controllers in Passthrough?\": Show controllers draws its model in passthrough too (off until then: you can already see your controllers)"),
     DB("vr", "passthrough_glow_ok", passthrough_glow_ok, 0, "native: I Understand on \"Glow in Passthrough?\": the glow is drawn in passthrough too (off there until then; the void and the rooms always have it)"),
     DE("vr", "environment", environment, ENV_NAMES, 0, "list_vr_environment: auto = black void, or passthrough with passthrough on"),
-    // Native (1.3.3, issue #6; 1.4.x): ZipDepth fp16 (zipdepth) by default, on the GPU; it is the only ZipDepth.
-    // A default is written commented out, so a file that never chose a model takes the new default.
-    DE("vr", "depth_source", depth_source, DEPTH_NAMES, DEPTH_SOURCE_DEFAULT, "list_vr_depth_source: Realtime 3D mode (zipdepth ZipDepth, the default; off streams flat; flat, ramp, blob, eyetest, shifttest are test patterns)"),
+    // Native (1.3.3, issue #6; ncnn): ZipDepth Full (zipdepth) by default, fp16 on the GPU; ZipDepth Light
+    // (zipdepth-light) is the same model on a smaller map. A default is written commented out, so a file that
+    // never chose a model takes the new default.
+    DE("vr", "depth_source", depth_source, DEPTH_NAMES, DEPTH_SOURCE_DEFAULT, "list_vr_depth_source: Realtime 3D mode (zipdepth ZipDepth Full, the default; zipdepth-light ZipDepth Light, a smaller depth map, less GPU work and lag, coarser depth edges; off streams flat; flat, ramp, blob, eyetest, shifttest are test patterns)"),
     DI("vr", "background_dim", bg_dim, BG_DIM_MIN, BG_DIM_MAX, BG_DIM_DEFAULT, "native: Room tab Background dim, percent the room, the passthrough cameras or the void are dimmed (a black layer over passthrough, the room's lighting turned down, the void colour darkened); 0 leaves them as they are"),
     DS("vr", "void_color", void_color, "#000000", "native: the colour of the void environment, #rrggbb; black by default. Dimmed by background_dim"),
     DE("vr", "env_res", env_res, ENVRES_NAMES, 1, "list_vr_env_res: Environment Res, how sharp the rooms are drawn: low (half the headset's recommended eye size), standard, high or ultra (the runtime's largest); read when the rooms are built at the start of a stream"),
@@ -796,9 +798,10 @@ static int apply_value(Settings* s, const SettingDesc* d, const char* v, Setting
                 found = streq_ci(v, "generic") ? CONTROLLER_MODEL_FRAME : MODEL_OLD_INDEX[n];
             } else if (strcmp(d->key, "depth_source") == 0 && (streq_ci(v, "midas") || streq_ci(v, "zipdepth-int8")
                        || (end != v && !*end && n >= 0 && n < (long)(sizeof(DEPTH_OLD_INDEX) / sizeof(DEPTH_OLD_INDEX[0]))))) {
-                // Legacy depth_source names and indices: midas and zipdepth-int8 load as zipdepth,
-                // and numeric indices keep the meaning they had before midas was removed.
-                found = (streq_ci(v, "midas") || streq_ci(v, "zipdepth-int8")) ? DEPTH_SOURCE_FULL : DEPTH_OLD_INDEX[n];
+                // Legacy depth_source names and indices: midas loads as zipdepth, 1.4.0's ZipDepth Light
+                // (zipdepth-int8) as zipdepth-light, and numeric indices keep 1.4.0's meaning.
+                found = streq_ci(v, "midas") ? DEPTH_SOURCE_FULL : streq_ci(v, "zipdepth-int8") ? DEPTH_SOURCE_LIGHT
+                      : DEPTH_OLD_INDEX[n];
             } else {
                 if (end == v || *end || n < 0 || n >= d->nnames) return 0;
                 found = (int)n;
@@ -1440,7 +1443,7 @@ int settings_environment_id(const Settings* s) {
 
 int settings_model_default_separation(const Settings* s) {
     (void)s;
-    return 6;   // ZipDepth 6; ZipDepth is the only model
+    return 6;   // ZipDepth 6, Full and Light alike
 }
 
 int settings_separation_units(const Settings* s) {

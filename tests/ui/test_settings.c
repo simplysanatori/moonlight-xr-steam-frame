@@ -62,7 +62,7 @@ static void test_defaults(void) {
     s.passthrough = 1;
     CHECK(settings_environment_id(&s) == ENV_ID_PASSTHROUGH);
     s.passthrough = 0;
-    CHECK(geti(&s, "depth_source") == DEPTH_SOURCE_FULL && DEPTH_SOURCE_FULL == 0);   // 1.4.x: ZipDepth, the one model
+    CHECK(geti(&s, "depth_source") == DEPTH_SOURCE_FULL && DEPTH_SOURCE_FULL == 0);   // ZipDepth Full, the default
     CHECK(geti(&s, "env_res") == ENV_RES_STANDARD);
     CHECK(geti(&s, "picture_brightness") == 0 && geti(&s, "picture_contrast") == 100);
     CHECK(geti(&s, "picture_gamma") == 100 && geti(&s, "picture_saturation") == 100);
@@ -81,7 +81,7 @@ static void test_defaults(void) {
     CHECK(geti(&s, "separation") == -1 && settings_separation_units(&s) == 6);   // ZipDepth's own
     CHECK(geti(&s, "convergence") == -1 && settings_convergence_percent(&s) == 50);
     s.depth_source = 1;
-    CHECK(settings_separation_units(&s) == 6);   // the one model: off streams flat, still its pair
+    CHECK(settings_separation_units(&s) == 6);   // ZipDepth's: off streams flat, still its pair
     s.depth_source = DEPTH_SOURCE_DEFAULT;
     // where the picture hangs: 3 m away, 3 m wide, level
     CHECK(geti(&s, "distance_cm") == 300 && geti(&s, "width_cm") == 300);
@@ -756,7 +756,7 @@ static void test_stereo_source(void) {
     CHECK(v.stereo_ok && v.bar_show_stereo && v.stereo_source == STEREO_SOURCE_SBS);
 }
 
-// Native (1.4.x): ZipDepth fp16 (zipdepth) is the default depth model. A file that never chose one
+// Native (ncnn): ZipDepth Full (zipdepth) is the default depth model. A file that never chose one
 // (1.3.2 wrote "#depth_source = zipdepth", commented out) takes it; a saved zipdepth stays, and is
 // written commented out (as is the default), so it follows the program's default
 static void test_depth_source_default(void) {
@@ -790,11 +790,29 @@ static void test_depth_source_default(void) {
     text = settings_to_text(&other);
     CHECK(text != NULL && strstr(text, "\ndepth_source = off\n") != NULL);
     free(text);
-    // legacy 1.3.x / 1.4.0 values migrate cleanly without error or index shift
+    // ZipDepth Light: written active under its own name, read back
+    Settings light;
+    settings_defaults(&light);
+    light.depth_source = DEPTH_SOURCE_LIGHT;
+    CHECK(settings_separation_units(&light) == 6);   // ZipDepth's own, Light too
+    text = settings_to_text(&light);
+    CHECK(text != NULL && strstr(text, "\ndepth_source = zipdepth-light\n") != NULL);
+    settings_defaults(&back);
+    settings_from_text(&back, text, &info);
+    CHECK(back.depth_source == DEPTH_SOURCE_LIGHT && info.bad == 0);
+    free(text);
+    // legacy 1.3.x / 1.4.0 values migrate cleanly without error or index shift: 1.4.0's
+    // ZipDepth Light (zipdepth-int8) is ZipDepth Light, MiDaS is ZipDepth Full
     Settings mig;
     settings_defaults(&mig);
     settings_from_text(&mig, "[vr]\ndepth_source = zipdepth-int8\n", &info);
-    CHECK(mig.depth_source == DEPTH_SOURCE_FULL && info.bad == 0);
+    CHECK(mig.depth_source == DEPTH_SOURCE_LIGHT && info.bad == 0);
+    text = settings_to_text(&mig);
+    CHECK(text != NULL && strstr(text, "\ndepth_source = zipdepth-light\n") != NULL);
+    free(text);
+    settings_defaults(&mig);
+    settings_from_text(&mig, "[vr]\ndepth_source = ZipDepth-Int8\n", &info);
+    CHECK(mig.depth_source == DEPTH_SOURCE_LIGHT && info.bad == 0);
     settings_defaults(&mig);
     settings_from_text(&mig, "[vr]\ndepth_source = midas\n", &info);
     CHECK(mig.depth_source == DEPTH_SOURCE_FULL && info.bad == 0);
@@ -805,8 +823,11 @@ static void test_depth_source_default(void) {
     settings_from_text(&mig, "[vr]\ndepth_source = 2\n", &info);   // old off -> off
     CHECK(mig.depth_source == 1 && info.bad == 0);
     settings_defaults(&mig);
-    settings_from_text(&mig, "[vr]\ndepth_source = 8\n", &info);   // old zipdepth-int8 -> zipdepth
-    CHECK(mig.depth_source == DEPTH_SOURCE_FULL && info.bad == 0);
+    settings_from_text(&mig, "[vr]\ndepth_source = 8\n", &info);   // old zipdepth-int8 -> zipdepth-light
+    CHECK(mig.depth_source == DEPTH_SOURCE_LIGHT && info.bad == 0);
+    settings_defaults(&mig);
+    settings_from_text(&mig, "[vr]\ndepth_source = 7\n", &info);   // old shifttest -> shifttest
+    CHECK(mig.depth_source == 6 && info.bad == 0);
 }
 
 // Native (lane wave2-bind-wire): Click steadiness and the stick's wheel speed

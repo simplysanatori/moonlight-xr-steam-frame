@@ -36,7 +36,7 @@
 #define SETTING_MOTION_RESET 35
 #define SETTING_EYE_BALANCE 36
 // Native (1.3.3): the 3D tab's Depth model row, [vr] depth_source as stored
-// (DEPTH_SOURCE_FULL 0)
+// (DEPTH_SOURCE_FULL 0, DEPTH_SOURCE_LIGHT 7)
 #define SETTING_DEPTH_SOURCE 37
 // Native (1.3.4): the Picture tab's Foveated rendering row, its cell (0 Off, 1 On), stored as [display]
 // foveated on or off
