@@ -27,7 +27,7 @@ Sean Gilleece's Moonlight XR is an Android app for headsets like the Quest. This
 - Before the stream you get Moonlight's own PC list, pairing and app list (a patched moonlight-qt), shown flat in the headset, with an Artemis-style settings page.
 - Apollo options are in that settings page: virtual display, resolution scale factor, custom refresh rate and clipboard sync.
 - An Aspect ratio setting (4:3, 16:9, 16:10, 21:9, 32:9) with real monitor sizes, such as 3440x1440 for 21:9. The default bitrate follows the picture's pixel count, as Moonlight's does, at twice Moonlight's figure up to 150 Mbps.
-- A heat guard: the headset's CPU and GPU temperatures on the stats, a notice at 90 °C (repeated every 2 minutes while it stays hot), and with 3D on the depth model run less often from 95 °C and 3D turned off at 100 °C.
+- A heat guard: the headset's CPU and GPU temperatures on the stats, a notice at 92 °C (repeated every 2 minutes while it stays hot), and with 3D on the depth model run less often from 95 °C and 3D turned off at 100 °C.
 - ZipDepth as the one depth model, at 512 x 288, on ncnn's Vulkan backend (fp16 where the driver has it), with the CPU path kept as a fallback.
 - A Network connection setting for Wi-Fi, the Steam Frame Wireless Adapter or a USB cable, with a start bitrate for each (up to 500 Mbps). Automatic chooses by latency and drops.
 - A full tenkeyless keyboard with Ctrl, Alt, Shift and Win and key repeat, next to the compact one, with a move bar, AZERTY and QWERTZ layouts and a row of media keys.
@@ -77,7 +77,19 @@ These points are also in the lists above; the developer notes in [docs/dev/READM
 
 ### ZipDepth
 
-One model: `zipdepth_512x288.ncnn.param` and `.ncnn.bin` (512 x 288), on ncnn's Vulkan backend with fp16 where the driver has it, with ncnn's CPU path kept as a fallback; on the CPU the model is pinned to the Frame's Cortex-A720s (CPUs 3-6), `MLXR_DEPTH_CPUS=any` to unpin. The setting is `[vr] depth_source` in `config.ini`: `zipdepth` (the default), `off`, plus the test patterns; old files that say `zipdepth-int8` or `midas` load as `zipdepth`. It runs at 20 depth maps a second by default (`DEPTH_RATE_DEFAULT`, 5 to 45). The model is made by `tools/xr/convert_zipdepth.py` (ZipDepth's edge checkpoint, ONNX export through pnnx) and checked against the PyTorch model while it converts; `depth/tools/build-ncnn.sh` builds ncnn outside the repo.
+One model: `zipdepth_512x288.ncnn.param` and `.ncnn.bin` (512 x 288), on ncnn's Vulkan backend with fp16 where the driver has it, with ncnn's CPU path kept as a fallback; on the CPU the model is pinned to the Frame's Cortex-A720s (CPUs 3-6), `MLXR_DEPTH_CPUS=any` to unpin. The setting is `[vr] depth_source` in `config.ini`: `zipdepth` (the default), `off`, plus the test patterns; old files that say `zipdepth-int8` or `midas` load as `zipdepth`. It runs at 20 depth maps a second by default (`DEPTH_RATE_DEFAULT`, 5 to 45). The model is made by `tools/xr/convert_zipdepth.py` (ZipDepth's edge checkpoint, ONNX export through pnnx) and checked against the PyTorch model while it converts; `depth/tools/build-ncnn.sh` builds ncnn outside the repo, with the two patches beside it (`ncnn-low-priority.patch`, `ncnn-fence-timeout.patch`).
+
+The CPU path always runs fp32 (`MLXR_DEPTH_CPU=1` forces it; it is also the fallback when the GPU load fails). Developer switches for the depth runtime:
+
+| Variable | Default | What it does |
+|---|---|---|
+| `MLXR_DEPTH_CHUNK` | 4 | How the GPU run is sliced into submissions, so the 144 Hz VR frames get the GPU in between: 4 is three milestone blobs (four submissions), 3 two, 10 or more ten (eleven submissions), 0 one submission. The milestones are blob names of the shipped export (`15`, `38`, `70` and so on, `depth/ncnn_backend.cpp`); the `depth model ... ready` log line says how many slices it got, and a warning comes when a re-export renamed them. |
+| `MLXR_NCNN_LOW_PRIORITY` | off | `1` asks for `VK_KHR_global_priority` (or the EXT) LOW on ncnn's queues (ncnn-low-priority.patch). Off by default: the slicing above already keeps the VR frames on time on Turnip. |
+| `MLXR_NCNN_FENCE_TIMEOUT_MS` | 2000 | How long ncnn waits on a GPU fence before it gives up (ncnn-fence-timeout.patch); 0 waits forever. A run that fails this way counts as a GPU hang: 3D turns off with its notice, and no depth model starts again until the app restarts. |
+| `MLXR_DEPTH_FP32` | off | `1` runs the GPU path in fp32. |
+| `MLXR_DEPTH_THREADS`, `MLXR_DEPTH_CPUS` | | The CPU path's threads, and the CPUs the depth thread (and on the CPU path its workers) run on. |
+
+Stopping the depth thread (the flat switch, the end of a session) waits at most 3 seconds; a thread stuck on the GPU past that is let go and frees itself if it ever ends. After 30 seconds with 3D off, the idle model hands back ncnn's pooled GPU memory; the model stays loaded so 3D comes back at once.
 
 ### Heat guard
 
@@ -85,11 +97,13 @@ One model: `zipdepth_512x288.ncnn.param` and `.ncnn.bin` (512 x 288), on ncnn's 
 
 Three steps, against the hotter of the two:
 
-1. **90 °C, notice.** A toast stays up for 10 seconds ("Your headset is getting hot", with a second line suggesting turning off 3D when it is on). It repeats every 2 minutes while the headset stays hot, and clears once it drops below 80 °C.
-2. **95 °C, ease (3D on).** After 30 seconds at or above 95 °C, the depth model's target rate is halved (20 to 10 maps a second). Still at 95 °C 30 seconds later, it halves again, to 5, the lowest it goes. The model keeps running, so the 3D picture stays; its depth updates less often. The setting itself is not changed.
-3. **100 °C, stop (3D on).** 3D is turned off for the rest of the session, with a notice saying why. The saved 3D setting is left as it was, so the next stream starts in 3D again.
+1. **92 °C, notice** (`HEAT_WARN_C`). After two readings in a row at or above it (`HEAT_WARN_STREAK`, so 5 to 10 seconds; at once from 95 °C), a toast stays up for 6 seconds (`HEAT_NOTICE_NS`): "Your headset is getting hot.", with a second line to turn off 3D when it is on, or to lower the refresh rate or turn off the glow when it is off. It repeats every 2 minutes (`HEAT_REWARN_NS`) while the headset stays that hot. Once it drops below 87 °C (5 under the warn level, `HEAT_HYST_C`) the warning is reset: the next time it gets that hot, the notice comes after the two readings instead of waiting out the 2 minutes.
+2. **95 °C, ease (3D on).** At the first reading at or above 95 °C, the depth model's target rate is halved (20 to 10 maps a second). Still at 95 °C 30 seconds later (`HEAT_HOLD_NS`), it halves again, to 5, the lowest it goes. The model keeps running, so the 3D picture stays; its depth updates less often. The setting itself is not changed.
+3. **100 °C, stop (3D on).** 3D is turned off, with a notice saying why. The saved 3D setting is left as it was, so the next stream starts in 3D again; the bar's 3D button turns it back on.
 
 **Coming back.** Once the heat is under 85 °C (10 below the ease level), the rate doubles back one step every 30 seconds, 5 to 10 to 20, until it is where it was.
+
+The guard's state (the depth cap, the notice, the count of 3D stops) is kept for the whole process: a switch to the flat window and back to VR is the same hot headset, so it does not start again at full rate.
 
 The log has a `heat:` line for each step, and the 5-second stats line carries the temperatures. For tests, `MLXR_HEAT_LIMITS="warn,ease,stop"` moves the three levels and `MLXR_HEAT_GUARD=0` logs without acting.
 
