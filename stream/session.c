@@ -42,6 +42,7 @@ static atomic_int g_micMuted = 0;
 static pthread_mutex_t g_micLock = PTHREAD_MUTEX_INITIALIZER;
 static MlxrMicIn* g_micIn = NULL;
 static int micSendCb(const unsigned char* opusData, int opusLen, uint32_t frameSamples, void* user);
+static void micLogCb(const char* msg, void* user);
 static HwVideo* g_hw;
 static SwDecoder* g_dec;
 static uint8_t* g_au;
@@ -714,6 +715,7 @@ int stream_start(const StreamHost* host, STREAM_CONFIGURATION* cfg, FrameSlot* v
             MlxrMicInParams mp;
             mlxr_mic_in_params_default(&mp);
             mp.send = micSendCb;
+            mp.log = micLogCb;
             char merr[160] = "";
             MlxrMicIn* mi = mlxr_mic_in_open(&mp, merr, sizeof(merr));
             if (mi != NULL) {
@@ -735,6 +737,11 @@ int stream_start(const StreamHost* host, STREAM_CONFIGURATION* cfg, FrameSlot* v
 static int micSendCb(const unsigned char* opusData, int opusLen, uint32_t frameSamples, void* user) {
     (void)user;
     return mlxrSendMicrophoneOpusDataEx(opusData, opusLen, frameSamples);
+}
+
+static void micLogCb(const char* msg, void* user) {
+    (void)user;
+    MLOG_W("mic: %s; the stream goes on without the microphone", msg);
 }
 
 void stream_set_mic_enabled(int on) { g_micEnabled = on ? 1 : 0; }
