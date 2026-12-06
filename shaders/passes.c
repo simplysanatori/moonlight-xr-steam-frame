@@ -138,7 +138,7 @@ struct MlxrPasses {
     PFN_vkCmdPushDescriptorSetKHR pushDescriptors;
     PFN_vkCmdSetFragmentShadingRateKHR setFsr;
     VkShaderModule mod[MOD_COUNT];
-    VkSampler linear, nearest, atlas, nv12Sampler;
+    VkSampler linear, atlas, nv12Sampler;
     VkSamplerYcbcrConversion nv12;
     VkFilter nv12Filter;
     VkChromaLocation nv12X, nv12Y;
@@ -353,11 +353,6 @@ int mlxr_passes_create(const MlxrPassesInfo* info, MlxrPasses** out) {
     si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     si.maxLod = 0.0f;
     if (vkCreateSampler(dev, &si, NULL, &p->linear) != VK_SUCCESS) goto fail;
-    // Offset map (u_offsets) carries discontinuous jump offsets and binary hole
-    // flags: linear filtering blends across silhouette edges and smears holes.
-    si.magFilter = si.minFilter = VK_FILTER_NEAREST;
-    if (vkCreateSampler(dev, &si, NULL, &p->nearest) != VK_SUCCESS) goto fail;
-    si.magFilter = si.minFilter = VK_FILTER_LINEAR;
     // The room's atlases: GL_LINEAR_MIPMAP_LINEAR over their whole chain, and
     // anisotropy when the device has it (upstream caps it at
     // ROOM_ANISOTROPY_MAX and passes ctx->roomAnisotropy)
@@ -441,7 +436,6 @@ void mlxr_passes_destroy(MlxrPasses* p) {
     if (p->nv12Sampler) vkDestroySampler(dev, p->nv12Sampler, NULL);
     if (p->nv12) vkDestroySamplerYcbcrConversion(dev, p->nv12, NULL);
     if (p->atlas) vkDestroySampler(dev, p->atlas, NULL);
-    if (p->nearest) vkDestroySampler(dev, p->nearest, NULL);
     if (p->linear) vkDestroySampler(dev, p->linear, NULL);
     for (int i = 0; i < MOD_COUNT; i++)
         if (p->mod[i]) vkDestroyShaderModule(dev, p->mod[i], NULL);
