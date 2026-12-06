@@ -2197,10 +2197,11 @@ typedef struct Host {
     MlxrHudCum perfPrev;
     uint64_t perfVideo;
     // Native (lane heat-guard, issue #6): the thermal zones read on the 5 s stats line, the
-    // guard that acts on them, the last reading (for the perf CSV), and the 3D turned off
-    // by the guard rather than by the user, which config.ini does not keep
+    // guard that acts on them (g_heatGuard, which outlives the run), the last reading (for the
+    // perf CSV), and the 3D turned off by the guard rather than by the user, which config.ini
+    // does not keep
     HeatSensor heat;
-    HeatGuard heatGuard;
+    HeatGuard* heatGuard;
     HeatReading heatNow;
     int heatStopped;
 } Host;
@@ -2538,12 +2539,27 @@ static void perfRow(Host* h, int64_t now, uint64_t videoFrames) {
     }
 }
 
-// Native (lane heat-guard, issue #6): the CPU and GPU zones found once, at the start. A machine
-// without them (the desktop) reads nothing and the guard never acts.
+// The heat guard of the process: a switch to the flat window and back is the same headset, as hot
+// as it was, so its depth cap, its warning state and its count of stops carry over to the next VR
+// run instead of starting again at full rate (heatStart sets it up once).
+static HeatGuard g_heatGuard;
+static int g_heatGuardSet;
+
+// Native (lane heat-guard, issue #6): the CPU and GPU zones found at each VR run's start. A machine
+// without them (the desktop) reads nothing and the guard never acts. heatSensorClose at the end.
 static void heatStart(Host* h) {
     HeatLimits lim;
     heatLimitsFromEnv(&lim);
-    heatGuardStart(&h->heatGuard, &lim);
+    if (!g_heatGuardSet) {
+        heatGuardStart(&g_heatGuard, &lim);
+        g_heatGuardSet = 1;
+    }
+    else if (g_heatGuard.depthCap > 0 || g_heatGuard.warned || g_heatGuard.stops > 0) {
+        LOGEV("heat: guard kept from the last VR run: depth cap %d maps/s, warned %d, %d 3D stop%s",
+              g_heatGuard.depthCap, g_heatGuard.warned, g_heatGuard.stops, g_heatGuard.stops == 1 ? "" : "s");
+    }
+    h->heatGuard = &g_heatGuard;
+    h->ctx->heatDepthCap = g_heatGuard.depthCap;
     memset(&h->heatNow, 0, sizeof(h->heatNow));
     int zones = heatSensorOpen(&h->heat, NULL);
     // Native (1.3.4): read with the zones, shown and logged only
@@ -2570,7 +2586,7 @@ static void heatTick(Host* h, int64_t now, char* text, size_t cap) {
     int stereoOn = ctx->stereoMode != DEPTH_MODE_OFF && ctx->stereoLive;
     int modelLive = ctx->stereoMode == DEPTH_MODE_MODEL && ctx->stereoLive
             && !atomic_load_explicit(&ctx->depthGaveUp, memory_order_relaxed);
-    HeatGuard* g = &h->heatGuard;
+    HeatGuard* g = h->heatGuard;
     int capWas = g->depthCap;
     int rateWas = heatDepthRate(ctx->depthGov.target, capWas);
     int acts = heatGuardStep(g, now, &r, stereoOn, modelLive, rateWas);
@@ -2601,7 +2617,7 @@ static void heatTick(Host* h, int64_t now, char* text, size_t cap) {
     }
     if (acts & HEAT_ACT_STOP) {
         LOGEV("heat: %s (%.1f C), at the stop level (%d C), turning the 3D off (not saved as the switch's "
-              "setting), %d time%s this session", text, (double)hot, g->lim.stopC, g->stops, g->stops == 1 ? "" : "s");
+              "setting), %d time%s since the app started", text, (double)hot, g->lim.stopC, g->stops, g->stops == 1 ? "" : "s");
         h->heatStopped = 1;
         setStereoLive(ctx, 0, "the heat guard");
         xrPanelsNoticeLong(ctx, HEAT_TEXT_STOP, NULL, HEAT_NOTICE_NS);
@@ -2915,6 +2931,7 @@ int xr_app_run(const XrAppConfig* cfg) {
 
     if (!initInstance(ctx, cfg->settings)) {
         if (ctx->instance) xrDestroyInstance(ctx->instance);
+        heatSensorClose(&host.heat);
         free(ctx);
         return 1;
     }
