@@ -2,7 +2,8 @@
 #
 # Rebuilds assets/depth/zipdepth_512x288.ncnn.param and .ncnn.bin, the depth
 # model the app runs on ncnn (the Vulkan backend on the Frame's Adreno, the
-# CPU path as the fallback).
+# CPU path as the fallback): ZipDepth Full. With --width 352 --height 192 it
+# writes zipdepth_352x192.ncnn.param, ZipDepth Light (below).
 #
 # Source model is ZipDepth, MIT License, Copyright (c) 2026 Fabio Tosi,
 # https://github.com/fabiotosi92/ZipDepth, fetched as a shallow clone at
@@ -32,8 +33,17 @@
 # pnnx writes the conv/FC weights in fp16 in .ncnn.bin by default (fp32 bias/BN);
 # the app asks ncnn for fp16 storage and arithmetic on the GPU where supported.
 #
-# Any export other than 512x288 is written to tools/build rather than the
-# assets.
+# ZipDepth Light is the same model at 352x192: the same weights (pnnx writes
+# a .ncnn.bin byte for byte the same as 512x288's, so the app loads Full's),
+# only the pooling and resize sizes in the .ncnn.param differ. 352x192 is
+# 67584 pixels, about the 65536 of the 256 square 1.4.0's Light ran at, so
+# about 46% of Full's work, and at 1.83:1 it is the 16:9-ish shape nearest
+# that count with both sides multiples of 32 (320x192 is 1.67:1 and 6% fewer
+# pixels; 256 square squashes a 16:9 frame by 44%). Its blob names are
+# Full's, so the GPU slices (ncnn_backend.cpp, MLXR_DEPTH_CHUNK) fall at the
+# same places.
+#
+# Any other export is written to tools/build rather than the assets.
 #
 # Setup: pip install torch numpy pnnx, and the ncnn python module for the
 # verification (build ncnn with -DNCNN_PYTHON=ON and put its ncnn package on
@@ -42,7 +52,9 @@
 #   ./venv/bin/python tools/xr/convert_zipdepth.py [size]
 
 import argparse
+import filecmp
 import os
+import shutil
 import subprocess
 import sys
 import types
@@ -68,8 +80,10 @@ if WIDTH % 32 != 0 or HEIGHT % 32 != 0:
     raise SystemExit("the size has to be a multiple of 32")
 # "256" for a square, "512x288" for a rectangle, as the asset names have it
 SHAPE = "%d" % WIDTH if SQUARE else "%dx%d" % (WIDTH, HEIGHT)
-# The export the app loads, so the ones written to the assets
-SHIPPED = ("512x288",)
+# The exports the app loads, so the ones written to the assets: Full with its
+# weights, Light (352x192) only its .ncnn.param, as it loads Full's weights
+FULL = "512x288"
+SHIPPED = (FULL, "352x192")
 REPO_URL = "https://github.com/fabiotosi92/ZipDepth"
 # The commit the shipped assets were exported from
 REPO_COMMIT = "91f3fd21e131641f51e8d35736d1958350180e3a"
@@ -78,10 +92,9 @@ ASSET_DIR = "assets/depth"
 
 # The repository's edge checkpoint, with the plain upsampling head
 CHECKPOINT = os.path.join(REPO_DIR, "checkpoints", "zipdepth_base_npu.pth")
-if SHAPE in SHIPPED:
-    ASSET = os.path.join(ASSET_DIR, "zipdepth_%s.ncnn" % SHAPE)
-else:
-    ASSET = os.path.join(BUILD_DIR, "zipdepth_%s.ncnn" % SHAPE)
+# pnnx writes the pair to tools/build; the shipped files are copied from there
+ASSET = os.path.join(BUILD_DIR, "zipdepth_%s.ncnn" % SHAPE)
+FULL_BIN = os.path.join(ASSET_DIR, "zipdepth_%s.ncnn.bin" % FULL)
 
 
 def fetch():
@@ -154,9 +167,29 @@ def to_ncnn(onnx_file, param, weight):
     old = sys.argv
     try:
         sys.argv = argv
+        # pnnx.pnnx() ends with SystemExit(pnnx's exit code), even on success
         pnnx.pnnx()
+    except SystemExit as e:
+        if e.code not in (0, None):
+            raise SystemExit("pnnx failed with %s" % e.code)
     finally:
         sys.argv = old
+
+
+def ship():
+    """The written pair into the assets, for the shipped sizes."""
+    if SHAPE not in SHIPPED:
+        return
+    param = os.path.join(ASSET_DIR, "zipdepth_%s.ncnn.param" % SHAPE)
+    shutil.copyfile(ASSET + ".param", param)
+    print("shipped " + param)
+    if SHAPE == FULL:
+        shutil.copyfile(ASSET + ".bin", FULL_BIN)
+        print("shipped " + FULL_BIN)
+    elif not filecmp.cmp(ASSET + ".bin", FULL_BIN, shallow=False):
+        # Light loads Full's weights: they have to be the same bytes
+        raise SystemExit("the %s weights differ from %s: export %s first"
+                         % (SHAPE, FULL_BIN, FULL))
 
 
 def main():
@@ -185,6 +218,7 @@ def main():
             raise SystemExit("pnnx did not write " + path)
         print("wrote %s (%d bytes)" % (path, os.path.getsize(path)))
     verify(model, ASSET + ".param", ASSET + ".bin", WIDTH, HEIGHT)
+    ship()
 
 
 if __name__ == "__main__":
