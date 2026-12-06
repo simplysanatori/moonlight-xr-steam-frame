@@ -901,7 +901,8 @@
 #define COG_HDR_CELLS 2
 #define COG_VR_RATE_CELLS 2
 // The time and the battery on a strip just over the panel's top edge, drawn
-// in Java when the minute or the battery moves. Half the panel's width.
+// (ui/panel_misc.c) when the minute or the battery moves. 3/8 of the panel's
+// width (xr_layers.c scales it with the panel).
 #define COG_CLOCK_TEX_W 384
 #define COG_CLOCK_TEX_H 48
 

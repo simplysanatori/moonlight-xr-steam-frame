@@ -2,8 +2,8 @@
 // made a swapchain per panel sheet, button and handle (the fork trimmed them
 // for SteamVR's 16 a session) and uploaded Java's bitmaps into them. Here every
 // panel, every button face, the handles and the pointer are slots of ONE atlas
-// swapchain (lane U's 2048x2960 layout plus the code drawn art in its free
-// corners), shown by quad layers through sub-rects, and only the slots that
+// swapchain (lane U's layout, now 2048x4096, plus the code drawn art in its
+// free corners), shown by quad layers through sub-rects, and only the slots that
 // changed are copied up, into each swapchain image as that image comes round.
 //
 // Ported from xr_assets.c (Gilleece, GPLv3): buildHandleArt and
@@ -17,10 +17,11 @@
 // ---- slots --------------------------------------------------------------------
 
 UiRectPx xrAtlasRect(int slot) {
-    // In the free corner right of the picker (x 1280..2048, y 2240..2536) and
-    // under the clock strip (x 1632..2048, y 1840..2240), and right of the keyboard
-    // (the splash, x 1408..2048, y 3072..3432); tests/m4 checks none
-    // of them overlap each other or lane U's panels
+    // In the gaps the panels (ui_atlas_rect) leave in the 2048x4096 atlas: the
+    // pointer, handle and corner art from x 1280, y 2000, the overlay from
+    // x 1120, y 2552, the splash at x 1024..1664, y 3384..3744, and the dwell
+    // frames wherever they fit; tests/m4 checks none of them overlap each
+    // other or the panels
     static const UiRectPx R[ATLAS_SLOTS - UI_PANEL_COUNT] = {
         [ATLAS_BEAM - UI_PANEL_COUNT] = { 1280, 2000, PTR_TEX_W, PTR_BEAM_H },
         [ATLAS_DOT - UI_PANEL_COUNT] = { 1344, 2000, PTR_TEX_W, PTR_DOT_H },
