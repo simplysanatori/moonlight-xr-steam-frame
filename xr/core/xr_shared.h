@@ -59,9 +59,10 @@
 // the host drew it
 #define SBS_SHIFT_MAX 0.02f
 
-// The depth map is the size of the model input it is made from: ZipDepth
-// 512x288 is the one model. The default is what a size out of range falls
-// back to, and the maxima are the largest map any route runs at.
+// The depth map is the size of the model input it is made from: 512x288
+// for ZipDepth Full, 352x192 for ZipDepth Light. The default is what a size
+// out of range falls back to, and the maxima are the largest map any route
+// runs at.
 #define DEPTH_TEX_SIZE_DEFAULT 256
 #define DEPTH_TEX_W_MAX 512
 #define DEPTH_TEX_H_MAX 288
@@ -683,8 +684,9 @@
 // which only pauses a session that started with 3D; where the 3D comes from
 // (the depth model, SBS, Top-bottom), live in every session, which switches
 // between the model and a host-rendered pair at once; which depth model,
-// the one ZipDepth (config.ini depth_source zipdepth, fp16, on the GPU);
-// the row is a label, and the model restarts with the one chosen); a row of preset cells over the depth
+// ZipDepth Light or ZipDepth Full (config.ini depth_source zipdepth-light or
+// zipdepth, both fp16 on the GPU; the model restarts with the one chosen,
+// no question first); a row of preset cells over the depth
 // and convergence tracks; then the depth model's own five tracks, which act on
 // the next depth map. With a host-rendered pair only the switch, the source
 // and the convergence track act (which moves the two halves apart or together).
@@ -700,8 +702,9 @@
 #define COG_ROW3D_MOTION 9
 #define COG_ROW3D_BALANCE 10
 #define COG_ROW3D_COUNT 11
-#define COG_MODEL_FULL 0
-#define COG_MODEL_CELLS 1
+#define COG_MODEL_LIGHT 0
+#define COG_MODEL_FULL 1
+#define COG_MODEL_CELLS 2
 // Steps along those tracks, in the units their preferences are stored in:
 // Edge in 25s over 0..100, Depth detail and Depth shape in 10s over 0..200,
 // Motion reset in 5s over 0..50, Eye balance in 10s over -100..100

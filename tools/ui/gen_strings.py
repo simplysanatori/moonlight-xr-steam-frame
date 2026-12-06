@@ -327,6 +327,7 @@ MAP = [
     ("native_3d_sbs_no_depth", NATIVE),
     # native (1.3.3, issue #6): the 3D tab's Depth model row
     ("native_row_depth_model", NATIVE),
+    ("native_depth_light", NATIVE),
     ("native_depth_full", NATIVE),
     ("native_i_understand", NATIVE),
     # native (1.3.4): the passthrough questions and Show controllers' note

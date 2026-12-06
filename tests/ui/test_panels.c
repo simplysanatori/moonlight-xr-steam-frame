@@ -468,9 +468,9 @@ static void test_cog_rows_present(void) {
         CHECK(ui_hits_find(&hits, UI_HIT_TRACK_UP, row, 0) >= 0);
         if (i >= 0) CHECK_NEAR((hits.hit[i].v0 + hits.hit[i].v1) * 0.5f, cogRowV(COG_TAB_3D, row), 1e-5);
     }
-    // native (1.4.x): the depth model, one cell (ZipDepth), live with the
-    // depth model
-    CHECK(cogRowCells(COG_TAB_3D, COG_ROW3D_MODEL) == COG_MODEL_CELLS && COG_MODEL_CELLS == 1);
+    // native (1.3.3, issue #6): the depth model, two cells (ZipDepth
+    // Light, ZipDepth Full), live with the depth model, Full ringed by default
+    CHECK(cogRowCells(COG_TAB_3D, COG_ROW3D_MODEL) == COG_MODEL_CELLS && COG_MODEL_CELLS == 2);
     CHECK(!cogRowIsTrack(COG_TAB_3D, COG_ROW3D_MODEL));
     CHECK(ui_cog_row_live(&v, COG_TAB_3D, COG_ROW3D_MODEL));
     for (int c = 0; c < COG_MODEL_CELLS; c++) {
@@ -478,13 +478,27 @@ static void test_cog_rows_present(void) {
         CHECK(i >= 0 && hits.hit[i].enabled);
         if (i >= 0) {
             CHECK_NEAR((hits.hit[i].v0 + hits.hit[i].v1) * 0.5f, cogRowV(COG_TAB_3D, COG_ROW3D_MODEL), 1e-5);
-            // the whole track, the one cell (the pointer's cogCellAt splits it the same way)
-            CHECK_NEAR(hits.hit[i].u0, COG_TRACK_L, 1e-5);
-            CHECK_NEAR(hits.hit[i].u1, COG_TRACK_R, 1e-5);
+            // each cell half of the track, Light on the left (the pointer's cogCellAt splits it the same way)
+            CHECK_NEAR(hits.hit[i].u0, COG_TRACK_L + (COG_TRACK_R - COG_TRACK_L) * c / 2.0f, 1e-5);
+            CHECK_NEAR(hits.hit[i].u1, COG_TRACK_L + (COG_TRACK_R - COG_TRACK_L) * (c + 1) / 2.0f, 1e-5);
         }
     }
     CHECK(ui_hits_find(&hits, UI_HIT_CELL, COG_ROW3D_MODEL, COG_MODEL_CELLS) < 0);
     CHECK(cogRowV(COG_TAB_3D, COG_ROW3D_COUNT - 1) + cogRowHalf(COG_TAB_3D) < COG_RESET_T);
+    {
+        // Light in the file rings the other cell: the art differs
+        Settings sl = *v.settings;
+        sl.depth_source = DEPTH_SOURCE_LIGHT;
+        UiView vl = v;
+        vl.settings = &sl;
+        Guarded gl;
+        draw(UI_PANEL_COG, &vl, 1.0f, &gl);
+        check_hits_inside("3d light");
+        CHECK(memcmp(g.px, gl.px, g.size) != 0);
+        free(gl.base);
+        draw(UI_PANEL_COG, &v, 1.0f, &gl);   // the hits back as they were
+        free(gl.base);
+    }
     {
         // the PC's pair: the preset and depth rows greyed, convergence, the
         // switch and the source live, and the panel not the Depth one

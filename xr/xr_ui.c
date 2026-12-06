@@ -1335,7 +1335,7 @@ int cogCellInForce(XrCtx* ctx, int face, int row) {
     }
     if (face == COG_TAB_3D && row == COG_ROW3D_MODEL) {
         int source = xrDepthModelSource(ctx);
-        return source == DEPTH_SOURCE_FULL ? COG_MODEL_FULL : -1;
+        return source == DEPTH_SOURCE_LIGHT ? COG_MODEL_LIGHT : source == DEPTH_SOURCE_FULL ? COG_MODEL_FULL : -1;
     }
     return -1;
 }
@@ -1394,9 +1394,17 @@ static void cogApply3dCell(XrCtx* ctx, int row, int cell, float* out) {
         setStereoLive(ctx, cell != 0, "the 3D tab");
         return;
     }
-    // Native (1.3.3, issue #6; 1.4.x): the depth model, the one ZipDepth.
-    // The row is a label, not a switch
+    // Native (1.3.3, issue #6): the depth model, ZipDepth Light or Full, at
+    // once (both run on the GPU now, so Full no longer asks first) and stored
     if (row == COG_ROW3D_MODEL) {
+        if (cell == cogCellInForce(ctx, COG_TAB_3D, row) || cell < 0 || cell >= COG_MODEL_CELLS) {
+            return;
+        }
+        int source = cell == COG_MODEL_LIGHT ? DEPTH_SOURCE_LIGHT : DEPTH_SOURCE_FULL;
+        if (xrDepthChangeModel(ctx, source)) {
+            out[IN_SETTING] = (float)SETTING_DEPTH_SOURCE;
+            out[IN_SETTING_VALUE] = (float)source;
+        }
         return;
     }
     // Native (PLAN 4.3): where the 3D comes from, at once, and stored
