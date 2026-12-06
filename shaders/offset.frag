@@ -33,6 +33,10 @@ layout(set = 0, binding = 3) uniform sampler2D u_depth;
 layout(location = 0) in vec2 v_plain;
 layout(location = 0) out vec4 fragColor;
 
+// The hole fill's walk across the background stops where the depth rises
+// more than this from one texel to the next (a nearer object's edge)
+const float HOLE_RISE_STEP = 0.02;
+
 ivec2 depthSize;
 int row;
 int col;
@@ -126,16 +130,24 @@ void main() {
                 int maxWalk = min(int(ceil(wantF)), 2 * reach);
                 int avail = 0;
                 bool hitFg = false;
+                // A nearer object's edge comes up as a ramp (the upsample
+                // smooths it): stopped where the depth starts to climb, not
+                // only once it is well above the background, and one texel
+                // short of that, so its fringe is never copied
+                float prevD = dBg;
                 for (int k = 0; k < maxWalk; k++) {
                     int nextT = tBg + (k + 1) * dir;
                     int nextCol = col + nextT;
                     if (abs(nextT) > reach || nextCol < 0 || nextCol >= depthSize.x) {
                         break;
                     }
-                    if (depthAt(nextT) > dBg + 0.06) {
+                    float nd = depthAt(nextT);
+                    if (nd > prevD + HOLE_RISE_STEP || nd > dBg + 0.06) {
                         hitFg = true;
+                        avail = max(avail - 1, 0);
                         break;
                     }
+                    prevD = nd;
                     avail = k + 1;
                 }
                 float stepF = min(wantF, float(avail));

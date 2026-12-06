@@ -2056,6 +2056,11 @@ static void testUpsample(void) {
     videoFree(&vd);
 }
 
+// The hole fill's walks that met a nearer object (offsetCpu); whether its last
+// call mirrored the background, and that background's depth
+static int offsetHitFg, offsetMirrored;
+static float offsetBg;
+
 // CPU copy of OFFSET_FRAGMENT_SRC for one eye: the encoded offset, and in
 // *isHole whether the pixel is a hole the shift opened (hole stretch > 0)
 static float offsetCpu(const uint8_t* up, int w, int x, int y, float dispTexels, float conv, int eye, float hole,
@@ -2067,6 +2072,7 @@ static float offsetCpu(const uint8_t* up, int w, int x, int y, float dispTexels,
     float here = D(x);
     float bestD = -1.0f, bestOff = -disp * (here - conv), bestSpan = 1.0f;
     int bestT = 0;
+    offsetMirrored = 0;
     float pd = D(x - reach);
     float pe = (float)(-reach) + disp * (pd - conv);
     for (int t = -reach + 1; t <= reach; t++) {
@@ -2105,16 +2111,21 @@ static float offsetCpu(const uint8_t* up, int w, int x, int y, float dispTexels,
             int maxWalk = (int)ceilf(wantF);
             if (maxWalk > 2 * reach) maxWalk = 2 * reach;
             int avail = 0, hitFg = 0;
+            float prevD = dBg;
             for (int k = 0; k < maxWalk; k++) {
                 int nextT = tBg + (k + 1) * dir;
                 int nextCol = x + nextT;
                 if (abs(nextT) > reach || nextCol < 0 || nextCol >= w) break;
-                if (D(nextCol) > dBg + 0.06f) {
+                float nd = D(nextCol);
+                if (nd > prevD + 0.02f || nd > dBg + 0.06f) {
                     hitFg = 1;
+                    avail = avail > 0 ? avail - 1 : 0;
                     break;
                 }
+                prevD = nd;
                 avail = k + 1;
             }
+            offsetHitFg += hitFg;
             float stepF = wantF < (float)avail ? wantF : (float)avail;
             if (hitFg && avail > 0 && wantF > (float)avail) {
                 float period = 2.0f * (float)avail;
@@ -2122,6 +2133,8 @@ static float offsetCpu(const uint8_t* up, int w, int x, int y, float dispTexels,
                 stepF = m <= (float)avail ? m : period - m;
             }
             bestOff = (float)tBg + stepF * (float)dir;
+            offsetMirrored = 1;
+            offsetBg = dBg;
         }
         bestOff = clampf(bestOff, -(float)reach, (float)reach);
         *isHole = 1;
@@ -2129,6 +2142,76 @@ static float offsetCpu(const uint8_t* up, int w, int x, int y, float dispTexels,
 #undef E
 #undef D
     return bestOff / (2.0f * reach) + 0.5f;
+}
+
+// A narrow strip of background (map texels 51..55) between two nearer
+// objects, the right one's edge a ramp over three texels as the upsample
+// leaves a soft edge; the colour is the depth, so the upsample keeps it
+static float stripDepth(float x, float y) {
+    int t = (int)(x * 128.0f);
+    return t >= 51 && t < 56 ? 0.2f : t == 56 ? 0.25f : t == 57 ? 0.32f : t == 58 ? 0.5f : 0.9f;
+}
+static void fillStrip(float x, float y, float rgb[3]) {
+    rgb[0] = rgb[1] = rgb[2] = stripDepth(x, y);
+}
+
+// The hole fill's mirror: a gap wider than the strip of background beside it
+// turns back at the next nearer object (the walk's hitFg branch), and every
+// pixel it fills takes its colour from the background, never from the ramp up
+// to either object
+static void testOffsetMirror(void) {
+    const uint32_t W = 512, H = 64, MW = 128, MH = 16;
+    const float sep = 0.08f;
+    Video vd;
+    videoMake(&vd, W, H, fillStrip);
+    uint8_t* map = depthMap(&vd, MW, MH, stripDepth);
+    Depth3d d;
+    float disp = sep * (W / 4);
+    depthChainEx(&d, &vd, MW, MH, map, sep, 0.5f, 0.0f, 0.1f, MLXR_HOLE_STRETCH);
+    uint8_t* up = readTarget(&d.up);
+    uint8_t* got = readTarget(&d.off);
+    int uw = (int)W / 4, reach = (int)ceilf(fabsf(disp) * 0.5f) + 2;
+    int m = 0, flagOff = 0, mirrored = 0, onFringe = 0;
+    float worst = 0.0f;
+    offsetHitFg = 0;
+    for (int y = 0; y < (int)H / 4; y++)
+        for (int x = 0; x < uw; x++)
+            for (int eye = 0; eye < 2; eye++) {
+                int isHole = 0;
+                float e = offsetCpu(up, uw, x, y, disp, 0.5f, eye, MLXR_HOLE_STRETCH, &isHole);
+                const uint8_t* px = got + ((size_t)y * uw + x) * 4;
+                if ((px[2 + eye] > 127) != isHole) {
+                    flagOff++;
+                    continue;
+                }
+                int dd = abs(to8(e) - px[eye]);
+                if (dd > m) m = dd;
+                if (!offsetMirrored) continue;
+                mirrored++;
+                // the source the warp reads: the texels its bilinear tap joins (one, on a texel's centre)
+                float sx = (float)x + ((float)px[eye] / 255.0f - 0.5f) * 2.0f * (float)reach;
+                int s0 = (int)floorf(sx), s1 = sx - floorf(sx) > 0.02f ? s0 + 1 : s0;
+                s0 = s0 < 0 ? 0 : s0 > uw - 1 ? uw - 1 : s0;
+                s1 = s1 < 0 ? 0 : s1 > uw - 1 ? uw - 1 : s1;
+                float d0 = up[((size_t)y * uw + s0) * 4 + 3] / 255.0f, d1 = up[((size_t)y * uw + s1) * 4 + 3] / 255.0f;
+                float rise = fmaxf(d0, d1) - offsetBg;
+                if (rise > worst) worst = rise;
+                if (rise > 0.03f) onFringe++;
+            }
+    note("hole mirror over a narrow strip: max diff from the CPU copy %d/255, %d flagged differently, %d mirrored, "
+         "%d walks met a nearer object, %d sources on a nearer object's ramp (worst %.3f above the background)",
+         m, flagOff, mirrored, offsetHitFg, onFringe, worst);
+    check(m <= 1, "mirror offsets within 1/255 of the CPU copy (%d)", m);
+    check(flagOff <= 2, "mirror holes flagged as the CPU copy flags them (%d off)", flagOff);
+    check(mirrored > 0 && offsetHitFg > 0, "the walk turns back at the next object (%d mirrored, %d turned)", mirrored,
+          offsetHitFg);
+    check(onFringe == 0, "mirrored sources are background, not a nearer object's fringe (%d)", onFringe);
+    ppm("offset_mirror", got, W / 4, H / 4);
+    free(up);
+    free(got);
+    free(map);
+    depthFree(&d);
+    videoFree(&vd);
 }
 
 static void testOffset(void) {
@@ -2207,6 +2290,7 @@ static void testOffset(void) {
         depthFree(&d);
         videoFree(&vd);
     }
+    testOffsetMirror();
 }
 
 // 3D Eye Balance (native, lane wave3-visual): the offset search with the eyes
