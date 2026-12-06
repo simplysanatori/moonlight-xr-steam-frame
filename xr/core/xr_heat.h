@@ -29,8 +29,11 @@
 // zones do not show.
 //
 // Warn: the toast says it once, and again only after the heat has gone back
-// under HEAT_WARN_C - HEAT_HYST_C and come up again
-#define HEAT_WARN_C 92
+// under HEAT_WARN_C - HEAT_HYST_C and come up again. Over the ease level, so the
+// depth model is eased quietly first: the Dev 8 test (2026-12-06) sat at
+// 86-97 C on the CPU for whole sessions, 3D on or off, and never slowed, so a
+// notice at 92 C said it nine times in 13 minutes for nothing
+#define HEAT_WARN_C 98
 // Ease, with the 3D on and the depth model running: its rate halved (20 maps/s
 // to 10), and halved again (to 5, DEPTH_RATE_MIN at the least) when it is
 // still this hot HEAT_HOLD_NS later

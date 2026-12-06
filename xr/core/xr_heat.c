@@ -397,7 +397,7 @@ int heatLimitsParse(HeatLimits* l, const char* text) {
     if (sscanf(text, " %d , %d , %d %c", &w, &e, &s, &tail) != 3) {
         return 0;
     }
-    if (w < 30 || s > 150 || w > e || e > s) {
+    if (w < 30 || s > 150 || w > s || e > s) {
         return 0;
     }
     l->warnC = w;
@@ -453,9 +453,9 @@ int heatGuardStep(HeatGuard* g, int64_t nowNs, const HeatReading* r, int stereoO
         g->warnedNs = nowNs;
     }
     else if (hot >= (float)l->warnC
-             && (g->warnStreak >= HEAT_WARN_STREAK || hot >= (float)l->easeC)
+             && g->warnStreak >= HEAT_WARN_STREAK
              && (!g->warned || nowNs - g->warnedNs >= HEAT_REWARN_NS)) {
-        // said once after sustained heat (or immediately at easeC+), and again
+        // said once after sustained heat, and again
         // every HEAT_REWARN_NS while it stays this hot
         acts |= HEAT_ACT_WARN;
         g->warned = 1;

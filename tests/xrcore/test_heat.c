@@ -269,12 +269,15 @@ static void testLimits(void) {
     heatLimitsDefault(&l);
     CHECK(l.warnC == HEAT_WARN_C && l.easeC == HEAT_EASE_C && l.stopC == HEAT_STOP_C && l.act);
     // the defaults in order, with the restore under the ease and the warning's gap
-    CHECK(HEAT_WARN_C <= HEAT_EASE_C && HEAT_EASE_C <= HEAT_STOP_C);
+    // the warning over the ease, so the depth model is eased quietly first
+    CHECK(HEAT_EASE_C <= HEAT_WARN_C && HEAT_WARN_C <= HEAT_STOP_C);
     CHECK(HEAT_EASE_C - HEAT_RESTORE_GAP_C < HEAT_WARN_C);
+    CHECK(heatLimitsParse(&l, "98,95,100") && l.warnC == 98 && l.easeC == 95);
     CHECK(heatLimitsParse(&l, "60,65,70") && l.warnC == 60 && l.easeC == 65 && l.stopC == 70);
     CHECK(heatLimitsParse(&l, " 50 , 55 , 55 ") && l.stopC == 55);
     // out of order, out of range, too few or too many: untouched
-    CHECK(!heatLimitsParse(&l, "70,65,80") && l.warnC == 50);
+    CHECK(!heatLimitsParse(&l, "70,85,80") && l.warnC == 50);
+    CHECK(!heatLimitsParse(&l, "90,65,80") && l.warnC == 50);
     CHECK(!heatLimitsParse(&l, "20,65,80"));
     CHECK(!heatLimitsParse(&l, "60,65,200"));
     CHECK(!heatLimitsParse(&l, "60,65"));
@@ -301,9 +304,18 @@ static HeatReading at(float cpu, float gpu) {
     return r;
 }
 
+// The warning's logic at the 1.4.0 levels (warn 92, ease 95, stop 100): the numbers below read
+// more easily with the warn under the ease
+static void startAt92(HeatGuard* g) {
+    HeatLimits l;
+    heatLimitsDefault(&l);
+    CHECK(heatLimitsParse(&l, "92,95,100"));
+    heatGuardStart(g, &l);
+}
+
 static void testWarn(void) {
     HeatGuard g;
-    heatGuardStart(&g, NULL);
+    startAt92(&g);
     HeatReading r = at(60, 50);
     int64_t t = 0;
     CHECK(heatGuardStep(&g, t, &r, 1, 1, 20) == 0);
@@ -380,7 +392,7 @@ static void testWarnRepeats(void) {
     // Retest 2026-11-15 03:19: warned at 92 C, then 89-98 C for minutes; the warning comes
     // back every HEAT_REWARN_NS while it stays at or over the level
     HeatGuard g;
-    heatGuardStart(&g, NULL);
+    startAt92(&g);
     HeatReading r = at(92, 88);
     int64_t t = 10 * SEC;
     CHECK(heatGuardStep(&g, t, &r, 1, 0, 20) == 0);
@@ -409,9 +421,9 @@ static void testEase(void) {
     HeatGuard g;
     heatGuardStart(&g, NULL);
     int64_t t = 100 * SEC;
-    // at the ease level with the model running: warned, and the rate halved
+    // at the ease level with the model running: the rate halved, with no notice (under the warn)
     HeatReading r = at(95, 80);
-    CHECK(heatGuardStep(&g, t, &r, 1, 1, 20) == (HEAT_ACT_WARN | HEAT_ACT_EASE));
+    CHECK(heatGuardStep(&g, t, &r, 1, 1, 20) == HEAT_ACT_EASE);
     CHECK(g.depthCap == 10 && heatDepthRate(20, g.depthCap) == 10);
     // still that hot: held HEAT_HOLD_NS before the next cut
     CHECK(heatGuardStep(&g, t + 5 * SEC, &r, 1, 1, 10) == 0);
@@ -441,7 +453,7 @@ static void testEase(void) {
     heatGuardStart(&g, NULL);
     t = 0;
     r = at(96, 70);
-    CHECK(heatGuardStep(&g, t, &r, 1, 0, 20) == HEAT_ACT_WARN);
+    CHECK(heatGuardStep(&g, t, &r, 1, 0, 20) == 0);
     CHECK(g.depthCap == 0);
     CHECK(heatGuardStep(&g, t += 5 * SEC, &r, 1, 1, 20) == HEAT_ACT_EASE);
     CHECK(g.depthCap == 10);
@@ -456,8 +468,17 @@ static void testEase(void) {
     CHECK(g.depthCap == 6);
     // a rate already at the floor is not cut
     heatGuardStart(&g, NULL);
-    CHECK(heatGuardStep(&g, 0, &r, 1, 1, DEPTH_RATE_MIN) == HEAT_ACT_WARN);
+    CHECK(heatGuardStep(&g, 0, &r, 1, 1, DEPTH_RATE_MIN) == 0);
     CHECK(g.depthCap == 0);
+
+    // the notice: at the warn level, only after HEAT_WARN_STREAK readings, a spike included
+    heatGuardStart(&g, NULL);
+    r = at(97, 80);
+    CHECK(heatGuardStep(&g, 0, &r, 0, 0, 20) == 0);
+    CHECK(heatGuardStep(&g, 5 * SEC, &r, 0, 0, 20) == 0);
+    r = at(HEAT_WARN_C, 80);
+    CHECK(heatGuardStep(&g, 10 * SEC, &r, 0, 0, 20) == 0);
+    CHECK(heatGuardStep(&g, 15 * SEC, &r, 0, 0, 20) == HEAT_ACT_WARN);
 
     CHECK(heatDepthRate(20, 0) == 20);
     CHECK(heatDepthRate(8, 10) == 8);
@@ -466,7 +487,7 @@ static void testEase(void) {
 
 static void testStop(void) {
     HeatGuard g;
-    heatGuardStart(&g, NULL);
+    startAt92(&g);
     int64_t t = 0;
     HeatReading r = at(92, 80);
     CHECK(heatGuardStep(&g, t, &r, 1, 1, 20) == 0);
@@ -482,7 +503,7 @@ static void testStop(void) {
     CHECK(heatGuardStep(&g, t += 5 * SEC, &r, 1, 1, 20) == HEAT_ACT_STOP);
     CHECK(g.stops == 2);
     // a jump straight past the warning to the stop says only the stop
-    heatGuardStart(&g, NULL);
+    startAt92(&g);
     r = at(60, 101);
     CHECK(heatGuardStep(&g, 0, &r, 1, 1, 20) == HEAT_ACT_STOP);
     // and once cooled, the warning is said again with the 3D off once sustained
@@ -491,10 +512,11 @@ static void testStop(void) {
     r = at(93, 70);
     CHECK(heatGuardStep(&g, 10 * SEC, &r, 0, 0, 20) == 0);
     CHECK(heatGuardStep(&g, 15 * SEC, &r, 0, 0, 20) == HEAT_ACT_WARN);
-    // the stop level with the 3D off is only the warning's business
+    // the stop level with the 3D off is only the warning's business (after its two readings)
     heatGuardStart(&g, NULL);
     r = at(101, 70);
-    CHECK(heatGuardStep(&g, 0, &r, 0, 0, 20) == HEAT_ACT_WARN);
+    CHECK(heatGuardStep(&g, 0, &r, 0, 0, 20) == 0);
+    CHECK(heatGuardStep(&g, 5 * SEC, &r, 0, 0, 20) == HEAT_ACT_WARN);
     CHECK(g.stops == 0);
 
     // limits from a test: the same steps at lower heat
@@ -503,7 +525,7 @@ static void testStop(void) {
     CHECK(heatLimitsParse(&l, "50,55,60"));
     heatGuardStart(&g, &l);
     r = at(56, 40);
-    CHECK(heatGuardStep(&g, 0, &r, 1, 1, 20) == (HEAT_ACT_WARN | HEAT_ACT_EASE));
+    CHECK(heatGuardStep(&g, 0, &r, 1, 1, 20) == HEAT_ACT_EASE);
     r = at(61, 40);
     CHECK(heatGuardStep(&g, 5 * SEC, &r, 1, 1, 10) == HEAT_ACT_STOP);
     r = at(44, 40);
