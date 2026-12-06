@@ -9,6 +9,11 @@ target_link_libraries(mlxr_stream PUBLIC PkgConfig::AV moonlight-common-c OpenSS
 # file is built through a wrapper that includes it and then commonc_servercmd.inc. The submodule is
 # not touched; if upstream ever renames what the .inc uses, this configure step says so.
 set(MLXR_CC_SRC ${PROJECT_SOURCE_DIR}/third_party/moonlight-common-c/src)
+# The wrappers and checks here are made from these common-c files when CMake configures: a change to
+# any of them (a submodule bump) configures again, so the anchors are checked and the wrappers redone
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  ${MLXR_CC_SRC}/ControlStream.c ${MLXR_CC_SRC}/Connection.c ${MLXR_CC_SRC}/RtspConnection.c
+  ${MLXR_CC_SRC}/SdpGenerator.c)
 file(READ ${MLXR_CC_SRC}/ControlStream.c MLXR_CC_TEXT)
 foreach(needle "static bool sendMessageAndForget(" "static bool encryptedControlStream;"
                "static ENetPeer* peer;" "static ENetHost* client;" "CTRL_CHANNEL_GENERIC")
@@ -199,6 +204,12 @@ get_target_property(MLXR_CC_SOURCES2 moonlight-common-c SOURCES)
 list(TRANSFORM MLXR_CC_SOURCES2 REPLACE "^.*src/Connection[.]c$" "${CMAKE_CURRENT_BINARY_DIR}/Connection_mlxr.c")
 list(TRANSFORM MLXR_CC_SOURCES2 REPLACE "^.*src/RtspConnection[.]c$" "${CMAKE_CURRENT_BINARY_DIR}/RtspConnection_mlxr.c")
 list(TRANSFORM MLXR_CC_SOURCES2 REPLACE "^.*src/SdpGenerator[.]c$" "${CMAKE_CURRENT_BINARY_DIR}/SdpGenerator_mlxr.c")
+foreach(f Connection RtspConnection SdpGenerator)
+  list(FIND MLXR_CC_SOURCES2 "${CMAKE_CURRENT_BINARY_DIR}/${f}_mlxr.c" MLXR_CC_FOUND)
+  if(MLXR_CC_FOUND LESS 0)
+    message(FATAL_ERROR "moonlight-common-c's source list has no src/${f}.c to build through the mic passthrough wrapper")
+  endif()
+endforeach()
 list(APPEND MLXR_CC_SOURCES2 "${CMAKE_CURRENT_SOURCE_DIR}/mic_stream.c")
 set_property(TARGET moonlight-common-c PROPERTY SOURCES ${MLXR_CC_SOURCES2})
 
