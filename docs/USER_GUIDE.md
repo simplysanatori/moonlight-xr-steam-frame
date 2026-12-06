@@ -236,7 +236,7 @@ When a stream starts, the profile of the app, or else of its PC, is in force for
 | 3D | on, off | on. This is the 3D switch; the bar's 3D button and the headset's 3D tab change it too. See [3D](#3d). |
 | 3D source | Depth model, SBS from the PC, Top-bottom from the PC | Depth model. Press to step through them. See [SBS 3D](#sbs-3d). The headset's 3D tab has the same row. |
 | Full-size SBS | on, off | off. On: the PC's pair has a full picture per eye (3840x1080 for two 1920x1080 eyes). Off: half-size, both eyes squeezed into one 1920x1080 frame. Greyed with the depth model. |
-| Depth model | ZipDepth (the one model), Off (2D only) | ZipDepth. It runs on the GPU, fp16 where the driver has it, 512x288. Greyed with SBS or Top-bottom. In `config.ini`: `[vr] depth_source`. |
+| Depth model | ZipDepth Light, ZipDepth Full, Off (2D only) | ZipDepth Full. Both run on the GPU, fp16 where the driver has it: Full at 512x288, Light at 352x192 (about a third less GPU time per depth map, coarser depth edges). Greyed with SBS or Top-bottom. The headset's 3D tab has ZipDepth Light and ZipDepth Full too. In `config.ini`: `[vr] depth_source`. |
 | 3D depth | 1 to 100 | The depth model's own value. The headset's 3D tab calls it Depth. Greyed with the 3D off, and with SBS or Top-bottom as the 3D source. |
 | 3D convergence | 0 to 100 | 50. Greyed with the 3D off. With SBS or Top-bottom it moves the two halves apart or together. |
 | 3D edge | 0, 25, 50, 75, 100 (press to step) | 0. See [3D](#3d). Greyed with the 3D off. |
@@ -475,7 +475,7 @@ The Room tab is always there, in a room, in the void and in passthrough.
 | --- | --- |
 | 3D | On or Off. Remembered between sessions. |
 | 3D source | Depth model, SBS, Top-bottom. Where the 3D comes from: the depth model, or a pair the PC renders itself. Takes effect at once and is remembered. See [SBS 3D](#sbs-3d). |
-| Depth model | The one ZipDepth model (fp16, on the GPU). The cog's 3D tab shows it as a label that stores nothing. |
+| Depth model | ZipDepth Light or ZipDepth Full (the default), the same choice as the Settings page's Depth model row. The model restarts with the new choice (the picture is flat for a moment) and it is remembered. |
 | Preset | Comfort, Balanced, Strong. |
 | Depth | How far apart the eyes' pictures are. The part of the track past the model's default is amber: depth there is harder on the eyes. |
 | Convergence | Where the screen plane sits in depth. Default 50. With SBS or Top-bottom it moves the two halves apart (above 50, the picture goes behind the screen) or together (below 50, it comes out). |
@@ -754,7 +754,7 @@ The headset turns the 2D stream into 3D with a depth model running on the Frame.
 - Turn it on or off with the bar's 3D button, the 3D tab, or the 3D switch on the flat Settings page.
 - Comfort, Balanced and Strong set the depth. Depth and Convergence fine-tune it.
 - 3D is on by default and remembered.
-- The default model is ZipDepth (fp16, on the GPU). `depth_source` in `config.ini` (and the flat Settings page's **Depth model** row) chooses **ZipDepth** or **Off (2D only)**.
+- The default model is ZipDepth Full (fp16, on the GPU). `depth_source` in `config.ini` (and the Depth model rows) chooses `zipdepth` (ZipDepth Full), `zipdepth-light` (ZipDepth Light: a smaller depth map, less GPU work, coarser depth edges) or `off`.
 - The depth model runs on the GPU (ncnn's CPU path is kept as a fallback).
 
 ### Edges
@@ -774,7 +774,7 @@ At their defaults all four leave the picture as before.
 
 ### Heat
 
-3D keeps the Frame's processor busy, and over a long session the headset can get hot enough to shut itself down. The app checks the headset's CPU and GPU temperatures every 5 seconds. At 92 °C (two readings in a row) a notice says the headset is getting hot. It comes back every 2 minutes while the headset stays that hot. At 95 °C with 3D on, the depth model makes fewer depth maps a second (half, then half again if it stays that hot) and goes back up once the headset is under 85 °C; your `depth_rate` setting is not changed. At 100 °C, 3D turns off and a notice says why. That is not saved as your choice: the next session starts with 3D as you left it, and the bar's 3D button turns it back on. If the temperatures cannot be read, nothing changes. These levels may be adjusted in a later version.
+3D keeps the Frame's processor busy, and over a long session the headset can get hot enough to shut itself down. The app checks the headset's CPU and GPU temperatures every 5 seconds. At 95 °C with 3D on, the depth model makes fewer depth maps a second (half, then half again if it stays that hot) and goes back up once the headset is under 85 °C; your `depth_rate` setting is not changed. At 98 °C (two readings in a row) a notice says the headset is getting hot. It comes back every 2 minutes while the headset stays that hot. At 100 °C, 3D turns off and a notice says why. That is not saved as your choice: the next session starts with 3D as you left it, and the bar's 3D button turns it back on. If the temperatures cannot be read, nothing changes. These levels may be adjusted in a later version.
 
 ## SBS 3D
 
@@ -1239,7 +1239,7 @@ A crash waits in `~/.local/state/moonlight-xr` until you answer the offer, for 7
 | `[vr] keyboard_hold_ms` | 200 to 1500 | 500 |
 | `[ui] language` | `auto`, `en`, `cs`, `da`, `de`, `es`, `fi`, `fr`, `it`, `nb`, `nl`, `pl`, `pt-BR`, `sv`, `tr`, `ru`, `uk`, `ja`, `ko`, `zh-CN`, `zh-TW` | `auto`. The headset's language, read at start; see [Language](#language). |
 | `[vr] keyboard_keymap` | `qwerty`, `azerty` (French), `qwertz` (German). What the headset keyboard's keys say. The PC must be on the matching Windows layout. | `qwerty` |
-| `[vr] depth_source` | `zipdepth`, `off` | `zipdepth` (before 1.4.0: `zipdepth-int8`, kept as `zipdepth`; `midas` is gone and a file that still says it falls back to the default) |
+| `[vr] depth_source` | `zipdepth` (ZipDepth Full), `zipdepth-light` (ZipDepth Light), `off` | `zipdepth` (1.4.0's `zipdepth-int8` reads as `zipdepth-light`; `midas` is gone and a file that still says it gets `zipdepth`) |
 | `[3d] stereo_source` | `depth`, `sbs`, `top-bottom` | `depth`. The 3D tab's 3D source row (Depth model, SBS, Top-bottom). See [SBS 3D](#sbs-3d). |
 | `[3d] sbs_full` | `true`, `false` | `false`. The PC's pair has a full-size picture per eye (3840x1080 side by side, 1920x2160 top-bottom). |
 | `[vr] hand_tracking` | `true`, `false` | `false`. See [Hand tracking](#hand-tracking). |

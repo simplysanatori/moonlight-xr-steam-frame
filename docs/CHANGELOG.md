@@ -1,14 +1,32 @@
 # Changelog
 
-## Unreleased
+## 1.5.0-beta.1 (December 2026, pre-release)
 
-The depth model moved to a new runtime, and MiDaS is gone: ZipDepth is the one depth model.
+Sharper 3D on the headset's GPU, and microphone support.
+
+### Added
+
+- **Microphone:** the headset's mic goes to your PC, on PCs that support it (for now, the [Apollo microphone build](https://github.com/logabell/Vibepollo)). Sunshine, Apollo and Vibepollo don't have it yet. Turn it off in Settings, Audio.
+- **10-bit 3D:** 3D keeps the full 10-bit picture.
+- **ZipDepth Light is back:** a smaller depth map with less lag, for anyone who'd rather trade some edge detail for speed. Pick it in the 3D tab or the Depth model setting.
 
 ### Changed
 
-- **The depth model runtime is ncnn** (BSD-3-Clause, built by `depth/tools/build-ncnn.sh` outside the repository): ZipDepth runs on ncnn's Vulkan backend, in fp16 where the driver has it, with ncnn's CPU path kept as a fallback. LiteRT and the GPU delegate are gone; the LiteRT GPU delegate failed on the Frame.
-- **The ZipDepth model is regenerated for ncnn** from ZipDepth's edge checkpoint (ONNX through pnnx) and checked against PyTorch while it converts. It is the same model and the same picture as the fp16 tflite it replaces.
-- **MiDaS is gone.** ZipDepth is the one depth model. `depth_source` in `config.ini` is `zipdepth`, `off` and the test patterns; a file that still says `midas` falls back to the default.
+- **3D runs on the headset's GPU** with ncnn, thanks to @AdamNiederer ([#9](https://github.com/simplysanatori/moonlight-xr-steam-frame/pull/9)). The full ZipDepth model now runs at 20 depth maps a second, so edges are cleaner and there are fewer holes.
+- **Heat:** when the headset gets hot, 3D makes fewer depth maps a second without a notice. The notice now only comes at 98 °C.
+- **Bigger settings panel** in the headset, so the tabs aren't cramped.
+- **HDR with Sharpen** is smoother.
+- You can grab the screen, keyboard and stats handles from behind.
+- MiDaS is gone. ZipDepth is the only depth model.
+
+### Fixed
+
+- A GPU hang in 3D no longer freezes the app.
+- The flat window's laser mouse lines up again after the window changes size.
+
+### Known issues
+
+- Fast-moving edges can smear a little in 3D.
 
 ## 1.4.0 (December 2026)
 
