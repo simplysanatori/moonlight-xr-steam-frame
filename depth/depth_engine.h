@@ -60,6 +60,8 @@ typedef struct MlxrDepthConfig {
     uint64_t cpuMask;     // CPUs for the depth thread and its workers; 0 leaves it
     int warmupRuns;       // runs on a grey image before ready; < 0 none, 0 means 3
     int keepRaw;          // also hand out the model's raw output
+    int stopTimeoutMs;    // mlxr_depth_stop's wait for the thread; 0 means
+                          // 3000, < 0 forever
     MlxrDepthParams params;
 } MlxrDepthConfig;
 
@@ -107,11 +109,19 @@ typedef struct MlxrDepthEngine MlxrDepthEngine;
 
 // Starts the depth thread, which loads the model (its worker threads inherit
 // cpuMask) and warms it up. Does not wait: see mlxr_depth_state and
-// mlxr_depth_wait_ready. NULL only when the thread cannot start.
+// mlxr_depth_wait_ready. NULL when the thread cannot start, and for good once
+// a run hung on the GPU or a stop had to let a thread go (the GPU may still
+// be busy with its work).
 MlxrDepthEngine* mlxr_depth_start(const MlxrDepthConfig* cfg);
-// Ends the thread, waiting out a run in progress, and frees everything. Any
+// Ends the thread, waiting out a run in progress (up to cfg.stopTimeoutMs),
+// and frees everything; 0. When the thread does not end in time (a GPU
+// hang), it is let go to free the engine itself if it ever ends, and stop
+// says 1: no engine starts again in this process. Either way e is gone. Any
 // acquired result must have been released.
-void mlxr_depth_stop(MlxrDepthEngine* e);
+int mlxr_depth_stop(MlxrDepthEngine* e);
+// Depth threads started and not yet ended in this process, the ones a stop
+// let go included (for tests and the log)
+int mlxr_depth_threads_live(void);
 
 MlxrDepthState mlxr_depth_state(MlxrDepthEngine* e);
 // Waits up to timeoutMs (< 0 forever) for READY or FAILED and returns it.

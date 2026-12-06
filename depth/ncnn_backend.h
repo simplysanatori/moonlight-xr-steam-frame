@@ -86,7 +86,19 @@ float mlxr_depth_model_load_ms(const MlxrDepthModel* m);
 // and transposed into the model's planar NCHW tensor there
 float* mlxr_depth_model_input(MlxrDepthModel* m);
 // Runs the model; 0 on success. Wall time of the run in *ms when not NULL.
+// MLXR_DEPTH_RUN_HUNG when it failed on the GPU because a fence wait ran out
+// (ncnn-fence-timeout.patch, MLXR_NCNN_FENCE_TIMEOUT_MS, 2 s): the GPU stopped
+// answering and its work may still be in flight, so the model is never freed
+// from then on (mlxr_depth_model_free leaves it). Other failures are -1.
+#define MLXR_DEPTH_RUN_HUNG (-2)
 int mlxr_depth_model_run(MlxrDepthModel* m, float* ms);
+// Whether any of ncnn's fence waits ran out in this process (the GPU hung).
+// No GPU work should be started after it. 0 with an ncnn without the patch.
+int mlxr_depth_gpu_hung(void);
+// Hands back the GPU memory ncnn pools for the run's blobs and staging (it
+// comes back with the next run, which allocates again): for a model left
+// idle. Nothing on the CPU path.
+void mlxr_depth_model_trim(MlxrDepthModel* m);
 // The output, width x height floats, rows top first, larger is nearer.
 // Valid until the next run.
 const float* mlxr_depth_model_output(const MlxrDepthModel* m);

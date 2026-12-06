@@ -21,6 +21,19 @@
 #include <ncnn/net.h>
 #include <ncnn/pipelinecache.h>
 
+// ncnn-fence-timeout.patch: whether a fence wait ran out (the GPU stopped
+// answering). Weak, so an ncnn built without the patch still links: then
+// fence waits never run out and this is never asked.
+extern "C" int mlxr_ncnn_gpu_hung(void) __attribute__((weak));
+
+static int gpuHung(void) {
+    return mlxr_ncnn_gpu_hung != NULL && mlxr_ncnn_gpu_hung() != 0;
+}
+
+int mlxr_depth_gpu_hung(void) {
+    return gpuHung();
+}
+
 static const MlxrDepthModelSpec SPECS[MLXR_DEPTH_MODEL_COUNT] = {
     { MLXR_DEPTH_ZIPDEPTH_512x288, "zipdepth", "ZipDepth 512x288",
       "zipdepth_512x288.ncnn.param", 512, 288, 6 },
@@ -60,7 +73,10 @@ struct MlxrDepthModel {
     unsigned flags;    // what it really runs with
     int gpu;
     int chunkBlobs[16];
-    int chunkCount;
+    int chunkCount;    // the milestones found in the graph
+    int chunkWanted;   // the milestones the preset names
+    int hung;          // a run ran out of time on the GPU: its work may still
+                       // be in flight, so nothing of it is ever freed
     float loadMs;
 };
 
@@ -334,6 +350,15 @@ MlxrDepthModel* mlxr_depth_model_load(const char* path, const MlxrDepthModelOpti
             }
             fail(err, errLen, "the model does not run at %dx%d", width, height);
         }
+        if (m->net.opt.use_vulkan_compute && gpuHung()) {
+            // An upload or the trial run never came back: the GPU may still
+            // be working on the net's buffers and pipelines, so it is left
+            // as it is (a CPU fallback would clear it under the GPU)
+            fail(err, errLen, "the GPU stopped answering while the depth model loaded");
+            m->hung = 1;
+            mlxr_depth_model_free(m);
+            return NULL;
+        }
         if (!wantGpu || !m->net.opt.use_vulkan_compute) {
             break;
         }
@@ -346,7 +371,8 @@ bad:
 }
 
 void mlxr_depth_model_free(MlxrDepthModel* m) {
-    if (m == NULL) {
+    if (m == NULL || m->hung) {
+        // (hung: left to the process exit, see MlxrDepthModel.hung)
         return;
     }
     // Tear down the net first so its layers release any pipeline-cache and
@@ -447,6 +473,10 @@ int mlxr_depth_model_run(MlxrDepthModel* m, float* ms) {
         }
     }
     if (runRc != 0) {
+        if (m->gpu && gpuHung()) {
+            m->hung = 1;
+            return MLXR_DEPTH_RUN_HUNG;
+        }
         return -1;
     }
     if (m->out.data == NULL || m->out.w != width || m->out.h != height ||

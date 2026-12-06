@@ -3,7 +3,7 @@
 // stability, ncnn's GPU path against its CPU path and fp16 arithmetic against
 // fp32, the normalisation, and the threaded engine's hand-off and rate.
 // GPLv3.
-//   test_depth [group]   groups: spec order stable gpu arith norm motion scale engine
+//   test_depth [group]   groups: spec order stable gpu arith norm motion scale engine stop hang
 #define _GNU_SOURCE
 #include <math.h>
 #include <stdio.h>
@@ -638,7 +638,7 @@ static void groupEngine(void) {
     for (int i = 0; i < FEED; i++) free(feed[i]);
     free(rgba);
     free(part);
-    mlxr_depth_stop(e);
+    CHECK(mlxr_depth_stop(e) == 0, "a stop waits the thread out");
 
     // A model that will not load says so
     cfg.modelPath = "/nonexistent.ncnn";
@@ -646,7 +646,70 @@ static void groupEngine(void) {
     st = mlxr_depth_wait_ready(e, 5000, err, sizeof err);
     CHECK(st == MLXR_DEPTH_FAILED && err[0], "a bad model fails: %s", err);
     CHECK(mlxr_depth_due(e, mlxr_depth_now_ns()) == 0, "never due when failed");
-    mlxr_depth_stop(e);
+    CHECK(mlxr_depth_stop(e) == 0, "a failed engine stops");
+}
+
+// A stop that cannot wait the thread out (here: still loading and warming
+// up, as a run stuck on a hung GPU would be) lets it go instead of blocking,
+// says so, and no engine starts after it; the thread frees the engine itself
+// when it ends. Its own process: the refusal to start again is for good.
+static void groupStop(void) {
+    printf("stop\n");
+    MlxrDepthConfig cfg = { 0 };
+    cfg.modelPath = modelPath(MLXR_DEPTH_ZIPDEPTH_512x288);
+    cfg.threads = 1;
+    cfg.warmupRuns = 3;
+    cfg.stopTimeoutMs = 1;
+    mlxr_depth_params_default(&cfg.params);
+    MlxrDepthEngine* e = mlxr_depth_start(&cfg);
+    CHECK(e != NULL, "engine starts");
+    if (e == NULL) return;
+    int64_t t0 = mlxr_depth_now_ns();
+    int rc = mlxr_depth_stop(e);
+    float stopMs = (float)(mlxr_depth_now_ns() - t0) / 1e6f;
+    printf("  stop with a 1 ms limit while loading: %d after %.1f ms\n", rc, stopMs);
+    CHECK(rc == 1, "a stop that runs out of time lets the thread go");
+    CHECK(stopMs < 500.0f, "and does not wait for it (%.1f ms)", stopMs);
+    CHECK(mlxr_depth_start(&cfg) == NULL, "no engine starts after a thread was let go");
+    // The orphan finishes its load, sees the exit and frees the engine
+    CHECK(mlxr_depth_threads_live() == 1, "the thread let go is still running (%d)", mlxr_depth_threads_live());
+    int left = -1;
+    for (int i = 0; i < 1200 && (left = mlxr_depth_threads_live()) > 0; i++) sleepMs(100);
+    CHECK(left == 0, "the thread that was let go ends on its own (%d left)", left);
+}
+
+// A GPU that stops answering (run with MLXR_NCNN_FENCE_TIMEOUT_MS=1, so the
+// first fence wait runs out): the load fails without falling back to the CPU
+// under the GPU's feet or freeing what it may still use, says so, and no
+// engine starts after it. The process ends cleanly (ncnn leaves the device
+// alone at exit). Skipped (77) without a Vulkan device or the ncnn patch.
+static int hangSkipped;
+static void groupHang(void) {
+    printf("hang\n");
+    char err[256] = "";
+    MlxrDepthModelOptions o = { 2, MLXR_DEPTH_GPU | MLXR_DEPTH_FP16 };
+    MlxrDepthModel* m = mlxr_depth_model_load(modelPath(MLXR_DEPTH_ZIPDEPTH_512x288), &o, err, sizeof err);
+    if (!mlxr_depth_gpu_hung()) {
+        // No device (the CPU path loaded), or an ncnn without the patch
+        printf("  no fence ran out (%s): skipped\n", m != NULL && mlxr_depth_model_gpu(m) ? "GPU" : "no GPU");
+        mlxr_depth_model_free(m);
+        hangSkipped = 1;
+        return;
+    }
+    printf("  load with a 1 ms fence limit: %s (%s)\n", m != NULL ? "loaded" : "failed", err);
+    if (m != NULL) {
+        // The load got through (its trial run's waits held): the next run hangs
+        int rc = mlxr_depth_model_run(m, NULL);
+        CHECK(rc == MLXR_DEPTH_RUN_HUNG || rc == 0, "a run says it hung (%d)", rc);
+        mlxr_depth_model_free(m);
+    } else {
+        CHECK(strstr(err, "GPU") != NULL, "the load says the GPU stopped answering: %s", err);
+    }
+    MlxrDepthConfig cfg = { 0 };
+    cfg.modelPath = modelPath(MLXR_DEPTH_ZIPDEPTH_512x288);
+    cfg.threads = 1;
+    mlxr_depth_params_default(&cfg.params);
+    CHECK(mlxr_depth_start(&cfg) == NULL, "no engine starts after the GPU hung");
 }
 
 int main(int argc, char** argv) {
@@ -655,11 +718,12 @@ int main(int argc, char** argv) {
         { "spec", groupSpec }, { "order", groupOrder }, { "stable", groupStable },
         { "gpu", groupGpu }, { "arith", groupArith }, { "norm", groupNorm }, { "motion", groupMotion },
         { "scale", groupScale },
-        { "engine", groupEngine },
+        { "engine", groupEngine }, { "stop", groupStop }, { "hang", groupHang },
     };
     for (size_t i = 0; i < sizeof groups / sizeof groups[0]; i++) {
         if (only == NULL || strcmp(only, groups[i].name) == 0) groups[i].fn();
     }
     printf("%d checks, %d failures\n", checks, failures);
+    if (hangSkipped && failures == 0) return 77;
     return failures ? 1 : 0;
 }

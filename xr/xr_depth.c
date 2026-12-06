@@ -720,9 +720,15 @@ static void stopStage(XrDepth* d) {
 static void engineStop(XrCtx* ctx, XrDepth* d) {
     stopStage(d);
     if (d->engine != NULL) {
-        d->ops->stop(d->engine);
+        if (d->ops->stop(d->engine) != 0) {
+            // A run that never came back from the GPU: the thread is let go
+            // and no model starts again in this process, so the next 3D
+            // switch says it failed (mlxr_depth_start is NULL from now on)
+            LOGE("3d: the depth thread did not stop in time (the GPU hung?), let go");
+        } else {
+            LOGEV("depth model stopped");
+        }
         d->engine = NULL;
-        LOGEV("depth model stopped");
     }
     (void)ctx;
 }
@@ -787,7 +793,7 @@ static void engineStart(XrCtx* ctx, XrDepth* d) {
     d->startNs = nowMono();
     d->engine = ops->start(&cfg);
     if (d->engine == NULL) {
-        depthGaveUp(ctx, d, "the depth thread did not start");
+        depthGaveUp(ctx, d, "the depth thread did not start, or an earlier one hung on the GPU");
         return;
     }
     d->state = MLXR_DEPTH_LOADING;

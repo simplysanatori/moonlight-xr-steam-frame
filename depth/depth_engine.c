@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <math.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,6 +25,20 @@
 #define RESULT_SLOTS 3
 #define RING 64
 #define RATE_RING 32
+// How long mlxr_depth_stop waits for the thread by default before it lets
+// it go (MlxrDepthConfig.stopTimeoutMs)
+#define STOP_TIMEOUT_MS_DEFAULT 3000
+
+// Set once a run hung on the GPU or a stop had to let a thread go: the GPU
+// may still be busy with work nobody waits for, so no engine starts again
+// in this process (mlxr_depth_start says NULL)
+static atomic_int g_hung;
+// Depth threads not yet ended, a stop's let-go ones included
+static atomic_int g_threadsLive;
+
+int mlxr_depth_threads_live(void) {
+    return atomic_load(&g_threadsLive);
+}
 
 int64_t mlxr_depth_now_ns(void) {
     struct timespec ts;
@@ -224,7 +239,10 @@ struct MlxrDepthEngine {
     pthread_mutex_t lock;
     pthread_cond_t wake;      // the depth thread: a capture, a rate change, exit
     pthread_cond_t stateCond; // waiters on READY/FAILED
+    pthread_cond_t doneCond;  // mlxr_depth_stop: the thread is done
     int exit;
+    int done;                 // the thread has let go of everything but e
+    int orphaned;             // stop gave up waiting: the thread frees e
     MlxrDepthState state;
     char err[256];
     int w, h;
@@ -290,8 +308,27 @@ static int sortFloat(const void* a, const void* b) {
     return x < y ? -1 : x > y;
 }
 
+static void engineFree(MlxrDepthEngine* e);
+
+static void depthRun(MlxrDepthEngine* e);
+
 static void* depthThread(void* arg) {
     MlxrDepthEngine* e = arg;
+    depthRun(e);
+    pthread_mutex_lock(&e->lock);
+    e->done = 1;
+    int orphaned = e->orphaned;
+    pthread_cond_broadcast(&e->doneCond);
+    pthread_mutex_unlock(&e->lock);
+    if (orphaned) {
+        // mlxr_depth_stop gave up on this thread and returned without e
+        engineFree(e);
+    }
+    atomic_fetch_sub(&g_threadsLive, 1);
+    return NULL;
+}
+
+static void depthRun(MlxrDepthEngine* e) {
     if (e->cfg.cpuMask != 0) {
         cpu_set_t set;
         CPU_ZERO(&set);
@@ -309,7 +346,7 @@ static void* depthThread(void* arg) {
     MlxrDepthModel* m = mlxr_depth_model_load(e->path, &opt, err, sizeof err);
     if (m == NULL) {
         setState(e, MLXR_DEPTH_FAILED, err);
-        return NULL;
+        return;
     }
     e->w = mlxr_depth_model_width(m);
     e->h = mlxr_depth_model_height(m);
@@ -319,7 +356,7 @@ static void* depthThread(void* arg) {
         mlxr_depth_norm_free(norm);
         mlxr_depth_model_free(m);
         setState(e, MLXR_DEPTH_FAILED, "out of memory");
-        return NULL;
+        return;
     }
     e->st.loadMs = mlxr_depth_model_load_ms(m);
     e->st.threads = mlxr_depth_model_threads(m);
@@ -332,11 +369,15 @@ static void* depthThread(void* arg) {
     }
     int64_t warmStart = mlxr_depth_now_ns();
     for (int i = 0; i < warm; i++) {
-        if (mlxr_depth_model_run(m, NULL) != 0) {
+        int rc = mlxr_depth_model_run(m, NULL);
+        if (rc != 0) {
+            if (rc == MLXR_DEPTH_RUN_HUNG) {
+                atomic_store(&g_hung, 1);
+            }
             mlxr_depth_norm_free(norm);
             mlxr_depth_model_free(m);
             setState(e, MLXR_DEPTH_FAILED, "warmup run failed");
-            return NULL;
+            return;
         }
     }
     e->st.warmupMs = (float)(mlxr_depth_now_ns() - warmStart) / 1e6f;
@@ -386,7 +427,8 @@ static void* depthThread(void* arg) {
 
         memcpy(input, in->rgb, count * 3 * sizeof(float));
         float modelMs = 0.0f;
-        int ok = mlxr_depth_model_run(m, &modelMs) == 0;
+        int rc = mlxr_depth_model_run(m, &modelMs);
+        int ok = rc == 0;
         int resets = in->resets | e->carry;
 
         pthread_mutex_lock(&e->lock);
@@ -413,6 +455,15 @@ static void* depthThread(void* arg) {
                 e->st.noSlot++;
             }
             in->state = SLOT_FREE;
+            if (rc == MLXR_DEPTH_RUN_HUNG) {
+                // Its work may still be on the GPU: no more runs, and no
+                // engine after this one (g_hung)
+                atomic_store(&g_hung, 1);
+                e->state = MLXR_DEPTH_FAILED;
+                snprintf(e->err, sizeof e->err, "the depth model hung on the GPU");
+                pthread_cond_broadcast(&e->stateCond);
+                break;
+            }
             if (!ok && runFailures >= 5) {
                 e->state = MLXR_DEPTH_FAILED;
                 snprintf(e->err, sizeof e->err, "the depth model stopped running");
@@ -469,10 +520,13 @@ static void* depthThread(void* arg) {
     pthread_mutex_unlock(&e->lock);
     mlxr_depth_norm_free(norm);
     mlxr_depth_model_free(m);
-    return NULL;
 }
 
 MlxrDepthEngine* mlxr_depth_start(const MlxrDepthConfig* cfg) {
+    if (atomic_load(&g_hung) || mlxr_depth_gpu_hung()) {
+        // An earlier engine hung on the GPU (see g_hung)
+        return NULL;
+    }
     MlxrDepthEngine* e = calloc(1, sizeof *e);
     if (e == NULL || cfg == NULL || cfg->modelPath == NULL) {
         free(e);
@@ -490,11 +544,15 @@ MlxrDepthEngine* mlxr_depth_start(const MlxrDepthConfig* cfg) {
     pthread_condattr_init(&ca);
     pthread_condattr_setclock(&ca, CLOCK_MONOTONIC);
     pthread_cond_init(&e->wake, &ca);
+    pthread_cond_init(&e->doneCond, &ca);
     pthread_condattr_destroy(&ca);
     pthread_cond_init(&e->stateCond, NULL);
+    atomic_fetch_add(&g_threadsLive, 1);
     if (pthread_create(&e->thread, NULL, depthThread, e) != 0) {
+        atomic_fetch_sub(&g_threadsLive, 1);
         pthread_mutex_destroy(&e->lock);
         pthread_cond_destroy(&e->wake);
+        pthread_cond_destroy(&e->doneCond);
         pthread_cond_destroy(&e->stateCond);
         free(e);
         return NULL;
@@ -503,15 +561,44 @@ MlxrDepthEngine* mlxr_depth_start(const MlxrDepthConfig* cfg) {
     return e;
 }
 
-void mlxr_depth_stop(MlxrDepthEngine* e) {
+int mlxr_depth_stop(MlxrDepthEngine* e) {
     if (e == NULL) {
-        return;
+        return 0;
     }
+    int timeoutMs = e->cfg.stopTimeoutMs != 0 ? e->cfg.stopTimeoutMs : STOP_TIMEOUT_MS_DEFAULT;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    int64_t t = (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec + (int64_t)timeoutMs * 1000000LL;
+    ts.tv_sec = t / 1000000000LL;
+    ts.tv_nsec = t % 1000000000LL;
     pthread_mutex_lock(&e->lock);
     e->exit = 1;
     pthread_cond_broadcast(&e->wake);
+    while (!e->done) {
+        if (timeoutMs < 0) {
+            pthread_cond_wait(&e->doneCond, &e->lock);
+        } else if (pthread_cond_timedwait(&e->doneCond, &e->lock, &ts) == ETIMEDOUT) {
+            break;
+        }
+    }
+    if (!e->done) {
+        // Stuck in the model (a GPU that stopped answering): let the thread
+        // go, it frees e itself if it ever comes back, and start no other
+        // engine in this process
+        e->orphaned = 1;
+        pthread_t thread = e->thread;
+        pthread_mutex_unlock(&e->lock);
+        atomic_store(&g_hung, 1);
+        pthread_detach(thread);
+        return 1;
+    }
     pthread_mutex_unlock(&e->lock);
     pthread_join(e->thread, NULL);
+    engineFree(e);
+    return 0;
+}
+
+static void engineFree(MlxrDepthEngine* e) {
     for (int i = 0; i < INPUT_SLOTS; i++) {
         free(e->in[i].rgb);
     }
@@ -522,6 +609,7 @@ void mlxr_depth_stop(MlxrDepthEngine* e) {
     }
     pthread_mutex_destroy(&e->lock);
     pthread_cond_destroy(&e->wake);
+    pthread_cond_destroy(&e->doneCond);
     pthread_cond_destroy(&e->stateCond);
     free(e);
 }

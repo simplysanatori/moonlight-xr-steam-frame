@@ -39,7 +39,7 @@ struct Settings;
 typedef struct XrDepthEngineOps {
     const MlxrDepthModelSpec* (*spec)(MlxrDepthModelId id);
     MlxrDepthEngine* (*start)(const MlxrDepthConfig* cfg);
-    void (*stop)(MlxrDepthEngine* e);
+    int (*stop)(MlxrDepthEngine* e);  // 1: the thread was let go (mlxr_depth_stop)
     MlxrDepthState (*state)(MlxrDepthEngine* e);
     MlxrDepthState (*waitReady)(MlxrDepthEngine* e, int timeoutMs, char* err, size_t errLen);
     void (*size)(MlxrDepthEngine* e, int* w, int* h);

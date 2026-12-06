@@ -102,11 +102,12 @@ static MlxrDepthEngine* fStart(const MlxrDepthConfig* cfg) {
     fakeLive = e;
     return e;
 }
-static void fStop(MlxrDepthEngine* e) {
+static int fStop(MlxrDepthEngine* e) {
     fakeStops++;
     if (fakeLive == e) fakeLive = NULL;
     pthread_mutex_destroy(&e->lock);
     free(e);
+    return 0;
 }
 static MlxrDepthState fState(MlxrDepthEngine* e) {
     if (e->fail) return MLXR_DEPTH_FAILED;
