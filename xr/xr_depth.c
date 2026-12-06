@@ -963,6 +963,10 @@ static void changeModel(XrCtx* ctx) {
     }
     ctx->warpRedraw = 1;
     LOGEV("3d: depth model now %s (%dx%d), starting", spec->name, spec->width, spec->height);
+    // Another model is another workload: a rate Full failed at says nothing
+    // about Light, and the other way round. The heat guard's cap
+    // (heatDepthCap) stays, and engineStart starts the new model under it.
+    resetDepthGovernor(ctx, "depth model changed");
 }
 
 void xrDepthFrame(XrCtx* ctx) {
