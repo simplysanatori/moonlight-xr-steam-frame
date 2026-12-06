@@ -74,9 +74,10 @@ const VrKey kVrKeys[] = {
     { "vr.passthrough_controllers_ok", 'b', 0, 0, 1, nullptr },
     { "vr.passthrough_glow_ok", 'b', 0, 0, 1, nullptr },
     { "vr.environment", 'e', 0, 0, 5, "auto|passthrough|void|home_theater|grand_cinema|synthwave" },
-    // Native (1.3.3, issue #6; 1.4.x): ZipDepth, the one model, by default, as ui/settings.c DEPTH_NAMES;
-    // MiDaS was dropped with the ncnn runtime, and an old "midas" value falls back to the default
-    { "vr.depth_source", 'e', 0, 0, 6, "zipdepth|off|flat|ramp|blob|eyetest|shifttest" },
+    // Native (1.3.3, issue #6; ncnn): ZipDepth Full by default, ZipDepth Light (zipdepth-light) the smaller map, as
+    // ui/settings.c DEPTH_NAMES; MiDaS was dropped with the ncnn runtime, and an old "midas" value reads as zipdepth,
+    // 1.4.0's ZipDepth Light (zipdepth-int8) as zipdepth-light
+    { "vr.depth_source", 'e', 0, 0, 7, "zipdepth|off|flat|ramp|blob|eyetest|shifttest|zipdepth-light" },
     { "vr.env_res", 'e', 1, 0, 3, "low|standard|high|ultra" },
     { "vr.picture_brightness", 'i', 0, -50, 50, nullptr },
     { "vr.picture_contrast", 'i', 100, 50, 150, nullptr },
@@ -172,11 +173,14 @@ QString MlxrPrefs::vrNormalize(const QString& id, const QString& raw)
             if (n.compare(v, Qt::CaseInsensitive) == 0) return n;
         }
         if (id == QLatin1String("vr.depth_source")) {
-            if (v.compare("midas", Qt::CaseInsensitive) == 0 ||
-                v.compare("zipdepth-int8", Qt::CaseInsensitive) == 0) {
+            if (v.compare("midas", Qt::CaseInsensitive) == 0) {
                 return QStringLiteral("zipdepth");
             }
-            static const int kDepthOldIndex[] = { 0, 0, 1, 2, 3, 4, 5, 6, 0 };
+            if (v.compare("zipdepth-int8", Qt::CaseInsensitive) == 0) {
+                return QStringLiteral("zipdepth-light");
+            }
+            // 1.4.0's numbers, as ui/settings.c DEPTH_OLD_INDEX: 8 was zipdepth-int8
+            static const int kDepthOldIndex[] = { 0, 0, 1, 2, 3, 4, 5, 6, 7 };
             bool ok = false;
             const int i = v.toInt(&ok);
             return ok && i >= 0 && i < int(sizeof(kDepthOldIndex) / sizeof(kDepthOldIndex[0]))

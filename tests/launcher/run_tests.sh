@@ -1814,7 +1814,7 @@ PY
     ini="$MLXR_CONFIG_DIR/config.ini"
     printf '[vr]\n# checkbox_vr_show_ray: show the controller ray [true | false] (default true)\n#show_ray = true\nnotices = off\n\n[screen]\ndistance_cm = 280\n' > "$ini"
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=vr.pointer_sleep,vr.passthrough,display.glow \
-        MLXR_LAUNCHER_INVOKE='confirmAnswer:1;vrPick:rayRow|1;vrPick:headLockRow|2;vrSet:vr.picture_contrast|120;vrSet:vr.picture_gamma|135;vrSet:vr.head_aim_sensitivity|99;vrSet:screen.width_cm|450;vrPick:vr.environment|3;vrPick:display.stats_style|1;vrPick:vr.gamepad_toggle|2;pickOnStart:1;saveAll;setSearch:picture' \
+        MLXR_LAUNCHER_INVOKE='confirmAnswer:1;vrPick:rayRow|1;vrPick:headLockRow|2;vrSet:vr.picture_contrast|120;vrSet:vr.picture_gamma|135;vrSet:vr.head_aim_sensitivity|99;vrSet:screen.width_cm|450;vrPick:vr.environment|3;vrPick:display.stats_style|1;vrPick:vr.depth_source|0;vrPick:vr.gamepad_toggle|2;pickOnStart:1;saveAll;setSearch:picture' \
         MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-vrkeys.png@3000" "$RUN" >"$t/vrk.out" 2>&1
     grep -q "no clickable\|no function\|could not call\|vrPick: no row" "$t/vrk.out" && fail "config key rows: $(grep -E 'no clickable|no function|could not call|vrPick' "$t/vrk.out" | head -3)"
     uiout "$t/vrk.out" "config key rows"
@@ -1838,6 +1838,7 @@ PY
     expect "a list row writes the VR client's name: environment" "$(sec vr)" "environment = home_theater"
     expect "stats style" "$(sec display)" "stats_style = hud"
     expect "gamepad mode shortcut" "$(sec vr)" "gamepad_toggle = triggers_grips"
+    expect "depth model: ZipDepth Light at once, no question" "$(sec vr | grep -x 'depth_source = zipdepth-light')" "depth_source = zipdepth-light"
     expect "other keys untouched (notices)" "$(sec vr)" "notices = off"
     expect "other keys untouched (screen distance)" "$(sec screen)" "distance_cm = 280"
     refute "rows left alone write nothing" "$(cat "$ini")" "click_sound"
@@ -1848,7 +1849,7 @@ PY
         dump="$("$MLXR_SETTINGS_DUMP" "$ini")"
         for kv in "vr.show_ray = false" "vr.pointer_dot = true" "vr.pointer_sleep = false" "display.head_follow = true" "display.head_locked = false" "vr.passthrough = true" "display.glow = true" "vr.passthrough_glow_ok = true" "vr.picture_contrast = 120" "vr.picture_gamma = 135" \
                   "vr.head_aim_sensitivity = 30" "screen.width_cm = 450" "vr.environment = home_theater" "display.stats_style = hud" \
-                  "vr.gamepad_toggle = triggers_grips" "screen.distance_cm = 280"; do
+                  "vr.gamepad_toggle = triggers_grips" "screen.distance_cm = 280" "vr.depth_source = zipdepth-light"; do
             expect "VR client reads $kv" "$dump" "$kv"
         done
         expect "VR client: nothing it could not read" "$dump" "unknown 0, unreadable 0"
@@ -2006,7 +2007,7 @@ PY
     fi
     # read back: the switch starts off now, a click turns it on again
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=vr.pointer_sleep \
-        MLXR_LAUNCHER_INVOKE='vrPick:headLockRow|1;vrPick:vr.depth_source|1;saveAll;setSearch:steadiness' MLXR_LAUNCHER_SCREENSHOT="$t/vrk2.png@3000" "$RUN" >"$t/vrk2.out" 2>&1
+        MLXR_LAUNCHER_INVOKE='vrPick:headLockRow|1;vrPick:vr.depth_source|2;saveAll;setSearch:steadiness' MLXR_LAUNCHER_SCREENSHOT="$t/vrk2.png@3000" "$RUN" >"$t/vrk2.out" 2>&1
     expect "depth model: Off (2D only) writes depth_source = off" "$(sec vr | grep -x 'depth_source = off')" "depth_source = off"
     expect "the rows read config.ini back (Pointer sleep off -> on)" "$(sec vr)" "pointer_sleep = true"
     expect "Head locked On after Follow: head_locked = true" "$(sec display)" "head_locked = true"
