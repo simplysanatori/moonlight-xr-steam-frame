@@ -242,27 +242,33 @@ MlxrDepthModel* mlxr_depth_model_load(const char* path, const MlxrDepthModelOpti
         }
         if (wantGpu) {
             ncnn::create_gpu_instance();
-            if (ncnn::get_gpu_count() > 0) {
+            // The device ncnn would pick, checked as load_param does, so a
+            // device it would drop never leaves the fp16 flags on for its
+            // CPU fallback
+            ncnn::VulkanDevice* dev = ncnn::get_gpu_count() > 0
+                    ? ncnn::get_gpu_device(ncnn::get_default_gpu_index()) : NULL;
+            if (dev != NULL && dev->is_valid()) {
                 m->net.opt.use_vulkan_compute = 1;
                 // The pipeline cache: the shaders the first run compiles, saved
                 // for the next start
                 cachePathFor(path, m->cachePath, sizeof m->cachePath);
                 if (m->cachePath[0] != 0) {
-                    ncnn::VulkanDevice* dev =
-                        ncnn::get_gpu_device(ncnn::get_default_gpu_index());
-                    if (dev != NULL && dev->is_valid()) {
-                        m->cache = new (std::nothrow) ncnn::PipelineCache(dev);
-                        if (m->cache != NULL) {
-                            m->cache->load_cache(m->cachePath);  // quiet when missing
-                            m->net.opt.pipeline_cache = m->cache;
-                        }
+                    m->cache = new (std::nothrow) ncnn::PipelineCache(dev);
+                    if (m->cache != NULL) {
+                        m->cache->load_cache(m->cachePath);  // quiet when missing
+                        m->net.opt.pipeline_cache = m->cache;
                     }
                 }
             }
         }
-        m->net.opt.use_fp16_packed = (flags & MLXR_DEPTH_FP16) ? 1 : 0;
-        m->net.opt.use_fp16_storage = (flags & MLXR_DEPTH_FP16) ? 1 : 0;
-        m->net.opt.use_fp16_arithmetic = (flags & MLXR_DEPTH_FP16) ? 1 : 0;
+        // fp16 on the GPU only: on the CPU (MLXR_DEPTH_CPU, no device, or the
+        // fallback after a failed GPU load) ncnn's fp16 storage and
+        // arithmetic would turn on its ARMv8.2 fp16 kernels, which the CPU
+        // path was never checked against
+        const int fp16 = (flags & MLXR_DEPTH_FP16) && m->net.opt.use_vulkan_compute;
+        m->net.opt.use_fp16_packed = fp16;
+        m->net.opt.use_fp16_storage = fp16;
+        m->net.opt.use_fp16_arithmetic = fp16;
         m->net.opt.num_threads = threads;
 
         int loaded = 1;

@@ -247,6 +247,18 @@ static void groupGpu(void) {
         MlxrDepthModel* cpu = load((MlxrDepthModelId)id, 4, 0);
         MlxrDepthModel* g32 = load((MlxrDepthModelId)id, 4, MLXR_DEPTH_GPU);
         MlxrDepthModel* g16 = load((MlxrDepthModelId)id, 4, MLXR_DEPTH_GPU | MLXR_DEPTH_FP16);
+        // fp16 asked for on the CPU path, or on a GPU load that fell back to
+        // it: fp32 all the same
+        MlxrDepthModel* c16 = load((MlxrDepthModelId)id, 4, MLXR_DEPTH_FP16);
+        if (c16 != NULL) {
+            CHECK(!mlxr_depth_model_gpu(c16) && !(mlxr_depth_model_flags(c16) & MLXR_DEPTH_FP16),
+                  "%s: the CPU path runs fp32 when fp16 is asked for", spec->name);
+            mlxr_depth_model_free(c16);
+        }
+        if (g16 != NULL && !mlxr_depth_model_gpu(g16)) {
+            CHECK(!(mlxr_depth_model_flags(g16) & MLXR_DEPTH_FP16),
+                  "%s: the CPU fallback of a GPU load runs fp32", spec->name);
+        }
         if (cpu == NULL || g32 == NULL || g16 == NULL) {
             mlxr_depth_model_free(cpu); mlxr_depth_model_free(g32); mlxr_depth_model_free(g16);
             continue;

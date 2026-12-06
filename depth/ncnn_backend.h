@@ -45,8 +45,8 @@ const MlxrDepthModelSpec* mlxr_depth_model_find(const char* keyOrFile);
 // Flags for MlxrDepthModelOptions.flags
 // fp16 on the GPU: ncnn's fp16 storage and arithmetic on the Vulkan
 // backend. ncnn turns the flags off itself where the driver has not the
-// feature, so this asks, it does not demand. The CPU path has no fp16 and
-// ignores the flag.
+// feature, so this asks, it does not demand. The CPU path (asked for, or a
+// fallback) runs fp32 whatever the flag says.
 #define MLXR_DEPTH_FP16 0x1
 // Run the model on the GPU: ncnn's Vulkan backend, the Frame's Adreno. ncnn
 // falls back to its CPU path when there is no usable Vulkan device.

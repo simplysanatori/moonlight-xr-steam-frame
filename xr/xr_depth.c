@@ -758,9 +758,11 @@ static void engineStart(XrCtx* ctx, XrDepth* d) {
     memset(&cfg, 0, sizeof(cfg));
     cfg.modelPath = path;
     // Native (lane depth-gpu): ncnn's Vulkan backend on the Frame's Adreno,
-    // fp16 where the driver has it; MLXR_DEPTH_CPU forces the CPU path,
-    // which has no fp16. The CPU threads and affinity below are for the CPU
-    // path only.
+    // fp16 where the driver has it (MLXR_DEPTH_FP32 turns it off).
+    // MLXR_DEPTH_CPU forces ncnn's CPU path, which runs fp32 (the flag is
+    // cleared here, and the backend clears it for its own CPU fallback).
+    // The threads count on the CPU path; the affinity holds the depth
+    // thread on either path and ncnn's CPU workers on the CPU one.
     cfg.threads = ctx->depthThreads >= DEPTH_THREADS_MIN && ctx->depthThreads <= DEPTH_THREADS_MAX
             ? ctx->depthThreads : DEPTH_THREADS_DEFAULT;
     const char* threads = getenv("MLXR_DEPTH_THREADS");
@@ -769,7 +771,7 @@ static void engineStart(XrCtx* ctx, XrDepth* d) {
     const char* fp32 = getenv("MLXR_DEPTH_FP32");
     if (fp32 != NULL && atoi(fp32) != 0) cfg.flags &= ~MLXR_DEPTH_FP16;
     const char* cpu = getenv("MLXR_DEPTH_CPU");
-    if (cpu != NULL && atoi(cpu) != 0) cfg.flags &= ~MLXR_DEPTH_GPU;
+    if (cpu != NULL && atoi(cpu) != 0) cfg.flags &= ~(MLXR_DEPTH_GPU | MLXR_DEPTH_FP16);
     cfg.perSecond = heatDepthRate(ctx->depthGov.target, ctx->heatDepthCap);
     // Native: which CPUs the model's threads run on (MLXR_DEPTH_CPUS, e.g.
     // "3-6" or "0x78", "any" for the scheduler's choice; docs/dev/M6_REPORT.md).
