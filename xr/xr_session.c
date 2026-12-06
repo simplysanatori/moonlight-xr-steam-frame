@@ -948,15 +948,34 @@ static int chromaFromLumaOn(XrCtx* ctx) {
 
 // ---- native (lane gpu-144): switches and counts ------------------------------------------------
 // Each switch an environment variable read once (app-dev/dev.env), logged at the start
-// (gpuSwitchesAtStart); def when unset
-static int gpuKnob(const char* name, int def) {
+// (gpuSwitchesAtStart, the first read); def when unset. The frame loop asks every frame, so the
+// value is kept from the first read rather than looked up in the environment each time.
+static struct {
+    const char* name;
+    double value;
+} g_gpuKnobs[16];
+static int g_gpuKnobCount;
+
+static double gpuKnobRead(const char* name, double def) {
+    for (int i = 0; i < g_gpuKnobCount; i++) {
+        if (strcmp(g_gpuKnobs[i].name, name) == 0) return g_gpuKnobs[i].value;
+    }
     const char* v = getenv(name);
-    return v != NULL && *v ? atoi(v) : def;
+    double value = v != NULL && *v ? atof(v) : def;
+    if (g_gpuKnobCount < (int)(sizeof(g_gpuKnobs) / sizeof(g_gpuKnobs[0]))) {
+        g_gpuKnobs[g_gpuKnobCount].name = name;
+        g_gpuKnobs[g_gpuKnobCount].value = value;
+        g_gpuKnobCount++;
+    }
+    return value;
+}
+
+static int gpuKnob(const char* name, int def) {
+    return (int)gpuKnobRead(name, def);
 }
 
 static float gpuKnobF(const char* name, float def) {
-    const char* v = getenv(name);
-    return v != NULL && *v ? (float)atof(v) : def;
+    return (float)gpuKnobRead(name, def);
 }
 
 // The 5 s window's counts for the "xr: gpu144:" line
@@ -2002,6 +2021,14 @@ static void gpuSwitchesAtStart(const XrExtensionProperties* exts, uint32_t n, co
           gpuKnob("MLXR_CURVE_ONEPASS", 1), xrGlowHoleOn(), gpuKnob("MLXR_ROOM_OCCLUDE", 1),
           gpuKnob("MLXR_CURVE_REUSE", 0), (double)gpuKnobF("MLXR_CURVE_REUSE_DEG", 0.3f),
           (double)gpuKnobF("MLXR_CURVE_REUSE_MM", 2.0f), gpuKnob("MLXR_CURVE_REUSE_MAX", 3));
+    int fsr = xrRoomFsrSwitch();
+    char fsrText[16];
+    snprintf(fsrText, sizeof(fsrText), "%dx%d", fsr, fsr);
+    LOGEV("gpu144: switches MLXR_3D_PREPASS=%d (3D: the picture decoded once into a pre-pass image for the depth "
+          "capture and both eyes; 10-bit for a 10-bit picture), MLXR_ROOM_OFFSCREEN=%d (a room in the picture drawn "
+          "at a smaller size and scaled into the eyes), MLXR_ROOM_FSR=%s (the room's shading rate in the eyes' own "
+          "pass)", gpuKnob("MLXR_3D_PREPASS", 1), gpuKnob("MLXR_ROOM_OFFSCREEN", 1),
+          fsr > 0 ? fsrText : "by the environment's resolution");
 }
 
 static int initInstance(XrCtx* ctx, const Settings* s) {
