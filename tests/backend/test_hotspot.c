@@ -236,6 +236,30 @@ static void test_flow(void)
     CHECK_EQ_STR(g_srv.cmds, "state\n");
     CHECK(strstr(g_log, "no AP credentials to restore") != NULL);
 
+    // A password this can't copy whole (a \u escape, or longer than the buffer): no teardown, never a prefix of it
+    reset("{\"ap\":{\"SSID\":\"frame_1A2B\",\"password\":\"s3cret\\u0041pw\"},\"status\":{\"stations\":0},\"clients\":[]}");
+    mlxr_hotspot_facts fesc = { true, true, true, false, -1 };
+    mlxr_hotspot_apply(&g, &fesc, "wlan0");
+    CHECK(!g.active && g.password[0] == 0 && access(g_marker, F_OK) != 0);
+    CHECK_EQ_STR(g_srv.cmds, "state\n");
+    CHECK(strstr(g_log, "no AP credentials to restore") != NULL);
+    char longPw[300];
+    memset(longPw, 'p', 200);
+    longPw[200] = 0;
+    char longState[512];
+    snprintf(longState, sizeof longState, "{\"ap\":{\"SSID\":\"frame_1A2B\",\"password\":\"%s\"},\"clients\":[]}", longPw);
+    reset(longState);
+    mlxr_hotspot_facts flong = { true, true, true, false, -1 };
+    mlxr_hotspot_apply(&g, &flong, "wlan0");
+    CHECK(!g.active);
+    CHECK_EQ_STR(g_srv.cmds, "state\n");
+    // A bad SSID first is not made good by a later one
+    reset("{\"ap\":{\"SSID\":\"frame\\n1A2B\",\"password\":\"s3cret-pw\",\"SSID\":\"frame_1A2B\"},\"clients\":[]}");
+    mlxr_hotspot_facts fdup = { true, true, true, false, -1 };
+    mlxr_hotspot_apply(&g, &fdup, "wlan0");
+    CHECK(!g.active);
+    CHECK_EQ_STR(g_srv.cmds, "state\n");
+
     // Non-station or AP down: not even queried
     reset(STATE_FREE);
     mlxr_hotspot_facts f3 = { true, false, true, false, -1 };

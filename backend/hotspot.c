@@ -39,10 +39,13 @@ static const char *skip_string(const char *p)
 }
 
 /* Unescape a JSON string starting at its opening quote into out (NUL-terminated). Rejects control chars (\0,\t,\r,\n)
- * so socket tab framing cannot be broken. Returns pointer past closing quote, or NULL on error/overflow. */
+ * so socket tab framing cannot be broken. Returns pointer past closing quote, or NULL on error/overflow, with out
+ * left empty (never a prefix of the value). */
 static const char *copy_json_string(const char *p, char *out, size_t cap)
 {
-    if (*p != '"' || cap == 0) return NULL;
+    if (cap == 0) return NULL;
+    out[0] = 0;
+    if (*p != '"') return NULL;
     size_t n = 0;
     for (p++; *p; p++) {
         char c;
@@ -52,21 +55,22 @@ static const char *copy_json_string(const char *p, char *out, size_t cap)
         }
         if (*p == '\\') {
             p++;
-            if (!*p) return NULL;
+            if (!*p) break;
             switch (*p) {
             case '"': c = '"'; break;
             case '\\': c = '\\'; break;
             case '/': c = '/'; break;
-            default: return NULL; /* control escapes (\n, \t, \r, \u) rejected */
+            default: c = 0; break; /* control escapes (\n, \t, \r, \u) rejected */
             }
         }
         else {
             c = *p;
         }
-        if ((unsigned char)c < 0x20) return NULL;
-        if (n + 1 >= cap) return NULL;
+        if ((unsigned char)c < 0x20) break;
+        if (n + 1 >= cap) break;
         out[n++] = c;
     }
+    explicit_bzero(out, n + 1);
     return NULL;
 }
 
@@ -163,6 +167,7 @@ static void parse_state_objects(const char *json, char ssid[64], char pw[128], c
     mlxr_strlcpy(route, "noroute", 16);
     if (stations) *stations = 0;
     if (!json) return;
+    int credsBad = 0;
     const char *p = skip_ws(json);
     if (*p != '{') return;
     p++;
@@ -192,12 +197,16 @@ static void parse_state_objects(const char *json, char ssid[64], char pw[128], c
                 p = skip_ws(after);
                 if (*p != ':') return;
                 p = skip_ws(p + 1);
-                if (isAp && strcmp(subKey, "SSID") == 0 && *p == '"') {
-                    const char *e = copy_json_string(p, ssid, 64);
-                    p = e ? e : skip_string(p);
-                }
-                else if (isAp && strcmp(subKey, "password") == 0 && *p == '"') {
-                    const char *e = copy_json_string(p, pw, 128);
+                if (isAp && (strcmp(subKey, "SSID") == 0 || strcmp(subKey, "password") == 0) && *p == '"') {
+                    /* a value this can't copy whole means no credentials at all (an AP torn down could not be
+                     * created again as it was), and none taken from a later key either */
+                    int isSsid = strcmp(subKey, "SSID") == 0;
+                    const char *e = credsBad ? NULL : copy_json_string(p, isSsid ? ssid : pw, isSsid ? 64 : 128);
+                    if (!e) {
+                        credsBad = 1;
+                        explicit_bzero(ssid, 64);
+                        explicit_bzero(pw, 128);
+                    }
                     p = e ? e : skip_string(p);
                 }
                 else if (isStatus && strcmp(subKey, "mode") == 0 && *p == '"') {
