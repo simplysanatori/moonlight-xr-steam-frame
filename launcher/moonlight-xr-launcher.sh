@@ -35,12 +35,15 @@ export SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=1 SDL_JOYSTICK_ALLOW_BACKG
 # sdl2-compat 2.32.64 on the Frame) starts text input on each new window and, with Steam's SteamDeck=1, asks Steam
 # for its keyboard (steam://open/keyboard?...&Mode=1: Full Keyboard pops up as the launcher opens). Both the hint
 # and SteamDeck=0 (X11_VideoInit reads it for is_steam_deck) stop SDL from requesting the keyboard while leaving
-# Qt text input and Full Keyboard typing intact. MLXR_FLAT_SCREEN_KEYBOARD=1 keeps SDL's default.
-SDL_ENV_NOTE="$SDL_ENV_NOTE; SDL_ENABLE_SCREEN_KEYBOARD was ${SDL_ENABLE_SCREEN_KEYBOARD:-unset}, ${SDL_ENABLE_SCREEN_KEYBOARD:-0} now"
-export SDL_ENABLE_SCREEN_KEYBOARD="${SDL_ENABLE_SCREEN_KEYBOARD:-0}"
-if [ "${MLXR_FLAT_SCREEN_KEYBOARD:-0}" != 1 ] && [ -n "${SteamDeck:-}" ]; then
-    SDL_ENV_NOTE="$SDL_ENV_NOTE; SteamDeck was $SteamDeck, 0 now"
-    export SteamDeck=0
+# Qt text input and Full Keyboard typing intact. MLXR_FLAT_SCREEN_KEYBOARD=1 keeps SDL's default. Steam's SteamDeck
+# goes to the VR client in MLXR_STEAMDECK_WAS, which it puts back (its flat window sets 0 only while SDL starts).
+if [ "${MLXR_FLAT_SCREEN_KEYBOARD:-0}" != 1 ]; then
+    SDL_ENV_NOTE="$SDL_ENV_NOTE; SDL_ENABLE_SCREEN_KEYBOARD was ${SDL_ENABLE_SCREEN_KEYBOARD:-unset}, ${SDL_ENABLE_SCREEN_KEYBOARD:-0} now"
+    export SDL_ENABLE_SCREEN_KEYBOARD="${SDL_ENABLE_SCREEN_KEYBOARD:-0}"
+    if [ -n "${SteamDeck:-}" ]; then
+        SDL_ENV_NOTE="$SDL_ENV_NOTE; SteamDeck was $SteamDeck, 0 now"
+        export MLXR_STEAMDECK_WAS="$SteamDeck" SteamDeck=0
+    fi
 fi
 # The VR client the launcher starts for a stream
 export MLXR_NATIVE_CLIENT="${MLXR_NATIVE_CLIENT:-$HERE/moonlight-xr}"

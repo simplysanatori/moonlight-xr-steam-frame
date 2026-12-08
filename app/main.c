@@ -2652,6 +2652,13 @@ static void cpuCoresPresenter(int flat) {
 }
 
 int main(int argc, char** argv) {
+    // Native (lane flatfix2): the flat launcher's wrapper set SteamDeck=0 for its own SDL and passes Steam's value
+    // here; it goes back before anything reads it (the flat window sets 0 only while its SDL starts)
+    const char* deckWas = getenv("MLXR_STEAMDECK_WAS");
+    if (deckWas) {
+        if (*deckWas) setenv("SteamDeck", deckWas, 1);
+        unsetenv("MLXR_STEAMDECK_WAS");
+    }
     memset(&g_args, 0, sizeof(g_args));
     g_args.startOnce = -1;
     for (int i = 1; i < argc; i++) {
