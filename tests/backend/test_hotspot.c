@@ -330,6 +330,50 @@ static void test_flow(void)
     CHECK(strstr(g_log, "s3cret") == NULL && strstr(g_log, "frame_1A2B") == NULL);
     unlink(g_marker);
 
+    // A crash with the AP torn down: the fatal-signal step creates it with the same request and removes the marker,
+    // once; end() afterwards finds the guard's own copy and creates it as usual
+    reset(STATE_FREE);
+    mlxr_hotspot_facts fk = { true, true, true, false, -1 };
+    mlxr_hotspot_apply(&g, &fk, "wlan0");
+    CHECK(g.active && access(g_marker, F_OK) == 0);
+    pthread_mutex_lock(&g_srv.mu);
+    g_srv.cmds[0] = 0;
+    pthread_mutex_unlock(&g_srv.mu);
+    g_log[0] = 0;
+    mlxr_hotspot_fatal_restore();
+    CHECK_EQ_STR(g_srv.cmds, "create\tframe_1A2B\ts3cret-pw\thbs6\tnoroute\n");
+    CHECK(access(g_marker, F_OK) != 0);
+    CHECK_EQ_STR(g_log, "");
+    mlxr_hotspot_fatal_restore();
+    CHECK_EQ_STR(g_srv.cmds, "create\tframe_1A2B\ts3cret-pw\thbs6\tnoroute\n");
+    mlxr_hotspot_end(&g);
+    CHECK(!g.active);
+
+    // After a normal end the fatal step has nothing to send
+    reset(STATE_FREE);
+    mlxr_hotspot_facts fk2 = { true, true, true, false, -1 };
+    mlxr_hotspot_apply(&g, &fk2, "wlan0");
+    mlxr_hotspot_end(&g);
+    pthread_mutex_lock(&g_srv.mu);
+    g_srv.cmds[0] = 0;
+    pthread_mutex_unlock(&g_srv.mu);
+    mlxr_hotspot_fatal_restore();
+    CHECK_EQ_STR(g_srv.cmds, "");
+
+    // The crash-time create refused: the marker stays for the next start
+    reset(STATE_FREE);
+    mlxr_hotspot_facts fk3 = { true, true, true, false, -1 };
+    mlxr_hotspot_apply(&g, &fk3, "wlan0");
+    pthread_mutex_lock(&g_srv.mu);
+    g_srv.cmds[0] = 0;
+    g_srv.fail_create = 1;
+    pthread_mutex_unlock(&g_srv.mu);
+    mlxr_hotspot_fatal_restore();
+    CHECK_EQ_STR(g_srv.cmds, "create\tframe_1A2B\ts3cret-pw\thbs6\tnoroute\n");
+    CHECK(access(g_marker, F_OK) == 0);
+    mlxr_hotspot_end(&g);
+    CHECK(access(g_marker, F_OK) != 0);
+
     // Setting off: nothing queried
     reset(STATE_FREE);
     mlxr_hotspot_begin(&g, "192.168.1.10", false);
@@ -345,7 +389,7 @@ static void test_flow(void)
     mlxr_hotspot_recover();
     CHECK(access(g_marker, F_OK) != 0);
     CHECK_EQ_STR(g_srv.cmds, "");
-    CHECK(strstr(g_log, "ended abruptly") != NULL);
+    CHECK(strstr(g_log, "ended abruptly") != NULL && strstr(g_log, "until the Frame restarts") != NULL);
 
     srv_stop();
 }

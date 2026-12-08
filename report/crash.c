@@ -60,6 +60,7 @@ static long long g_mono0, g_boot0;   // the clocks at the start: their gap grows
 static atomic_long g_slept;
 static atomic_int g_thermal_max;     // millidegrees, the hottest zone seen
 void (*mlxr_crash_test_in_handler)(int sig);
+void (*mlxr_crash_in_handler)(void);
 
 static long long clock_s(clockid_t c) {
     struct timespec ts;
@@ -304,6 +305,7 @@ static void handler(int sig, siginfo_t* si, void* uc) {
         for (;;) pause();
     }
     alarm(5);   // a record that cannot be finished must not leave the process hanging
+    if (mlxr_crash_in_handler) mlxr_crash_in_handler();
     int fd = open(g_crash, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
     if (fd >= 0) {
         uintptr_t pc = 0;

@@ -2796,9 +2796,11 @@ int main(int argc, char** argv) {
            lr == 0 ? "read" : lr == 1 ? "not there yet, defaults" : "read error", info.applied, info.unknown, info.bad,
            info.kept);
     startCpuCores(g_settings.cpu_all_cores);
-    // Native (lane flatfix2): a hotspot a crashed run left off is created again; this run's at any exit
+    // Native (lane flatfix2): a marker a killed run left is logged and goes (nothing is kept to create that hotspot
+    // from); this run's is created again at any exit, and on a fatal signal from the crash handler
     mlxr_hotspot_recover();
     atexit(hotspotAtExit);
+    mlxr_crash_in_handler = mlxr_hotspot_fatal_restore;
     // Native (lane hdr10): the GPU device gets what 10-bit needs (VK_EXT_descriptor_buffer) only when a 10-bit setting
     // or MLXR_TEN_BIT asks at the start; a setting turned on later takes effect at the next start
     xr_vk_want_ten_bit(stream_ten_bit_mode(g_settings.ten_bit, g_settings.hdr, getenv("MLXR_TEN_BIT"), 0, 1, 0) > 0);

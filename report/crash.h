@@ -93,6 +93,10 @@ void mlxr_crash_pending_path(const char* dir, const char* part, char* out, size_
 // The user answered: the pending report goes
 void mlxr_crash_pending_done(const char* dir, const char* part);
 
+// The app's own step in the fatal-signal handler, NULL for none: async-signal-safe calls only, no log. Called once,
+// on the thread that writes the record, before it (the VR client: the hotspot's create, backend/hotspot.h).
+extern void (*mlxr_crash_in_handler)(void);
+
 // Test only (compiled out of release builds, MLXR_REPORT_TEST_HOOKS): crash now with SIGSEGV.
 void mlxr_crash_test_crash(void);
 // Tests only, NULL in the apps: called inside the fatal-signal handler, after the record's first line

@@ -4,6 +4,7 @@
 
 #include <errno.h>
 #include <poll.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -359,21 +360,86 @@ static bool send_teardown(void)
     return ok && strncmp(out, "1\t", 2) == 0;
 }
 
+/* The create request into req (its trailing NUL included in the length); 0 when it can't be made */
+static size_t build_create(char *req, size_t cap, const char *ssid, const char *pw, const char *mode, const char *route)
+{
+    if (!ssid || !ssid[0] || !pw || !pw[0]) return 0;
+    int len = snprintf(req, cap, "create\t%s\t%s\t%s\t%s", ssid, pw, safe_mode(mode), safe_route(route));
+    if (len <= 0 || (size_t)len + 1 > cap) {
+        explicit_bzero(req, cap);
+        return 0;
+    }
+    return (size_t)len + 1;
+}
+
 /* One try; the caller logs */
 static bool send_create(const char *ssid, const char *pw, const char *mode, const char *route, int timeout_ms)
 {
-    if (!ssid || !ssid[0] || !pw || !pw[0]) return false;
-    const char *m = safe_mode(mode), *r = safe_route(route);
     char req[320];
-    int len = snprintf(req, sizeof req, "create\t%s\t%s\t%s\t%s", ssid, pw, m, r);
-    if (len <= 0 || (size_t)len + 1 > sizeof req) {
-        explicit_bzero(req, sizeof req);
-        return false;
-    }
+    size_t len = build_create(req, sizeof req, ssid, pw, mode, route);
+    if (!len) return false;
     char out[256];
-    bool ok = softap_rpc(req, (size_t)len + 1, out, sizeof out, timeout_ms) && strncmp(out, "1\t", 2) == 0;
+    bool ok = softap_rpc(req, len, out, sizeof out, timeout_ms) && strncmp(out, "1\t", 2) == 0;
     explicit_bzero(req, sizeof req);
     return ok;
+}
+
+/* ---------------------------------------------------------------- a fatal signal */
+
+/* The create request for a crash with the AP torn down (mlxr_hotspot_fatal_restore), made when it goes down and
+ * wiped when it is created again: process RAM only, as the guard's copy. Its length is set last and taken first. */
+static char g_fatalReq[320];
+static struct sockaddr_un g_fatalSa;
+static char g_fatalMarker[600];
+static atomic_size_t g_fatalLen;
+
+static void fatal_disarm(void)
+{
+    atomic_store(&g_fatalLen, 0);
+    explicit_bzero(g_fatalReq, sizeof g_fatalReq);
+}
+
+static void fatal_arm(const mlxr_hotspot_guard *g)
+{
+    fatal_disarm();
+    const char *path = sock_path();
+    if (strlen(path) >= sizeof g_fatalSa.sun_path) return;
+    memset(&g_fatalSa, 0, sizeof g_fatalSa);
+    g_fatalSa.sun_family = AF_UNIX;
+    mlxr_strlcpy(g_fatalSa.sun_path, path, sizeof g_fatalSa.sun_path);
+    mlxr_hotspot_marker_path(g_fatalMarker, sizeof g_fatalMarker);
+    size_t len = build_create(g_fatalReq, sizeof g_fatalReq, g->ssid, g->password, g->mode, g->route);
+    if (len) atomic_store(&g_fatalLen, len);
+}
+
+/* Async-signal-safe calls only: socket, connect, send, poll, read, close, unlink. No log. */
+void mlxr_hotspot_fatal_restore(void)
+{
+    size_t len = atomic_exchange(&g_fatalLen, 0);
+    if (!len) return;
+    int e = errno;
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd >= 0) {
+        if (connect(fd, (struct sockaddr *)&g_fatalSa, sizeof g_fatalSa) == 0) {
+            size_t sent = 0;
+            while (sent < len) {
+                ssize_t n = send(fd, g_fatalReq + sent, len - sent, MSG_NOSIGNAL);
+                if (n < 0 && errno == EINTR) continue;
+                if (n <= 0) break;
+                sent += (size_t)n;
+            }
+            /* the answer is waited for (a short while: the crash handler's alarm ends the process at 5 s), so
+             * softapmanager never writes it to a closed socket; the marker goes when the AP is back */
+            struct pollfd pfd = { .fd = fd, .events = POLLIN };
+            char out[8];
+            if (sent == len && poll(&pfd, 1, 1500) > 0 && (pfd.revents & POLLIN) && read(fd, out, sizeof out) >= 2 &&
+                out[0] == '1' && out[1] == '\t')
+                unlink(g_fatalMarker);
+        }
+        close(fd);
+    }
+    for (volatile char *q = g_fatalReq; q < g_fatalReq + sizeof g_fatalReq; q++) *q = 0;
+    errno = e;
 }
 
 void mlxr_hotspot_begin(mlxr_hotspot_guard *g, const char *host_addr, bool setting)
@@ -458,6 +524,7 @@ void mlxr_hotspot_apply(mlxr_hotspot_guard *g, mlxr_hotspot_facts *fp, const cha
         mlxr_strlcpy(g->password, pw, sizeof g->password);
         mlxr_strlcpy(g->mode, mode, sizeof g->mode);
         mlxr_strlcpy(g->route, route, sizeof g->route);
+        fatal_arm(g);
         mlxr_log(1, "hotspot: turned off for the stream (%s); created again when it ends", why);
     }
     else {
@@ -505,6 +572,7 @@ void mlxr_hotspot_end(mlxr_hotspot_guard *g)
     else
         mlxr_log(1, "hotspot: restore failed (the stream ended; %s %s): the hotspot may stay off until the Frame restarts",
                  m, r);
+    fatal_disarm();
     explicit_bzero(g, sizeof *g);
 }
 
@@ -513,6 +581,7 @@ void mlxr_hotspot_recover(void)
     char mp[600];
     mlxr_hotspot_marker_path(mp, sizeof mp);
     if (access(mp, F_OK) != 0) return;
-    mlxr_log(1, "hotspot: the last run ended abruptly while the hotspot was paused; Steam or a restart will restore it");
+    mlxr_log(1, "hotspot: the last run ended abruptly with the hotspot turned off and did not create it again; it stays "
+                "off until the Frame restarts");
     unlink(mp);
 }
