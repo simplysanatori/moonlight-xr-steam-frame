@@ -359,7 +359,8 @@ static bool send_teardown(void)
     return ok && strncmp(out, "1\t", 2) == 0;
 }
 
-static bool send_create(const char *when, const char *ssid, const char *pw, const char *mode, const char *route)
+/* One try; the caller logs */
+static bool send_create(const char *ssid, const char *pw, const char *mode, const char *route, int timeout_ms)
 {
     if (!ssid || !ssid[0] || !pw || !pw[0]) return false;
     const char *m = safe_mode(mode), *r = safe_route(route);
@@ -370,10 +371,8 @@ static bool send_create(const char *when, const char *ssid, const char *pw, cons
         return false;
     }
     char out[256];
-    bool ok = softap_rpc(req, (size_t)len + 1, out, sizeof out, 5000) && strncmp(out, "1\t", 2) == 0;
+    bool ok = softap_rpc(req, (size_t)len + 1, out, sizeof out, timeout_ms) && strncmp(out, "1\t", 2) == 0;
     explicit_bzero(req, sizeof req);
-    if (ok) mlxr_log(1, "hotspot: created again (%s; %s %s)", when, m, r);
-    else mlxr_log(1, "hotspot: restore failed (%s; %s %s): the hotspot may stay off until the Frame restarts", when, m, r);
     return ok;
 }
 
@@ -479,9 +478,33 @@ void mlxr_hotspot_end(mlxr_hotspot_guard *g)
     int64_t elapsed = mono_ms() - g->torndown_ms;
     if (elapsed >= 0 && elapsed < 1500 && !getenv("MLXR_HOTSPOT_NO_SETTLE"))
         usleep((useconds_t)((1500 - elapsed) * 1000));
+    /* A few tries with a short wait between (softapmanager may still be busy), 6 s at the most in all: this runs on
+     * the stream's worker thread and at exit. The credentials go after the last try either way; the marker stays
+     * when every try failed. */
+    static const int WAIT_MS[] = { 250, 750, 1500 };
+    const int tries = (int)(sizeof WAIT_MS / sizeof WAIT_MS[0]) + 1;
+    bool noWait = getenv("MLXR_HOTSPOT_NO_SETTLE") != NULL;
+    int64_t deadline = mono_ms() + 6000;
+    bool ok = false;
+    int i = 0;
+    for (;;) {
+        int64_t left = deadline - mono_ms();
+        ok = send_create(g->ssid, g->password, g->mode, g->route, left < 5000 ? (int)(left > 0 ? left : 0) : 5000);
+        if (ok || ++i >= tries) break;
+        int wait = noWait ? 0 : WAIT_MS[i - 1];
+        if (deadline - mono_ms() <= wait) break;
+        mlxr_log(1, "hotspot: create failed (try %d of %d): trying again", i, tries);
+        if (wait) usleep((useconds_t)wait * 1000);
+    }
+    const char *m = safe_mode(g->mode), *r = safe_route(g->route);
     char mp[600];
-    if (send_create("the stream ended", g->ssid, g->password, g->mode, g->route))
+    if (ok) {
+        mlxr_log(1, "hotspot: created again (the stream ended; %s %s)", m, r);
         unlink(mlxr_hotspot_marker_path(mp, sizeof mp));
+    }
+    else
+        mlxr_log(1, "hotspot: restore failed (the stream ended; %s %s): the hotspot may stay off until the Frame restarts",
+                 m, r);
     explicit_bzero(g, sizeof *g);
 }
 

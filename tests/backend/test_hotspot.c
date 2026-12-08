@@ -64,7 +64,9 @@ static void *srv_thread(void *arg)
                 reply = g_srv.fail_teardown ? "0\tFailed" : "1\tTearing down";
             }
             else if (strncmp(req, "create\t", 7) == 0) {
-                reply = g_srv.fail_create ? "0\tFailed" : "1\tCreating";
+                /* fail_create: how many creates fail before one works (a big number: all of them) */
+                reply = g_srv.fail_create > 0 ? "0\tFailed" : "1\tCreating";
+                if (g_srv.fail_create > 0) g_srv.fail_create--;
             }
             pthread_mutex_unlock(&g_srv.mu);
             if (reply[0]) {
@@ -290,6 +292,43 @@ static void test_flow(void)
     mlxr_hotspot_apply(&g, &fr3, "usb0");
     CHECK(!g.active && g.password[0] == 0);
     CHECK_EQ_STR(g_srv.cmds, "create\tframe_99\tpw99\thbs\tnat\n");
+
+    // Create fails twice, then works: tried again, marker gone, RAM wiped
+    reset(STATE_FREE);
+    mlxr_hotspot_facts fc = { true, true, true, false, -1 };
+    mlxr_hotspot_apply(&g, &fc, "wlan0");
+    CHECK(g.active && access(g_marker, F_OK) == 0);
+    pthread_mutex_lock(&g_srv.mu);
+    g_srv.cmds[0] = 0;
+    g_srv.fail_create = 2;
+    pthread_mutex_unlock(&g_srv.mu);
+    mlxr_hotspot_end(&g);
+    CHECK(!g.active && g.password[0] == 0);
+    CHECK_EQ_STR(g_srv.cmds, "create\tframe_1A2B\ts3cret-pw\thbs6\tnoroute\n"
+                             "create\tframe_1A2B\ts3cret-pw\thbs6\tnoroute\n"
+                             "create\tframe_1A2B\ts3cret-pw\thbs6\tnoroute\n");
+    CHECK(access(g_marker, F_OK) != 0);
+    CHECK(strstr(g_log, "created again") != NULL && strstr(g_log, "restore failed") == NULL);
+
+    // Create never works: a bounded number of tries, RAM wiped all the same, marker kept for the next start
+    reset(STATE_FREE);
+    mlxr_hotspot_facts fcf = { true, true, true, false, -1 };
+    mlxr_hotspot_apply(&g, &fcf, "wlan0");
+    CHECK(g.active);
+    pthread_mutex_lock(&g_srv.mu);
+    g_srv.cmds[0] = 0;
+    g_srv.fail_create = 1000;
+    pthread_mutex_unlock(&g_srv.mu);
+    mlxr_hotspot_end(&g);
+    CHECK(!g.active && g.ssid[0] == 0 && g.password[0] == 0);
+    CHECK_EQ_STR(g_srv.cmds, "create\tframe_1A2B\ts3cret-pw\thbs6\tnoroute\n"
+                             "create\tframe_1A2B\ts3cret-pw\thbs6\tnoroute\n"
+                             "create\tframe_1A2B\ts3cret-pw\thbs6\tnoroute\n"
+                             "create\tframe_1A2B\ts3cret-pw\thbs6\tnoroute\n");
+    CHECK(access(g_marker, F_OK) == 0);
+    CHECK(strstr(g_log, "restore failed") != NULL);
+    CHECK(strstr(g_log, "s3cret") == NULL && strstr(g_log, "frame_1A2B") == NULL);
+    unlink(g_marker);
 
     // Setting off: nothing queried
     reset(STATE_FREE);
