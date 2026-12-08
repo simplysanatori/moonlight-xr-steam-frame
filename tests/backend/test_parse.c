@@ -281,15 +281,15 @@ static void test_fps_cap(void)
         CHECK_EQ_INT(why, MLXR_VRRATE_MEASURING);
         CHECK_EQ_INT(v.armed, 1);
         /* 2026-12-04 12:57:19 (s5.log): 144 picked, Flat streamed 90, VR measured 144 */
-        CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, 0, 0, 144, 90, 144, &why), 144);
+        CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, -1, 0, 144, 90, 144, &why), 144);
         CHECK_EQ_INT(why, MLXR_VRRATE_RESTART);
         CHECK_EQ_INT(v.armed, 0);
         CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, 0, 0, 144, 90, 144, &why), 0);   /* once per switch */
         CHECK_EQ_INT(why, MLXR_VRRATE_IDLE);
         mlxr_vrrate_arm(&v);                                                       /* the next switch again */
-        CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, 0, 1, 90, 90, 120, &why), 120);  /* Match headset: VR's 120 */
+        CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, -1, 1, 90, 90, 120, &why), 120); /* Match headset: VR's 120 */
         mlxr_vrrate_arm(&v);
-        CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, 0, 0, 120, 90, 144, &why), 120); /* a set 120: never past it */
+        CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, -1, 0, 120, 90, 144, &why), 120); /* a set 120: never past it */
         mlxr_vrrate_arm(&v);
         CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, 0, 0, 90, 90, 144, &why), 0);    /* 90 picked: it allows no more */
         CHECK_EQ_INT(why, MLXR_VRRATE_MATCHES);
@@ -311,6 +311,14 @@ static void test_fps_cap(void)
         CHECK_EQ_INT(why, MLXR_VRRATE_HOST_ENDS);
         mlxr_vrrate_arm(&v);
         CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, -1, 0, 144, 90, 144, &why), 144); /* seen keeping it: fine */
+        mlxr_vrrate_arm(&v);
+        CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, 0, 0, 144, 90, 144, &why), 0);   /* nothing known of it: it may end */
+        CHECK_EQ_INT(why, MLXR_VRRATE_HOST_UNKNOWN);
+        CHECK_EQ_INT(v.armed, 0);
+        mlxr_vrrate_arm(&v);
+        CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, 0, 0, 144, 144, 144, &why), 0);  /* unknown, already there */
+        CHECK_EQ_INT(why, MLXR_VRRATE_MATCHES);
+        mlxr_vrrate_arm(&v);
         CHECK_EQ_INT(mlxr_vrrate_step(&v, 1, 0, 0, 0, 144, 90, 144, NULL), 0);  /* why may be NULL */
     }
 

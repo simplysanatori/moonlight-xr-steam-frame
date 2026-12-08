@@ -1893,9 +1893,9 @@ static int rateRematch(void) {
     int hz = xrSteadyDisplayHz();
     // Native (lane vrrate): once a switch from Flat to VR, a stream slower than VR's measured rate (the window
     // streamed 90, the headset runs 144) is started again at it when [display] vr_rate_restart is on and the rate
-    // picked allows more: disconnected without a quit and resumed, as the network failover's switch is. Never on a
-    // PC and app seen ending the app when its client leaves; what the PC did is learnt from the resume
-    // (stream/host_app.h, MLXR_HOSTAPP_WHY_RATE).
+    // picked allows more: disconnected without a quit and resumed, as the network failover's switch is. Only on a
+    // PC and app seen keeping the app when its client leaves (stream/host_app.h); what the PC did is learnt from the
+    // resume (MLXR_HOSTAPP_WHY_RATE).
     if (atomic_exchange(&g_vrRateAsk, 0)) {
         mlxr_vrrate_arm(&g_vrRate);
         MLOG_I("vr rate: switched from Flat to VR with the stream at %d fps; deciding once the display rate is measured",
@@ -1925,7 +1925,8 @@ static int rateRematch(void) {
         else if (why != MLXR_VRRATE_MEASURING) {
             static const char* const WHY[] = { "", "", "", "Match rate in VR is off", "a custom (Apollo) rate",
                                                "this PC was seen ending the app when the client leaves",
-                                               "the stream is at what the rate picked gives there" };
+                                               "the stream is at what the rate picked gives there",
+                                               "this PC and app aren't known to keep the app when the client leaves" };
             MLOG_I("vr rate: the headset runs at %d Hz, the stream at %d fps: not restarting (%s)", hz, g_streamFps,
                    why >= 0 && why < (int)(sizeof WHY / sizeof WHY[0]) ? WHY[why] : "?");
         }

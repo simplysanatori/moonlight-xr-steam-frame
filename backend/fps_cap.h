@@ -67,8 +67,9 @@ static inline int mlxr_fps_rematch(int match, int requested, int stream_fps, int
  * vr_rate_restart on, the stream is started again at VR's rate once per switch: armed by the switch,
  * decided on the first measured display rate after it (the arm goes then, whatever the answer), only
  * upward (a lower measured rate was SteamVR pacing the app at half rate in 1.3.3, not the display), never
- * on a custom (Apollo) rate and never on a PC and app seen ending the app when the client leaves
- * (host_ends: stream/host_app.h's count, more than 0). */
+ * on a custom (Apollo) rate, and only on a PC and app seen keeping the app when the client leaves
+ * (host_ends: stream/host_app.h's value, MLXR_HOSTAPP_KEEPS (-1); 0 nothing known, more than 0 seen ending it):
+ * a PC set to end the app on disconnect would end the game. */
 typedef struct MlxrVrRate {
     int armed;   /* a switch to VR waits for its decision */
 } MlxrVrRate;
@@ -85,6 +86,7 @@ enum {
     MLXR_VRRATE_CUSTOM,        /* a custom (Apollo) rate keeps its own cap */
     MLXR_VRRATE_HOST_ENDS,     /* this PC was seen ending the app on a disconnect */
     MLXR_VRRATE_MATCHES,       /* the stream is at (or over) what VR's rate gives already */
+    MLXR_VRRATE_HOST_UNKNOWN,  /* this PC and app not seen keeping the app on a disconnect yet */
 };
 
 /* The fps to restart at (more than 0), else 0 with *why set. The arm goes with any answer but MEASURING,
@@ -98,7 +100,7 @@ static inline int mlxr_vrrate_step(MlxrVrRate* v, int on, int custom, int host_e
     else {
         int r = mlxr_fps_rematch(match, requested, stream_fps, display_hz);
         w = !on ? MLXR_VRRATE_SETTING_OFF : custom ? MLXR_VRRATE_CUSTOM : host_ends > 0 ? MLXR_VRRATE_HOST_ENDS
-          : r > stream_fps ? MLXR_VRRATE_RESTART : MLXR_VRRATE_MATCHES;
+          : r <= stream_fps ? MLXR_VRRATE_MATCHES : host_ends < 0 ? MLXR_VRRATE_RESTART : MLXR_VRRATE_HOST_UNKNOWN;
         if (w == MLXR_VRRATE_RESTART) want = r;
         v->armed = 0;
     }
