@@ -543,6 +543,10 @@ static void groupEngine(void) {
     cfg.modelPath = modelPath(MLXR_DEPTH_ZIPDEPTH_512x288);
     cfg.threads = 3;
     cfg.keepRaw = 1;
+    // The stops here wait the thread out however long its run takes (a map
+    // takes over 2 s on the CPU under qemu): the default limit would let it
+    // go, and then no engine starts again in this process
+    cfg.stopTimeoutMs = -1;
     mlxr_depth_params_default(&cfg.params);
     MlxrDepthEngine* e = mlxr_depth_start(&cfg);
     CHECK(e != NULL, "engine starts");
@@ -658,6 +662,8 @@ static void groupEngine(void) {
     // A model that will not load says so
     cfg.modelPath = "/nonexistent.ncnn";
     e = mlxr_depth_start(&cfg);
+    CHECK(e != NULL, "an engine starts after a stop that waited");
+    if (e == NULL) return;
     st = mlxr_depth_wait_ready(e, 5000, err, sizeof err);
     CHECK(st == MLXR_DEPTH_FAILED && err[0], "a bad model fails: %s", err);
     CHECK(mlxr_depth_due(e, mlxr_depth_now_ns()) == 0, "never due when failed");
