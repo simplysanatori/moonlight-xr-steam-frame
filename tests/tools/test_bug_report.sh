@@ -23,8 +23,8 @@ cat > "$t/logs/moonlight.log.tmpl" <<'LOG'
 12:34:56.801 I app list of saved-pc-only: 12 apps, current game 0
 12:34:56.802 I wake: magic packet sent to Saved-PC-Only
 12:34:56.803 I launched app 3 on test-pc-name
-12:34:56.804 I keyboard found: Robin's Keychron K2 (/dev/input/event7)
-12:34:56.805 I keyboard Robin's Keychron K2 grabbed for the host
+12:34:56.804 I keyboard found: Robin's Notebook K2 (/dev/input/event7)
+12:34:56.805 I keyboard Robin's Notebook K2 grabbed for the host
 12:34:56.806 I gamepad #2 arrived: Robin's DualSense (VID/PID 054c/0ce6)
 12:34:56.807 I network path: learned address of launcher-only-pc
 HOME=/home/someone
@@ -80,7 +80,7 @@ for k in 'SteamVR: 2.18.2' 'SteamOS:' 'Mesa:' "kernel: $(uname -r)" 'display: 72
     grep -qF -- "$k" "$t/all.txt" || { echo "system.txt lost: $k"; fail=1; }
 done
 # timings and the shape of the lines stay
-for s in '3.7 ms p50' 'frames 162001 lost 68' '90.00 Hz' '1234567890123456 ns' '7.1.431' 'GfeVersion 3.23.0.74' '5 GHz' 'VID/PID 054c/0ce6' "<name>'s Keychron K2 (" "<name>'s DualSense" 'launched app 3 on <host' \
+for s in '3.7 ms p50' 'frames 162001 lost 68' '90.00 Hz' '1234567890123456 ns' '7.1.431' 'GfeVersion 3.23.0.74' '5 GHz' 'VID/PID 054c/0ce6' "<name>'s Notebook K2 (" "<name>'s DualSense" 'launched app 3 on <host' \
          '<ip1:lan>' ':cgnat>' '<ipv6-1:link-local>' '<host1>' 'session ended on <host' 'MLXR_VERBOSE=1' '~/.config/moonlight-xr/config.ini' 'serial' '12:34:56.789'; do
     grep -qF -- "$s" "$t/all.txt" || { echo "lost: $s"; fail=1; }
 done
