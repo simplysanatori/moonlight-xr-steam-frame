@@ -2316,7 +2316,7 @@ Flickable {
         VrSwitch {
             key: "display.vr_rate_restart"
             title: qsTr("Match rate in VR")
-            tip: qsTr("After switching from Flat to VR, reconnects the stream at the headset's faster rate, up to your Refresh rate. A PC app set to end on disconnect will close.")
+            tip: qsTr("After you switch from Flat to VR, reconnects at the headset's faster rate. Skips PCs that might close the game.")
             visible: searchHit && MlxrPrefs.flatWindowOn
         }
 
