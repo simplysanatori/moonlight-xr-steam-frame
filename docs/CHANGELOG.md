@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.5.0-beta.1 (December 2026, pre-release)
+## 1.5.0 (December 2026)
 
 Sharper 3D on the headset's GPU, and microphone support.
 
@@ -23,6 +23,10 @@ Sharper 3D on the headset's GPU, and microphone support.
 
 - A GPU hang in 3D no longer freezes the app.
 - The flat window's laser mouse lines up again after the window changes size.
+- If the app crashed while it had the Wireless Adapter hotspot paused, the hotspot stayed off until the headset restarted. It now comes back.
+- The hotspot now comes back even when the headset is slow to answer at the end of a stream.
+- A hotspot name or password with some special characters could come back cut short. The hotspot now stays on instead.
+- Match rate in VR no longer reconnects on PCs that might close the game.
 
 ### Known issues
 
