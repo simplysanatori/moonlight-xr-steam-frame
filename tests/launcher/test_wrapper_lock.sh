@@ -14,10 +14,11 @@ cat > "$app/moonlight-xr-launcher" <<'FAKE'
 #!/bin/bash
 [ -e "$HOME/.config/Moonlight XR Native/Moonlight XR Native.conf.lock" ] && echo lock > "$HOME/seen" || echo none > "$HOME/seen"
 echo "${SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD:-unset} ${SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS:-unset}" > "$HOME/sdl"
+echo "${SDL_ENABLE_SCREEN_KEYBOARD:-unset} ${SteamDeck:-unset} ${MLXR_STEAMDECK_WAS:-unset}" > "$HOME/kb"
 FAKE
 chmod +x "$app/moonlight-xr-launcher"
-run() { # what the fake launcher saw; the wrapper's log in $t/log
-    env -i PATH="$PATH" HOME="$t/home" MLXR_VRTIMING=0 bash "$app/moonlight-xr-launcher.sh" >/dev/null 2>&1
+run() { # what the fake launcher saw; the wrapper's log in $t/log; arguments: more NAME=value for its environment
+    env -i PATH="$PATH" HOME="$t/home" MLXR_VRTIMING=0 "$@" bash "$app/moonlight-xr-launcher.sh" >/dev/null 2>&1
     cat "$t/home/seen" 2>/dev/null
     cp "$t/home/Games/MoonlightXRNative/moonlight-launcher.log" "$t/log" 2>/dev/null
 }
@@ -51,5 +52,13 @@ rm -f "$L"; run >/dev/null
 [ "$(cat "$t/home/sdl")" = "1 1" ] && ok "SDL may see Steam Input's pad, with background events" || fail "SDL env: $(cat "$t/home/sdl")"
 grep -q "SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD was unset, SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS was unset; both 1 now" "$t/log" \
     && ok "the log says what was there" || fail "no SDL line: $(cat "$t/log")"
+# No Steam on-screen keyboard from SDL: the hint and SteamDeck=0, Steam's value passed on for the VR client;
+# MLXR_FLAT_SCREEN_KEYBOARD=1 leaves both as they were
+run SteamDeck=1 >/dev/null
+[ "$(cat "$t/home/kb")" = "0 0 1" ] && ok "screen keyboard off, SteamDeck kept for the VR client" || fail "keyboard env: $(cat "$t/home/kb")"
+run >/dev/null
+[ "$(cat "$t/home/kb")" = "0 unset unset" ] && ok "no SteamDeck: none made up" || fail "keyboard env, no SteamDeck: $(cat "$t/home/kb")"
+run SteamDeck=1 MLXR_FLAT_SCREEN_KEYBOARD=1 >/dev/null
+[ "$(cat "$t/home/kb")" = "unset 1 unset" ] && ok "MLXR_FLAT_SCREEN_KEYBOARD=1 keeps SDL's default" || fail "keyboard opt-out: $(cat "$t/home/kb")"
 [ $fails = 0 ] && echo "all passed" || echo "$fails failed"
 exit $((fails > 0))

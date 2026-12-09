@@ -26,6 +26,8 @@ typedef struct XrVk {
     // Native (lane hdr10): made with what 10-bit video needs (video/q10c.h: VK_EXT_descriptor_buffer,
     // bufferDeviceAddress, shaderStorageImageExtendedFormats), and whether its 10-bit check passed
     int tenBit, tenBitReady;
+    // VK_KHR_fragment_shading_rate pipelineFragmentShadingRate enabled on this device
+    int fsrPipeline;
 } XrVk;
 
 // extraDeviceExts: more device extensions to enable (e.g. the decoder import

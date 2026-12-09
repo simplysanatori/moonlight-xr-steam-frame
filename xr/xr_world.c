@@ -503,7 +503,8 @@ static void timesCollect(XrCtx* ctx) {
                 if (ms > w->maxMs[s]) w->maxMs[s] = ms;
                 w->samples[s]++;
                 if (s == GPU_WARP) picture = 1;
-                if (s == GPU_WARP || s == GPU_GLOW || s == GPU_DOWNSCALE || s == GPU_UPSAMPLE || s == GPU_OFFSET) {
+                if (s == GPU_WARP || s == GPU_GLOW || s == GPU_DOWNSCALE || s == GPU_UPSAMPLE || s == GPU_OFFSET
+                        || s == GPU_PREPASS) {
                     pictureMs += ms;
                 }
                 if (s == GPU_ROOM || (s == GPU_CURVE && w->roomInCurveWritten[slot])) {
@@ -596,7 +597,7 @@ double xrGpuTimeAvg(XrCtx* ctx, int section, int* samples) {
 
 void xrGpuTimesLine(XrCtx* ctx, char* buf, int len) {
     static const char* const NAMES[GPU_SECTIONS] = { "warp", "glow", "room", "models", "curve", "downscale",
-                                                         "upsample", "offset" };
+                                                         "upsample", "offset", "prepass" };
     XrWorld* w = world(ctx);
     int n = 0;
     buf[0] = '\0';

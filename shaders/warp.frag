@@ -140,6 +140,31 @@ vec3 sharpened(vec2 tc, vec3 c) {
     return clamp((c + wt * (n + s + w + e)) / (1.0 + 4.0 * wt), 0.0, 1.0);
 }
 
+#if VIDEO_NV12 == 2
+// The same sharpening for an HDR picture, on the luma (Y', before the PQ/HLG
+// decode and the tone map) alone: the four extra taps read only the Y plane,
+// and the expensive HDR pipeline runs once per pixel. With the chroma kept, a
+// change of Y' moves R', G' and B' together, as the RGB version does on grey.
+float p010Luma(vec2 tc, uint mode) {
+    float y = texture(videoY, tc).r * P010_TO_CODE;
+    return (mode & 1u) != 0u ? y : (y * 1023.0 - 64.0) / 876.0;
+}
+
+float sharpenedLuma(vec2 tc, float c, uint mode) {
+    vec2 t = pc.vidChroma.zw;
+    float n = clamp(p010Luma(tc - vec2(0.0, t.y), mode), 0.0, 1.0);
+    float s = clamp(p010Luma(tc + vec2(0.0, t.y), mode), 0.0, 1.0);
+    float w = clamp(p010Luma(tc - vec2(t.x, 0.0), mode), 0.0, 1.0);
+    float e = clamp(p010Luma(tc + vec2(t.x, 0.0), mode), 0.0, 1.0);
+    c = clamp(c, 0.0, 1.0);
+    float mn = min(c, min(min(n, s), min(w, e)));
+    float mx = max(c, max(max(n, s), max(w, e)));
+    float amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, 1e-5), 0.0, 1.0));
+    float wt = -amp * mix(0.125, 0.2, clamp(pc.extra.x, 0.0, 1.0));
+    return clamp((c + wt * (n + s + w + e)) / (1.0 + 4.0 * wt), 0.0, 1.0);
+}
+#endif
+
 // Native (lane text-clarity): chroma from luma. A 4:2:0 frame carries chroma
 // at half the resolution each way, and the bilinear read under videoAt smears
 // it across a coloured stroke's edge (red text, syntax colours): a 1 px red
@@ -156,14 +181,54 @@ vec3 sharpened(vec2 tc, vec3 c) {
 // siting) rather than on the even ones (left, the H.264/HEVC default); bit
 // 64: sites on the even rows rather than between two (a conversion that only
 // offers cosited siting).
+#if VIDEO_NV12 == 2
+// Run chroma-from-luma directly on raw P010 YCbCr before YUV->RGB and HDR
+// tone-mapping so the expensive HDR pipeline executes once per pixel instead of
+// five times (eliminating the ~4.6x HDR slowdown when chroma_from_luma is on).
+vec3 guidedChromaP010(vec2 tc, vec3 ycc, uint mode, vec4 rect) {
+    vec2 texel = pc.vidChroma.zw;
+    vec2 p = tc / texel;
+    float sx = (u_switches & 32) != 0 ? 1.0 : 0.5, sy = (u_switches & 64) != 0 ? 0.5 : 1.0;
+    float i0 = floor((p.x - sx) * 0.5), j0 = floor((p.y - sy) * 0.5);
+    vec2 hold = (u_split > 0.5 ? 1.5 : 0.5) * texel; // as guidedChroma
+    vec2 lo = rect.xy + hold, hi = rect.xy + rect.zw - hold;
+    float mY = 0.0, mY2 = 0.0;
+    vec2 mC = vec2(0.0), mYC = vec2(0.0), mC2 = vec2(0.0);
+    for (int k = 0; k < 4; k++) {
+        vec2 site = vec2(2.0 * (i0 + float(k & 1)) + sx, 2.0 * (j0 + float(k >> 1)) + sy);
+        vec3 s = p010Ycbcr(clamp(site * texel, lo, hi), mode);
+        float y = s.x;
+        vec2 ch = s.yz;
+        mY += 0.25 * y;
+        mY2 += 0.25 * y * y;
+        mC += 0.25 * ch;
+        mYC += 0.25 * y * ch;
+        mC2 += 0.25 * ch * ch;
+    }
+    float varY = mY2 - mY * mY;
+    vec2 cov = mYC - mY * mC, varC = mC2 - mC * mC;
+    // PQ puts SDR white at about 0.58 rather than 1, so a given edge's luma
+    // spread is that much smaller: the flat-patch floor scales with it
+    float floorY = (mode & 4u) != 0u ? 1e-5 * HDR_SDR_WHITE_PQ * HDR_SDR_WHITE_PQ : 1e-5;
+    if (varY < floorY) return ycc;
+    vec2 pred = mC + cov / varY * (ycc.x - mY);
+    vec2 fit = clamp(cov * cov / max(varY * varC, vec2(1e-8)), 0.0, 1.0);
+    vec2 ch = clamp(mix(ycc.yz, pred, fit), vec2(-0.5), vec2(0.5));
+    return vec3(ycc.x, ch);
+}
+#endif
+
 const vec3 LUMA709 = vec3(0.2126, 0.7152, 0.0722);
 vec3 guidedChroma(vec2 tc, vec3 c, vec4 rect) {
     vec2 texel = pc.vidChroma.zw;
     vec2 p = tc / texel;
     float sx = (u_switches & 32) != 0 ? 1.0 : 0.5, sy = (u_switches & 64) != 0 ? 0.5 : 1.0;
     float i0 = floor((p.x - sx) * 0.5), j0 = floor((p.y - sy) * 0.5);
-    // Every site read is held inside the picture (or the eye's half of it)
-    vec2 lo = rect.xy + 0.5 * texel, hi = rect.xy + rect.zw - 0.5 * texel;
+    // Every site read is held inside the picture (or the eye's half of it:
+    // there a texel and a half clear, as halfTc, so the half resolution
+    // chroma under the site never reaches into the other eye's half)
+    vec2 hold = (u_split > 0.5 ? 1.5 : 0.5) * texel;
+    vec2 lo = rect.xy + hold, hi = rect.xy + rect.zw - hold;
     float mY = 0.0, mY2 = 0.0;
     vec2 mC = vec2(0.0), mYC = vec2(0.0), mC2 = vec2(0.0);
     for (int k = 0; k < 4; k++) {
@@ -239,21 +304,60 @@ void main() {
     }
     else if (u_occlusion > 0.5) {
         // The offset map already picked the right surface; two Newton steps
-        // against the full resolution depth settle the position on it
+        // against the full resolution depth settle the position on it.
+        // Sample u_offsets with discontinuity-aware 4-tap fetch: smoothly
+        // interpolate across continuous surfaces, but snap to the nearest
+        // texel at silhouette/hole boundaries so foreground and background
+        // offsets never blend into a mid-air ghost outline.
         int reach = int(ceil(abs(u_dispTexels) * max(u_convergence, 1.0 - u_convergence))) + 2;
-        vec4 enc = texture(u_offsets, v_plain);
-        float off = (u_eyeIndex < 0.5 ? enc.r : enc.g) - 0.5;
+        ivec2 offSize = textureSize(u_offsets, 0);
+        vec2 op = v_plain * vec2(offSize) - 0.5;
+        ivec2 ob = ivec2(floor(op));
+        vec2 of = fract(op);
+        vec4 e00 = texelFetch(u_offsets, clamp(ob, ivec2(0), offSize - 1), 0);
+        vec4 e10 = texelFetch(u_offsets, clamp(ob + ivec2(1, 0), ivec2(0), offSize - 1), 0);
+        vec4 e01 = texelFetch(u_offsets, clamp(ob + ivec2(0, 1), ivec2(0), offSize - 1), 0);
+        vec4 e11 = texelFetch(u_offsets, clamp(ob + ivec2(1, 1), ivec2(0), offSize - 1), 0);
+        bool leftEye = u_eyeIndex < 0.5;
+        float o00 = (leftEye ? e00.r : e00.g) - 0.5;
+        float o10 = (leftEye ? e10.r : e10.g) - 0.5;
+        float o01 = (leftEye ? e01.r : e01.g) - 0.5;
+        float o11 = (leftEye ? e11.r : e11.g) - 0.5;
+        float h00 = leftEye ? e00.b : e00.a;
+        float h10 = leftEye ? e10.b : e10.a;
+        float h01 = leftEye ? e01.b : e01.a;
+        float h11 = leftEye ? e11.b : e11.a;
+        float oMin = min(min(o00, o10), min(o01, o11));
+        float oMax = max(max(o00, o10), max(o01, o11));
+        bool anyHole = max(max(h00, h10), max(h01, h11)) > 0.5;
+        bool allHole = min(min(h00, h10), min(h01, h11)) > 0.5;
+        float span = (oMax - oMin) * 2.0 * float(reach);
+        float off;
+        float hole;
+        if ((!anyHole && span < 1.25) || (allHole && span <= 2.5)) {
+            off = mix(mix(o00, o10, of.x), mix(o01, o11, of.x), of.y);
+            hole = allHole ? 1.0 : 0.0;
+        } else {
+            // the nearest of the four (floor(v_plain * offSize) is ob, plus one where of reaches a half)
+            vec4 en = of.y < 0.5 ? (of.x < 0.5 ? e00 : e10) : (of.x < 0.5 ? e01 : e11);
+            off = (leftEye ? en.r : en.g) - 0.5;
+            hole = leftEye ? en.b : en.a;
+        }
         tc.x = v_plain.x + edgeW * off * 2.0 * float(reach) / u_lowResWidth;
         // Native (lane wave5-depth, PLAN 5.2): a hole the shift opened
         // (offset.frag) already has its fill from the background side; the
         // Newton steps would only walk it back onto the stretched edge
-        float hole = u_eyeIndex < 0.5 ? enc.b : enc.a;
         float h = 1.0 / u_frameWidth;
         for (int i = 0; i < 2 && hole < 0.5; i++) {
             float d0 = depthAt(tc.x);
+            float e = (tc.x - v_plain.x) + disp * (d0 - u_convergence);
+            // Always run step 0 to remove 8-bit u_offsets quantization bias
+            // (128/255 != 0.5); skip step 1's gradient fetches once converged.
+            if (i > 0 && abs(e) < 0.05 * h) {
+                break;
+            }
             float dm = texture(u_depth, vec2(tc.x - h, v_plain.y)).a;
             float dp = texture(u_depth, vec2(tc.x + h, v_plain.y)).a;
-            float e = (tc.x - v_plain.x) + disp * (d0 - u_convergence);
             float slope = 1.0 + disp * (dp - dm) / (2.0 * h);
             if (abs(slope) < 0.25) {
                 slope = 0.25;
@@ -272,11 +376,36 @@ void main() {
     // picture's edge whatever the shift did
     tc.x = clamp(tc.x, u_srcInset, 1.0 - u_srcInset);
     vec2 vtc = u_split > 0.5 ? halfTc(tc) : videoTc(tc);
+    // HDR is sharpened on its luma, before the decode (sharpenedLuma)
+    bool lumaSharpened = false;
+#if VIDEO_NV12 == 2
+    {
+        uint packed = uint(pc.vidChroma.x + 0.5);
+        uint mode = packed & 15u;
+        uint whiteBits = (packed >> 4u) & 1023u;
+        float white = whiteBits != 0u ? float(whiteBits) : HDR_SDR_WHITE;
+        uint look = uint(pc.vidChroma.y + 0.5);
+        vec3 ycc = p010Ycbcr(vtc, mode);
+        if ((u_switches & 16) != 0) {
+            ycc = guidedChromaP010(vtc, ycc, mode, u_split > 0.5 ? halfRect() : pc.vidRect);
+        }
+        lumaSharpened = pc.extra.x > 0.0 && (mode & 12u) != 0u;
+        if (lumaSharpened) {
+            ycc.x = sharpenedLuma(vtc, ycc.x, mode);
+        }
+        vec3 rgb = p010FromYcbcr(ycc, mode, white, look);
+        if ((u_switches & 16) != 0) {
+            rgb = clamp(rgb, 0.0, 1.0);
+        }
+        fragColor = vec4(rgb, 1.0);
+    }
+#else
     fragColor = vec4(videoAt(vtc), 1.0);
     if ((u_switches & 16) != 0) {
         fragColor.rgb = guidedChroma(vtc, fragColor.rgb, u_split > 0.5 ? halfRect() : pc.vidRect);
     }
-    if (pc.extra.x > 0.0) {
+#endif
+    if (pc.extra.x > 0.0 && !lumaSharpened) {
         fragColor.rgb = sharpened(vtc, fragColor.rgb);
     }
     // On the colour alone, after the shift

@@ -1161,6 +1161,30 @@ static void testMeasureNoticesASilentMove(void) {
     }
 }
 
+static void testGovernorResetForgetsFailure(void) {
+    DepthGovernor g;
+    depthGovernorStart(&g, 20);
+    int64_t now = 10 * SEC;
+    CHECK(depthGovernorReset(&g) == 0);
+    // Heavy room cuts 20 -> 10 -> 5, locking ceiling at 5
+    CHECK(depthGovernorWindow(&g, now, RATE_WINDOW_OVER, 1) == DEPTH_MOVE_CUT);
+    now += DEPTH_HOLD_NS;
+    CHECK(depthGovernorWindow(&g, now, RATE_WINDOW_OVER, 1) == DEPTH_MOVE_CUT);
+    CHECK(g.target == 5 && g.failedTarget == 10 && depthGovernorCeiling(&g) == 5);
+    // Switching to a lighter room or refresh rate restores full cap and clears failure
+    CHECK(depthGovernorReset(&g) == 1);
+    CHECK(g.target == 20 && g.failedTarget == 0 && depthGovernorCeiling(&g) == 20);
+    CHECK(g.recoverNs == DEPTH_RECOVER_NS && g.cutNs == 0);
+    CHECK(depthGovernorReset(&g) == 0);
+    // While runtime-throttled, reset clears failedTarget/backoff without raising target
+    depthGovernorThrottle(&g, now, 1, 1, 1);
+    CHECK(g.target == 10 && g.throttled == 1);
+    g.failedTarget = 20;
+    g.recoverNs = 2 * DEPTH_RECOVER_NS;
+    CHECK(depthGovernorReset(&g) == 1);
+    CHECK(g.throttled == 1 && g.target == 10 && g.failedTarget == 0 && g.recoverNs == DEPTH_RECOVER_NS);
+}
+
 int main(void) {
     testSteamFrameRates();
     testStreamGetsItsOwnRate();
@@ -1197,6 +1221,7 @@ int main(void) {
     testGovernorRemembersTheFailedTarget();
     testGovernorCeiling();
     testGovernorSettingChangeForgets();
+    testGovernorResetForgetsFailure();
     testRecoverBackoff();
     testGovernorBacksOffAfterFailedSteps();
     testGovernorBackoffResetsWhenAStepHolds();

@@ -70,21 +70,21 @@ const char* ui_panel_name(UiPanelId id) {
 UiRectPx ui_atlas_rect(UiPanelId id) {
     static const UiRectPx R[UI_PANEL_COUNT] = {
         [UI_PANEL_COG] = { 0, 0, COG_TEX_W, COG_TEX_H },
-        [UI_PANEL_REPORT] = { 768, 0, REPORT_TEX_W, REPORT_TEX_H },
-        [UI_PANEL_PC_LIST] = { 0, 640, 1024, 640 },
-        [UI_PANEL_APP_LIST] = { 1024, 640, 1024, 640 },
-        [UI_PANEL_KOFI] = { 0, 1280, KOFI_TEX_W, KOFI_TEX_H },
-        [UI_PANEL_HINT] = { 1024, 1280, HINT_TEX_W, HINT_TEX_H },
-        [UI_PANEL_HOST] = { 0, 1792, XR_HOST_TEX_W, XR_HOST_TEX_H },
-        [UI_PANEL_KEYBOARD] = { 0, 2960, KB_TEX_W, KB_TEX_H },
-        [UI_PANEL_EXIT] = { 1120, 1792, EXIT_TEX_W, EXIT_TEX_H },
-        [UI_PANEL_CLOCK] = { 1632, 1792, COG_CLOCK_TEX_W, COG_CLOCK_TEX_H },
-        [UI_PANEL_PICKER] = { 0, 2240, PICKER_TEX_W, PICKER_TEX_H },
-        [UI_PANEL_TOAST] = { 0, 2536, TOAST_TEX_W, TOAST_TEX_H },
-        [UI_PANEL_BAR] = { 0, 2696, 1792, 128 },
-        [UI_PANEL_BUTTON_ATLAS] = { 0, 2824, BTN_ATLAS_W, BTN_ATLAS_H },
-        [UI_PANEL_FIRSTRUN] = { 0, 3472, FIRSTRUN_TEX_W, FIRSTRUN_TEX_H },
-        [UI_PANEL_PADCARD] = { 1024, 3472, PADCARD_TEX_W, PADCARD_TEX_H },
+        [UI_PANEL_REPORT] = { 1024, 0, REPORT_TEX_W, REPORT_TEX_H },
+        [UI_PANEL_KOFI] = { 1024, 640, KOFI_TEX_W, KOFI_TEX_H },
+        [UI_PANEL_PC_LIST] = { 0, 912, 1024, 640 },
+        [UI_PANEL_APP_LIST] = { 1024, 912, 1024, 640 },
+        [UI_PANEL_HOST] = { 0, 1552, XR_HOST_TEX_W, XR_HOST_TEX_H },
+        [UI_PANEL_HINT] = { 1024, 1552, HINT_TEX_W, HINT_TEX_H },
+        [UI_PANEL_PICKER] = { 0, 2000, PICKER_TEX_W, PICKER_TEX_H },
+        [UI_PANEL_CLOCK] = { 1536, 2224, COG_CLOCK_TEX_W, COG_CLOCK_TEX_H },
+        [UI_PANEL_BAR] = { 0, 2296, 1792, 128 },
+        [UI_PANEL_BUTTON_ATLAS] = { 0, 2424, BTN_ATLAS_W, BTN_ATLAS_H },
+        [UI_PANEL_KEYBOARD] = { 0, 2552, KB_TEX_W, KB_TEX_H },
+        [UI_PANEL_EXIT] = { 1536, 2552, EXIT_TEX_W, EXIT_TEX_H },
+        [UI_PANEL_PADCARD] = { 1120, 2952, PADCARD_TEX_W, PADCARD_TEX_H },
+        [UI_PANEL_TOAST] = { 0, 3064, TOAST_TEX_W, TOAST_TEX_H },
+        [UI_PANEL_FIRSTRUN] = { 0, 3224, FIRSTRUN_TEX_W, FIRSTRUN_TEX_H },
     };
     UiRectPx none = { 0, 0, 0, 0 };
     return (unsigned)id < UI_PANEL_COUNT ? R[id] : none;
@@ -298,7 +298,7 @@ void ui_view_init(UiView* v, const Settings* s) {
     v->curve_ok = 1;
     // native (PLAN 4.3): a host-rendered pair needs no depth model
     v->stereo_source = s->stereo_source;
-    v->stereo_ok = s->depth_source != 2 || s->stereo_source != STEREO_SOURCE_DEPTH;
+    v->stereo_ok = s->depth_source != 1 || s->stereo_source != STEREO_SOURCE_DEPTH;
     v->env_selected = -1;
     v->bar_show_aim = s->head_locked;
     v->bar_show_stereo = v->stereo_ok;

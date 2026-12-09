@@ -447,6 +447,89 @@ static void testRecentre(void) {
     CHECK_NEAR(quatAgreement(zero.orientation, front.orientation), 1.0, 1e-6);
 }
 
+static void testTwoSided(void) {
+    // Screen flipped 180 degrees (facing away from origin)
+    XrPosef flipped = { screenAngles((float)M_PI, 0.0f, 0.0f), { 0.0f, 0.0f, -2.0f } };
+    XrPosef aimCenter = { { 0.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f } };
+    XrPosef aimAway = { screenAngles((float)M_PI, 0.0f, 0.0f), { 0.0f, 0.0f, 0.0f } };
+    float u = 0.0f, v = 0.0f;
+    int back = -1;
+
+    // Flat flipped screen: screenProject rejects, screenProjectTwoSided hits with fromBack=1
+    CHECK(!screenProject(aimCenter, flipped, 3.0f, 1.5f, 0.0f, 0, &u, &v));
+    CHECK(screenProjectTwoSided(aimCenter, flipped, 3.0f, 1.5f, 0.0f, 0, &u, &v, &back));
+    CHECK(back == 1);
+    CHECK_NEAR(u, 0.5, 1e-5);
+    CHECK_NEAR(v, 0.5, 1e-5);
+    // Pointing below bottom edge (where the move bar hangs): v > 1
+    XrPosef aimBar = { { 0.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, -0.9f, 0.0f } };
+    CHECK(screenProjectTwoSided(aimBar, flipped, 3.0f, 1.5f, 0.0f, 0, &u, &v, &back));
+    CHECK(back == 1 && u > 0.49f && u < 0.51f && v > 1.0f);
+    // Pointing away from flipped screen still misses
+    CHECK(!screenProjectTwoSided(aimAway, flipped, 3.0f, 1.5f, 0.0f, 0, &u, &v, &back));
+
+    // Curved flipped screen: convex back hit with fromBack=1
+    CHECK(screenProjectTwoSided(aimCenter, flipped, 3.0f, 1.5f, 2.5f, 1, &u, &v, &back));
+    CHECK(back == 1);
+    CHECK_NEAR(u, 0.5, 1e-4);
+    CHECK_NEAR(v, 0.5, 1e-4);
+
+    // Front-facing flat screen: fromBack=0
+    XrPosef front = { { 0.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, -2.0f } };
+    CHECK(screenProjectTwoSided(aimCenter, front, 3.0f, 1.5f, 0.0f, 0, &u, &v, &back));
+    CHECK(back == 0);
+    CHECK_NEAR(u, 0.5, 1e-5);
+    CHECK_NEAR(v, 0.5, 1e-5);
+
+    // Curved, from the front: exactly what screenProject says, off centre and turned, from inside the
+    // cylinder (radius 2.5 at 2 m) and from beyond its axis (radius 1.5 at 2 m)
+    const XrPosef aims[] = {
+        { { 0.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f } },
+        { screenAngles(0.2f, -0.1f, 0.0f), { 0.4f, -0.3f, 0.0f } },
+        { screenAngles(-0.35f, 0.15f, 0.3f), { -0.6f, 0.2f, 0.1f } },
+        { screenAngles(0.5f, 0.0f, 0.0f), { 0.8f, 0.0f, 0.3f } },
+    };
+    const float radii[] = { 2.5f, 1.5f };
+    for (int r = 0; r < 2; r++)
+        for (size_t k = 0; k < sizeof(aims) / sizeof(aims[0]); k++) {
+            float u1 = 0.0f, v1 = 0.0f, u2 = 0.0f, v2 = 0.0f;
+            int one = screenProject(aims[k], front, 3.0f, 1.5f, radii[r], 1, &u1, &v1);
+            back = -1;
+            int two = screenProjectTwoSided(aims[k], front, 3.0f, 1.5f, radii[r], 1, &u2, &v2, &back);
+            CHECK(one && two && back == 0);
+            CHECK_NEAR(u2, u1, 1e-6);
+            CHECK_NEAR(v2, v1, 1e-6);
+        }
+
+    // From behind, off centre: the point found is on the ray (flat and curved), and mirrored left to right as
+    // the picture is seen from behind
+    XrPosef aimOff = { { 0.0f, 0.0f, 0.0f, 1.0f }, { 0.5f, 0.2f, 0.0f } };
+    for (int curved = 0; curved < 2; curved++) {
+        back = -1;
+        CHECK(screenProjectTwoSided(aimOff, flipped, 3.0f, 1.5f, curved ? 2.5f : 0.0f, curved, &u, &v, &back));
+        CHECK(back == 1 && u < 0.5f && v < 0.5f);
+        Vec3 at = screenPoint(u, v, flipped, 3.0f, 1.5f, curved ? 2.5f : 0.0f, curved);
+        CHECK_NEAR(at.x, 0.5, 1e-4);
+        CHECK_NEAR(at.y, 0.2, 1e-4);
+        CHECK(at.z < -1.9f && at.z > -2.6f);
+    }
+    // Turned as well: a ray from behind and to the side, still on the ray
+    XrPosef aimSide = { screenAngles(-0.3f, 0.05f, 0.0f), { -0.9f, -0.1f, 0.2f } };
+    for (int curved = 0; curved < 2; curved++) {
+        back = -1;
+        CHECK(screenProjectTwoSided(aimSide, flipped, 3.0f, 1.5f, curved ? 2.5f : 0.0f, curved, &u, &v, &back));
+        CHECK(back == 1);
+        Vec3 at = screenPoint(u, v, flipped, 3.0f, 1.5f, curved ? 2.5f : 0.0f, curved);
+        Vec3 fwd = { 0.0f, 0.0f, -1.0f };
+        Vec3 dir = quatRotate(aimSide.orientation, fwd);
+        Vec3 rel = { at.x - aimSide.position.x, at.y - aimSide.position.y, at.z - aimSide.position.z };
+        float along = vecDot(rel, dir);
+        Vec3 onRay = { dir.x * along, dir.y * along, dir.z * along };
+        Vec3 off = vecSub(rel, onRay);
+        CHECK(along > 0.0f && sqrtf(vecDot(off, off)) < 1e-3f);
+    }
+}
+
 int main(void) {
     testVectors();
     testQuaternions();
@@ -459,5 +542,6 @@ int main(void) {
     testYawBetween();
     testPoseInFrame();
     testRecentre();
+    testTwoSided();
     return checksDone("xr_math");
 }

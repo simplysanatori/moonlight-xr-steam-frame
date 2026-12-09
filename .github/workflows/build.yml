@@ -29,19 +29,19 @@ jobs:
             libgl-dev libegl-dev libwayland-bin wayland-protocols \
             mesa-vulkan-drivers
 
-      # LiteRT is built outside the tree by depth/tools/build-litert.sh
-      # (about 12 minutes); keep the result between runs. The key changes
-      # when the script does.
-      - name: Cache LiteRT
-        id: litert
+      # ncnn is built outside the tree by depth/tools/build-ncnn.sh (about 10
+      # minutes); keep the result between runs. The key changes when the
+      # script or one of its patches does.
+      - name: Cache ncnn
+        id: ncnn
         uses: actions/cache@v4
         with:
-          path: ~/Games/MoonlightXRNative/third-party-build/litert/dist
-          key: litert-${{ runner.arch }}-${{ hashFiles('depth/tools/build-litert.sh') }}
+          path: ~/Games/MoonlightXRNative/third-party-build/ncnn/dist
+          key: ncnn-${{ runner.arch }}-${{ hashFiles('depth/tools/build-ncnn.sh', 'depth/tools/*.patch') }}
 
-      - name: Build LiteRT
-        if: steps.litert.outputs.cache-hit != 'true'
-        run: JOBS=4 ./depth/tools/build-litert.sh
+      - name: Build ncnn
+        if: steps.ncnn.outputs.cache-hit != 'true'
+        run: JOBS=4 ./depth/tools/build-ncnn.sh
 
       - name: Build
         run: JOBS=4 ./build.sh
@@ -52,13 +52,15 @@ jobs:
       # Left out of CI:
       #   audio_pulse      needs a PulseAudio server
       #   video_*          need /dev/video-dec0 (Qualcomm Iris) and the generated sample clips
-      # The Vulkan tests (shaders_*, rooms_*, m5_world_*, m6_*) run on lavapipe,
-      # Mesa's CPU Vulkan driver (mesa-vulkan-drivers, picked by VK_ICD_FILENAMES);
+      # The Vulkan tests (shaders_*, rooms_*, m5_world_*, m6_*, and the depth
+      # tests' GPU group — ncnn's Vulkan backend) run on lavapipe, Mesa's CPU
+      # Vulkan driver (mesa-vulkan-drivers, picked by VK_ICD_FILENAMES);
       # MLXR_SOFT_GPU=1 makes their time budgets print instead of fail, since a
       # CPU rasteriser's times say nothing of the Frame's GPU. They still skip
-      # themselves (exit 77) where there is no Vulkan driver or device at all.
+      # themselves (exit 77) where there is no Vulkan driver or device at all;
+      # the depth tests fall back to ncnn's CPU path there and still pass.
       # Everything else runs on the CPU: backend (fake Sunshine host on localhost),
-      # xrcore, ui, depth (LiteRT, CPU), the other audio tests, stream_evkbd.
+      # xrcore, ui, the other audio tests, stream_evkbd.
       - name: Test
         run: ctest --test-dir build --output-on-failure -j2 -E '^(audio_pulse|video_)'
         env:
@@ -125,16 +127,16 @@ jobs:
         run: JOBS=4 ./tools/build-bundled-libs.sh
 
       # Same cache as the linux-arm64 job.
-      - name: Cache LiteRT
-        id: litert
+      - name: Cache ncnn
+        id: ncnn
         uses: actions/cache@v4
         with:
-          path: ~/Games/MoonlightXRNative/third-party-build/litert/dist
-          key: litert-${{ runner.arch }}-${{ hashFiles('depth/tools/build-litert.sh') }}
+          path: ~/Games/MoonlightXRNative/third-party-build/ncnn/dist
+          key: ncnn-${{ runner.arch }}-${{ hashFiles('depth/tools/build-ncnn.sh', 'depth/tools/*.patch') }}
 
-      - name: Build LiteRT
-        if: steps.litert.outputs.cache-hit != 'true'
-        run: JOBS=4 ./depth/tools/build-litert.sh
+      - name: Build ncnn
+        if: steps.ncnn.outputs.cache-hit != 'true'
+        run: JOBS=4 ./depth/tools/build-ncnn.sh
 
       - name: Build
         run: JOBS=4 ./build.sh

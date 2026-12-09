@@ -29,8 +29,11 @@
 // zones do not show.
 //
 // Warn: the toast says it once, and again only after the heat has gone back
-// under HEAT_WARN_C - HEAT_HYST_C and come up again
-#define HEAT_WARN_C 90
+// under HEAT_WARN_C - HEAT_HYST_C and come up again. Over the ease level, so the
+// depth model is eased quietly first: the Dev 8 test (2026-12-06) sat at
+// 86-97 C on the CPU for whole sessions, 3D on or off, and never slowed, so a
+// notice at 92 C said it nine times in 13 minutes for nothing
+#define HEAT_WARN_C 98
 // Ease, with the 3D on and the depth model running: its rate halved (20 maps/s
 // to 10), and halved again (to 5, DEPTH_RATE_MIN at the least) when it is
 // still this hot HEAT_HOLD_NS later
@@ -54,6 +57,9 @@
 #define HEAT_HOLD_NS 30000000000LL
 // How often the zones are read: the 5 s stats line's cadence
 #define HEAT_PERIOD_NS 5000000000LL
+// Consecutive readings at or over warnC required before firing the warn toast
+// (suppresses single-sample teardown spikes; easeC/stopC act immediately)
+#define HEAT_WARN_STREAK 2
 
 // The toasts, PROPOSED wording awaiting the owner's approval. The first line
 // is the toast's, the second the quieter line under it. English only until
@@ -184,6 +190,8 @@ typedef struct {
     HeatLimits lim;
     // The warning has been said and the heat not yet gone back under its gap
     int warned;
+    // Consecutive readings at or over warnC (debounces transient 1-sample spikes)
+    int warnStreak;
     // When it was last said (or the stop's toast said it), for HEAT_REWARN_NS
     int64_t warnedNs;
     // The depth rate's cap, maps a second; 0 for none
@@ -192,7 +200,7 @@ typedef struct {
     int64_t movedNs;
     // The rate before the first cut, which a full restore goes back to
     int capFrom;
-    // How many times the 3D was turned off this session
+    // How many times the 3D was turned off (the app keeps one guard across VR runs)
     int stops;
 } HeatGuard;
 

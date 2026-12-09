@@ -181,7 +181,7 @@ int render_all_panels(const char* dir) {
     // 3D off
     {
         Settings off = s;
-        off.depth_source = 2;
+        off.depth_source = 1;   // off
         UiView vo;
         ui_view_init(&vo, &off);
         vo.cog_tab = COG_TAB_3D;

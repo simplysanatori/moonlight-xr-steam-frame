@@ -469,7 +469,7 @@ static void test_cog_rows_present(void) {
         if (i >= 0) CHECK_NEAR((hits.hit[i].v0 + hits.hit[i].v1) * 0.5f, cogRowV(COG_TAB_3D, row), 1e-5);
     }
     // native (1.3.3, issue #6): the depth model, two cells (ZipDepth
-    // Light, ZipDepth Full), live with the depth model, Light ringed by default
+    // Light, ZipDepth Full), live with the depth model, Full ringed by default
     CHECK(cogRowCells(COG_TAB_3D, COG_ROW3D_MODEL) == COG_MODEL_CELLS && COG_MODEL_CELLS == 2);
     CHECK(!cogRowIsTrack(COG_TAB_3D, COG_ROW3D_MODEL));
     CHECK(ui_cog_row_live(&v, COG_TAB_3D, COG_ROW3D_MODEL));
@@ -486,18 +486,18 @@ static void test_cog_rows_present(void) {
     CHECK(ui_hits_find(&hits, UI_HIT_CELL, COG_ROW3D_MODEL, COG_MODEL_CELLS) < 0);
     CHECK(cogRowV(COG_TAB_3D, COG_ROW3D_COUNT - 1) + cogRowHalf(COG_TAB_3D) < COG_RESET_T);
     {
-        // Full in the file rings the other cell: the art differs
-        Settings sf = *v.settings;
-        sf.depth_source = DEPTH_SOURCE_FULL;
-        UiView vf = v;
-        vf.settings = &sf;
-        Guarded gf;
-        draw(UI_PANEL_COG, &vf, 1.0f, &gf);
-        check_hits_inside("3d full");
-        CHECK(memcmp(g.px, gf.px, g.size) != 0);
-        free(gf.base);
-        draw(UI_PANEL_COG, &v, 1.0f, &gf);   // the hits back as they were
-        free(gf.base);
+        // Light in the file rings the other cell: the art differs
+        Settings sl = *v.settings;
+        sl.depth_source = DEPTH_SOURCE_LIGHT;
+        UiView vl = v;
+        vl.settings = &sl;
+        Guarded gl;
+        draw(UI_PANEL_COG, &vl, 1.0f, &gl);
+        check_hits_inside("3d light");
+        CHECK(memcmp(g.px, gl.px, g.size) != 0);
+        free(gl.base);
+        draw(UI_PANEL_COG, &v, 1.0f, &gl);   // the hits back as they were
+        free(gl.base);
     }
     {
         // the PC's pair: the preset and depth rows greyed, convergence, the
@@ -550,7 +550,7 @@ static void test_cog_rows_present(void) {
             CHECK(ui_cog_row_live(&vs, COG_TAB_3D, row) == (row == COG_ROW3D_SOURCE));
         }
         // the depth model's place says why the 3D is off, and takes no press
-        CHECK(ui_hits_find(&hits, UI_HIT_CELL, COG_ROW3D_MODEL, COG_MODEL_LIGHT) < 0);
+        CHECK(ui_hits_find(&hits, UI_HIT_CELL, COG_ROW3D_MODEL, COG_MODEL_FULL) < 0);
         free(gs.base);
     }
     free(g.base);
@@ -933,21 +933,12 @@ static void test_other_panels_hits(void) {
     int nv = ui_hits_find(&hits, UI_HIT_BUTTON, UI_BTN_HINT_NEVER, -1);
     CHECK(nv >= 0 && handHintZone((hits.hit[nv].u0 + hits.hit[nv].u1) / 2, (hits.hit[nv].v0 + hits.hit[nv].v1) / 2) == HINT_ZONE_NEVER);
     {
-        // native (1.3.3): the same sheet asking before ZipDepth Full: other words, the same two
-        // buttons where the pointer's zones are (I Understand in OK's, Cancel in the other's)
+        // native (1.3.4): the two passthrough questions, each its own words, the same buttons
         UiView vd = v;
-        vd.hint_kind = HINT_KIND_DEPTH_FULL;
         Guarded gd;
+        vd.hint_kind = HINT_KIND_HANDS;
         draw(UI_PANEL_HINT, &vd, 1.0f, &gd);
-        check_hits_inside("depth full sheet");
-        CHECK(memcmp(g.px, gd.px, g.size) != 0);
-        ok = ui_hits_find(&hits, UI_HIT_BUTTON, UI_BTN_HINT_OK, -1);
-        CHECK(ok >= 0 && handHintZone((hits.hit[ok].u0 + hits.hit[ok].u1) / 2, (hits.hit[ok].v0 + hits.hit[ok].v1) / 2) == HINT_ZONE_OK);
-        nv = ui_hits_find(&hits, UI_HIT_BUTTON, UI_BTN_HINT_NEVER, -1);
-        CHECK(nv >= 0 && handHintZone((hits.hit[nv].u0 + hits.hit[nv].u1) / 2, (hits.hit[nv].v0 + hits.hit[nv].v1) / 2) == HINT_ZONE_NEVER);
-        CHECK(strcmp(ui_str(UIS_DEPTH_FULL_TITLE), "Use ZipDepth Full?") == 0);
-        CHECK(strcmp(ui_str(UIS_I_UNDERSTAND), "I Understand") == 0);
-        // native (1.3.4): and the two passthrough questions, each its own words, the same buttons
+        CHECK(memcmp(g.px, gd.px, g.size) == 0);   // the same sheet, the same words
         static const int KINDS[2] = { HINT_KIND_PT_CONTROLLERS, HINT_KIND_PT_GLOW };
         Guarded gk[2];
         for (int k = 0; k < 2; k++) {
@@ -960,11 +951,11 @@ static void test_other_panels_hits(void) {
             nv = ui_hits_find(&hits, UI_HIT_BUTTON, UI_BTN_HINT_NEVER, -1);
             CHECK(nv >= 0 && handHintZone((hits.hit[nv].u0 + hits.hit[nv].u1) / 2, (hits.hit[nv].v0 + hits.hit[nv].v1) / 2) == HINT_ZONE_NEVER);
         }
-        CHECK(memcmp(gk[0].px, gk[1].px, gd.size) != 0);
         CHECK(strcmp(ui_str(UIS_PT_CONTROLLERS_TITLE), "Controllers in Passthrough?") == 0);
         CHECK(strcmp(ui_str(UIS_PT_CONTROLLERS_BODY), "You can already see your controllers. Drawing them too adds GPU load and can cause stutter or glitches.") == 0);
         CHECK(strcmp(ui_str(UIS_PT_GLOW_TITLE), "Glow in Passthrough?") == 0);
         CHECK(strcmp(ui_str(UIS_PT_GLOW_BODY), "Glow with passthrough adds GPU load and can cause ghosting, stutter or glitches.") == 0);
+        CHECK(memcmp(gk[0].px, gk[1].px, gd.size) != 0);
         free(gk[0].base);
         free(gk[1].base);
         free(gd.base);

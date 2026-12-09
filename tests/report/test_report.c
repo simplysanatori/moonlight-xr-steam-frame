@@ -2,6 +2,7 @@
 // folder, MACs, the user), the envelope as Send would POST it (built here, nothing sent), a crash record
 // round trip through a real fatal signal, the DSN reading, and the build without a DSN. GPLv3.
 #define _GNU_SOURCE
+#include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
 #include <time.h>
@@ -245,6 +246,13 @@ static void test_crash_quit_race(const char* cdir, const char* logp) {
     if (left) fprintf(stderr, "quit race: %d of 300 runs left a marker\n", left);
 }
 
+// mlxr_crash_in_handler in the child: async-signal-safe, leaves a file to show it ran
+static char g_inHandlerPath[600];
+static void in_handler_mark(void) {
+    int fd = open(g_inHandlerPath, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    if (fd >= 0) close(fd);
+}
+
 static void test_crash_round_trip(void) {
     char base[700], cdir[800], logp[900];
     snprintf(base, sizeof base, "%s/crash", g_tmp);
@@ -340,8 +348,10 @@ static void test_crash_round_trip(void) {
     mlxr_crash_pending_done(cdir, "vr");
 
     // a fatal signal
+    snprintf(g_inHandlerPath, sizeof g_inHandlerPath, "%s/in-handler", cdir);
     pid = fork();
     if (pid == 0) {
+        mlxr_crash_in_handler = in_handler_mark;   // the app's own step (the VR client's hotspot create)
         mlxr_crash_start(cdir, "vr", "9.9.9");
         mlxr_crash_note_settings("Resolution: 1920x1080\nCodec: HEVC");
         mlxr_crash_note_vr(1);
@@ -351,6 +361,8 @@ static void test_crash_round_trip(void) {
     }
     waitpid(pid, &st, 0);
     CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGSEGV);   // the handler let the signal end it as before
+    CHECK(access(g_inHandlerPath, F_OK) == 0);
+    unlink(g_inHandlerPath);
     char pending[900];
     mlxr_crash_pending_path(cdir, "vr", pending, sizeof pending);
     // the next run takes the record before it opens its own log

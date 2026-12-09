@@ -10,7 +10,8 @@
  * SSID, password, mode and route are kept in volatile process RAM only (never logged, never written to disk, never
  * passed via argv). At stream end or exit, `create` is sent directly over the socket with those exact credentials
  * (avoiding softapmanager's `-` password bug and preserving adapter pairing) and the RAM struct is wiped with
- * explicit_bzero. Never tears down when a client is connected. Lines start "hotspot:". GPLv3. */
+ * explicit_bzero. On a crash, the app's fatal-signal handler sends a `create` made when the AP went down (RAM only,
+ * wiped with the guard). Never tears down when a client is connected. Lines start "hotspot:". GPLv3. */
 #ifndef MLXR_HOTSPOT_H
 #define MLXR_HOTSPOT_H
 
@@ -61,7 +62,12 @@ void mlxr_hotspot_begin(mlxr_hotspot_guard *g, const char *host_addr, bool setti
 void mlxr_hotspot_apply(mlxr_hotspot_guard *g, mlxr_hotspot_facts *f, const char *viaName);
 /* At stream end or exit: the AP recreated over the socket if begin() tore it down, and g wiped. Safe to call twice. */
 void mlxr_hotspot_end(mlxr_hotspot_guard *g);
-/* At the app's start: cleans up any marker left by a hard crash and logs that Steam or a restart will restore it. */
+/* From the app's fatal-signal handler (report/crash.h's mlxr_crash_in_handler): while begin() has the AP torn down,
+ * sends the create request made then, waits up to 1.5 s for the answer and removes the marker when it worked.
+ * Async-signal-safe; does nothing once end() ran or after the first call. */
+void mlxr_hotspot_fatal_restore(void);
+/* At the app's start: cleans up a marker left by a run killed with the AP torn down (or whose crash-time create
+ * failed) and logs that the hotspot stays off until the Frame restarts: no credentials are kept to create it from. */
 void mlxr_hotspot_recover(void);
 /* The marker's path */
 const char *mlxr_hotspot_marker_path(char *buf, size_t cap);

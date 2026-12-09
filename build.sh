@@ -8,10 +8,10 @@
 # Environment:
 #   BUILD=build           build directory
 #   JOBS=3                parallel jobs
-#   NO_DEPTH=1            do not build LiteRT; the depth targets are skipped
+#   NO_DEPTH=1            do not build ncnn; the depth targets are skipped
 #                         (the app then has no 3D depth)
-#   MLXR_LITERT_ROOT=...  where depth/tools/build-litert.sh puts LiteRT
-#                         (default ~/Games/MoonlightXRNative/third-party-build/litert)
+#   MLXR_NCNN_ROOT=...    where depth/tools/build-ncnn.sh puts ncnn
+#                         (default ~/Games/MoonlightXRNative/third-party-build/ncnn)
 #   NO_BUNDLE=1           link the system's FFmpeg and libxml2 instead of the bundled
 #                         ones (tools/build-bundled-libs.sh, about 3 minutes the first
 #                         time); such a build is not for a release (tools/release.sh)
@@ -29,17 +29,18 @@ for t in clang clang++ cmake ninja glslc pkg-config; do
 done
 git submodule update --init --recursive
 
-# LiteRT (depth model runtime) is built outside the repository, once per
-# machine: about 12 minutes, and the first run fetches sources from GitHub.
-LITERT_ROOT="${MLXR_LITERT_ROOT:-$HOME/Games/MoonlightXRNative/third-party-build/litert}"
+# ncnn (depth model runtime) is built outside the repository, once per
+# machine: the first run fetches ncnn and its glslang submodule from GitHub
+# and builds (about 10 minutes).
+NCNN_ROOT="${MLXR_NCNN_ROOT:-$HOME/Games/MoonlightXRNative/third-party-build/ncnn}"
 cmake_args=()
 if [ "${NO_DEPTH:-0}" = 1 ]; then
-    echo "NO_DEPTH=1: not building LiteRT; depth targets are skipped if it is absent"
-elif [ ! -f "$LITERT_ROOT/dist/lib/libmlxr_litert.a" ]; then
-    echo "LiteRT not found in $LITERT_ROOT/dist: building it (about 12 minutes; NO_DEPTH=1 skips this)"
-    MLXR_LITERT_ROOT="$LITERT_ROOT" JOBS="${JOBS:-3}" ./depth/tools/build-litert.sh
+    echo "NO_DEPTH=1: not building ncnn; depth targets are skipped if it is absent"
+elif [ ! -f "$NCNN_ROOT/dist/lib/libncnn.a" ] || [ ! -f "$NCNN_ROOT/dist/lib/libglslang.a" ] || [ ! -f "$NCNN_ROOT/dist/include/ncnn/net.h" ]; then
+    echo "ncnn missing or stale in $NCNN_ROOT/dist: rebuilding it (about 10 minutes the first time; NO_DEPTH=1 skips this)"
+    MLXR_NCNN_ROOT="$NCNN_ROOT" JOBS="${JOBS:-3}" ./depth/tools/build-ncnn.sh
 fi
-[ -f "$LITERT_ROOT/dist/lib/libmlxr_litert.a" ] && cmake_args+=("-DMLXR_LITERT_DIR=$LITERT_ROOT/dist")
+[ -f "$NCNN_ROOT/dist/lib/libncnn.a" ] && cmake_args+=("-DMLXR_NCNN_DIR=$NCNN_ROOT/dist")
 
 # FFmpeg and libxml2 ship with the app (app/lib), since SteamOS updates move them to new
 # sonames; built outside the repository, once per machine (again only when the script changes)
@@ -65,7 +66,7 @@ case $dsn_rc in
 esac
 
 BUILD="${BUILD:-build}"
-# Configure every time: it is quick, and it notices a LiteRT that appeared
+# Configure every time: it is quick, and it notices an ncnn that appeared
 # since the last run.
 cmake -S . -B "$BUILD" -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ "${cmake_args[@]}"
 rm -f "$dsn_file"

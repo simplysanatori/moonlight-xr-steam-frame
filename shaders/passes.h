@@ -57,6 +57,9 @@ typedef enum MlxrVideoKind {
     // 10 bits at the top of 16 as P010 keeps them, chroma sited left; converted in the shader by `colour`, HDR
     // tone mapped to the SDR screen, and dithered to the 8-bit target by the warp
     MLXR_VIDEO_P010 = 2,
+    // Pre-decoded RGBA8_UNORM in planes[0] (single linear sampler2D), used by the 3D mono pre-pass so
+    // downscale, upsample, and both stereo warp eyes avoid redundant P010/HDR/guidedChroma work
+    MLXR_VIDEO_RGBA = 3,
 } MlxrVideoKind;
 
 // Native (lane hdr10): MlxrVideo.colour, the 10-bit kind's colour description
@@ -86,6 +89,7 @@ typedef struct MlxrPassesInfo {
     int nv12;                    // also build the NV12 variants (VkSamplerYcbcrConversion)
     MlxrChroma nv12Chroma;       // chroma siting the NV12 conversion assumes
     float atlasAnisotropy;       // room atlas sampler; 0 or 1 is off
+    int fsrPipeline;             // device enabled VK_KHR_fragment_shading_rate pipelineFragmentShadingRate
 } MlxrPassesInfo;
 
 int mlxr_passes_create(const MlxrPassesInfo* info, MlxrPasses** out);
@@ -121,6 +125,7 @@ typedef enum MlxrPassId {
     MLXR_PASS_PANEL,        // new: texture on a flat or curved surface (no cylinder layers on the Frame)
     MLXR_PASS_MODEL_TEX,    // new: the textured controller model (the Frame's own, mlxr_pass_model with textured)
     MLXR_PASS_PANEL_DEPTH,  // new (lane gpu-144): a panel's surface into the depth only (the room's occluder)
+    MLXR_PASS_BLIT,         // fullscreen bilinear blit of an offscreen colour target (half-res room -> eye)
     MLXR_PASS_COUNT
 } MlxrPassId;
 
@@ -161,7 +166,15 @@ typedef struct MlxrVideo {
     // 150 %, 0 as it is)
     float hdrBlack;
     float hdrSaturationLess1;
+    // RGBA only: the image holds more than 8 bits a channel (the 10-bit picture's 3D pre-pass,
+    // MLXR_PREPASS_DEEP_FORMAT), so the warp dithers it down to an 8-bit target as it does P010
+    int deep;
 } MlxrVideo;
+
+// The 3D pre-pass's image for a 10-bit picture: 10 bits a channel in the bytes of RGBA8 (a format
+// every Vulkan device renders to and filters). The pre-pass of an 8-bit picture stays
+// MLXR_PASS_FORMAT.
+#define MLXR_PREPASS_DEEP_FORMAT VK_FORMAT_A2B10G10R10_UNORM_PACK32
 
 // FRAGMENT_SRC. One eye per call: target.rect picks the half of a double
 // wide image, as upstream's glViewport(eye * videoWidth, ...) did.
@@ -314,6 +327,9 @@ typedef struct MlxrRoomParams {
     // room's), so the room is not shaded behind it: the opaque middle of the picture drawn over the
     // room later in the same image. NULL draws none.
     const struct MlxrPanelParams* occluder;
+    // Coarse fragment shading rate for the room draw (0/1 = 1x1, 2 = 2x2, 4 = 4x4)
+    // when pipelineFragmentShadingRate is enabled; screen/panel stays 1x1.
+    uint32_t shadingRate;
 } MlxrRoomParams;
 void mlxr_pass_room(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, const MlxrRoomParams* r);
 
@@ -402,11 +418,17 @@ typedef struct MlxrPanelParams {
 } MlxrPanelParams;
 void mlxr_pass_panel(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, const MlxrPanelParams* pp);
 
+// Fullscreen bilinear copy of `src` into `t` (supports t->chain; overwrites the whole target).
+void mlxr_pass_blit(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, VkImageView src);
+
 // A full mip chain of a colour image from level 0, each level a linear blit
 // of the one above (the curved and 3D picture's own image). Level 0 is in
 // COLOR_ATTACHMENT_OPTIMAL on entry and the other levels in it or UNDEFINED;
 // every level is SHADER_READ_ONLY_OPTIMAL after.
 void mlxr_record_mips(VkCommandBuffer cmd, VkImage image, uint32_t width, uint32_t height, uint32_t levels);
+// Interleaved mip chain for a stereo pair (batches image barriers for both eyes at each level).
+void mlxr_record_mips_pair(VkCommandBuffer cmd, VkImage img0, VkImage img1, uint32_t width, uint32_t height,
+                           uint32_t levels);
 
 // An image barrier whose stages and access masks follow from the two
 // layouts (UNDEFINED, TRANSFER_DST/SRC, COLOR_ATTACHMENT,

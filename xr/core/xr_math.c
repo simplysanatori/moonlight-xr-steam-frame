@@ -363,6 +363,81 @@ int screenProject(XrPosef aim, XrPosef screen, float width, float height,
     return 1;
 }
 
+int screenProjectTwoSided(XrPosef aim, XrPosef screen, float width, float height,
+                          float radius, int curved, float* outU, float* outV, int* fromBack) {
+    XrQuaternionf inv = quatConj(screen.orientation);
+    Vec3 aimPos = { aim.position.x, aim.position.y, aim.position.z };
+    Vec3 screenPos = { screen.position.x, screen.position.y, screen.position.z };
+    Vec3 forward = { 0.0f, 0.0f, -1.0f };
+
+    Vec3 o = quatRotate(inv, vecSub(aimPos, screenPos));
+    Vec3 d = quatRotate(inv, quatRotate(aim.orientation, forward));
+
+    float hx, hy;
+    int back = 0;
+    if (curved) {
+        float cz = radius;
+        float ox = o.x, oz = o.z - cz;
+        float a = d.x * d.x + d.z * d.z;
+        float b = 2.0f * (ox * d.x + oz * d.z);
+        float c = ox * ox + oz * oz - radius * radius;
+        if (a < 1e-6f) {
+            return 0;
+        }
+        float disc = b * b - 4.0f * a * c;
+        if (disc < 0.0f) {
+            return 0;
+        }
+        float root = sqrtf(disc);
+        float tFront = (-b + root) / (2.0f * a);
+        float tBack = (-b - root) / (2.0f * a);
+        float t = -1.0f;
+        // Front concave surface (tFront): accept when on the screen's side of the cylinder (pz < cz)
+        if (tFront > 0.0f && cz - (o.z + tFront * d.z) > 0.0f) {
+            t = tFront;
+            back = 0;
+        }
+        // Back convex surface (tBack): when looking at a flipped curved screen from outside
+        else if (tBack > 0.0f && cz - (o.z + tBack * d.z) > 0.0f) {
+            t = tBack;
+            back = 1;
+        }
+        else if (tFront > 0.0f) {
+            // Wrap wider than 180 deg from inside
+            t = tFront;
+            back = 0;
+        }
+        else {
+            return 0;
+        }
+        float px = o.x + t * d.x;
+        float py = o.y + t * d.y;
+        float pz = o.z + t * d.z;
+        float angle = atan2f(px, cz - pz);
+        hx = angle / cylinderAngle(width, radius);
+        hy = py / (height * cylinderFit(width, radius));
+    }
+    else {
+        if (o.z > 0.0f && d.z < -1e-6f) {
+            back = 0;
+        }
+        else if (o.z < 0.0f && d.z > 1e-6f) {
+            back = 1;
+        }
+        else {
+            return 0;
+        }
+        float t = -o.z / d.z;
+        hx = (o.x + t * d.x) / width;
+        hy = (o.y + t * d.y) / height;
+    }
+
+    *outU = hx + 0.5f;
+    *outV = 0.5f - hy;
+    if (fromBack) *fromBack = back;
+    return 1;
+}
+
 // The inverse of screenHit: where a texture coordinate sits in space. The beam
 // is drawn to the filtered point rather than the raw one, so the ray and the
 // cursor agree instead of the ray shaking around a steady cursor.

@@ -26,7 +26,7 @@
 
 // None until the host hands the real one in (xr_depth_engine.c, built only
 // with the depth library), so the tests that link the renderer core do not
-// pull LiteRT in
+// pull ncnn in
 static const XrDepthEngineOps* g_ops;
 
 const XrDepthEngineOps* xrDepthEngineOps(void) {
@@ -45,6 +45,8 @@ void xrDepthSetEngineOps(const XrDepthEngineOps* ops) {
 #define PAIR_STAGING 3    // the stage thread has it
 
 #define DEPTH_IDLE -1     // engine not started (or stopped)
+// The 3D off this long: the engine hands back ncnn's pooled GPU memory
+#define DEPTH_TRIM_NS (30LL * 1000000000LL)
 
 typedef struct HostBuf {
     VkBuffer buf;
@@ -101,6 +103,8 @@ typedef struct XrDepth {
     int wasLive;
     int forceCapture;
     int64_t backNs;           // when the 3D last came back on
+    int64_t offNs;            // when it last went off, 0 while on
+    int trimmed;              // the engine was asked to trim since then
     int rateSet;
     // the stage thread's knobs the engine was last given (paramsValid 0:
     // not yet)
@@ -210,19 +214,18 @@ static int depthParamsSame(const MlxrDepthParams* a, const MlxrDepthParams* b) {
 }
 
 // config.ini's depth_source to upstream's DEPTH_MODE_ and the model
-// (settings.c DEPTH_NAMES: zipdepth, midas, off, flat, ramp, blob, eyetest,
-// shifttest, zipdepth-int8)
+// (settings.c DEPTH_NAMES: zipdepth, off, flat, ramp, blob, eyetest,
+// shifttest, zipdepth-light)
 static int modeForSource(int source, int* model) {
     *model = -1;
     switch (source) {
-    case 0: *model = MLXR_DEPTH_ZIPDEPTH_512x288_FP16; return DEPTH_MODE_MODEL;
-    case 1: *model = MLXR_DEPTH_MIDAS_256_FP16; return DEPTH_MODE_MODEL;
-    case 8: *model = MLXR_DEPTH_ZIPDEPTH_256_INT8DR; return DEPTH_MODE_MODEL;
-    case 3: return DEPTH_MODE_FLAT;
-    case 4: return DEPTH_MODE_RAMP;
-    case 5: return DEPTH_MODE_BLOB;
-    case 6: return DEPTH_MODE_EYETEST;
-    case 7: return DEPTH_MODE_SHIFTTEST;
+    case DEPTH_SOURCE_FULL: *model = MLXR_DEPTH_ZIPDEPTH_512x288; return DEPTH_MODE_MODEL;
+    case DEPTH_SOURCE_LIGHT: *model = MLXR_DEPTH_ZIPDEPTH_352x192; return DEPTH_MODE_MODEL;
+    case 2: return DEPTH_MODE_FLAT;
+    case 3: return DEPTH_MODE_RAMP;
+    case 4: return DEPTH_MODE_BLOB;
+    case 5: return DEPTH_MODE_EYETEST;
+    case 6: return DEPTH_MODE_SHIFTTEST;
     default: return DEPTH_MODE_OFF;
     }
 }
@@ -364,9 +367,8 @@ int xrDepthModelSource(XrCtx* ctx) {
         return -1;
     }
     int model = ctx->depthModelNext > 0 ? ctx->depthModelNext - 1 : ctx->depthModel;
-    return model == MLXR_DEPTH_ZIPDEPTH_256_INT8DR ? DEPTH_SOURCE_LIGHT
-         : model == MLXR_DEPTH_ZIPDEPTH_512x288_FP16 ? DEPTH_SOURCE_FULL
-         : model == MLXR_DEPTH_MIDAS_256_FP16 ? 1 : -1;
+    return model == MLXR_DEPTH_ZIPDEPTH_512x288 ? DEPTH_SOURCE_FULL
+         : model == MLXR_DEPTH_ZIPDEPTH_352x192 ? DEPTH_SOURCE_LIGHT : -1;
 }
 
 float xrDepthSbsShift(float convergence) {
@@ -618,6 +620,12 @@ static int fillSynthetic(XrCtx* ctx, XrDepth* d) {
 // initUpsample)
 static int ensureUpsample(XrCtx* ctx, XrDepth* d, int videoW, int videoH) {
     int uw = videoW / 4, uh = videoH / 4;
+    // Never downsample below the depth model's native resolution (e.g. 512x288
+    // on a 1080p stream where W/4 is 480x270), while staying within video size.
+    int minW = d->w < videoW ? d->w : videoW;
+    int minH = d->h < videoH ? d->h : videoH;
+    if (minW > 0 && uw < minW) uw = minW;
+    if (minH > 0 && uh < minH) uh = minH;
     if (uw < 1) uw = 1;
     if (uh < 1) uh = 1;
     if (d->upsample.image && d->upsample.width == uw && d->upsample.height == uh) {
@@ -718,9 +726,15 @@ static void stopStage(XrDepth* d) {
 static void engineStop(XrCtx* ctx, XrDepth* d) {
     stopStage(d);
     if (d->engine != NULL) {
-        d->ops->stop(d->engine);
+        if (d->ops->stop(d->engine) != 0) {
+            // A run that never came back from the GPU: the thread is let go
+            // and no model starts again in this process, so the next 3D
+            // switch says it failed (mlxr_depth_start is NULL from now on)
+            LOGE("3d: the depth thread did not stop in time (the GPU hung?), let go");
+        } else {
+            LOGEV("depth model stopped");
+        }
         d->engine = NULL;
-        LOGEV("depth model stopped");
     }
     (void)ctx;
 }
@@ -755,16 +769,21 @@ static void engineStart(XrCtx* ctx, XrDepth* d) {
     MlxrDepthConfig cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.modelPath = path;
-    // Upstream's CPU route: two threads, and fp16 arithmetic on these cores
-    // (docs/dev/reports/depth.md: ZipDepth 512x288 27 maps/s at 2 threads in fp16).
-    // Native (lane wave5-depth, PLAN 5.5): [debug] depth_threads, 2 unless set
+    // Native (lane depth-gpu): ncnn's Vulkan backend on the Frame's Adreno,
+    // fp16 where the driver has it (MLXR_DEPTH_FP32 turns it off).
+    // MLXR_DEPTH_CPU forces ncnn's CPU path, which runs fp32 (the flag is
+    // cleared here, and the backend clears it for its own CPU fallback).
+    // The threads count on the CPU path; the affinity holds the depth
+    // thread on either path and ncnn's CPU workers on the CPU one.
     cfg.threads = ctx->depthThreads >= DEPTH_THREADS_MIN && ctx->depthThreads <= DEPTH_THREADS_MAX
             ? ctx->depthThreads : DEPTH_THREADS_DEFAULT;
     const char* threads = getenv("MLXR_DEPTH_THREADS");
     if (threads != NULL && atoi(threads) > 0) cfg.threads = atoi(threads);
-    cfg.flags = MLXR_DEPTH_FP16;
+    cfg.flags = MLXR_DEPTH_FP16 | MLXR_DEPTH_GPU;
     const char* fp32 = getenv("MLXR_DEPTH_FP32");
-    if (fp32 != NULL && atoi(fp32) != 0) cfg.flags = 0;
+    if (fp32 != NULL && atoi(fp32) != 0) cfg.flags &= ~MLXR_DEPTH_FP16;
+    const char* cpu = getenv("MLXR_DEPTH_CPU");
+    if (cpu != NULL && atoi(cpu) != 0) cfg.flags &= ~(MLXR_DEPTH_GPU | MLXR_DEPTH_FP16);
     cfg.perSecond = heatDepthRate(ctx->depthGov.target, ctx->heatDepthCap);
     // Native: which CPUs the model's threads run on (MLXR_DEPTH_CPUS, e.g.
     // "3-6" or "0x78", "any" for the scheduler's choice; docs/dev/M6_REPORT.md).
@@ -780,15 +799,20 @@ static void engineStart(XrCtx* ctx, XrDepth* d) {
     d->startNs = nowMono();
     d->engine = ops->start(&cfg);
     if (d->engine == NULL) {
-        depthGaveUp(ctx, d, "the depth thread did not start");
+        depthGaveUp(ctx, d, "the depth thread did not start, or an earlier one hung on the GPU");
         return;
     }
     d->state = MLXR_DEPTH_LOADING;
     d->rateSet = cfg.perSecond;
     d->paramsSet = cfg.params;
     d->paramsValid = 1;
-    LOGEV("depth model %s starting: %s, %d threads, %s, %d maps/s, cpus %s", spec->name, path, cfg.threads,
-          cfg.flags & MLXR_DEPTH_FP16 ? "fp16" : "fp32", cfg.perSecond, cpusText);
+    if (cfg.flags & MLXR_DEPTH_GPU) {
+        LOGEV("depth model %s starting: %s, GPU %s, %d maps/s", spec->name, path,
+              cfg.flags & MLXR_DEPTH_FP16 ? "fp16" : "fp32", cfg.perSecond);
+    } else {
+        LOGEV("depth model %s starting: %s, %d threads, %s, %d maps/s, cpus %s", spec->name, path,
+              cfg.threads, cfg.flags & MLXR_DEPTH_FP16 ? "fp16" : "fp32", cfg.perSecond, cpusText);
+    }
 }
 
 // LOADING to READY or FAILED, polled each frame
@@ -840,8 +864,16 @@ static void enginePoll(XrCtx* ctx, XrDepth* d) {
     d->state = MLXR_DEPTH_READY;
     MlxrDepthStats s;
     d->ops->stats(d->engine, &s);
-    LOGEV("depth model %s ready after %.0f ms: %dx%d, %d threads, load %.0f ms, warm up %.0f ms",
-          d->modelName, (nowMono() - d->startNs) / 1e6, w, h, s.threads, s.loadMs, s.warmupMs);
+    LOGEV("depth model %s ready after %.0f ms: %dx%d, %s, load %.0f ms, warm up %.0f ms, %d GPU slices",
+          d->modelName, (nowMono() - d->startNs) / 1e6, w, h, s.gpu ? "GPU" : "CPU", s.loadMs, s.warmupMs,
+          s.gpu ? s.chunks + 1 : 0);
+    if (s.chunks < s.chunksWanted) {
+        // The slicing milestones are blob names of the shipped export
+        // (depth/ncnn_backend.cpp): a re-export that renamed them runs in
+        // fewer, longer submissions that hold the GPU from the VR frames
+        LOGW("3d: only %d of the %d depth slicing milestones are in the model, its GPU runs go in longer pieces",
+             s.chunks, s.chunksWanted);
+    }
     // The 3D was on while it loaded: the frame in hand is the first capture
     d->forceCapture = ctx->stereoLive;
 }
@@ -931,6 +963,10 @@ static void changeModel(XrCtx* ctx) {
     }
     ctx->warpRedraw = 1;
     LOGEV("3d: depth model now %s (%dx%d), starting", spec->name, spec->width, spec->height);
+    // Another model is another workload: a rate Full failed at says nothing
+    // about Light, and the other way round. The heat guard's cap
+    // (heatDepthCap) stays, and engineStart starts the new model under it.
+    resetDepthGovernor(ctx, "depth model changed");
 }
 
 void xrDepthFrame(XrCtx* ctx) {
@@ -991,6 +1027,10 @@ void xrDepthFrame(XrCtx* ctx) {
     if (d->state == MLXR_DEPTH_LOADING) {
         enginePoll(ctx, d);
     }
+    if (d->state == MLXR_DEPTH_READY && d->engine != NULL && d->ops->state(d->engine) == MLXR_DEPTH_FAILED) {
+        depthGaveUp(ctx, d, "runtime failure");
+        return;
+    }
     if (d->state != MLXR_DEPTH_READY) {
         return;
     }
@@ -1001,6 +1041,21 @@ void xrDepthFrame(XrCtx* ctx) {
         d->ops->reset(d->engine);
         d->forceCapture = 1;
         d->backNs = now;
+    }
+    // Off a while: the model stays loaded (the 3D comes back at once), but
+    // ncnn's pooled GPU memory for its runs goes back (DEPTH_TRIM_NS)
+    if (ctx->stereoLive) {
+        d->offNs = 0;
+        d->trimmed = 0;
+    }
+    else if (d->offNs == 0) {
+        d->offNs = now;
+    }
+    else if (!d->trimmed && now - d->offNs >= DEPTH_TRIM_NS && d->ops->trim != NULL) {
+        d->ops->trim(d->engine);
+        d->trimmed = 1;
+        LOGI("3d: off for %lld s, the depth model's GPU memory for its runs handed back",
+             (long long)(DEPTH_TRIM_NS / 1000000000LL));
     }
     d->wasLive = ctx->stereoLive;
 

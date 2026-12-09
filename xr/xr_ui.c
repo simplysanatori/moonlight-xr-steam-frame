@@ -1382,32 +1382,6 @@ void ptSheetAnswer(XrCtx* ctx, int yes, float* out) {
     ctx->cogPose = cogPanelPose(ctx, &ctx->cogW, &ctx->cogH);
 }
 
-void depthFullSheetOpen(XrCtx* ctx) {
-    ctx->cogOpen = 0;
-    ctx->hintOpen = 1;
-    ctx->hintKind = HINT_KIND_DEPTH_FULL;
-    ctx->hintHoverZone = HINT_ZONE_NONE;
-    ctx->hintPose = handHintPose(ctx, &ctx->hintW, &ctx->hintH);
-    // The answer wants a ray to aim with
-    ctx->pointerAwake = 1;
-    ctx->stillFor = 0.0f;
-    LOGEV("3d: ZipDepth Full asks first, the sheet is up");
-}
-
-void depthFullSheetAnswer(XrCtx* ctx, int yes, float* out) {
-    // (hintKind stays, so the sheet fades out with its own words)
-    ctx->hintOpen = 0;
-    ctx->hintHoverZone = HINT_ZONE_NONE;
-    if (yes && xrDepthChangeModel(ctx, DEPTH_SOURCE_FULL)) {
-        out[IN_SETTING] = (float)SETTING_DEPTH_SOURCE;
-        out[IN_SETTING_VALUE] = (float)DEPTH_SOURCE_FULL;
-    }
-    LOGEV("3d: ZipDepth Full %s", yes ? "confirmed" : "cancelled, the model stays");
-    // Back to the tab the question came from
-    ctx->cogOpen = 1;
-    ctx->cogPose = cogPanelPose(ctx, &ctx->cogW, &ctx->cogH);
-}
-
 // The switch is the bar button's, for this session only, so nothing goes to
 // Java to store. A preset writes its separation the way letting go of the
 // track there would, so it goes to the preference by the same road, and it
@@ -1420,19 +1394,16 @@ static void cogApply3dCell(XrCtx* ctx, int row, int cell, float* out) {
         setStereoLive(ctx, cell != 0, "the 3D tab");
         return;
     }
-    // Native (1.3.3, issue #6): the depth model. Light at once; Full, which
-    // works the CPU much harder, after the sheet's question
+    // Native (1.3.3, issue #6): the depth model, ZipDepth Light or Full, at
+    // once (both run on the GPU now, so Full no longer asks first) and stored
     if (row == COG_ROW3D_MODEL) {
         if (cell == cogCellInForce(ctx, COG_TAB_3D, row) || cell < 0 || cell >= COG_MODEL_CELLS) {
             return;
         }
-        if (cell == COG_MODEL_FULL) {
-            depthFullSheetOpen(ctx);
-            return;
-        }
-        if (xrDepthChangeModel(ctx, DEPTH_SOURCE_LIGHT)) {
+        int source = cell == COG_MODEL_LIGHT ? DEPTH_SOURCE_LIGHT : DEPTH_SOURCE_FULL;
+        if (xrDepthChangeModel(ctx, source)) {
             out[IN_SETTING] = (float)SETTING_DEPTH_SOURCE;
-            out[IN_SETTING_VALUE] = (float)DEPTH_SOURCE_LIGHT;
+            out[IN_SETTING_VALUE] = (float)source;
         }
         return;
     }

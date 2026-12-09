@@ -38,11 +38,13 @@ static void (*fakePrimary)(uint32_t);
 static void (*fakeDeny)(int);
 static void (*fakeNoTip)(int);
 static void (*fakeHover)(int);
+static void (*fakeScale)(float, float);
 static void (*fakeCounts)(int[6]);
 static int (*fakeExpect)(int, float*, float*);
 static void (*fakeCounts2)(int[4]);
 static void (*fakeQuit)(void);
 static void (*fakeGrip)(int);
+static int (*fakeScaleFail)(int);
 
 static void loadFake(void) {
     void* h = dlopen(FAKE_OPENVR_SO, RTLD_NOW | RTLD_LOCAL);
@@ -58,11 +60,14 @@ static void loadFake(void) {
     fakeDeny = (void (*)(int))dlsym(h, "fake_laser_deny");
     fakeNoTip = (void (*)(int))dlsym(h, "fake_laser_no_tip");
     fakeHover = (void (*)(int))dlsym(h, "fake_laser_hover");
+    fakeScale = (void (*)(float, float))dlsym(h, "fake_laser_scale");
     fakeCounts = (void (*)(int[6]))dlsym(h, "fake_laser_counts");
     fakeExpect = (int (*)(int, float*, float*))dlsym(h, "fake_laser_expect");
     fakeCounts2 = (void (*)(int[4]))dlsym(h, "fake_laser_counts2");
     fakeQuit = (void (*)(void))dlsym(h, "fake_laser_quit");
     fakeGrip = (void (*)(int))dlsym(h, "fake_laser_grip");
+    fakeScaleFail = (int (*)(int))dlsym(h, "fake_laser_scale_fail");
+    CHECK(fakeScaleFail != NULL);
     CHECK(fakeCounts2 && fakeQuit);
     CHECK(fakePose && fakeValid && fakeTrigger && fakePrimary && fakeDeny && fakeNoTip && fakeHover && fakeCounts && fakeExpect);
 }
@@ -285,6 +290,46 @@ static void testFrame(void) {
     flatlaser_uv_to_window(u, v, 1, 1920, 804, 1920, 804, &fx, &fy);
     in = input(1, 100, 300);
     CHECK(flatlaser_frame(&in, 41000, &x, &y) == 1 && x == fx && y == fy);
+    // A blip: the mouse scale unreadable at the next shape read (2 s on), read again 200 ms later. Not a new size:
+    // nothing checked again, and v still counts the other way, during the blip and after it
+    fakeScaleFail(1);
+    aimLeft(-0.25f, 1.35f);
+    fakeExpect(1, &u, &v);
+    flatlaser_uv_to_window(u, v, 1, 1920, 804, 1920, 804, &fx, &fy);
+    in = input(1, 120, 320);
+    CHECK(flatlaser_frame(&in, 43100, &x, &y) == 1 && x == fx && y == fy);
+    CHECK(logHas("mouse scale unread, 0x0"));
+    fakeScaleFail(0);
+    aimLeft(-0.22f, 1.4f);
+    fakeExpect(1, &u, &v);
+    flatlaser_uv_to_window(u, v, 1, 1920, 804, 1920, 804, &fx, &fy);
+    in = input(1, 140, 340);
+    CHECK(flatlaser_frame(&in, 43400, &x, &y) == 1 && x == fx && y == fy);
+    CHECK(!logHas("checking again"));
+    // A real new size checks again, starting from the flip found: still flipped while it checks
+    fakeScale(1920, 1080);
+    aimLeft(-0.2f, 1.45f);
+    fakeExpect(1, &u, &v);
+    flatlaser_uv_to_window(u, v, 1, 1920, 1080, 1920, 804, &fx, &fy);
+    in = input(1, 160, 360);
+    CHECK(flatlaser_frame(&in, 45600, &x, &y) == 1 && x == fx && y == fy);
+    CHECK(logHas("panel or window size changed (1920x1080 / 1920x804): checking again"));
+    fakeScale(1920, 804);
+    flatlaser_end("test");
+
+    // The shape while gamescope's mouse scale stays off the window's (a letterboxed mode): read quickly a few times,
+    // then every 2 s like a matched one
+    logClear();
+    fakeScale(1920, 1080);
+    aimLeft(-0.2f, 1.5f);
+    int reads0 = fakeScaleFail(-1);
+    for (int t = 0; t <= 6000; t += 100) {
+        in = input(1, 900, 500);
+        flatlaser_frame(&in, 46000 + t, &x, &y);
+    }
+    int reads = fakeScaleFail(-1) - reads0;
+    CHECK(reads >= 6 && reads <= 9);
+    fakeScale(1920, 804);
     flatlaser_end("test");
 
     // A third: a laser swept fast (gamescope's events trail it) is not checked; then gamescope's pointer somewhere
@@ -304,6 +349,32 @@ static void testFrame(void) {
     CHECK(logHas("they disagree: gamescope's pointer, corrected, is used from now on"));
     in = input(1, 1800, 200);
     CHECK(flatlaser_frame(&in, 51000, &x, &y) == 0);
+    flatlaser_end("test");
+
+    // Stale mouse scale (1920x1080) right after ultrawide resize (1920x804) disagrees, then recovers once
+    // gamescope updates the overlay's mouse scale to 1920x804
+    logClear();
+    fakeScale(1920, 1080);
+    for (int i = 0; i <= FLATLASER_CHECK_SAMPLES; i++) {
+        aimLeft(-0.5f + i * 0.01f, 1.15f + i * 0.002f);
+        expectedPointer(&ex, &ey);
+        in = input(1, ex, ey + 138);
+        flatlaser_frame(&in, 52000 + i * 10, &x, &y);
+    }
+    CHECK(logHas("they disagree: gamescope's pointer, corrected, is used from now on"));
+    fakeScale(1920, 804);
+    for (int i = 0; i <= FLATLASER_CHECK_SAMPLES; i++) {
+        aimLeft(-0.5f + i * 0.01f, 1.35f + i * 0.002f);
+        expectedPointer(&ex, &ey);
+        in = input(1, ex, ey + 138);
+        CHECK(flatlaser_frame(&in, 54000 + i * 10, &x, &y) == 1);
+        CHECK(x == ex && y == ey);
+    }
+    CHECK(logHas("panel or window size changed (1920x804 / 1920x804): checking again"));
+    CHECK(logHas("the laser's pointer is used"));
+    aimLeft(-0.3f, 1.09f);
+    in = input(1, 672, 803);
+    CHECK(flatlaser_frame(&in, 55000, &x, &y) == 1 && y > 780);
     flatlaser_end("test");
 
     // ComputeOverlayIntersection refused: said once after enough of gamescope's events, and the overlay looked up again

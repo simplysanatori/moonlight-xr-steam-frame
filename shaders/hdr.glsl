@@ -15,6 +15,7 @@ const float PQ_C2 = 18.8515625;
 const float PQ_C3 = 18.6875;
 // The screen's white in nits by default (ours 200, BT.2408's 203 in FramePlayerX); HDR brightness moves it
 const float HDR_SDR_WHITE = 200.0;
+const float HDR_SDR_WHITE_PQ = 0.5791332452;
 
 // Nits of PQ codes
 vec3 pq_eotf(vec3 e) {
@@ -88,7 +89,14 @@ float eetf(float e, float src, float dst) {
 vec3 tone_map(vec3 c, float peakPq, float white) {
     float m = max3(c);
     if (m <= 0.0) return vec3(0.0);
-    float mapped = pq_eotf1(eetf(pq_oetf1(m), peakPq, pq_oetf1(white)));
+    float dstPq = white == HDR_SDR_WHITE ? HDR_SDR_WHITE_PQ : pq_oetf1(white);
+    if (peakPq <= dstPq) return c / white;
+    float e = pq_oetf1(m);
+    float e1 = e / peakPq;
+    float maxLum = dstPq / peakPq;
+    float ks = max(1.5 * maxLum - 0.5, 0.0);
+    if (e1 < ks) return c / white;
+    float mapped = pq_eotf1(eetf(e, peakPq, dstPq));
     return c * (mapped / (m * white));
 }
 
@@ -98,11 +106,11 @@ vec3 tone_map(vec3 c, float peakPq, float white) {
 const float GAMUT_THRESHOLD = 0.8;
 const vec3 GAMUT_LIMIT = vec3(1.60, 1.09, 1.12);
 const float GAMUT_POWER = 1.2;
+// Precomputed s = (limit - threshold) / (((1 - threshold) / (limit - threshold))^-power - 1)^(1/power)
+const vec3 GAMUT_S = vec3(0.23826120, 0.46885915, 0.40324631);
 
-float compress_distance(float d, float limit) {
+float compress_distance(float d, float s) {
     if (d < GAMUT_THRESHOLD) return d;
-    float s = (limit - GAMUT_THRESHOLD) /
-              pow(pow((1.0 - GAMUT_THRESHOLD) / (limit - GAMUT_THRESHOLD), -GAMUT_POWER) - 1.0, 1.0 / GAMUT_POWER);
     float x = (d - GAMUT_THRESHOLD) / s;
     return GAMUT_THRESHOLD + s * x / pow(1.0 + pow(x, GAMUT_POWER), 1.0 / GAMUT_POWER);
 }
@@ -128,7 +136,7 @@ vec3 gamut_compress(vec3 c) {
     float ach = max3(c);
     if (ach <= 0.0) return vec3(0.0);
     vec3 d = (ach - c) / ach;
-    vec3 cd = vec3(compress_distance(d.r, GAMUT_LIMIT.r), compress_distance(d.g, GAMUT_LIMIT.g),
-                   compress_distance(d.b, GAMUT_LIMIT.b));
+    vec3 cd = vec3(compress_distance(d.r, GAMUT_S.r), compress_distance(d.g, GAMUT_S.g),
+                   compress_distance(d.b, GAMUT_S.b));
     return ach - cd * ach;
 }

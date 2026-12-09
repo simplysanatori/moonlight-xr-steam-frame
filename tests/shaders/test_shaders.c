@@ -814,6 +814,40 @@ static void testP010(void) {
         check(worst <= 0.1, "dithered blocks keep the 10-bit level (%.3f)", worst);
         ppm("p010_ramp", got, W, H);
         free(got);
+        // 2b. The same through the 3D pre-pass: the 10-bit picture warped into the 10-bit pre-pass image (no
+        // dither there), then the eye's warp from it (MlxrVideo.deep) dithers to the 8-bit target, so the
+        // blocks keep the 10-bit level as without the pre-pass. Through an 8-bit pre-pass image they could not.
+        Target pre;
+        if (targetMake(&pre, W, H, MLXR_PREPASS_DEEP_FORMAT)) {
+            check(0, "deep pre-pass fixture");
+        } else {
+            MlxrWarpParams pw = warpDefaults(&d.v);
+            free(runWarp(&pre, &pw));
+            MlxrVideo rv;
+            memset(&rv, 0, sizeof(rv));
+            rv.kind = MLXR_VIDEO_RGBA;
+            rv.planes[0] = pre.img.view;
+            rv.width = rv.texWidth = W;
+            rv.height = rv.texHeight = H;
+            rv.deep = 1;
+            MlxrWarpParams ew = warpDefaults(&rv);
+            uint8_t* viaPre = runWarp(&t, &ew);
+            double worstPre = 0;
+            for (uint32_t by = 0; by < H; by += 8)
+                for (uint32_t bx = 0; bx < W; bx += 8) {
+                    double sum = 0;
+                    for (uint32_t y = by; y < by + 8; y++)
+                        for (uint32_t x = bx; x < bx + 8; x++) sum += viaPre[((size_t)y * W + x) * 4 + 1];
+                    double want = (d.Y[bx] - 64.0) / 876.0 * 255.0;
+                    double e = fabs(sum / 64.0 - want);
+                    if (e > worstPre) worstPre = e;
+                }
+            note("10-bit ramp through the 10-bit pre-pass: block means within %.3f of the 10-bit level", worstPre);
+            // (a 10-bit image's own step is a quarter of an 8-bit one: 255 / 1023)
+            check(worstPre <= 255.0 / 1023.0, "the pre-pass keeps the 10-bit level (%.3f)", worstPre);
+            free(viaPre);
+            targetFree(&pre);
+        }
         video10Free(&d);
         targetFree(&t);
     }
@@ -939,6 +973,116 @@ static void testP010(void) {
             video10Free(&d);
             targetFree(&t);
         }
+    }
+    // 4. HDR + chromaGuided: 1-px red PQ stroke on dark grey recovers colour cleanly in raw YCbCr
+    {
+        const uint32_t W = 64, H = 32;
+        uint32_t colour = MLXR_COLOUR_BT2020 | MLXR_COLOUR_PQ;
+        double bgRgb[3] = {nitsToPq(10.0), nitsToPq(10.0), nitsToPq(10.0)};
+        double fgRgb[3] = {nitsToPq(250.0), nitsToPq(10.0), nitsToPq(10.0)};
+        int bg[3], fg[3];
+        rgbToCodes(bgRgb, 1, bg);
+        rgbToCodes(fgRgb, 1, fg);
+        Video10 d = {W, H, malloc((size_t)W * H * 2), malloc((size_t)W * H * 2)};
+        for (uint32_t y = 0; y < H; y++)
+            for (uint32_t x = 0; x < W; x++) d.Y[y * W + x] = (uint16_t)(y == 16 ? fg[0] : bg[0]);
+        for (uint32_t y = 0; y < H / 2; y++)
+            for (uint32_t x = 0; x < W / 2; x++) {
+                // 4:2:0 box average over the 2x2 luma block (stroke at y=16 fills half of chroma row 8)
+                int cb = y == 8 ? (fg[1] + bg[1]) / 2 : bg[1];
+                int cr = y == 8 ? (fg[2] + bg[2]) / 2 : bg[2];
+                d.C[(y * (W / 2) + x) * 2] = (uint16_t)cb;
+                d.C[(y * (W / 2) + x) * 2 + 1] = (uint16_t)cr;
+            }
+        Target t;
+        if (video10Upload(&d, colour, 1000.0f) || targetMake(&t, W, H, UNORM)) {
+            check(0, "HDR guidedChroma fixture");
+            return;
+        }
+        MlxrWarpParams w = warpDefaults(&d.v);
+        w.chromaGuided = 0;
+        uint8_t* plain = runWarp(&t, &w);
+        w.chromaGuided = 1;
+        uint8_t* guided = runWarp(&t, &w);
+        // Stroke at x=32, y=16: guided should recover much stronger red than plain bilinear
+        size_t pIdx = ((size_t)16 * W + 32) * 4;
+        int plainRed = (int)plain[pIdx] - (int)plain[pIdx + 1];
+        int guidedRed = (int)guided[pIdx] - (int)guided[pIdx + 1];
+        // Flat background at x=32, y=4 should stay identical (within 2/255)
+        size_t bIdx = ((size_t)4 * W + 32) * 4;
+        int bgDiff = 0;
+        for (int c = 0; c < 3; c++) {
+            int e = abs((int)guided[bIdx + c] - (int)plain[bIdx + c]);
+            if (e > bgDiff) bgDiff = e;
+        }
+        note("HDR guidedChroma 1px red stroke: R-G plain=%d guided=%d, flat bg diff=%d/255", plainRed, guidedRed, bgDiff);
+        check(guidedRed > plainRed + 40, "HDR guidedChroma recovers red stroke (%d vs %d)", guidedRed, plainRed);
+        check(bgDiff <= 2, "HDR guidedChroma keeps flat background unchanged (%d/255)", bgDiff);
+        free(plain);
+        free(guided);
+        video10Free(&d);
+        targetFree(&t);
+    }
+    // 5. HDR + Sharpen: sharpened on Y' before the decode, the HDR pipeline once per pixel. A PQ grey step
+    // (50 to 400 nits) against the CPU: the same CAS on the luma codes, then the tone map
+    {
+        const uint32_t W = 64, H = 16;
+        uint32_t colour = MLXR_COLOUR_BT2020 | MLXR_COLOUR_PQ;
+        double lo[3] = {nitsToPq(50.0), nitsToPq(50.0), nitsToPq(50.0)};
+        double hi[3] = {nitsToPq(400.0), nitsToPq(400.0), nitsToPq(400.0)};
+        int cl[3], ch[3];
+        rgbToCodes(lo, 1, cl);
+        rgbToCodes(hi, 1, ch);
+        Video10 d = {W, H, malloc((size_t)W * H * 2), malloc((size_t)W * H * 2)};
+        for (uint32_t y = 0; y < H; y++)
+            for (uint32_t x = 0; x < W; x++) d.Y[y * W + x] = (uint16_t)(x < W / 2 ? cl[0] : ch[0]);
+        for (size_t i = 0; i < (size_t)W * H / 2; i++) d.C[i] = 512;
+        Target t;
+        if (video10Upload(&d, colour, 1000.0f) || targetMake(&t, W, H, UNORM)) {
+            check(0, "HDR sharpen fixture");
+            return;
+        }
+        MlxrWarpParams w = warpDefaults(&d.v);
+        uint8_t* plain = runWarp(&t, &w);
+        w.sharpen = 1.0f;
+        uint8_t* sharp = runWarp(&t, &w);
+        double peakShown = pqToNits(round(nitsToPq(1000.0) * 4095.0) / 4095.0);
+        int m = 0, far = 0;
+        uint32_t y = H / 2;
+        for (uint32_t x = 1; x + 1 < W; x++) {
+            double c = (d.Y[y * W + x] - 64.0) / 876.0, n[4];
+            uint32_t nx[4] = {x, x, x - 1, x + 1}, ny[4] = {y - 1, y + 1, y, y};
+            double mn = fmin(fmax(c, 0), 1), mx = mn, sum = 0;
+            c = mn;
+            for (int k = 0; k < 4; k++) {
+                n[k] = fmin(fmax((d.Y[ny[k] * W + nx[k]] - 64.0) / 876.0, 0), 1);
+                mn = fmin(mn, n[k]);
+                mx = fmax(mx, n[k]);
+                sum += n[k];
+            }
+            double amp = sqrt(fmin(fmax(fmin(mn, 1 - mx) / fmax(mx, 1e-5), 0), 1));
+            double wt = -amp * 0.2;
+            double ys = fmin(fmax((c + wt * sum) / (1 + 4 * wt), 0), 1);
+            double rgb[3], want[3];
+            ycbcr10ToRgb(64.0 + 876.0 * ys, 512, 512, colour, rgb);
+            shownCpuLook(rgb, colour, peakShown, 200.0, 1.0, 0.0, want);
+            for (int k = 0; k < 3; k++) {
+                int e = abs((int)sharp[((size_t)y * W + x) * 4 + k] - (int)lround(want[k] * 255.0));
+                if (e > m) m = e;
+            }
+            if (abs((int)x - (int)W / 2) > 2 && sharp[((size_t)y * W + x) * 4 + 1] != plain[((size_t)y * W + x) * 4 + 1])
+                far++;
+        }
+        size_t a = ((size_t)y * W + W / 2 - 1) * 4, b = ((size_t)y * W + W / 2) * 4;
+        note("HDR sharpen step: off %d %d, sharpened %d %d; max diff from the CPU (luma CAS, then the tone map) %d/255",
+             plain[a + 1], plain[b + 1], sharp[a + 1], sharp[b + 1], m);
+        check(sharp[a + 1] < plain[a + 1] && sharp[b + 1] > plain[b + 1], "HDR sharpen steepens the edge");
+        check(far == 0, "HDR sharpen touches only the edge (%d px)", far);
+        check(m <= tol, "HDR sharpen within %d/255 of the CPU (%d)", tol, m);
+        free(plain);
+        free(sharp);
+        video10Free(&d);
+        targetFree(&t);
     }
 }
 
@@ -1430,6 +1574,15 @@ static void testWarpSbs(void) {
                 check(d <= tol, "%s %s: swapped, eye %d reads half %d (%d/255)", layoutName[layout],
                       k ? "NV12" : "three-plane", 1 - half, half, d);
                 free(px);
+                // Chroma from luma reads its sites inside the half too
+                w.eye = half;
+                w.chromaGuided = 1;
+                px = runWarp(&t, &w);
+                d = solidDiff(px, ew, eh, want, &at);
+                check(d <= tol, "%s %s: eye %d with chroma from luma keeps to its half (%d/255 at column %u)",
+                      layoutName[layout], k ? "NV12" : "three-plane", half, d, at);
+                free(px);
+                w.chromaGuided = 0;
                 // Depth and disparity are not read with a split
                 w.eye = half;
                 w.depth = noise.view;
@@ -1895,7 +2048,7 @@ static float upsampleCpu(const Video* vd, const uint8_t* map, int mw, int mh, fl
     videoCpu(vd, MLXR_CHROMA_CENTER, u, v, hi);
     float lpx = u * mw - 0.5f, lpy = v * mh - 0.5f;
     int bx = (int)floorf(lpx), by = (int)floorf(lpy);
-    float num = 0, den = 0, dlo = 1, dhi = 0;
+    float num = 0, den = 0, numS = 0, denS = 0, dlo = 1, dhi = 0;
     for (int dy = -2; dy <= 2; dy++)
         for (int dx = -2; dx <= 2; dx++) {
             int qx = bx + dx, qy = by + dy;
@@ -1913,15 +2066,20 @@ static float upsampleCpu(const Video* vd, const uint8_t* map, int mw, int mh, fl
             float sa = s[3] / 255.0f;
             num += ws * wr * sa;
             den += ws * wr;
+            numS += ws * sa;
+            denS += ws;
             dlo = fminf(dlo, sa);
             dhi = fmaxf(dhi, sa);
         }
-    float d = num / fmaxf(den, 1e-6f);
+    float dSpatial = numS / fmaxf(denS, 1e-6f);
+    float dBilateral = den > 1e-7f * denS ? (num / den) : dSpatial;
+    float trust = clampf(den / fmaxf(0.02f * denS, 1e-6f), 0.0f, 1.0f);
+    float d = dSpatial + (dBilateral - dSpatial) * trust;
     float span = dhi - dlo;
     if (sharp > 0 && span >= 0.05f) {
         float t = clampf((d - dlo) / fmaxf(span, 1e-6f), 0, 1);
         float snapped = dlo + span / (1.0f + expf(-24.0f * (t - 0.5f)));
-        d = d + (snapped - d) * sharp;
+        d = d + (snapped - d) * (sharp * trust);
     }
     return d;
 }
@@ -1977,7 +2135,35 @@ static void testUpsample(void) {
     free(map);
     depthFree(&d);
     videoFree(&vd);
+
+    // Colour-mismatched moving object (dark foreground moving over bright guide
+    // at tight sigmaR=0.10) must hold its spatial depth (~191) instead of collapsing
+    // toward 0 when every range weight underflows.
+    videoMake(&vd, W, H, fillStep);
+    map = malloc((size_t)MW * MH * 4);
+    for (uint32_t i = 0; i < MW * MH; i++) {
+        map[i * 4 + 0] = 245;
+        map[i * 4 + 1] = 245;
+        map[i * 4 + 2] = 245;
+        map[i * 4 + 3] = 191;
+    }
+    depthChainEx(&d, &vd, MW, MH, map, 0.0f, 0.5f, 1.0f, 0.10f, 0.0f);
+    got = readTarget(&d.up);
+    int badMove = 0;
+    for (uint32_t i = 0; i < (W / 4) * (H / 4); i++)
+        if (abs(got[i * 4 + 3] - 191) > 2) badMove++;
+    note("upsample colour-mismatched moving edge (sigmaR 0.10): %d bad pixels of %u", badMove, (W / 4) * (H / 4));
+    check(badMove == 0, "upsample does not collapse to 0 on colour mismatch (%d)", badMove);
+    free(got);
+    free(map);
+    depthFree(&d);
+    videoFree(&vd);
 }
+
+// The hole fill's walks that met a nearer object (offsetCpu); whether its last
+// call mirrored the background, and that background's depth
+static int offsetHitFg, offsetMirrored;
+static float offsetBg;
 
 // CPU copy of OFFSET_FRAGMENT_SRC for one eye: the encoded offset, and in
 // *isHole whether the pixel is a hole the shift opened (hole stretch > 0)
@@ -1990,6 +2176,7 @@ static float offsetCpu(const uint8_t* up, int w, int x, int y, float dispTexels,
     float here = D(x);
     float bestD = -1.0f, bestOff = -disp * (here - conv), bestSpan = 1.0f;
     int bestT = 0;
+    offsetMirrored = 0;
     float pd = D(x - reach);
     float pe = (float)(-reach) + disp * (pd - conv);
     for (int t = -reach + 1; t <= reach; t++) {
@@ -2019,14 +2206,116 @@ static float offsetCpu(const uint8_t* up, int w, int x, int y, float dispTexels,
         float kept = -disp * (D(x + tNear) - conv);
         if ((kept - (float)tNear) * (float)dir >= 0.0f && ((float)tFar - kept) * (float)dir >= 0.0f)
             bestOff = kept;
-        else
-            bestOff = (float)(tFar + dir);
+        else {
+            int tBg = tFar + dir;
+            float dBg = D(x + tBg);
+            float offBg = -disp * (dBg - conv);
+            float wantF = ((float)tFar - offBg) * (float)dir - 1.0f;
+            if (wantF < 0.0f) wantF = 0.0f;
+            int maxWalk = (int)ceilf(wantF);
+            if (maxWalk > 2 * reach) maxWalk = 2 * reach;
+            int avail = 0, hitFg = 0;
+            float prevD = dBg;
+            for (int k = 0; k < maxWalk; k++) {
+                int nextT = tBg + (k + 1) * dir;
+                int nextCol = x + nextT;
+                if (abs(nextT) > reach || nextCol < 0 || nextCol >= w) break;
+                float nd = D(nextCol);
+                if (nd > prevD + 0.02f || nd > dBg + 0.06f) {
+                    hitFg = 1;
+                    avail = avail > 0 ? avail - 1 : 0;
+                    break;
+                }
+                prevD = nd;
+                avail = k + 1;
+            }
+            offsetHitFg += hitFg;
+            float stepF = wantF < (float)avail ? wantF : (float)avail;
+            if (hitFg && avail > 0 && wantF > (float)avail) {
+                float period = 2.0f * (float)avail;
+                float m = fmodf(wantF, period);
+                stepF = m <= (float)avail ? m : period - m;
+            }
+            bestOff = (float)tBg + stepF * (float)dir;
+            offsetMirrored = 1;
+            offsetBg = dBg;
+        }
         bestOff = clampf(bestOff, -(float)reach, (float)reach);
         *isHole = 1;
     }
 #undef E
 #undef D
     return bestOff / (2.0f * reach) + 0.5f;
+}
+
+// A narrow strip of background (map texels 51..55) between two nearer
+// objects, the right one's edge a ramp over three texels as the upsample
+// leaves a soft edge; the colour is the depth, so the upsample keeps it
+static float stripDepth(float x, float y) {
+    int t = (int)(x * 128.0f);
+    return t >= 51 && t < 56 ? 0.2f : t == 56 ? 0.25f : t == 57 ? 0.32f : t == 58 ? 0.5f : 0.9f;
+}
+static void fillStrip(float x, float y, float rgb[3]) {
+    rgb[0] = rgb[1] = rgb[2] = stripDepth(x, y);
+}
+
+// The hole fill's mirror: a gap wider than the strip of background beside it
+// turns back at the next nearer object (the walk's hitFg branch), and every
+// pixel it fills takes its colour from the background, never from the ramp up
+// to either object
+static void testOffsetMirror(void) {
+    const uint32_t W = 512, H = 64, MW = 128, MH = 16;
+    const float sep = 0.08f;
+    Video vd;
+    videoMake(&vd, W, H, fillStrip);
+    uint8_t* map = depthMap(&vd, MW, MH, stripDepth);
+    Depth3d d;
+    float disp = sep * (W / 4);
+    depthChainEx(&d, &vd, MW, MH, map, sep, 0.5f, 0.0f, 0.1f, MLXR_HOLE_STRETCH);
+    uint8_t* up = readTarget(&d.up);
+    uint8_t* got = readTarget(&d.off);
+    int uw = (int)W / 4, reach = (int)ceilf(fabsf(disp) * 0.5f) + 2;
+    int m = 0, flagOff = 0, mirrored = 0, onFringe = 0;
+    float worst = 0.0f;
+    offsetHitFg = 0;
+    for (int y = 0; y < (int)H / 4; y++)
+        for (int x = 0; x < uw; x++)
+            for (int eye = 0; eye < 2; eye++) {
+                int isHole = 0;
+                float e = offsetCpu(up, uw, x, y, disp, 0.5f, eye, MLXR_HOLE_STRETCH, &isHole);
+                const uint8_t* px = got + ((size_t)y * uw + x) * 4;
+                if ((px[2 + eye] > 127) != isHole) {
+                    flagOff++;
+                    continue;
+                }
+                int dd = abs(to8(e) - px[eye]);
+                if (dd > m) m = dd;
+                if (!offsetMirrored) continue;
+                mirrored++;
+                // the source the warp reads: the texels its bilinear tap joins (one, on a texel's centre)
+                float sx = (float)x + ((float)px[eye] / 255.0f - 0.5f) * 2.0f * (float)reach;
+                int s0 = (int)floorf(sx), s1 = sx - floorf(sx) > 0.02f ? s0 + 1 : s0;
+                s0 = s0 < 0 ? 0 : s0 > uw - 1 ? uw - 1 : s0;
+                s1 = s1 < 0 ? 0 : s1 > uw - 1 ? uw - 1 : s1;
+                float d0 = up[((size_t)y * uw + s0) * 4 + 3] / 255.0f, d1 = up[((size_t)y * uw + s1) * 4 + 3] / 255.0f;
+                float rise = fmaxf(d0, d1) - offsetBg;
+                if (rise > worst) worst = rise;
+                if (rise > 0.03f) onFringe++;
+            }
+    note("hole mirror over a narrow strip: max diff from the CPU copy %d/255, %d flagged differently, %d mirrored, "
+         "%d walks met a nearer object, %d sources on a nearer object's ramp (worst %.3f above the background)",
+         m, flagOff, mirrored, offsetHitFg, onFringe, worst);
+    check(m <= 1, "mirror offsets within 1/255 of the CPU copy (%d)", m);
+    check(flagOff <= 2, "mirror holes flagged as the CPU copy flags them (%d off)", flagOff);
+    check(mirrored > 0 && offsetHitFg > 0, "the walk turns back at the next object (%d mirrored, %d turned)", mirrored,
+          offsetHitFg);
+    check(onFringe == 0, "mirrored sources are background, not a nearer object's fringe (%d)", onFringe);
+    ppm("offset_mirror", got, W / 4, H / 4);
+    free(up);
+    free(got);
+    free(map);
+    depthFree(&d);
+    videoFree(&vd);
 }
 
 static void testOffset(void) {
@@ -2070,8 +2359,29 @@ static void testOffset(void) {
         check(m <= 1, "offset search within 1/255 (%d)", m);
         check(flagOff <= 2, "holes flagged as the CPU copy flags them (%d off)", flagOff);
         if (hole == 0.0f) check(holes == 0, "no holes with the fill off (%d)", holes);
-        // The step at 0.05 (6.4 texels) opens a gap in the left eye on every row
-        if (hole > 0.0f && k == 2) check(holes >= 2 * (int)(H / 4), "the step's gap is flagged (%d)", holes);
+        // The step at 0.05 (6.4 texels) opens a gap in the left eye on every row;
+        // verify the hole fill mirrors across distinct background columns rather
+        // than repeating a single column.
+        if (hole > 0.0f && k == 2) {
+            check(holes >= 2 * (int)(H / 4), "the step's gap is flagged (%d)", holes);
+            int reach = (int)ceilf(fabsf(disp) * 0.5f) + 2;
+            float srcMin = 1e9f, srcMax = -1e9f;
+            int holeCols = 0;
+            uint32_t y = (H / 4) / 2;
+            for (uint32_t x = 0; x < W / 4; x++) {
+                const uint8_t* px = got + ((size_t)y * (W / 4) + x) * 4;
+                if (px[2] > 127) {
+                    float off = ((float)px[0] / 255.0f - 0.5f) * 2.0f * (float)reach;
+                    float sx = (float)x + off;
+                    if (sx < srcMin) srcMin = sx;
+                    if (sx > srcMax) srcMax = sx;
+                    holeCols++;
+                }
+            }
+            check(holeCols >= 3 && (srcMax - srcMin) >= 1.5f,
+                  "hole fill mirrors across background (%d hole cols, source span %.2f texels)",
+                  holeCols, srcMax - srcMin);
+        }
         if (k == 0) {
             int notZero = 0;
             for (uint32_t i = 0; i < (W / 4) * (H / 4); i++)
@@ -2084,6 +2394,7 @@ static void testOffset(void) {
         depthFree(&d);
         videoFree(&vd);
     }
+    testOffsetMirror();
 }
 
 // 3D Eye Balance (native, lane wave3-visual): the offset search with the eyes

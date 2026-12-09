@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 #
-# Rebuilds app/src/main/assets/zipdepth_512x288_fp16.tflite, the depth model
-# an XR2 Gen 2 headset runs on the GPU delegate.
+# Rebuilds assets/depth/zipdepth_512x288.ncnn.param and .ncnn.bin, the depth
+# model the app runs on ncnn (the Vulkan backend on the Frame's Adreno, the
+# CPU path as the fallback): ZipDepth Full. With --width 352 --height 192 it
+# writes zipdepth_352x192.ncnn.param, ZipDepth Light (below).
 #
 # Source model is ZipDepth, MIT License, Copyright (c) 2026 Fabio Tosi,
 # https://github.com/fabiotosi92/ZipDepth, fetched as a shallow clone at
@@ -13,34 +15,44 @@
 # sides are multiples of 32. Nothing in the graph is tied to a square.
 #
 # The model normalizes its own input (ImageNet mean and std inside
-# ZipDepth.forward), so the graph takes plain RGB in 0..1 like MiDaS, and its
-# output is relative inverse depth, larger is nearer, the same convention.
-# The wrapper below only drops the channel axis, so the output is 1xHxW.
+# ZipDepth.forward), so the graph takes plain RGB in 0..1, and its output is
+# relative inverse depth, larger is nearer.
 #
-# The export is the repo's own scripts/export.py, which makes the graph
-# static, plus three changes for the LiteRT GPU delegate:
-#   - mean_pools: the strip and global pools as mean reductions, since the
-#     delegate computes the large AVERAGE_POOL_2D filters wrongly
-#   - convex_head: the base checkpoint's convex upsample restated in ops the
-#     delegate takes, so the whole graph stays on the GPU
-#   - dcr_shuffle: the final pixel shuffle written so it converts to a single
-#     DEPTH_TO_SPACE
+# The checkpoint is zipdepth_base_npu.pth, the repository's own edge export:
+# the README says it "replaces the unfold operation with an NPU-friendly
+# equivalent" of the base checkpoint's convex upsampling head and is the one
+# to use "for ONNX export targeting mobile or edge devices". It is numerically
+# the model the app shipped before this conversion: against the fp16 TFLite
+# it replaces, on the calibration image, mean |d| 0.00004 and max |d| 0.00063
+# over an output range of 0 to 0.118, which is fp16 rounding, on both the CPU
+# and the Vulkan fp16 paths.
 #
-# --head npu exports zipdepth_base_npu.pth instead, which differs only in the
-# last upsampling layer. The XR2 Gen 1 int8 copy,
-# zipdepth_256_int8dr.tflite, is built from that export at 256 square by
-# quantize_depth.py. Any export other than the base head at 512x288 is
-# written to tools/build rather than the assets.
+# Conversion is the repository's own ONNX export path (the patches scripts/
+# export.py applies, then torch.onnx.export) with the legacy exporter, since
+# pnnx reads the classic graph, and then pnnx, which writes the ncnn pair.
+# pnnx writes the conv/FC weights in fp16 in .ncnn.bin by default (fp32 bias/BN);
+# the app asks ncnn for fp16 storage and arithmetic on the GPU where supported.
 #
-# compare() checks the tflite against the torch model on the repo's example
-# photo and a few frames of its example clip (cut out with ffmpeg when it is
-# installed), both as exported and as the repo runs it unpatched.
+# ZipDepth Light is the same model at 352x192: the same weights (pnnx writes
+# a .ncnn.bin byte for byte the same as 512x288's, so the app loads Full's),
+# only the pooling and resize sizes in the .ncnn.param differ. 352x192 is
+# 67584 pixels, about the 65536 of the 256 square 1.4.0's Light ran at, so
+# about 46% of Full's work, and at 1.83:1 it is the 16:9-ish shape nearest
+# that count with both sides multiples of 32 (320x192 is 1.67:1 and 6% fewer
+# pixels; 256 square squashes a 16:9 frame by 44%). Its blob names are
+# Full's, so the GPU slices (ncnn_backend.cpp, MLXR_DEPTH_CHUNK) fall at the
+# same places.
 #
-# Setup is convert_midas.py's venv plus torch and torchvision.
-#   ./venv/bin/python tools/convert_zipdepth.py [--width W --height H]
-#   ./venv/bin/python tools/convert_zipdepth.py [size] [--head base|npu]
+# Any other export is written to tools/build rather than the assets.
+#
+# Setup: pip install torch numpy pnnx, and the ncnn python module for the
+# verification (build ncnn with -DNCNN_PYTHON=ON and put its ncnn package on
+# the path).
+#   ./venv/bin/python tools/xr/convert_zipdepth.py [--width W --height H]
+#   ./venv/bin/python tools/xr/convert_zipdepth.py [size]
 
 import argparse
+import filecmp
 import os
 import shutil
 import subprocess
@@ -50,19 +62,13 @@ import types
 import torch
 import torch.nn.functional as F
 
-from convert_common import BUILD_DIR, fold, run_onnx2tf, verify
+from convert_common import BUILD_DIR, verify
 
-
-def parse_args():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("size", nargs="?", type=int)
-    parser.add_argument("--head", choices=("base", "npu"), default="base")
-    parser.add_argument("--width", type=int)
-    parser.add_argument("--height", type=int)
-    return parser.parse_args()
-
-
-ARGS = parse_args()
+ARGS = argparse.ArgumentParser()
+ARGS.add_argument("size", nargs="?", type=int)
+ARGS.add_argument("--width", type=int)
+ARGS.add_argument("--height", type=int)
+ARGS = ARGS.parse_args()
 if (ARGS.width is None) != (ARGS.height is None):
     raise SystemExit("give both --width and --height")
 if ARGS.size is not None and ARGS.width is not None:
@@ -74,50 +80,21 @@ if WIDTH % 32 != 0 or HEIGHT % 32 != 0:
     raise SystemExit("the size has to be a multiple of 32")
 # "256" for a square, "512x288" for a rectangle, as the asset names have it
 SHAPE = "%d" % WIDTH if SQUARE else "%dx%d" % (WIDTH, HEIGHT)
-# The fp16 exports the app loads, so the ones written to the assets
-SHIPPED = ("512x288",)
-HEAD = ARGS.head
-VARIANT = "base"
-GLOBAL_MODE = "balanced"
+# The exports the app loads, so the ones written to the assets: Full with its
+# weights, Light (352x192) only its .ncnn.param, as it loads Full's weights
+FULL = "512x288"
+SHIPPED = (FULL, "352x192")
 REPO_URL = "https://github.com/fabiotosi92/ZipDepth"
 # The commit the shipped assets were exported from
 REPO_COMMIT = "91f3fd21e131641f51e8d35736d1958350180e3a"
 REPO_DIR = os.path.join(BUILD_DIR, "ZipDepth")
-ASSET_DIR = "app/src/main/assets"
+ASSET_DIR = "assets/depth"
 
-# Both checkpoints are in the repository at REPO_COMMIT
-CHECKPOINT = os.path.join(REPO_DIR, "checkpoints", "zipdepth_base_npu.pth"
-                          if HEAD == "npu" else "zipdepth_base.pth")
-# The npu build files keep the plain names quantize_depth.py reads
-TAG = "" if HEAD == "npu" else "_convex"
-EXAMPLE = os.path.join(REPO_DIR, "assets", "examples", "im0.jpg")
-CLIP = os.path.join(REPO_DIR, "assets", "examples", "clip.mp4")
-CLIP_SECONDS = (2, 6, 10)
-FRAME_DIR = os.path.join(BUILD_DIR, "zipdepth_frames")
-ASSET = (os.path.join(ASSET_DIR, "zipdepth_%s_fp16.tflite" % SHAPE)
-         if HEAD == "base" and SHAPE in SHIPPED
-         else os.path.join(BUILD_DIR, "zipdepth%s_%s_fp16.tflite"
-                           % ("_npu" if HEAD == "npu" else "", SHAPE)))
-ONNX = os.path.join(BUILD_DIR, "zipdepth%s_%s.onnx" % (TAG, SHAPE))
-FOLDED = os.path.join(BUILD_DIR, "zipdepth%s_%s_folded.onnx" % (TAG, SHAPE))
-OUT_DIR = os.path.join(BUILD_DIR, "zipdepth%s_tf_out" % TAG)
-
-
-class Squeezed(torch.nn.Module):
-    """RGB in 0..1 in, one channel of inverse depth out without its axis."""
-
-    def __init__(self, model):
-        super().__init__()
-        self.model = model
-
-    # The repo's exporter reaches for model.encoder.cross_scale to give it a
-    # static shape, so the wrapper passes that through
-    @property
-    def encoder(self):
-        return self.model.encoder
-
-    def forward(self, x):
-        return self.model(x).squeeze(1)
+# The repository's edge checkpoint, with the plain upsampling head
+CHECKPOINT = os.path.join(REPO_DIR, "checkpoints", "zipdepth_base_npu.pth")
+# pnnx writes the pair to tools/build; the shipped files are copied from there
+ASSET = os.path.join(BUILD_DIR, "zipdepth_%s.ncnn" % SHAPE)
+FULL_BIN = os.path.join(ASSET_DIR, "zipdepth_%s.ncnn.bin" % FULL)
 
 
 def fetch():
@@ -137,294 +114,111 @@ def fetch():
 
 
 def repo_export():
-    """The repository's scripts/export.py, with its onnxsim pass blocked."""
-    sys.path.insert(0, os.path.join(REPO_DIR, "scripts"))
-    sys.modules["onnxsim"] = None
+    """The repository's scripts/export.py, for load_model."""
+    sys_path = os.path.join(REPO_DIR, "scripts")
+    if sys_path not in sys.path:
+        sys.path.insert(0, sys_path)
     import export
-
     return export
 
 
-def mean_pools(model):
+def export_patches(model):
     """
-    The strip and global pools as mean reductions instead of average pools.
-
-    Same arithmetic: the strips average a whole row or column, the global
-    one the whole map. onnx2tf writes these as MEAN, which the GPU delegate
-    gets right, where the 32x1, 1x32 and 16x16 AVERAGE_POOL_2D it replaces
-    came out as a flat map with a bright band down the left edge.
-
-    The two strips are also copied out to the full map before they are
-    added, since the delegate does not broadcast an elementwise op on both
-    sides at once. The copy is a concatenation: a tile gets folded back into
-    the add by the converter and the two sided broadcast returns.
+    The patches the repository's scripts/export.py applies before exporting
+    to ONNX: the strip and global pools as reductions the exporter keeps
+    static, and the cross-scale fusion's interpolate at a fixed size.
+    Copied from export_onnx there; the export runs on the legacy exporter
+    (dynamo=False below), which is the one pnnx reads.
     """
+    h, w = HEIGHT // 16, WIDTH // 16
     for m in model.modules():
-        name = type(m).__name__
-        if name == "StripPoolingAttention":
-            def strip(self_m, x):
-                h, w = int(x.shape[2]), int(x.shape[3])
-                rows = torch.cat([x.mean(3, keepdim=True)] * w, 3)
-                cols = torch.cat([x.mean(2, keepdim=True)] * h, 2)
-                return x * self_m.gate_conv(rows + cols)
-
-            m.forward = types.MethodType(strip, m)
-        elif name == "GlobalContextBlock":
-            def context(self_m, x):
-                return x + self_m.transform(x.mean((2, 3), keepdim=True))
-
+        if type(m).__name__ == "GlobalContextBlock":
+            def context(self_m, x, _h=h, _w=w):
+                return x + self_m.transform(F.avg_pool2d(x, kernel_size=(_h, _w)))
             m.forward = types.MethodType(context, m)
+        elif type(m).__name__ == "StripPoolingAttention":
+            def strip(self_m, x):
+                _, _, h2, w2 = x.shape
+                gate = self_m.gate_conv(F.adaptive_avg_pool2d(x, (h2, 1))
+                                        + F.adaptive_avg_pool2d(x, (1, w2)))
+                return x * gate
+            m.forward = types.MethodType(strip, m)
+    cross = model.encoder.cross_scale
 
+    def cross_scale(self_cs, x_high, x_low, _s=(h, w)):
+        lo = F.interpolate(self_cs.low_to_high(x_low), size=_s, mode="nearest")
+        hi = F.avg_pool2d(self_cs.high_to_low(x_high), 2, 2)
+        return x_high + lo * 0.3, x_low + hi * 0.3
 
-def edge_pad(x):
-    """x with its edge rows and columns repeated once, as a replicate pad."""
-    x = torch.cat([x[:, :, :1], x, x[:, :, -1:]], 2)
-    return torch.cat([x[:, :, :, :1], x, x[:, :, :, -1:]], 3)
-
-
-def convex_head(model):
-    """
-    The base checkpoint's convex upsample in ops the GPU delegate takes.
-    The idea of shipping the learned head on the delegate rather than the
-    npu checkpoint's plain one came from Nightfall (github.com/tB0nE/
-    nightfall, GPLv3), whose export does the same; this restatement is our
-    own.
-
-    FastConvexUpsample predicts 9 weights for each pixel of every 2x2 block,
-    softmaxes each 9 and sums the 3x3 neighbourhood of the half size depth
-    with them. As written, the replicate pad, the unfold and the 5D softmax
-    fall off the GPU. Here the pad is edge_pad, the unfold a fixed 3x3
-    convolution with one one hot kernel per neighbour, and the mask's last
-    1x1 convolution is split into one per sub pixel so each gets a 9 channel
-    softmax on the channel axis. A fixed 1x1 convolution of ones then sums
-    each 9 into its sub pixel. The relu moves ahead of the pixel shuffle,
-    which only moves pixels.
-    """
-    for m in model.modules():
-        if type(m).__name__ != "FastConvexUpsample" or not m.use_unfold:
-            continue
-        s2 = m.scale * m.scale
-        last = m.mask_pred[-1]
-        weight = last.weight.detach() / m.temperature
-        bias = last.bias.detach() / m.temperature
-        groups = torch.nn.ModuleList()
-        for s in range(s2):
-            conv = torch.nn.Conv2d(last.in_channels, 9, 1)
-            conv.weight.data.copy_(weight[s::s2])
-            conv.bias.data.copy_(bias[s::s2])
-            groups.append(conv)
-        total = torch.zeros(s2, 9 * s2, 1, 1)
-        for s in range(s2):
-            total[s, 9 * s:9 * s + 9] = 1
-        m.mask_trunk = m.mask_pred[:-1]
-        m.mask_groups = groups
-        m.register_buffer("pick", torch.eye(9).view(9, 1, 3, 3))
-        m.register_buffer("total", total)
-
-        def convex(self_m, feat, depth):
-            hidden = self_m.mask_trunk(feat)
-            near = F.conv2d(edge_pad(depth), self_m.pick)
-            parts = [torch.softmax(g(hidden), 1) * near
-                     for g in self_m.mask_groups]
-            up = F.relu(F.conv2d(torch.cat(parts, 1), self_m.total))
-            return F.pixel_shuffle(up, self_m.scale)
-
-        feat = torch.randn(1, m.mask_pred[0].in_channels, 24, 24)
-        depth = torch.rand(1, 1, 24, 24)
-        with torch.no_grad():
-            before = F.relu(m._forward_unfold(feat, depth))
-            m.forward = types.MethodType(convex, m)
-            after = m(feat, depth)
-        print("convex head restated: max abs diff %.3g"
-              % float((before - after).abs().max()))
-
-
-def dcr_shuffle(onnx_file):
-    """
-    Rewrites the one channel DepthToSpace in DCR order, in place.
-
-    torch exports pixel_shuffle as DepthToSpace in CRD order, which onnx2tf
-    spells as a 6D reshape and transpose. With one output channel the two
-    orders are the same permutation, and DCR converts to DEPTH_TO_SPACE.
-    """
-    import onnx
-    from onnx import helper, shape_inference
-
-    model = onnx.load(onnx_file)
-    graph = shape_inference.infer_shapes(model).graph
-    shapes = {vi.name: [d.dim_value for d in vi.type.tensor_type.shape.dim]
-              for vi in list(graph.value_info) + list(graph.output)}
-    count = 0
-    for node in model.graph.node:
-        if node.op_type != "DepthToSpace":
-            continue
-        block = next(a.i for a in node.attribute if a.name == "blocksize")
-        if shapes.get(node.input[0], [0, 0])[1] != block * block:
-            raise SystemExit("%s has more than one output channel" % node.name)
-        kept = [a for a in node.attribute if a.name != "mode"]
-        del node.attribute[:]
-        node.attribute.extend(kept + [helper.make_attribute("mode", "DCR")])
-        count += 1
-    onnx.save(model, onnx_file)
-    print("DepthToSpace nodes set to DCR: %d" % count)
-
-
-def export_onnx(export, model):
-    """
-    The repository's exporter, with mean_pools applied over its own patches.
-
-    It patches the pooling modules itself inside export_onnx, so the only
-    place to get in after it and before the trace is the export call.
-    """
-    original = torch.onnx.export
-
-    def hook(*args, **kwargs):
-        mean_pools(model)
-        return original(*args, **kwargs)
-
-    torch.onnx.export = hook
-    try:
-        export.export_onnx(model, (1, 3, HEIGHT, WIDTH), ONNX, opset=17)
-    finally:
-        torch.onnx.export = original
-
-
-def probe_images():
-    """The repo's example photo and a few frames of its example clip."""
-    paths = [EXAMPLE]
-    if shutil.which("ffmpeg") is None:
-        print("no ffmpeg, so the photo alone is compared")
-        return paths
-    os.makedirs(FRAME_DIR, exist_ok=True)
-    for second in CLIP_SECONDS:
-        path = os.path.join(FRAME_DIR, "clip_%02ds.png" % second)
-        if not os.path.isfile(path):
-            subprocess.run(["ffmpeg", "-v", "error", "-ss", str(second), "-i",
-                            CLIP, "-frames:v", "1", path], check=True)
-        paths.append(path)
-    return paths
-
-
-def compare(asset, references):
-    """
-    The written tflite against torch models on the probe images.
-
-    references is a list of (name, model). Each line gives the correlation
-    and mean absolute difference against each, and the mean of that model's
-    map so the difference has a scale.
-    """
-    import numpy as np
-    import tensorflow as tf
-    from PIL import Image
-
-    interpreter = tf.lite.Interpreter(model_path=asset)
-    interpreter.allocate_tensors()
-    totals = {name: [0.0, 0.0] for name, _ in references}
-    paths = probe_images()
-    for path in paths:
-        image = Image.open(path).convert("RGB").resize((WIDTH, HEIGHT),
-                                                       Image.BILINEAR)
-        image = np.asarray(image, np.float32)[None] / 255.0
-        interpreter.set_tensor(interpreter.get_input_details()[0]["index"],
-                               image)
-        interpreter.invoke()
-        out = interpreter.get_tensor(
-            interpreter.get_output_details()[0]["index"]).ravel()
-        line = []
-        for name, model in references:
-            with torch.no_grad():
-                ref = model(torch.from_numpy(image).permute(0, 3, 1, 2))
-            ref = ref.numpy().ravel()
-            corr = float(np.corrcoef(ref, out)[0, 1])
-            diff = float(np.abs(ref - out).mean())
-            totals[name][0] += corr
-            totals[name][1] += diff
-            line.append("%s %.6f / %.5f (mean %.3f)"
-                        % (name, corr, diff, float(ref.mean())))
-        print("%s: %s" % (os.path.basename(path), ", ".join(line)))
-    print("torch match, correlation / mean abs diff over %d images: %s"
-          % (len(paths), ", ".join("%s %.6f / %.5f"
-                                   % (name, totals[name][0] / len(paths),
-                                      totals[name][1] / len(paths))
-                                   for name, _ in references)))
-
-
-def graph_report(asset):
-    """
-    Op counts, and any elementwise op that broadcasts on both sides.
-
-    The delegate gets those wrong, so the list should say none. Shapes come
-    from the interpreter; the analyzer is only asked for its GPU notes.
-    """
-    import contextlib
-    import io
-
-    import tensorflow as tf
-
-    # Left unallocated on purpose: allocating hands the graph to XNNPACK and
-    # the ops come back as one DELEGATE node
-    interpreter = tf.lite.Interpreter(model_path=asset)
-    shapes = {t["index"]: list(t["shape"])
-              for t in interpreter.get_tensor_details()}
-
-    counts = {}
-    two_sided = []
-    for op in interpreter._get_ops_details():
-        counts[op["op_name"]] = counts.get(op["op_name"], 0) + 1
-        if op["op_name"] not in ("ADD", "SUB", "MUL") or len(op["inputs"]) != 2:
-            continue
-        out = shapes.get(op["outputs"][0])
-        ins = [shapes.get(i) for i in op["inputs"]]
-        if all(s is not None and s != out for s in ins):
-            two_sided.append("%s %d: %s with %s -> %s"
-                             % (op["op_name"], op["index"], ins[0], ins[1], out))
-    print("ops: " + ", ".join("%s %d" % (k, counts[k]) for k in sorted(counts)))
-    # The strip and global pools, to show their sizes follow the input
-    means = []
-    for op in interpreter._get_ops_details():
-        if op["op_name"] == "MEAN":
-            line = "%s -> %s" % (shapes.get(op["inputs"][0]),
-                                 shapes.get(op["outputs"][0]))
-            if line not in means:
-                means.append(line)
-    print("means: " + "; ".join(means))
-    print("two sided broadcasts: "
-          + ("none" if not two_sided else "; ".join(two_sided)))
-
-    text = io.StringIO()
-    with contextlib.redirect_stdout(text):
-        tf.lite.experimental.Analyzer.analyze(model_path=asset,
-                                              gpu_compatibility=True)
-    warnings = sorted({line.strip() for line in text.getvalue().splitlines()
-                       if "COMPATIBILITY WARNING" in line})
-    print("analyzer: " + ("; ".join(warnings) if warnings
-                          else "no GPU compatibility warnings"))
+    cross.forward = types.MethodType(cross_scale, cross)
 
 
 def load(export):
-    return export.load_model(CHECKPOINT, VARIANT, GLOBAL_MODE, "cpu",
-                             upsample_unfold=HEAD == "base")
+    return export.load_model(CHECKPOINT, "base", "balanced", "cpu",
+                             upsample_unfold=False)
+
+
+def to_ncnn(onnx_file, param, weight):
+    """pnnx over the ONNX graph, writing the ncnn pair."""
+    import pnnx
+
+    argv = ["pnnx", onnx_file, "inputshape=[1,3,%d,%d]" % (HEIGHT, WIDTH),
+            "ncnnparam=" + param, "ncnnbin=" + weight]
+    old = sys.argv
+    try:
+        sys.argv = argv
+        # pnnx.pnnx() ends with SystemExit(pnnx's exit code), even on success
+        pnnx.pnnx()
+    except SystemExit as e:
+        if e.code not in (0, None):
+            raise SystemExit("pnnx failed with %s" % e.code)
+    finally:
+        sys.argv = old
+
+
+def ship():
+    """The written pair into the assets, for the shipped sizes."""
+    if SHAPE not in SHIPPED:
+        return
+    param = os.path.join(ASSET_DIR, "zipdepth_%s.ncnn.param" % SHAPE)
+    shutil.copyfile(ASSET + ".param", param)
+    print("shipped " + param)
+    if SHAPE == FULL:
+        shutil.copyfile(ASSET + ".bin", FULL_BIN)
+        print("shipped " + FULL_BIN)
+    elif not filecmp.cmp(ASSET + ".bin", FULL_BIN, shallow=False):
+        # Light loads Full's weights: they have to be the same bytes
+        raise SystemExit("the %s weights differ from %s: export %s first"
+                         % (SHAPE, FULL_BIN, FULL))
 
 
 def main():
     fetch()
     export = repo_export()
     model = load(export)
-    if HEAD == "base":
-        convex_head(model)
-    wrapped = Squeezed(model).eval()
+    export_patches(model)
+    model = model.eval()
+    sample = torch.zeros(1, 3, HEIGHT, WIDTH)
     with torch.no_grad():
-        print("torch output",
-              tuple(wrapped(torch.zeros(1, 3, HEIGHT, WIDTH)).shape))
-    export_onnx(export, wrapped)
+        print("torch output", tuple(model(sample).shape))
 
-    folded = fold(ONNX, FOLDED)
-    if HEAD == "base":
-        dcr_shuffle(folded)
-    os.replace(run_onnx2tf(folded, OUT_DIR), ASSET)
-    verify(ASSET, WIDTH, HEIGHT)
-    compare(ASSET, [("export", wrapped), ("repo", Squeezed(load(export)).eval())])
-    graph_report(ASSET)
+    # the intermediate ONNX graph, never in the assets
+    raw = os.path.join(BUILD_DIR, "zipdepth_%s_raw.onnx" % SHAPE)
+    with torch.no_grad():
+        torch.onnx.export(model, sample, raw,
+                          input_names=["image"], output_names=["depth"],
+                          opset_version=17, do_constant_folding=True,
+                          dynamo=False)
+    print("raw onnx %s (%d bytes)" % (raw, os.path.getsize(raw)))
+
+    to_ncnn(raw, ASSET + ".param", ASSET + ".bin")
+    for suffix in (".param", ".bin"):
+        path = ASSET + suffix
+        if not os.path.isfile(path) or os.path.getsize(path) == 0:
+            raise SystemExit("pnnx did not write " + path)
+        print("wrote %s (%d bytes)" % (path, os.path.getsize(path)))
+    verify(model, ASSET + ".param", ASSET + ".bin", WIDTH, HEIGHT)
+    ship()
 
 
 if __name__ == "__main__":

@@ -50,7 +50,8 @@ What the developer asked the owner to check in the headset after a session.
 | [accessibility.md](accessibility.md) | The cog's Accessibility tab, the Eyes pointer, the gaze probe (`mlxr-hello --gaze-probe`) and the eye gestures left for later |
 | [i18n.md](i18n.md) | The headset UI's translations: where they come from, the language setting, CJK fonts, the overflow test, what is left in English |
 | [reports/shaders.md](reports/shaders.md) | `shaders/`: the Vulkan passes |
-| [reports/depth.md](reports/depth.md) | `depth/`: LiteRT and the depth models |
+| [reports/depth.md](reports/depth.md) | `depth/`: the LiteRT lane (historical; the runtime is now ncnn — see the evaluation below) |
+| [reports/depth-runtime-evaluation.md](reports/depth-runtime-evaluation.md) | `depth/`: the model's op inventory and the ncnn / MNN / LiteRT GPU runtime evaluation (2026-12-03) |
 | [reports/input.md](reports/input.md) | `input/`: gamepads, mouse, rumble |
 | [reports/keyboard.md](reports/keyboard.md) | The headset keyboard and the disconnect chords |
 | [reports/rooms.md](reports/rooms.md) | `rooms/`: room and model loading |

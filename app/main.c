@@ -279,7 +279,9 @@ static void updateKeyboard(void) {
 // Sound follows the session: quiet while the dashboard or a system menu is up (not focused) and while the
 // headset is off. Native (lane wave3-session): the headset-off half comes from XR_EXT_user_presence.
 static void applyMute(void) {
-    mlxr_opus_out_set_muted(!g_focused || atomic_load(&g_doffed));
+    int muted = !g_focused || atomic_load(&g_doffed);
+    mlxr_opus_out_set_muted(muted);
+    stream_set_mic_muted(muted);
 }
 
 static void statsHook(void* user, char* buf, int len) {
@@ -1687,6 +1689,7 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
     g_job.audioCfg.hrtfDir = access("assets/hrtf/kemar", R_OK) == 0 ? "assets/hrtf/kemar"
                                                                      : MLXR_SOURCE_ASSETS "/hrtf/kemar";
     g_job.audioCfg.surround = g_settings.virtual_surround != 0;
+    stream_set_mic_enabled(g_settings.microphone != 0);
     stream_set_hw_decode(!g_args.swDecode);
     n->streamPc = pc;
     n->streamApp = appId;
@@ -1890,9 +1893,9 @@ static int rateRematch(void) {
     int hz = xrSteadyDisplayHz();
     // Native (lane vrrate): once a switch from Flat to VR, a stream slower than VR's measured rate (the window
     // streamed 90, the headset runs 144) is started again at it when [display] vr_rate_restart is on and the rate
-    // picked allows more: disconnected without a quit and resumed, as the network failover's switch is. Never on a
-    // PC and app seen ending the app when its client leaves; what the PC did is learnt from the resume
-    // (stream/host_app.h, MLXR_HOSTAPP_WHY_RATE).
+    // picked allows more: disconnected without a quit and resumed, as the network failover's switch is. Only on a
+    // PC and app seen keeping the app when its client leaves (stream/host_app.h); what the PC did is learnt from the
+    // resume (MLXR_HOSTAPP_WHY_RATE).
     if (atomic_exchange(&g_vrRateAsk, 0)) {
         mlxr_vrrate_arm(&g_vrRate);
         MLOG_I("vr rate: switched from Flat to VR with the stream at %d fps; deciding once the display rate is measured",
@@ -1922,7 +1925,8 @@ static int rateRematch(void) {
         else if (why != MLXR_VRRATE_MEASURING) {
             static const char* const WHY[] = { "", "", "", "Match rate in VR is off", "a custom (Apollo) rate",
                                                "this PC was seen ending the app when the client leaves",
-                                               "the stream is at what the rate picked gives there" };
+                                               "the stream is at what the rate picked gives there",
+                                               "this PC and app aren't known to keep the app when the client leaves" };
             MLOG_I("vr rate: the headset runs at %d Hz, the stream at %d fps: not restarting (%s)", hz, g_streamFps,
                    why >= 0 && why < (int)(sizeof WHY / sizeof WHY[0]) ? WHY[why] : "?");
         }
@@ -2648,6 +2652,13 @@ static void cpuCoresPresenter(int flat) {
 }
 
 int main(int argc, char** argv) {
+    // Native (lane flatfix2): the flat launcher's wrapper set SteamDeck=0 for its own SDL and passes Steam's value
+    // here; it goes back before anything reads it (the flat window sets 0 only while its SDL starts)
+    const char* deckWas = getenv("MLXR_STEAMDECK_WAS");
+    if (deckWas) {
+        if (*deckWas) setenv("SteamDeck", deckWas, 1);
+        unsetenv("MLXR_STEAMDECK_WAS");
+    }
     memset(&g_args, 0, sizeof(g_args));
     g_args.startOnce = -1;
     for (int i = 1; i < argc; i++) {
@@ -2792,9 +2803,11 @@ int main(int argc, char** argv) {
            lr == 0 ? "read" : lr == 1 ? "not there yet, defaults" : "read error", info.applied, info.unknown, info.bad,
            info.kept);
     startCpuCores(g_settings.cpu_all_cores);
-    // Native (lane flatfix2): a hotspot a crashed run left off is created again; this run's at any exit
+    // Native (lane flatfix2): a marker a killed run left is logged and goes (nothing is kept to create that hotspot
+    // from); this run's is created again at any exit, and on a fatal signal from the crash handler
     mlxr_hotspot_recover();
     atexit(hotspotAtExit);
+    mlxr_crash_in_handler = mlxr_hotspot_fatal_restore;
     // Native (lane hdr10): the GPU device gets what 10-bit needs (VK_EXT_descriptor_buffer) only when a 10-bit setting
     // or MLXR_TEN_BIT asks at the start; a setting turned on later takes effect at the next start
     xr_vk_want_ten_bit(stream_ten_bit_mode(g_settings.ten_bit, g_settings.hdr, getenv("MLXR_TEN_BIT"), 0, 1, 0) > 0);

@@ -13,6 +13,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "../audio/mic_in.h"
 #include "../audio/thread_prio.h"
 #include "../xr/mlxr_log.h"
 #include "../input/gamepads.h"
@@ -36,6 +37,12 @@
 
 static FrameSlot* g_video;
 static int g_useHw = 1;
+static int g_micEnabled = 0;
+static atomic_int g_micMuted = 0;
+static pthread_mutex_t g_micLock = PTHREAD_MUTEX_INITIALIZER;
+static MlxrMicIn* g_micIn = NULL;
+static int micSendCb(const unsigned char* opusData, int opusLen, uint32_t frameSamples, void* user);
+static void micLogCb(const char* msg, void* user);
 static HwVideo* g_hw;
 static SwDecoder* g_dec;
 static uint8_t* g_au;
@@ -694,13 +701,60 @@ int stream_start(const StreamHost* host, STREAM_CONFIGURATION* cfg, FrameSlot* v
     MLOG_I("starting stream to %s: %dx%d %d fps %d kbps%s%s%s, formats 0x%x", host->address, cfg->width, cfg->height,
            cfg->fps, cfg->bitrate, g_bitrateWhy[0] ? " (from " : "", g_bitrateWhy, g_bitrateWhy[0] ? ")" : "",
            cfg->supportedVideoFormats);
+    // MLXR_MIC=0 can only turn the mic off for a run (debugging); the setting alone turns it on
+    int micWant = g_micEnabled;
+    const char* micEnv = getenv("MLXR_MIC");
+    if (micWant && micEnv != NULL && micEnv[0] != '\0' && atoi(micEnv) == 0) {
+        micWant = 0;
+        MLOG_I("mic: off for this run (MLXR_MIC=0)");
+    }
+    mlxrMicSetEnabled(micWant);
     xrPadBridgeStart();
     int r = LiStartConnection(&si, cfg, &cl, &dr, audio ? audio : &noAudio, NULL, 0, audioContext, 0);
     if (r != 0) {
         MLOG_E("LiStartConnection failed: %d (last error %d)", r, g_lastErr);
         atomic_store(&g_failed, 1);
+    } else if (micWant) {
+        if (mlxrIsMicrophoneStreamActive()) {
+            MlxrMicInParams mp;
+            mlxr_mic_in_params_default(&mp);
+            mp.send = micSendCb;
+            mp.log = micLogCb;
+            char merr[160] = "";
+            MlxrMicIn* mi = mlxr_mic_in_open(&mp, merr, sizeof(merr));
+            if (mi != NULL) {
+                mlxr_mic_in_set_muted(mi, atomic_load(&g_micMuted) != 0);
+                pthread_mutex_lock(&g_micLock);
+                g_micIn = mi;
+                pthread_mutex_unlock(&g_micLock);
+                MLOG_I("mic: passthrough active (48 kHz mono Opus, AES-128-CBC encrypted)");
+            } else {
+                MLOG_W("mic: host negotiated microphone stream, but capture failed to open: %s", merr);
+            }
+        } else {
+            MLOG_I("mic: enabled, but the host gave no encrypted microphone stream");
+        }
     }
     return r;
+}
+
+static int micSendCb(const unsigned char* opusData, int opusLen, uint32_t frameSamples, void* user) {
+    (void)user;
+    return mlxrSendMicrophoneOpusDataEx(opusData, opusLen, frameSamples);
+}
+
+static void micLogCb(const char* msg, void* user) {
+    (void)user;
+    MLOG_W("mic: %s; the stream goes on without the microphone", msg);
+}
+
+void stream_set_mic_enabled(int on) { g_micEnabled = on ? 1 : 0; }
+
+void stream_set_mic_muted(int muted) {
+    atomic_store(&g_micMuted, muted ? 1 : 0);
+    pthread_mutex_lock(&g_micLock);
+    if (g_micIn != NULL) mlxr_mic_in_set_muted(g_micIn, muted != 0);
+    pthread_mutex_unlock(&g_micLock);
 }
 
 void stream_set_hw_decode(int on) { g_useHw = on; }
@@ -716,6 +770,18 @@ void stream_close_video(void) {
 }
 
 void stream_stop(void) {
+    pthread_mutex_lock(&g_micLock);
+    MlxrMicIn* mi = g_micIn;
+    g_micIn = NULL;
+    pthread_mutex_unlock(&g_micLock);
+    if (mi != NULL) {
+        MlxrMicInStats st;
+        mlxr_mic_in_stats(mi, &st);
+        MLOG_I("mic: stopped (%llu packets sent, %llu send errors, %llu encode errors)",
+               (unsigned long long)st.packetsSent, (unsigned long long)st.sendErrors,
+               (unsigned long long)st.encodeErrors);
+        mlxr_mic_in_close(mi);
+    }
     xrPadBridgeStop(); // the host hears the pad unplugged before the connection goes
     LiStopConnection();
     atomic_store(&g_connected, 0);

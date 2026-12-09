@@ -284,6 +284,12 @@ typedef struct Video {
     MlxrHdrPeak* peak;
     int peakFailed, peakOn;
     uint64_t peakFrames;
+    // Mono pre-pass image for 3D (decodes P010/HDR/guidedChroma once for downscale, upsample, and both eyes):
+    // RGBA8 for an 8-bit picture, MLXR_PREPASS_DEEP_FORMAT for a 10-bit one. Freed once the pre-pass has not
+    // run for PREPASS_IDLE_NS and the GPU is past its last use.
+    XrVkImage prepass;
+    uint64_t prepassUse;        // the serial of the last frame that drew or read it
+    int64_t prepassIdleNs;      // since when it has not run, 0 while it runs
 } Video;
 
 // Native (lane flatvr-140): what outlives one presenter in a run that can switch (g_flatCapable): the Vulkan
@@ -333,7 +339,35 @@ static void freePlane(const XrVk* vk, Plane* p) {
     memset(p, 0, sizeof(*p));
 }
 
+static void freePrepass(const XrVk* vk, Video* vd) {
+    if (vd->prepass.view) vkDestroyImageView(vk->device, vd->prepass.view, NULL);
+    if (vd->prepass.image) vkDestroyImage(vk->device, vd->prepass.image, NULL);
+    if (vd->prepass.memory) vkFreeMemory(vk->device, vd->prepass.memory, NULL);
+    memset(&vd->prepass, 0, sizeof(vd->prepass));
+}
+
+static int ensurePrepass(XrCtx* ctx, Video* vd, int w, int h, VkFormat format) {
+    if (vd->prepass.image && vd->prepass.width == w && vd->prepass.height == h && vd->prepass.format == format) {
+        return 1;
+    }
+    if (vd->prepass.image) {
+        vkDeviceWaitIdle(ctx->vk->device);
+        freePrepass(ctx->vk, vd);
+    }
+    if (!xrVkImageMake(ctx, &vd->prepass, w, h, format,
+                       VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                       VK_IMAGE_ASPECT_COLOR_BIT)) {
+        return 0;
+    }
+    LOGEV("3d pre-pass image ready at %dx%d, %s", w, h, format == MLXR_PASS_FORMAT ? "8-bit" : "10-bit");
+    return 1;
+}
+
+// The pre-pass image or the offscreen room targets unused this long are freed (when the GPU is past them)
+#define PREPASS_IDLE_NS (10LL * 1000000000LL)
+
 static void freeSwPlanes(const XrVk* vk, Video* vd) {
+    freePrepass(vk, vd);
     for (int i = 0; i < 3; i++) freePlane(vk, &vd->planes[i]);
     if (vd->staging) {
         vkUnmapMemory(vk->device, vd->stagingMem);
@@ -687,6 +721,14 @@ typedef struct XrCurve {
     XrView drawnViews[2];
     uint64_t drawnKey;
     int kept;                  // display frames in a row it went up again unchanged
+    // Half-res offscreen room colour + depth targets when roomInPicture is active
+    // (avoids 3408x3408 room shading & 46 MB full-res room depth buffer while keeping 1 OpenXR layer)
+    XrVkImage roomOff[ROOM_EYES];
+    XrVkImage roomOffDepth;
+    int roomOffW, roomOffH;
+    VkFormat roomOffFmt;
+    uint64_t roomOffUse;       // the serial of the last frame that drew or read them
+    int64_t roomOffIdleNs;     // since when they have not been drawn, 0 while they are (PREPASS_IDLE_NS)
 } XrCurve;
 
 static void curveFreePicture(const XrVk* vk, XrCurve* cv) {
@@ -703,7 +745,57 @@ static void curveFreePicture(const XrVk* vk, XrCurve* cv) {
     cv->valid = 0;
 }
 
+static void curveFreeRoomOff(XrCtx* ctx, XrCurve* cv) {
+    for (int e = 0; e < ROOM_EYES; e++) xrVkImageFree(ctx, &cv->roomOff[e]);
+    xrVkImageFree(ctx, &cv->roomOffDepth);
+    cv->roomOffW = cv->roomOffH = 0;
+    cv->roomOffFmt = VK_FORMAT_UNDEFINED;
+}
+
+static int curveEnsureRoomOff(XrCtx* ctx, XrCurve* cv, int w, int h, VkFormat fmt) {
+    if (cv->roomOff[0].image && cv->roomOffW == w && cv->roomOffH == h && cv->roomOffFmt == fmt) return 1;
+    if (cv->roomOff[0].image || cv->roomOffDepth.image) {
+        vkDeviceWaitIdle(ctx->vk->device);
+        curveFreeRoomOff(ctx, cv);
+    }
+    for (int e = 0; e < ROOM_EYES; e++) {
+        if (!xrVkImageMake(ctx, &cv->roomOff[e], w, h, fmt,
+                           VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                           VK_IMAGE_ASPECT_COLOR_BIT)) {
+            curveFreeRoomOff(ctx, cv);
+            return 0;
+        }
+    }
+    if (!xrVkImageMake(ctx, &cv->roomOffDepth, w, h, VK_FORMAT_D32_SFLOAT,
+                       VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT)) {
+        curveFreeRoomOff(ctx, cv);
+        return 0;
+    }
+    cv->roomOffW = w;
+    cv->roomOffH = h;
+    cv->roomOffFmt = fmt;
+    LOGEV("offscreen room target ready at %dx%d per eye (%.1f MB depth, replaces %dx%d room pass)",
+          w, h, w * (double)h * 4.0 / (1024.0 * 1024.0), cv->eyeW, cv->eyeH);
+    return 1;
+}
+
+static int curveRoomOffSize(const XrCtx* ctx, const XrCurve* cv, int* outW, int* outH) {
+    if (ctx->envResTier == ENV_RES_ULTRA || cv->eyeW <= 0 || cv->eyeH <= 0) return 0;
+    int num = 1, den = 2; // standard: half resolution (1712x1712 on 3408x3408)
+    if (ctx->envResTier == ENV_RES_LOW) { num = 1; den = 3; }
+    else if (ctx->envResTier == ENV_RES_HIGH) { num = 2; den = 3; }
+    int w = ((cv->eyeW * num) / den + 15) & ~15;
+    int h = ((cv->eyeH * num) / den + 15) & ~15;
+    if (w < 64) w = 64;
+    if (h < 64) h = 64;
+    if (w >= cv->eyeW || h >= cv->eyeH) return 0;
+    *outW = w;
+    *outH = h;
+    return 1;
+}
+
 static void curveDestroy(XrCtx* ctx, XrCurve* cv) {
+    curveFreeRoomOff(ctx, cv);
     curveFreePicture(ctx->vk, cv);
     for (int e = 0; e < ROOM_EYES; e++) {
         for (uint32_t i = 0; i < cv->count[e]; i++) vkDestroyImageView(ctx->vk->device, cv->views[e][i], NULL);
@@ -760,12 +852,13 @@ static int curvePicture(XrCtx* ctx, XrCurve* cv, int w, int h, int pics) {
     const XrVk* vk = ctx->vk;
     vkDeviceWaitIdle(vk->device);
     curveFreePicture(vk, cv);
-    // Native: a full mip chain, made after every warp (curveMips), so the
-    // panel pass shrinking a 2560 wide picture to the few hundred pixels it
-    // covers in an eye filters it rather than skipping texels (text crawled
-    // and broke up as the head moved, owner 2026-10-10)
+    // Native: mip chain made after every warp (curveMips), so the panel pass
+    // shrinking a 2560 wide picture into an eye filters it rather than skipping
+    // texels (text crawled and broke up as the head moved, owner 2026-10-10).
+    // Capped at 4 levels (1x..1/8x, e.g. 2560->320 px): panel.frag never reads
+    // past mip 3 at normal viewing sizes, cutting blit barriers on tiled GPUs.
     uint32_t mips = 1;
-    for (int m = w > h ? w : h; m > 1; m >>= 1) mips++;
+    for (int m = w > h ? w : h; m > 1 && mips < 4; m >>= 1) mips++;
     for (int i = 0; i < pics; i++) {
         if (curvePictureMake(vk, &cv->pic[i], w, h, mips) != 0) {
             curveFreePicture(vk, cv);
@@ -866,15 +959,34 @@ static int chromaFromLumaOn(XrCtx* ctx) {
 
 // ---- native (lane gpu-144): switches and counts ------------------------------------------------
 // Each switch an environment variable read once (app-dev/dev.env), logged at the start
-// (gpuSwitchesAtStart); def when unset
-static int gpuKnob(const char* name, int def) {
+// (gpuSwitchesAtStart, the first read); def when unset. The frame loop asks every frame, so the
+// value is kept from the first read rather than looked up in the environment each time.
+static struct {
+    const char* name;
+    double value;
+} g_gpuKnobs[16];
+static int g_gpuKnobCount;
+
+static double gpuKnobRead(const char* name, double def) {
+    for (int i = 0; i < g_gpuKnobCount; i++) {
+        if (strcmp(g_gpuKnobs[i].name, name) == 0) return g_gpuKnobs[i].value;
+    }
     const char* v = getenv(name);
-    return v != NULL && *v ? atoi(v) : def;
+    double value = v != NULL && *v ? atof(v) : def;
+    if (g_gpuKnobCount < (int)(sizeof(g_gpuKnobs) / sizeof(g_gpuKnobs[0]))) {
+        g_gpuKnobs[g_gpuKnobCount].name = name;
+        g_gpuKnobs[g_gpuKnobCount].value = value;
+        g_gpuKnobCount++;
+    }
+    return value;
+}
+
+static int gpuKnob(const char* name, int def) {
+    return (int)gpuKnobRead(name, def);
 }
 
 static float gpuKnobF(const char* name, float def) {
-    const char* v = getenv(name);
-    return v != NULL && *v ? (float)atof(v) : def;
+    return (float)gpuKnobRead(name, def);
 }
 
 // The 5 s window's counts for the "xr: gpu144:" line
@@ -1080,6 +1192,44 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
         occ.segments = pp.segments;
         tg.occluder = &occ;
     }
+    // Half-res offscreen room pass: renders the room + depth into a smaller
+    // per-eye texture (~1712x1712 standard), then composites it into the sharp
+    // 3408x3408 eye layer without a 3408x3408 room depth buffer.
+    int offW = 0, offH = 0, roomOffDrawn = 0;
+    if (ctx->roomInPicture && gpuKnob("MLXR_ROOM_OFFSCREEN", 1)
+            && curveRoomOffSize(ctx, cv, &offW, &offH)
+            && curveEnsureRoomOff(ctx, cv, offW, offH, (VkFormat)format)) {
+        VkImage offImgs[ROOM_EYES] = { cv->roomOff[0].image, cv->roomOff[1].image };
+        VkImageView offViews[ROOM_EYES] = { cv->roomOff[0].view, cv->roomOff[1].view };
+        for (int e = 0; e < ROOM_EYES; e++) {
+            xrVkImageTo(ctx, &cv->roomOff[e], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        }
+        xrVkImageTo(ctx, &cv->roomOffDepth, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        XrEyeTargets rtg = xrEyesPerImage(offImgs, offViews, (VkFormat)format, offW, offH);
+        rtg.depthView = cv->roomOffDepth.view;
+        rtg.depthImage = cv->roomOffDepth.image;
+        rtg.occluder = tg.occluder;
+        if (xrRoomRecordInto(ctx, cmd, &rtg, views)) {
+            for (int e = 0; e < ROOM_EYES; e++) {
+                xrVkImageTo(ctx, &cv->roomOff[e], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            }
+            roomOffDrawn = 1;
+            cv->roomOffUse = ctx->gpuSerial;
+            cv->roomOffIdleNs = 0;
+        }
+    }
+    if (!roomOffDrawn && cv->roomOff[0].image) {
+        // No room in the picture (or drawn in the eyes' own pass): the targets go after a while
+        int64_t t = nowNs();
+        if (cv->roomOffIdleNs == 0) {
+            cv->roomOffIdleNs = t;
+        }
+        else if (t - cv->roomOffIdleNs >= PREPASS_IDLE_NS && ctx->gpuDone >= cv->roomOffUse) {
+            LOGI("offscreen room targets freed, unused for %lld s", (long long)(PREPASS_IDLE_NS / 1000000000LL));
+            curveFreeRoomOff(ctx, cv);
+            cv->roomOffIdleNs = 0;
+        }
+    }
     // Native (lane gpu-144): one rendering per eye's image for the room, the glow, the picture and
     // the models (MLXR_CURVE_ONEPASS): no store of the image and load of it back between them,
     // the depth the room and the models use attached by whichever opens it. Else a pass each, as
@@ -1088,9 +1238,10 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
     int modelsOver = ctx->modelsInPicture && ctx->modelsShowing && ctx->model != NULL;
     if (onepass) {
         tg.chain = 1;
-        if (ctx->roomInPicture || modelsOver) xrEyesWorldDepth(ctx, &tg);
+        if ((ctx->roomInPicture && !roomOffDrawn) || modelsOver) xrEyesWorldDepth(ctx, &tg);
         g_gpu144.chained++;
     }
+    MlxrPasses* usePasses = passes ? passes : ctx->passes;
     int chains = onepass && !xrEyesShared(&tg) ? ROOM_EYES : 1;
     for (int c = 0; c < chains; c++) {
         XrEyeTargets et = tg;
@@ -1106,7 +1257,19 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
         }
         // Native: the room first, as this layer's opaque background, and then the
         // glow and the picture over it in the order their layers had
-        if (ctx->roomInPicture && xrRoomRecordInto(ctx, cmd, &et, views)) {
+        if (roomOffDrawn) {
+            if (chains > 1) {
+                MlxrTarget bt = xrEyeTarget(&et, c);
+                mlxr_pass_blit(usePasses, cmd, &bt, cv->roomOff[c].view);
+            } else {
+                for (int e = 0; e < ROOM_EYES; e++) {
+                    MlxrTarget bt = xrEyeTarget(&et, e);
+                    mlxr_pass_blit(usePasses, cmd, &bt, cv->roomOff[e].view);
+                }
+                if (!onepass) xrEyesBarrier(cmd, &et);
+            }
+            et.clear = 0;
+        } else if (ctx->roomInPicture && xrRoomRecordInto(ctx, cmd, &et, views)) {
             if (!onepass) xrEyesBarrier(cmd, &et);
             et.clear = 0;
         }
@@ -1127,7 +1290,7 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
         if (ctx->modelsInPicture) {
             xrModelRecordOver(ctx, cmd, &et, views);
         }
-        if (onepass) mlxr_pass_chain_end(passes ? passes : ctx->passes, cmd);
+        if (onepass) mlxr_pass_chain_end(usePasses, cmd);
     }
     // Native (lane gpu-144): chained, the room's and the models' time is in the curve's
     if (onepass) xrGpuTimeEnd(ctx, GPU_CURVE);
@@ -1166,9 +1329,61 @@ static void curveMips(VkCommandBuffer cmd, XrCurve* cv, int i) {
 // for the quad)
 static void recordWarp(XrCtx* ctx, Video* vd, MlxrPasses* passes, VkCommandBuffer cmd, uint32_t idx,
                        const MlxrVideo* video, XrCurve* curve, int newFrame, uint64_t frameIndex) {
-    (void)passes;
+    // Mono pre-pass for 3D: decode P010/HDR + guidedChroma ONCE into an
+    // RGBA image so downscale, upsample, and both 3D warp eyes sample one
+    // cheap texture instead of repeating P010/HDR/5-tap chroma reconstruction.
+    // A 10-bit picture goes into a 10-bit image (no dither there), which the
+    // eyes' warps dither down to their 8-bit targets as they would the P010
+    // (MlxrVideo.deep), so the grade after it does not band dark gradients;
+    // an 8-bit picture into RGBA8.
+    MlxrVideo activeVideo = *video;
+    int prepassed = 0;
+    int guidedOn = chromaFromLumaOn(ctx);
+    int deep = video->kind == MLXR_VIDEO_P010;
+    VkFormat prepassFormat = deep ? MLXR_PREPASS_DEEP_FORMAT : MLXR_PASS_FORMAT;
+    if (gpuKnob("MLXR_3D_PREPASS", 1) && ctx->stereoMode != DEPTH_MODE_OFF && ctx->stereoMode != DEPTH_MODE_SBS
+            && ctx->stereoLive && !ctx->depthDebug && (deep || guidedOn)
+            && ensurePrepass(ctx, vd, (int)video->width, (int)video->height, prepassFormat)) {
+        xrGpuTimeBegin(ctx, GPU_PREPASS);
+        xrVkImageTo(ctx, &vd->prepass, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        MlxrTarget pt;
+        memset(&pt, 0, sizeof(pt));
+        pt.view = vd->prepass.view;
+        pt.format = prepassFormat;
+        pt.rect.extent = (VkExtent2D){ video->width, video->height };
+        MlxrWarpParams pw;
+        memset(&pw, 0, sizeof(pw));
+        pw.video = *video;
+        pw.tint[0] = pw.tint[1] = pw.tint[2] = 1.0f;
+        pw.srcInset = ctx->srcInsetOn ? 0.5f / (float)video->width : -1.0f;
+        pw.chromaGuided = guidedOn;
+        mlxr_pass_warp(passes ? passes : ctx->passes, cmd, &pt, &pw);
+        xrVkImageTo(ctx, &vd->prepass, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        xrGpuTimeEnd(ctx, GPU_PREPASS);
+        memset(&activeVideo, 0, sizeof(activeVideo));
+        activeVideo.kind = MLXR_VIDEO_RGBA;
+        activeVideo.planes[0] = vd->prepass.view;
+        activeVideo.width = activeVideo.texWidth = video->width;
+        activeVideo.height = activeVideo.texHeight = video->height;
+        activeVideo.deep = deep;
+        prepassed = 1;
+        vd->prepassUse = ctx->gpuSerial;
+        vd->prepassIdleNs = 0;
+    }
+    else if (vd->prepass.image) {
+        // Not needed now (3D off, an 8-bit picture without chroma from luma, ...): gone after a while
+        int64_t t = nowNs();
+        if (vd->prepassIdleNs == 0) {
+            vd->prepassIdleNs = t;
+        }
+        else if (t - vd->prepassIdleNs >= PREPASS_IDLE_NS && ctx->gpuDone >= vd->prepassUse) {
+            LOGI("3d pre-pass image freed, unused for %lld s", (long long)(PREPASS_IDLE_NS / 1000000000LL));
+            freePrepass(ctx->vk, vd);
+            vd->prepassIdleNs = 0;
+        }
+    }
     XrDepthDraw dd;
-    xrDepthPicture(ctx, video, newFrame, frameIndex, nowNs(), &dd);
+    xrDepthPicture(ctx, &activeVideo, newFrame, frameIndex, nowNs(), &dd);
     if (curve != NULL && dd.eyes > curve->pics) {
         // Never: only a stereo chain warps two eyes, and its own image is two
         dd.eyes = curve->pics;
@@ -1204,7 +1419,7 @@ static void recordWarp(XrCtx* ctx, Video* vd, MlxrPasses* passes, VkCommandBuffe
     }
     MlxrWarpParams w;
     memset(&w, 0, sizeof(w));
-    w.video = *video;
+    w.video = activeVideo;
     w.gradeOn = ctx->gradeOn;
     w.grade[0] = ctx->grade.offset;
     w.grade[1] = ctx->grade.contrast;
@@ -1213,12 +1428,19 @@ static void recordWarp(XrCtx* ctx, Video* vd, MlxrPasses* passes, VkCommandBuffe
     w.tint[0] = w.tint[1] = w.tint[2] = 1.0f;
     // The curved or 3D picture is sharpened by the panel pass (curveRecord)
     w.sharpen = curve != NULL && curve->mode == 1 ? 0.0f : sharpenFor(ctx->sharpenMode);
-    w.chromaGuided = chromaFromLumaOn(ctx);
+    w.chromaGuided = prepassed ? 0 : guidedOn;
     xrDepthRecordWarpEyes(ctx, cmd, tg, &w, &dd);
     if (curve != NULL) {
-        for (int e = 0; e < dd.eyes; e++) {
-            curveMips(cmd, curve, e);
-            curve->pic[e].layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        if (dd.eyes == 2) {
+            mlxr_record_mips_pair(cmd, curve->pic[0].image, curve->pic[1].image, (uint32_t)curve->w,
+                                  (uint32_t)curve->h, curve->mips);
+            curve->pic[0].layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            curve->pic[1].layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        } else {
+            for (int e = 0; e < dd.eyes; e++) {
+                curveMips(cmd, curve, e);
+                curve->pic[e].layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            }
         }
         curve->valid = 1;
     }
@@ -1229,7 +1451,7 @@ static void recordWarp(XrCtx* ctx, Video* vd, MlxrPasses* passes, VkCommandBuffe
     vd->drawnGradeOn = ctx->gradeOn;
     vd->drawnGrade = ctx->grade;
     vd->drawnSharpen = ctx->sharpenMode;
-    vd->drawnChroma = w.chromaGuided;
+    vd->drawnChroma = guidedOn;
     vd->drawnEyes = dd.eyes;
     vd->drawnSep = ctx->separationCurrent;
     vd->drawnConv = ctx->convergence;
@@ -1845,6 +2067,14 @@ static void gpuSwitchesAtStart(const XrExtensionProperties* exts, uint32_t n, co
           gpuKnob("MLXR_CURVE_ONEPASS", 1), xrGlowHoleOn(), gpuKnob("MLXR_ROOM_OCCLUDE", 1),
           gpuKnob("MLXR_CURVE_REUSE", 0), (double)gpuKnobF("MLXR_CURVE_REUSE_DEG", 0.3f),
           (double)gpuKnobF("MLXR_CURVE_REUSE_MM", 2.0f), gpuKnob("MLXR_CURVE_REUSE_MAX", 3));
+    int fsr = xrRoomFsrSwitch();
+    char fsrText[16];
+    snprintf(fsrText, sizeof(fsrText), "%dx%d", fsr, fsr);
+    LOGEV("gpu144: switches MLXR_3D_PREPASS=%d (3D: the picture decoded once into a pre-pass image for the depth "
+          "capture and both eyes; 10-bit for a 10-bit picture), MLXR_ROOM_OFFSCREEN=%d (a room in the picture drawn "
+          "at a smaller size and scaled into the eyes), MLXR_ROOM_FSR=%s (the room's shading rate in the eyes' own "
+          "pass)", gpuKnob("MLXR_3D_PREPASS", 1), gpuKnob("MLXR_ROOM_OFFSCREEN", 1),
+          fsr > 0 ? fsrText : "by the environment's resolution");
 }
 
 static int initInstance(XrCtx* ctx, const Settings* s) {
@@ -2040,10 +2270,11 @@ typedef struct Host {
     MlxrHudCum perfPrev;
     uint64_t perfVideo;
     // Native (lane heat-guard, issue #6): the thermal zones read on the 5 s stats line, the
-    // guard that acts on them, the last reading (for the perf CSV), and the 3D turned off
-    // by the guard rather than by the user, which config.ini does not keep
+    // guard that acts on them (g_heatGuard, which outlives the run), the last reading (for the
+    // perf CSV), and the 3D turned off by the guard rather than by the user, which config.ini
+    // does not keep
     HeatSensor heat;
-    HeatGuard heatGuard;
+    HeatGuard* heatGuard;
     HeatReading heatNow;
     int heatStopped;
 } Host;
@@ -2179,12 +2410,16 @@ static void dispatchInput(Host* h, XrUiEvents* ev) {
     }
     int pick = (int)in[IN_PICKER_PICK];
     if (pick >= 0 && pick < ctx->pickerCells) {
+        int envChanged = pick != ctx->pickerChoice;
         xrSetEnvironment(ctx, pick);
         ctx->passthrough = pick == ENV_CELL_PASSTHROUGH;
         // environment: 1 passthrough, 2 void, 3..5 the rooms (settings.c ENV_NAMES)
         s->environment = xrEnvironmentSetting(pick);
         s->passthrough = pick == ENV_CELL_PASSTHROUGH;
         saveSettings(h, "environment");
+        if (envChanged) {
+            resetDepthGovernor(ctx, "environment changed");
+        }
     }
     if (in[IN_HINT] != 0.0f) {
         s->hand_hint_seen = 1;
@@ -2377,12 +2612,27 @@ static void perfRow(Host* h, int64_t now, uint64_t videoFrames) {
     }
 }
 
-// Native (lane heat-guard, issue #6): the CPU and GPU zones found once, at the start. A machine
-// without them (the desktop) reads nothing and the guard never acts.
+// The heat guard of the process: a switch to the flat window and back is the same headset, as hot
+// as it was, so its depth cap, its warning state and its count of stops carry over to the next VR
+// run instead of starting again at full rate (heatStart sets it up once).
+static HeatGuard g_heatGuard;
+static int g_heatGuardSet;
+
+// Native (lane heat-guard, issue #6): the CPU and GPU zones found at each VR run's start. A machine
+// without them (the desktop) reads nothing and the guard never acts. heatSensorClose at the end.
 static void heatStart(Host* h) {
     HeatLimits lim;
     heatLimitsFromEnv(&lim);
-    heatGuardStart(&h->heatGuard, &lim);
+    if (!g_heatGuardSet) {
+        heatGuardStart(&g_heatGuard, &lim);
+        g_heatGuardSet = 1;
+    }
+    else if (g_heatGuard.depthCap > 0 || g_heatGuard.warned || g_heatGuard.stops > 0) {
+        LOGEV("heat: guard kept from the last VR run: depth cap %d maps/s, warned %d, %d 3D stop%s",
+              g_heatGuard.depthCap, g_heatGuard.warned, g_heatGuard.stops, g_heatGuard.stops == 1 ? "" : "s");
+    }
+    h->heatGuard = &g_heatGuard;
+    h->ctx->heatDepthCap = g_heatGuard.depthCap;
     memset(&h->heatNow, 0, sizeof(h->heatNow));
     int zones = heatSensorOpen(&h->heat, NULL);
     // Native (1.3.4): read with the zones, shown and logged only
@@ -2409,7 +2659,7 @@ static void heatTick(Host* h, int64_t now, char* text, size_t cap) {
     int stereoOn = ctx->stereoMode != DEPTH_MODE_OFF && ctx->stereoLive;
     int modelLive = ctx->stereoMode == DEPTH_MODE_MODEL && ctx->stereoLive
             && !atomic_load_explicit(&ctx->depthGaveUp, memory_order_relaxed);
-    HeatGuard* g = &h->heatGuard;
+    HeatGuard* g = h->heatGuard;
     int capWas = g->depthCap;
     int rateWas = heatDepthRate(ctx->depthGov.target, capWas);
     int acts = heatGuardStep(g, now, &r, stereoOn, modelLive, rateWas);
@@ -2440,7 +2690,7 @@ static void heatTick(Host* h, int64_t now, char* text, size_t cap) {
     }
     if (acts & HEAT_ACT_STOP) {
         LOGEV("heat: %s (%.1f C), at the stop level (%d C), turning the 3D off (not saved as the switch's "
-              "setting), %d time%s this session", text, (double)hot, g->lim.stopC, g->stops, g->stops == 1 ? "" : "s");
+              "setting), %d time%s since the app started", text, (double)hot, g->lim.stopC, g->stops, g->stops == 1 ? "" : "s");
         h->heatStopped = 1;
         setStereoLive(ctx, 0, "the heat guard");
         xrPanelsNoticeLong(ctx, HEAT_TEXT_STOP, NULL, HEAT_NOTICE_NS);
@@ -2754,6 +3004,7 @@ int xr_app_run(const XrAppConfig* cfg) {
 
     if (!initInstance(ctx, cfg->settings)) {
         if (ctx->instance) xrDestroyInstance(ctx->instance);
+        heatSensorClose(&host.heat);
         free(ctx);
         return 1;
     }
@@ -2886,6 +3137,7 @@ int xr_app_run(const XrAppConfig* cfg) {
     // The room's atlas at a glancing angle (upstream's roomAnisotropy cap;
     // xr_vk enables samplerAnisotropy)
     pi.atlasAnisotropy = ROOM_ANISOTROPY_MAX;
+    pi.fsrPipeline = vk.fsrPipeline;
     int passesReused = coreReused && g_core.passes != NULL;
     if (passesReused) {
         passes = g_core.passes;

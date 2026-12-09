@@ -59,7 +59,7 @@ static const char LONG[] =
     "HW decode 3.1 ms (last 3.2), frames 123456, skipped 12, errors 0\n"
     "Audio: 2ch, 40 ms buffered, 2 underruns, 0 lost\n"
     "network 54 Mb/s, host encode 4.2 ms, network 1.1 ms, decode 3.1 ms, present 2.0 ms, total 10.4 ms (worst 15.8)\n"
-    "Depth 14.9/s (target 15), depth-anything-v2-small-int8\n"
+    "Depth 14.9/s (target 15), ZipDepth 512x288\n"
     "Depth inference 41.3 ms, age 88 ms, skipped 1234\n"
     "END";
 

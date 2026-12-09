@@ -1608,16 +1608,11 @@ Flickable {
             key: "vr.depth_source"
             title: qsTr("Depth model")
             reason: MlxrPrefs.stereoSource === "depth" ? "" : qsTr("3D source is the PC's own pair")
-            // Native (1.3.3, issue #6): Light is the default; Full asks first (PROPOSED wording, owner to approve)
-            values: ["zipdepth-int8", "zipdepth", "midas", "off"]
-            names: [qsTr("ZipDepth Light"), qsTr("ZipDepth Full"), qsTr("MiDaS (older)"), qsTr("Off (2D only)")]
-            confirms: ({
-                "zipdepth": {
-                    title: qsTr("Use ZipDepth Full?"),
-                    text: qsTr("ZipDepth Light uses about 60% less CPU. ZipDepth Full shows finer depth edges but works the CPU much harder; at high refresh rates it can overheat the headset and make it shut down."),
-                    yes: qsTr("I Understand")
-                }
-            })
+            // Native (1.3.3, issue #6; ncnn): Full is the default, both on the GPU, so neither asks first.
+            // The names as 1.4.0 had them; the tip approved 2026-12-06
+            values: ["zipdepth-light", "zipdepth", "off"]
+            names: [qsTr("ZipDepth Light"), qsTr("ZipDepth Full"), qsTr("Off (2D only)")]
+            tip: qsTr("ZipDepth Light makes a smaller depth map: less GPU work and lag, coarser depth edges.")
         }
 
         PrefSlider {
@@ -1787,6 +1782,12 @@ Flickable {
             key: "stream.virtual_surround"
             title: qsTr("Virtual surround")
             summary: qsTr("Places stereo, 5.1 and 7.1 speakers around you, held to the screen.")
+        }
+
+        VrSwitch {
+            key: "stream.microphone"
+            title: qsTr("Enable microphone streaming")
+            summary: qsTr("Sends the headset microphone to the PC's Steam Streaming Microphone when the host supports it. Takes effect on the next stream.")
         }
 
         // ======== Gamepad settings ========
@@ -2315,7 +2316,7 @@ Flickable {
         VrSwitch {
             key: "display.vr_rate_restart"
             title: qsTr("Match rate in VR")
-            tip: qsTr("After switching from Flat to VR, reconnects the stream at the headset's faster rate, up to your Refresh rate. A PC app set to end on disconnect will close.")
+            tip: qsTr("After you switch from Flat to VR, reconnects at the headset's faster rate. Skips PCs that might close the game.")
             visible: searchHit && MlxrPrefs.flatWindowOn
         }
 

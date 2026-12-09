@@ -1,5 +1,7 @@
 # packaging/ report (lane P, branch lane/packaging)
 
+> **Partly superseded (2026-12-04).** The depth runtime described here is LiteRT; it is now ncnn (`depth/tools/build-ncnn.sh`, cached and built by CI the same way). Everything else in this report stands. Kept as history.
+
 Groundwork for M8. Everything below was run on the Frame in the lane worktree; nothing touched `~/Games/MoonlightXRNative/app`, the Steam shortcut (appid 2761093165), or Steam itself. The live shortcut path of `install.sh` is therefore the old, unchanged CEF code and was not run (only its "Steam not reachable" branch was).
 
 ## What each file does

@@ -33,6 +33,10 @@ layout(set = 0, binding = 3) uniform sampler2D u_depth;
 layout(location = 0) in vec2 v_plain;
 layout(location = 0) out vec4 fragColor;
 
+// The hole fill's walk across the background stops where the depth rises
+// more than this from one texel to the next (a nearer object's edge)
+const float HOLE_RISE_STEP = 0.02;
+
 ivec2 depthSize;
 int row;
 int col;
@@ -111,12 +115,48 @@ void main() {
                 tNear -= dir;
             }
             // The climb shifted as its top is: where that puts this pixel's
-            // source, if it is still on the climb, else the background
+            // source, if it is still on the climb, else mirror the background
+            // outward from the foot of the climb (stopping before any nearer
+            // object) so wide disocclusion gaps fill with background texture
+            // instead of stretching one column across the hole.
             float kept = -disp * (depthAt(tNear) - u_convergence);
             if ((kept - float(tNear)) * fdir >= 0.0 && (float(tFar) - kept) * fdir >= 0.0) {
                 bestOff = kept;
             } else {
-                bestOff = float(tFar + dir);
+                int tBg = tFar + dir;
+                float dBg = depthAt(tBg);
+                float offBg = -disp * (dBg - u_convergence);
+                float wantF = max((float(tFar) - offBg) * fdir - 1.0, 0.0);
+                int maxWalk = min(int(ceil(wantF)), 2 * reach);
+                int avail = 0;
+                bool hitFg = false;
+                // A nearer object's edge comes up as a ramp (the upsample
+                // smooths it): stopped where the depth starts to climb, not
+                // only once it is well above the background, and one texel
+                // short of that, so its fringe is never copied
+                float prevD = dBg;
+                for (int k = 0; k < maxWalk; k++) {
+                    int nextT = tBg + (k + 1) * dir;
+                    int nextCol = col + nextT;
+                    if (abs(nextT) > reach || nextCol < 0 || nextCol >= depthSize.x) {
+                        break;
+                    }
+                    float nd = depthAt(nextT);
+                    if (nd > prevD + HOLE_RISE_STEP || nd > dBg + 0.06) {
+                        hitFg = true;
+                        avail = max(avail - 1, 0);
+                        break;
+                    }
+                    prevD = nd;
+                    avail = k + 1;
+                }
+                float stepF = min(wantF, float(avail));
+                if (hitFg && avail > 0 && wantF > float(avail)) {
+                    float period = 2.0 * float(avail);
+                    float m = mod(wantF, period);
+                    stepF = m <= float(avail) ? m : period - m;
+                }
+                bestOff = float(tBg) + stepF * fdir;
             }
             bestOff = clamp(bestOff, -float(reach), float(reach));
             holes[eye] = 1.0;

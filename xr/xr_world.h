@@ -150,6 +150,8 @@ int xrRoomResident(XrCtx* ctx);
 // Native: frames the room was drawn on and frames it kept an older image on,
 // since the last call (the 5 s stats line)
 void xrRoomTakeCounts(int* drawn, int* stale);
+// MLXR_ROOM_FSR, read once: the room's shading rate in the eyes' own pass (1, 2 or 4), 0 when unset
+int xrRoomFsrSwitch(void);
 // Native: one projection layer a frame (XrCtx roomInPicture and the rest).
 // pictureProjected: the picture's own projection layer goes up this frame.
 // Decided after updateControllerModels and before anything draws.
@@ -170,7 +172,7 @@ void xrRoomWaitLoader(XrCtx* ctx);
 // ---- GPU time ----------------------------------------------------------------------------
 // M6: the depth model's capture (downscale + readback copy), the depth
 // upsample and the offset search have their own
-enum { GPU_WARP, GPU_GLOW, GPU_ROOM, GPU_MODELS, GPU_CURVE, GPU_DOWNSCALE, GPU_UPSAMPLE, GPU_OFFSET, GPU_SECTIONS };
+enum { GPU_WARP, GPU_GLOW, GPU_ROOM, GPU_MODELS, GPU_CURVE, GPU_DOWNSCALE, GPU_UPSAMPLE, GPU_OFFSET, GPU_PREPASS, GPU_SECTIONS };
 void xrGpuTimeBegin(XrCtx* ctx, int section);
 void xrGpuTimeEnd(XrCtx* ctx, int section);
 // The averages since the last call, for the stats line ("" when none)

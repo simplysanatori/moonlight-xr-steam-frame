@@ -236,7 +236,7 @@ When a stream starts, the profile of the app, or else of its PC, is in force for
 | 3D | on, off | on. This is the 3D switch; the bar's 3D button and the headset's 3D tab change it too. See [3D](#3d). |
 | 3D source | Depth model, SBS from the PC, Top-bottom from the PC | Depth model. Press to step through them. See [SBS 3D](#sbs-3d). The headset's 3D tab has the same row. |
 | Full-size SBS | on, off | off. On: the PC's pair has a full picture per eye (3840x1080 for two 1920x1080 eyes). Off: half-size, both eyes squeezed into one 1920x1080 frame. Greyed with the depth model. |
-| Depth model | ZipDepth Light, ZipDepth Full, MiDaS (older), Off (2D only) | ZipDepth Light. ZipDepth Light uses about 60% less CPU than ZipDepth Full; Full shows finer depth edges but works the CPU much harder, and at high refresh rates it can overheat the headset and make it shut down, so picking it asks you to confirm first. Greyed with SBS or Top-bottom. The headset's 3D tab has ZipDepth Light and ZipDepth Full too. In `config.ini`: `[vr] depth_source`. |
+| Depth model | ZipDepth Light, ZipDepth Full, Off (2D only) | ZipDepth Full. Both run on the GPU, fp16 where the driver has it: Full at 512x288, Light at 352x192 (about a third less GPU time per depth map, coarser depth edges). Greyed with SBS or Top-bottom. The headset's 3D tab has ZipDepth Light and ZipDepth Full too. In `config.ini`: `[vr] depth_source`. |
 | 3D depth | 1 to 100 | The depth model's own value. The headset's 3D tab calls it Depth. Greyed with the 3D off, and with SBS or Top-bottom as the 3D source. |
 | 3D convergence | 0 to 100 | 50. Greyed with the 3D off. With SBS or Top-bottom it moves the two halves apart or together. |
 | 3D edge | 0, 25, 50, 75, 100 (press to step) | 0. See [3D](#3d). Greyed with the 3D off. |
@@ -475,7 +475,7 @@ The Room tab is always there, in a room, in the void and in passthrough.
 | --- | --- |
 | 3D | On or Off. Remembered between sessions. |
 | 3D source | Depth model, SBS, Top-bottom. Where the 3D comes from: the depth model, or a pair the PC renders itself. Takes effect at once and is remembered. See [SBS 3D](#sbs-3d). |
-| Depth model | ZipDepth Light (the default) or ZipDepth Full, the same choice as the Settings page's Depth model row. ZipDepth Full shows finer depth edges but works the CPU much harder, and at high refresh rates it can overheat the headset, so picking it asks first: **I Understand** switches, **Cancel** keeps ZipDepth Light. The model restarts with the new choice (the picture is flat for a moment) and it is remembered. With MiDaS chosen on the Settings page neither cell is marked. |
+| Depth model | ZipDepth Light or ZipDepth Full (the default), the same choice as the Settings page's Depth model row. The model restarts with the new choice (the picture is flat for a moment) and it is remembered. |
 | Preset | Comfort, Balanced, Strong. |
 | Depth | How far apart the eyes' pictures are. The part of the track past the model's default is amber: depth there is harder on the eyes. |
 | Convergence | Where the screen plane sits in depth. Default 50. With SBS or Top-bottom it moves the two halves apart (above 50, the picture goes behind the screen) or together (below 50, it comes out). |
@@ -506,7 +506,7 @@ The version, the log file, **Support simplysanatori on Ko-fi**, and **Report a P
 
 ### Stats styles, battery and the slow connection badge
 
-The Stats row on the Picture tab (Off, Full, Compact, Minimal) turns the overlay on and picks its style. In `config.ini` that is `stats` (`true` or `false`) and `stats_style` (`[display]`): `full` is every line the session writes, `hud` (Compact) is a few lines (latency with its parts, round trip, loss, bit rate, frame rate, and the compositor's frame times and dropped frames when SteamVR reports them), and `lite` (Minimal) is one line: `54 Mb/s | 11 ms | dec 3.1 | loss 0.2% | 90 fps` (speed, latency from the host's capture to the end of decoding, decode time, frames lost on the network, pictures drawn a second). `stats = hud` in the file means stats on in the Compact style. While stats are on and a stream is up, `perf-<date>-<time>.csv` next to `vrtiming.log` gets a row every 5 seconds with the figures and the settings they were measured in (size, rate, bit rate, codec, display rate, 3D, room, sharpening), for comparing runs. `cpu_c` and `gpu_c` are the hottest CPU and GPU temperatures in °C (empty when they cannot be read). The last three columns, `cpu_slowed`, `gpu_slowed` (0 is not slowed) and `gpu_mhz`, say whether the headset is slowing a chip down for heat and the GPU's clock. `moonlight.log` has the same every 5 seconds on its `xr:` line, as `heat cpu 52 C, gpu 48 C` (see [Heat](#heat)).
+The Stats row on the Picture tab (Off, Full, Compact, Minimal) turns the overlay on and picks its style. In `config.ini` that is `stats` (`true` or `false`) and `stats_style` (`[display]`): `full` is every line the session writes, `hud` (Compact) is a few lines (latency with its parts, round trip, loss, bit rate, frame rate, and the compositor's frame times and dropped frames when SteamVR reports them), and `lite` (Minimal) is one line: `54 Mb/s | 11 ms | dec 3.1 | loss 0.2% | 90 fps` (speed, latency from the host's capture to the end of decoding, decode time, frames lost on the network, pictures drawn a second). `stats = hud` in the file means stats on in the Compact style. While stats are on and a stream is up, `perf-<date>-<time>.csv` next to `vrtiming.log` gets a row every 5 seconds with the figures and the settings they were measured in (size, rate, bit rate, codec, display rate, 3D, room, sharpening), for comparing runs.
 
 Over the cog the clock strip also shows the headset's battery (a cell, the percentage, a bolt while it charges; read every 30 seconds, nothing on a PC with no battery) and a **Slow connection** badge once the connection has been poor, or more than 1.5 % of frames lost, for 5 seconds on end. The badge goes when it has been fine for 5 seconds. The Compact line starts with `!` or says slow connection while it is up.
 
@@ -754,8 +754,8 @@ The headset turns the 2D stream into 3D with a depth model running on the Frame.
 - Turn it on or off with the bar's 3D button, the 3D tab, or the 3D switch on the flat Settings page.
 - Comfort, Balanced and Strong set the depth. Depth and Convergence fine-tune it.
 - 3D is on by default and remembered.
-- The default model is ZipDepth Light. The Settings page's Depth model row, or `depth_source` in `config.ini`, chooses `zipdepth-int8` (ZipDepth Light), `zipdepth` (ZipDepth Full: finer depth edges, much harder on the CPU and the headset's heat) or `midas`. If you chose ZipDepth before 1.3.3, you keep it; if you never chose, you now get ZipDepth Light.
-- The depth model runs on the Frame's four middle CPU cores (3 to 6) unless `MLXR_DEPTH_CPUS` says otherwise.
+- The default model is ZipDepth Full (fp16, on the GPU). `depth_source` in `config.ini` (and the Depth model rows) chooses `zipdepth` (ZipDepth Full), `zipdepth-light` (ZipDepth Light: a smaller depth map, less GPU work, coarser depth edges) or `off`.
+- The depth model runs on the GPU (ncnn's CPU path is kept as a fallback).
 
 ### Edges
 
@@ -774,7 +774,7 @@ At their defaults all four leave the picture as before.
 
 ### Heat
 
-3D keeps the Frame's processor busy, and over a long session the headset can get hot enough to shut itself down. The app checks the headset's CPU and GPU temperatures every 5 seconds. At 90 °C a notice says the headset is getting hot (once; it comes back only after the headset has cooled a little and heated up again). At 95 °C with 3D on, the depth model makes fewer depth maps a second (half, then half again if it stays that hot) and goes back up once the headset is under 85 °C; your `depth_rate` setting is not changed. At 100 °C, 3D turns off and a notice says why. That is not saved as your choice: the next session starts with 3D as you left it, and the bar's 3D button turns it back on. If the temperatures cannot be read, nothing changes. These levels may be adjusted in a later version.
+3D keeps the Frame's processor busy, and over a long session the headset can get hot enough to shut itself down. The app checks the headset's CPU and GPU temperatures every 5 seconds. At 95 °C with 3D on, the depth model makes fewer depth maps a second (half, then half again if it stays that hot) and goes back up once the headset is under 85 °C; your `depth_rate` setting is not changed. At 98 °C (two readings in a row) a notice says the headset is getting hot. It comes back every 2 minutes while the headset stays that hot. At 100 °C, 3D turns off and a notice says why. That is not saved as your choice: the next session starts with 3D as you left it, and the bar's 3D button turns it back on. If the temperatures cannot be read, nothing changes. These levels may be adjusted in a later version.
 
 ## SBS 3D
 
@@ -1239,7 +1239,7 @@ A crash waits in `~/.local/state/moonlight-xr` until you answer the offer, for 7
 | `[vr] keyboard_hold_ms` | 200 to 1500 | 500 |
 | `[ui] language` | `auto`, `en`, `cs`, `da`, `de`, `es`, `fi`, `fr`, `it`, `nb`, `nl`, `pl`, `pt-BR`, `sv`, `tr`, `ru`, `uk`, `ja`, `ko`, `zh-CN`, `zh-TW` | `auto`. The headset's language, read at start; see [Language](#language). |
 | `[vr] keyboard_keymap` | `qwerty`, `azerty` (French), `qwertz` (German). What the headset keyboard's keys say. The PC must be on the matching Windows layout. | `qwerty` |
-| `[vr] depth_source` | `zipdepth-int8` (ZipDepth Light), `zipdepth` (ZipDepth Full), `midas` | `zipdepth-int8` (before 1.3.3: `zipdepth`; a `zipdepth` you saved stays) |
+| `[vr] depth_source` | `zipdepth` (ZipDepth Full), `zipdepth-light` (ZipDepth Light), `off` | `zipdepth` (1.4.0's `zipdepth-int8` reads as `zipdepth-light`; `midas` is gone and a file that still says it gets `zipdepth`) |
 | `[3d] stereo_source` | `depth`, `sbs`, `top-bottom` | `depth`. The 3D tab's 3D source row (Depth model, SBS, Top-bottom). See [SBS 3D](#sbs-3d). |
 | `[3d] sbs_full` | `true`, `false` | `false`. The PC's pair has a full-size picture per eye (3840x1080 side by side, 1920x2160 top-bottom). |
 | `[vr] hand_tracking` | `true`, `false` | `false`. See [Hand tracking](#hand-tracking). |
@@ -1299,10 +1299,6 @@ These are for testing and debugging. Most users never need them. Put them in fro
 The four click variables above override the Click steadiness row for their own part when they are set.
 | `MLXR_DEPTH_CPUS` | `3-6` | The CPUs the depth model runs on: a range (`3-6`), a list (`3,5,7`), a mask (`0x78`) or `any` for no pinning. Unset, the Frame's four Cortex-A720 cores. |
 | `MLXR_DEPTH_THREADS` | 2 | Threads for the depth model. Overrides `[debug] depth_threads`. |
-| `MLXR_HEAT_LIMITS` | `90,95,100` | The [heat](#heat) levels in °C: warn, ease the depth model, turn 3D off. For a test, e.g. `60,65,70`. |
-| `MLXR_HEAT_GUARD` | 1 | 0 reads and logs the temperatures but never acts on them. |
-| `MLXR_THERMAL_ROOT` | `/sys/class/thermal` | Where the temperatures are read from (for tests). |
-| `MLXR_DEVFREQ_ROOT` | `/sys/class/devfreq` | Where the GPU's clock is read from (for tests). |
 | `MLXR_HOLE_FILL` | 1 | 0 fills the gaps beside edges in 3D by stretching the edge, as earlier versions did (the fuzzy outline in one eye). |
 | `MLXR_FRAME_MODEL_GAIN` | 1 | Brightens the Steam Frame controller models (set at install). |
 | `MLXR_CONFIG_DIR` | `~/.config/moonlight-xr` | Where settings and pairing live. |

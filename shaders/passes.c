@@ -93,18 +93,31 @@ static const uint32_t kModelTexVert[] =
 static const uint32_t kModelTexFrag[] =
 #include "model_tex.frag.inc"
     ;
+static const uint32_t kBlitFrag[] =
+#include "blit.frag.inc"
+    ;
+static const uint32_t kWarpRgba[] =
+#include "warp.rgba.frag.inc"
+    ;
+static const uint32_t kUpsampleRgba[] =
+#include "upsample.rgba.frag.inc"
+    ;
+static const uint32_t kDownscaleRgba[] =
+#include "downscale.rgba.frag.inc"
+    ;
 
 // Every pipeline layout carries one push constant range this size for both
 // stages; each program reads a prefix of it
 #define PUSH_BYTES 128
 #define PUSH_STAGES (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT)
-#define MAX_PIPES 96 // native (lane hdr10): was 64, room for the 10-bit kind's
+#define MAX_PIPES 128 // room for P010, RGBA pre-pass, and blit variants
 
 enum { MOD_VERTEX, MOD_WARP, MOD_WARP_NV12, MOD_UPSAMPLE, MOD_UPSAMPLE_NV12, MOD_DOWNSCALE, MOD_DOWNSCALE_NV12,
        MOD_AMBI, MOD_AMBI_NV12, MOD_OFFSET, MOD_ROOM_V, MOD_ROOM_F, MOD_MODEL_V,
        MOD_MODEL_F, MOD_SUPERSAMPLE, MOD_PANEL_V, MOD_PANEL_F, MOD_MODEL_TEX_V, MOD_MODEL_TEX_F,
        MOD_GLOW_ZONES, MOD_GLOW_ZONES_NV12, MOD_GLOW_SPREAD, MOD_BACKLIGHT,
-       MOD_WARP_P010, MOD_UPSAMPLE_P010, MOD_DOWNSCALE_P010, MOD_AMBI_P010, MOD_GLOW_ZONES_P010, MOD_COUNT };
+       MOD_WARP_P010, MOD_UPSAMPLE_P010, MOD_DOWNSCALE_P010, MOD_AMBI_P010, MOD_GLOW_ZONES_P010,
+       MOD_BLIT, MOD_WARP_RGBA, MOD_UPSAMPLE_RGBA, MOD_DOWNSCALE_RGBA, MOD_COUNT };
 
 enum { PL_VIDEO, PL_VIDEO_NV12, PL_TEX, PL_ROOM, PL_NONE, PL_MODEL_TEX, PL_COUNT };
 enum { BLEND_NONE, BLEND_CONSTANT, BLEND_PREMUL };
@@ -123,6 +136,7 @@ struct MlxrPasses {
     PFN_vkCmdBeginRenderingKHR beginRendering;
     PFN_vkCmdEndRenderingKHR endRendering;
     PFN_vkCmdPushDescriptorSetKHR pushDescriptors;
+    PFN_vkCmdSetFragmentShadingRateKHR setFsr;
     VkShaderModule mod[MOD_COUNT];
     VkSampler linear, atlas, nv12Sampler;
     VkSamplerYcbcrConversion nv12;
@@ -165,6 +179,7 @@ static const PassDesc kPasses[MLXR_PASS_COUNT] = {
     [MLXR_PASS_PANEL] = {MOD_PANEL_V, MOD_PANEL_F, -1, PL_TEX, BLEND_PREMUL, 0, VERTS_NONE},
     [MLXR_PASS_MODEL_TEX] = {MOD_MODEL_TEX_V, MOD_MODEL_TEX_F, -1, PL_MODEL_TEX, BLEND_NONE, 1, VERTS_MODEL_TEX},
     [MLXR_PASS_PANEL_DEPTH] = {MOD_PANEL_V, MOD_PANEL_F, -1, PL_TEX, BLEND_NONE, 1, VERTS_NONE, 1},
+    [MLXR_PASS_BLIT] = {MOD_VERTEX, MOD_BLIT, -1, PL_TEX, BLEND_NONE, 0, VERTS_NONE},
 };
 
 static int isSrgb(VkFormat f) {
@@ -176,6 +191,20 @@ static int isSrgb(VkFormat f) {
     case VK_FORMAT_R8G8B8A8_SRGB:
     case VK_FORMAT_B8G8R8A8_SRGB:
     case VK_FORMAT_A8B8G8R8_SRGB_PACK32:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+// More than 8 bits a channel: a warp into it keeps a 10-bit picture's steps without the dither
+static int isDeep(VkFormat f) {
+    switch (f) {
+    case VK_FORMAT_A2B10G10R10_UNORM_PACK32:
+    case VK_FORMAT_A2R10G10B10_UNORM_PACK32:
+    case VK_FORMAT_R16G16B16A16_UNORM:
+    case VK_FORMAT_R16G16B16A16_SFLOAT:
+    case VK_FORMAT_R32G32B32A32_SFLOAT:
         return 1;
     default:
         return 0;
@@ -280,6 +309,9 @@ int mlxr_passes_create(const MlxrPassesInfo* info, MlxrPasses** out) {
     p->endRendering = (PFN_vkCmdEndRenderingKHR)vkGetDeviceProcAddr(dev, "vkCmdEndRenderingKHR");
     p->pushDescriptors = (PFN_vkCmdPushDescriptorSetKHR)vkGetDeviceProcAddr(dev, "vkCmdPushDescriptorSetKHR");
     if (!p->beginRendering || !p->endRendering || !p->pushDescriptors) goto fail;
+    if (info->fsrPipeline) {
+        p->setFsr = (PFN_vkCmdSetFragmentShadingRateKHR)vkGetDeviceProcAddr(dev, "vkCmdSetFragmentShadingRateKHR");
+    }
 
     static const struct {
         const uint32_t* code;
@@ -314,6 +346,10 @@ int mlxr_passes_create(const MlxrPassesInfo* info, MlxrPasses** out) {
         [MOD_DOWNSCALE_P010] = M(kDownscaleP010),
         [MOD_AMBI_P010] = M(kAmbiP010),
         [MOD_GLOW_ZONES_P010] = M(kGlowZonesP010),
+        [MOD_BLIT] = M(kBlitFrag),
+        [MOD_WARP_RGBA] = M(kWarpRgba),
+        [MOD_UPSAMPLE_RGBA] = M(kUpsampleRgba),
+        [MOD_DOWNSCALE_RGBA] = M(kDownscaleRgba),
 #undef M
     };
     for (int i = 0; i < MOD_COUNT; i++) {
@@ -465,6 +501,15 @@ static int p010Module(int fsNv12) {
     return -1;
 }
 
+static int rgbaModule(int fsNv12) {
+    switch (fsNv12) {
+    case MOD_WARP_NV12: return MOD_WARP_RGBA;
+    case MOD_UPSAMPLE_NV12: return MOD_UPSAMPLE_RGBA;
+    case MOD_DOWNSCALE_NV12: return MOD_DOWNSCALE_RGBA;
+    }
+    return -1;
+}
+
 static VkPipeline buildPipeline(MlxrPasses* p, int pass, int kind, VkFormat color, VkFormat depth) {
     const PassDesc* d = &kPasses[pass];
     int nv12 = kind == MLXR_VIDEO_NV12 && d->fsNv12 >= 0;
@@ -472,6 +517,11 @@ static VkPipeline buildPipeline(MlxrPasses* p, int pass, int kind, VkFormat colo
     VkShaderModule fs = p->mod[nv12 ? d->fsNv12 : d->fs];
     // Native (lane hdr10): the 10-bit kind reads its two planes through the three plane layout (PL_VIDEO)
     if (kind == MLXR_VIDEO_P010 && d->fsNv12 >= 0) fs = p->mod[p010Module(d->fsNv12)];
+    if (kind == MLXR_VIDEO_RGBA && d->fsNv12 >= 0) {
+        int rm = rgbaModule(d->fsNv12);
+        if (rm < 0) return VK_NULL_HANDLE;
+        fs = p->mod[rm];
+    }
     int layout = d->layout == PL_VIDEO && nv12 ? PL_VIDEO_NV12 : d->layout;
     if (!vs || !fs || !p->layout[layout]) return VK_NULL_HANDLE;
 
@@ -555,9 +605,12 @@ static VkPipeline buildPipeline(MlxrPasses* p, int pass, int kind, VkFormat colo
     VkPipelineColorBlendStateCreateInfo cb = {VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
     cb.attachmentCount = 1;
     cb.pAttachments = &cba;
-    VkDynamicState dyn[3] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_BLEND_CONSTANTS};
+    VkDynamicState dyn[4] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    uint32_t dynCount = 2;
+    if (d->blend == BLEND_CONSTANT) dyn[dynCount++] = VK_DYNAMIC_STATE_BLEND_CONSTANTS;
+    if (pass == MLXR_PASS_ROOM && p->setFsr != NULL) dyn[dynCount++] = VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR;
     VkPipelineDynamicStateCreateInfo dy = {VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
-    dy.dynamicStateCount = d->blend == BLEND_CONSTANT ? 3 : 2;
+    dy.dynamicStateCount = dynCount;
     dy.pDynamicStates = dyn;
     VkPipelineRenderingCreateInfoKHR rci = {VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO_KHR};
     rci.colorAttachmentCount = 1;
@@ -713,6 +766,10 @@ static void pushVideoSet(MlxrPasses* p, VkCommandBuffer cmd, VkPipelineLayout la
             ii[n] = imageInfo(VK_NULL_HANDLE, v->planes[0]);
             w[n] = imageWrite(0, &ii[n]);
             n++;
+        } else if (v->kind == MLXR_VIDEO_RGBA) {
+            ii[n] = imageInfo(p->linear, v->planes[0]);
+            w[n] = imageWrite(0, &ii[n]);
+            n++;
         } else if (v->kind == MLXR_VIDEO_P010) {
             // Native (lane hdr10): Y and CbCr; binding 2 is not read
             for (uint32_t i = 0; i < 2; i++) {
@@ -812,9 +869,13 @@ void mlxr_pass_warp(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, con
     int nv12 = w->video.kind == MLXR_VIDEO_NV12;
     int centreX = nv12 ? p->nv12X != VK_CHROMA_LOCATION_COSITED_EVEN : w->video.chroma != MLXR_CHROMA_LEFT;
     int cositedY = nv12 && p->nv12Y == VK_CHROMA_LOCATION_COSITED_EVEN;
-    int chroma = w->chromaGuided ? 16 | (centreX ? 32 : 0) | (cositedY ? 64 : 0) : 0;
-    // Native (lane hdr10): 128 dithers the 10-bit picture down to the 8-bit target
-    int dither = w->video.kind == MLXR_VIDEO_P010 ? 128 : 0;
+    int chroma = w->chromaGuided && w->video.kind != MLXR_VIDEO_RGBA
+                     ? 16 | (centreX ? 32 : 0) | (cositedY ? 64 : 0)
+                     : 0;
+    // Native (lane hdr10): 128 dithers the 10-bit picture (or its deep pre-pass, MlxrVideo.deep) down to an
+    // 8-bit target; a deep target (the pre-pass itself) keeps the steps as they are
+    int deepSrc = w->video.kind == MLXR_VIDEO_P010 || (w->video.kind == MLXR_VIDEO_RGBA && w->video.deep);
+    int dither = deepSrc && !isDeep(t->format) ? 128 : 0;
     pc[24] = (float)((w->occlusion ? 1 : 0) | (w->depthCubic ? 2 : 0) | (w->showDepth ? 4 : 0) | (w->barTest ? 8 : 0) |
                      chroma | dither);
     int zoomed = w->zoomSize > 0.0f && w->zoomSize < 1.0f;
@@ -983,6 +1044,15 @@ void mlxr_pass_room(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, con
         drawOccluder(p, cmd, t, r);
     }
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+    if (p->setFsr != NULL) {
+        uint32_t sz = r->shadingRate >= 4 ? 4u : (r->shadingRate >= 2 ? 2u : 1u);
+        VkExtent2D fragSize = {sz, sz};
+        VkFragmentShadingRateCombinerOpKHR ops[2] = {
+            VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR,
+            VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR,
+        };
+        p->setFsr(cmd, &fragSize, ops);
+    }
     if (r->partCount > 0) {
         VkDeviceSize off = 0;
         vkCmdBindVertexBuffers(cmd, 0, 1, &r->vertices, &off);
@@ -1006,6 +1076,14 @@ void mlxr_pass_room(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, con
             vkCmdPushConstants(cmd, layout, PUSH_STAGES, 0, sizeof(pc), pc);
             vkCmdDrawIndexed(cmd, part->indexCount, 1, part->firstIndex, 0, 0);
         }
+    }
+    if (p->setFsr != NULL && r->shadingRate >= 2) {
+        VkExtent2D one = {1u, 1u};
+        VkFragmentShadingRateCombinerOpKHR ops[2] = {
+            VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR,
+            VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR,
+        };
+        p->setFsr(cmd, &one, ops);
     }
     endUnlessChained(p, cmd, t);
 }
@@ -1227,6 +1305,20 @@ void mlxr_pass_panel(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, co
     endUnlessChained(p, cmd, t);
 }
 
+void mlxr_pass_blit(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, VkImageView src) {
+    VkFormat depth = beginOrJoin(p, cmd, t, 1, VK_NULL_HANDLE, VK_FORMAT_UNDEFINED, 0, 0);
+    VkPipeline pipe = pipelineAt(p, MLXR_PASS_BLIT, 0, t->format, depth, 1);
+    if (!pipe) {
+        endUnlessChained(p, cmd, t);
+        return;
+    }
+    VkPipelineLayout layout = p->layout[PL_TEX];
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+    pushTex(p, cmd, layout, src);
+    vkCmdDraw(cmd, 3, 1, 0, 0);
+    endUnlessChained(p, cmd, t);
+}
+
 // One level's layout change, with the stages a blit chain needs
 static void mipBarrier(VkCommandBuffer cmd, VkImage image, uint32_t level, uint32_t count, VkImageLayout from,
                        VkImageLayout to, VkAccessFlags srcAccess, VkAccessFlags dstAccess,
@@ -1271,6 +1363,57 @@ void mlxr_record_mips(VkCommandBuffer cmd, VkImage image, uint32_t w, uint32_t h
     }
     mipBarrier(cmd, image, 0, mips, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_READ_BIT, XFER, READ);
+}
+
+static void mipBarrierPair(VkCommandBuffer cmd, VkImage img0, VkImage img1, uint32_t level, uint32_t count,
+                           VkImageLayout from, VkImageLayout to, VkAccessFlags srcAccess, VkAccessFlags dstAccess,
+                           VkPipelineStageFlags srcStage, VkPipelineStageFlags dstStage) {
+    VkImageMemoryBarrier b[2];
+    for (int i = 0; i < 2; i++) {
+        memset(&b[i], 0, sizeof(b[i]));
+        b[i].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        b[i].srcAccessMask = srcAccess;
+        b[i].dstAccessMask = dstAccess;
+        b[i].oldLayout = from;
+        b[i].newLayout = to;
+        b[i].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        b[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        b[i].image = i == 0 ? img0 : img1;
+        b[i].subresourceRange = (VkImageSubresourceRange){VK_IMAGE_ASPECT_COLOR_BIT, level, count, 0, 1};
+    }
+    vkCmdPipelineBarrier(cmd, srcStage, dstStage, 0, 0, NULL, 0, NULL, 2, b);
+}
+
+void mlxr_record_mips_pair(VkCommandBuffer cmd, VkImage img0, VkImage img1, uint32_t w, uint32_t h, uint32_t mips) {
+    const VkPipelineStageFlags COLOR = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    const VkPipelineStageFlags XFER = VK_PIPELINE_STAGE_TRANSFER_BIT;
+    const VkPipelineStageFlags READ = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    mipBarrierPair(cmd, img0, img1, 0, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                   VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                   VK_ACCESS_TRANSFER_READ_BIT, COLOR, XFER);
+    for (uint32_t m = 1; m < mips; m++) {
+        uint32_t nw = w > 1 ? w / 2 : 1, nh = h > 1 ? h / 2 : 1;
+        mipBarrierPair(cmd, img0, img1, m, 1, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
+                       VK_ACCESS_TRANSFER_WRITE_BIT, COLOR | XFER, XFER);
+        VkImageBlit blit;
+        memset(&blit, 0, sizeof(blit));
+        blit.srcSubresource = (VkImageSubresourceLayers){VK_IMAGE_ASPECT_COLOR_BIT, m - 1, 0, 1};
+        blit.srcOffsets[1] = (VkOffset3D){(int32_t)w, (int32_t)h, 1};
+        blit.dstSubresource = (VkImageSubresourceLayers){VK_IMAGE_ASPECT_COLOR_BIT, m, 0, 1};
+        blit.dstOffsets[1] = (VkOffset3D){(int32_t)nw, (int32_t)nh, 1};
+        vkCmdBlitImage(cmd, img0, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, img0, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+                       &blit, VK_FILTER_LINEAR);
+        vkCmdBlitImage(cmd, img1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, img1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+                       &blit, VK_FILTER_LINEAR);
+        mipBarrierPair(cmd, img0, img1, m, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                       VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                       XFER, XFER);
+        w = nw;
+        h = nh;
+    }
+    mipBarrierPair(cmd, img0, img1, 0, mips, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_READ_BIT,
+                   XFER, READ);
 }
 
 static void layoutSync(VkImageLayout l, VkPipelineStageFlags* stage, VkAccessFlags* access) {

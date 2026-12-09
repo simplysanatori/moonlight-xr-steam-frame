@@ -39,7 +39,7 @@ struct Settings;
 typedef struct XrDepthEngineOps {
     const MlxrDepthModelSpec* (*spec)(MlxrDepthModelId id);
     MlxrDepthEngine* (*start)(const MlxrDepthConfig* cfg);
-    void (*stop)(MlxrDepthEngine* e);
+    int (*stop)(MlxrDepthEngine* e);  // 1: the thread was let go (mlxr_depth_stop)
     MlxrDepthState (*state)(MlxrDepthEngine* e);
     MlxrDepthState (*waitReady)(MlxrDepthEngine* e, int timeoutMs, char* err, size_t errLen);
     void (*size)(MlxrDepthEngine* e, int* w, int* h);
@@ -52,6 +52,7 @@ typedef struct XrDepthEngineOps {
     const MlxrDepthResult* (*acquire)(MlxrDepthEngine* e, uint64_t haveSeq);
     void (*release)(MlxrDepthEngine* e, const MlxrDepthResult* r);
     void (*stats)(MlxrDepthEngine* e, MlxrDepthStats* s);
+    void (*trim)(MlxrDepthEngine* e);  // may be NULL
 } XrDepthEngineOps;
 
 // The engine in use (NULL: none, the models are unavailable). Set before
@@ -60,7 +61,7 @@ typedef struct XrDepthEngineOps {
 const XrDepthEngineOps* xrDepthEngineOps(void);
 void xrDepthSetEngineOps(const XrDepthEngineOps* ops);
 // depth/depth_engine.h's, in xr_depth_engine.c (library mlxr_xrdepth, only
-// with LiteRT)
+// with ncnn)
 const XrDepthEngineOps* xrDepthRealOps(void);
 
 // config.ini's 3D choices into the context: stereoMode from depth_source
@@ -81,7 +82,7 @@ int xrDepthChainWidth(XrCtx* ctx, int pictureWidth);
 // switches the 3D on, as a preset does. 1 when something changed.
 int xrDepthSetSource(XrCtx* ctx, int source);
 // Native (1.3.3): the 3D tab's Depth model row, a depth_source naming a model
-// (DEPTH_SOURCE_LIGHT, DEPTH_SOURCE_FULL). With the depth model in force and
+// (DEPTH_SOURCE_FULL or DEPTH_SOURCE_LIGHT). With the depth model in force and
 // that model's file there, the next xrDepthFrame stops the engine, frees its
 // GPU work (after the device is idle) and starts again with it, the 3D
 // waiting flat for its first map. 1 when the change is under way.

@@ -1,17 +1,19 @@
-// Depth model tests: each shipped model on ray traced scenes with known depth
+// Depth model tests: the shipped model on ray traced scenes with known depth
 // (ordering, rank correlation with the truth), run-to-run and thread-count
-// stability, fp16 vs int8 agreement, fp16 arithmetic vs fp32, the
-// normalisation, and the threaded engine's hand-off and rate. GPLv3.
-//   test_depth [group]   groups: spec order stable agree arith norm motion scale engine
+// stability, ncnn's GPU path against its CPU path and fp16 arithmetic against
+// fp32, the normalisation, and the threaded engine's hand-off and rate.
+// GPLv3.
+//   test_depth [group]   groups: spec order stable gpu arith norm motion scale engine stop hang
 #define _GNU_SOURCE
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "depth_engine.h"
-#include "litert_backend.h"
+#include "ncnn_backend.h"
 #include "scene.h"
 #include "xr_depthmap.h"
 
@@ -120,30 +122,6 @@ static void normalise(const float* v, int n, float* out) {
     }
 }
 
-static void resizeBilinear(const float* src, int sw, int sh, float* dst, int dw, int dh) {
-    for (int y = 0; y < dh; y++) {
-        float fy = (y + 0.5f) * sh / dh - 0.5f;
-        int y0 = (int)floorf(fy);
-        float ty = fy - y0;
-        int y1 = y0 + 1;
-        if (y0 < 0) y0 = 0;
-        if (y1 > sh - 1) y1 = sh - 1;
-        if (y0 > sh - 1) y0 = sh - 1;
-        for (int x = 0; x < dw; x++) {
-            float fx = (x + 0.5f) * sw / dw - 0.5f;
-            int x0 = (int)floorf(fx);
-            float tx = fx - x0;
-            int x1 = x0 + 1;
-            if (x0 < 0) x0 = 0;
-            if (x1 > sw - 1) x1 = sw - 1;
-            if (x0 > sw - 1) x0 = sw - 1;
-            float a = src[y0 * sw + x0] * (1 - tx) + src[y0 * sw + x1] * tx;
-            float b = src[y1 * sw + x0] * (1 - tx) + src[y1 * sw + x1] * tx;
-            dst[y * dw + x] = a * (1 - ty) + b * ty;
-        }
-    }
-}
-
 static void groupSpec(void) {
     printf("spec\n");
     for (int i = 0; i < MLXR_DEPTH_MODEL_COUNT; i++) {
@@ -151,11 +129,25 @@ static void groupSpec(void) {
         CHECK(s != NULL && (int)s->id == i, "spec %d", i);
         CHECK(mlxr_depth_model_find(s->key) == s, "find key %s", s->key);
         CHECK(mlxr_depth_model_find(s->file) == s, "find file %s", s->file);
+        // Every model's weights are in the assets (Light loads Full's)
+        char bin[512];
+        snprintf(bin, sizeof bin, "%s/%s", MLXR_DEPTH_ASSETS, s->weights);
+        CHECK(access(bin, R_OK) == 0, "%s weights %s", s->key, bin);
     }
+    // ZipDepth Full and ZipDepth Light: config.ini's depth_source names, one
+    // set of weights, Light the smaller map
+    const MlxrDepthModelSpec* full = mlxr_depth_model_find("zipdepth");
+    const MlxrDepthModelSpec* light = mlxr_depth_model_find("zipdepth-light");
+    CHECK(full != NULL && full->id == MLXR_DEPTH_ZIPDEPTH_512x288, "zipdepth is Full");
+    CHECK(light != NULL && light->id == MLXR_DEPTH_ZIPDEPTH_352x192, "zipdepth-light is Light");
+    CHECK(light != NULL && full != NULL && strcmp(light->weights, full->weights) == 0, "Light shares Full's weights");
+    CHECK(light != NULL && full != NULL && light->width * light->height < full->width * full->height / 2,
+          "Light is under half Full's pixels");
+    CHECK(mlxr_depth_model_find("/some/dir/zipdepth_352x192.ncnn.param") == light, "find by path");
     CHECK(mlxr_depth_model_find("nope") == NULL, "unknown key");
     char err[256] = "";
     MlxrDepthModelOptions o = { 1, 0 };
-    CHECK(mlxr_depth_model_load("/nonexistent.tflite", &o, err, sizeof err) == NULL && err[0],
+    CHECK(mlxr_depth_model_load("/nonexistent.ncnn", &o, err, sizeof err) == NULL && err[0],
           "missing file fails with a reason");
 }
 
@@ -255,68 +247,85 @@ static void groupStable(void) {
     }
 }
 
-// ZipDepth fp16 512x288 vs int8 256 (resized to 512x288), and MiDaS for
-// reference: rank correlation and mean difference on the room, whose depth is
-// spread over the whole frame. On the disc most of the frame is one flat
-// backdrop whose own ordering is noise, so there they only have to agree on
-// which part is nearer.
-static void groupAgree(void) {
-    printf("agree\n");
-    MlxrDepthModel* f = load(MLXR_DEPTH_ZIPDEPTH_512x288_FP16, 4, 0);
-    MlxrDepthModel* q = load(MLXR_DEPTH_ZIPDEPTH_256_INT8DR, 4, 0);
-    MlxrDepthModel* mi = load(MLXR_DEPTH_MIDAS_256_FP16, 4, 0);
-    if (f == NULL || q == NULL || mi == NULL) goto out;
-    const int fw = 512, fh = 288, n = fw * fh;
-    uint8_t* part = malloc((size_t)n);
-    for (int s = 0; s < 2; s++) {
-        scenePart((SceneId)s, fw, fh, 0.0f, part);
-        float* a = runScene(f, (SceneId)s, 0.0f);
-        float* b = runScene(q, (SceneId)s, 0.0f);
-        float* c = runScene(mi, (SceneId)s, 0.0f);
-        float* br = malloc(sizeof(float) * n);
-        float* cr = malloc(sizeof(float) * n);
-        resizeBilinear(b, 256, 256, br, fw, fh);
-        resizeBilinear(c, 256, 256, cr, fw, fh);
-        float* na = malloc(sizeof(float) * n);
-        float* nb = malloc(sizeof(float) * n);
-        float* nc = malloc(sizeof(float) * n);
-        normalise(a, n, na);
-        normalise(br, n, nb);
-        normalise(cr, n, nc);
-        double mad = 0, madm = 0;
-        for (int i = 0; i < n; i++) { mad += fabsf(na[i] - nb[i]); madm += fabsf(na[i] - nc[i]); }
-        mad /= n;
-        madm /= n;
-        float rho = spearman(a, br, n);
-        float rhom = spearman(a, cr, n);
-        float nearA = medianWhere(na, part, fw, fh, PART_NEAR, 0, fh);
-        float farA = medianWhere(na, part, fw, fh, PART_WALL, 0, fh);
-        float nearB = medianWhere(nb, part, fw, fh, PART_NEAR, 0, fh);
-        float farB = medianWhere(nb, part, fw, fh, PART_WALL, 0, fh);
-        printf("  %s: zipdepth fp16 vs int8 spearman %.3f, normalised mean abs diff %.3f "
-               "(near/far fp16 %.2f/%.2f int8 %.2f/%.2f); fp16 vs midas spearman %.3f, diff %.3f\n",
-               s == 0 ? "room" : "disc", rho, mad, nearA, farA, nearB, farB, rhom, madm);
-        if (s == 0) {
-            CHECK(rho > 0.9f, "room fp16 vs int8 spearman %.3f", rho);
-            CHECK(mad < 0.1, "room fp16 vs int8 mean abs diff %.3f", mad);
+// The model on ncnn's Vulkan path against its CPU path, in two steps. The
+// fp32 GPU path must compute the same map as the CPU: that is the check on
+// the plumbing, the staging and the output layout, and on the Frame it comes
+// out bit for bit. The fp16 GPU path is what the engine ships, and fp16
+// arithmetic drifts from fp32 on sharp content — a few percent on the disc
+// scene's edges, less on the room — so it gets the looser bounds and keeps
+// the order of the parts. Without a usable device ncnn drops the GPU and
+// every load is the CPU path, which agrees exactly.
+static void groupGpu(void) {
+    printf("gpu\n");
+    for (int id = 0; id < MLXR_DEPTH_MODEL_COUNT; id++) {
+        const MlxrDepthModelSpec* spec = mlxr_depth_model_spec((MlxrDepthModelId)id);
+        MlxrDepthModel* cpu = load((MlxrDepthModelId)id, 4, 0);
+        MlxrDepthModel* g32 = load((MlxrDepthModelId)id, 4, MLXR_DEPTH_GPU);
+        MlxrDepthModel* g16 = load((MlxrDepthModelId)id, 4, MLXR_DEPTH_GPU | MLXR_DEPTH_FP16);
+        // fp16 asked for on the CPU path, or on a GPU load that fell back to
+        // it: fp32 all the same
+        MlxrDepthModel* c16 = load((MlxrDepthModelId)id, 4, MLXR_DEPTH_FP16);
+        if (c16 != NULL) {
+            CHECK(!mlxr_depth_model_gpu(c16) && !(mlxr_depth_model_flags(c16) & MLXR_DEPTH_FP16),
+                  "%s: the CPU path runs fp32 when fp16 is asked for", spec->name);
+            mlxr_depth_model_free(c16);
         }
-        CHECK(nearA > farA && nearB > farB, "fp16 and int8 agree on near vs far");
-        free(a); free(b); free(c); free(br); free(cr); free(na); free(nb); free(nc);
+        if (g16 != NULL && !mlxr_depth_model_gpu(g16)) {
+            CHECK(!(mlxr_depth_model_flags(g16) & MLXR_DEPTH_FP16),
+                  "%s: the CPU fallback of a GPU load runs fp32", spec->name);
+        }
+        if (cpu == NULL || g32 == NULL || g16 == NULL) {
+            mlxr_depth_model_free(cpu); mlxr_depth_model_free(g32); mlxr_depth_model_free(g16);
+            continue;
+        }
+        int w = mlxr_depth_model_width(cpu), h = mlxr_depth_model_height(cpu), n = w * h;
+        CHECK(w == mlxr_depth_model_width(g32) && h == mlxr_depth_model_height(g32), "%s sizes differ", spec->name);
+        printf("  %-26s cpu: gpu %d fp16 %d; gpu fp32: gpu %d fp16 %d; gpu fp16: gpu %d fp16 %d\n", spec->name,
+               mlxr_depth_model_gpu(cpu) != 0, (mlxr_depth_model_flags(cpu) & MLXR_DEPTH_FP16) != 0,
+               mlxr_depth_model_gpu(g32) != 0, (mlxr_depth_model_flags(g32) & MLXR_DEPTH_FP16) != 0,
+               mlxr_depth_model_gpu(g16) != 0, (mlxr_depth_model_flags(g16) & MLXR_DEPTH_FP16) != 0);
+        uint8_t* part = malloc((size_t)n);
+        for (int s = 0; s < 2; s++) {
+            scenePart((SceneId)s, w, h, 0.0f, part);
+            float* a = runScene(cpu, (SceneId)s, 0.0f);
+            float* b = runScene(g32, (SceneId)s, 0.0f);
+            float* c = runScene(g16, (SceneId)s, 0.0f);
+            float *na = malloc(sizeof(float) * n), *nb = malloc(sizeof(float) * n), *nc = malloc(sizeof(float) * n);
+            normalise(a, n, na); normalise(b, n, nb); normalise(c, n, nc);
+            double m32 = 0, m16 = 0;
+            for (int i = 0; i < n; i++) { m32 += fabsf(nb[i] - na[i]); m16 += fabsf(nc[i] - na[i]); }
+            m32 /= n; m16 /= n;
+            float rho32 = spearman(a, b, n), rho16 = spearman(a, c, n);
+            float nearA = medianWhere(na, part, w, h, PART_NEAR, 0, h);
+            float farA = medianWhere(na, part, w, h, PART_WALL, 0, h);
+            float nearC = medianWhere(nc, part, w, h, PART_NEAR, 0, h);
+            float farC = medianWhere(nc, part, w, h, PART_WALL, 0, h);
+            printf("  %s: fp32 vs cpu madm %.4f rho %.4f | fp16 vs cpu madm %.4f rho %.4f "
+                   "(near/far fp16 %.2f/%.2f cpu %.2f/%.2f)\n",
+                   s == 0 ? "room" : "disc", m32, rho32, m16, rho16, nearC, farC, nearA, farA);
+            CHECK(m32 < 0.005 && rho32 > 0.999f,
+                  "%s: the fp32 GPU path differs from the CPU path (madm %.4f rho %.4f)", spec->name, m32, rho32);
+            CHECK(m16 < 0.05f && rho16 > 0.97f,
+                  "%s: the fp16 GPU path differs by %.4f of the range (rho %.3f)", spec->name, m16, rho16);
+            CHECK(nearA > farA && nearC > farC, "%s: gpu and cpu agree on near vs far", spec->name);
+            free(na); free(nb); free(nc); free(a); free(b); free(c);
+        }
+        free(part);
+        mlxr_depth_model_free(cpu);
+        mlxr_depth_model_free(g32);
+        mlxr_depth_model_free(g16);
     }
-    free(part);
-out:
-    mlxr_depth_model_free(f);
-    mlxr_depth_model_free(q);
-    mlxr_depth_model_free(mi);
 }
 
-// XNNPACK fp16 arithmetic against fp32 on the same model
+// ncnn's Vulkan fp16 arithmetic against its fp32 on the same model. The CPU
+// path has no fp16 and ignores the flag, so without a GPU both loads are the
+// CPU path and agree exactly.
 static void groupArith(void) {
     printf("arith\n");
     for (int id = 0; id < MLXR_DEPTH_MODEL_COUNT; id++) {
         const MlxrDepthModelSpec* spec = mlxr_depth_model_spec((MlxrDepthModelId)id);
-        MlxrDepthModel* a = load((MlxrDepthModelId)id, 4, 0);
-        MlxrDepthModel* b = load((MlxrDepthModelId)id, 4, MLXR_DEPTH_FP16);
+        MlxrDepthModel* a = load((MlxrDepthModelId)id, 4, MLXR_DEPTH_GPU);
+        MlxrDepthModel* b = load((MlxrDepthModelId)id, 4, MLXR_DEPTH_GPU | MLXR_DEPTH_FP16);
         if (a == NULL || b == NULL) { mlxr_depth_model_free(a); mlxr_depth_model_free(b); continue; }
         int n = mlxr_depth_model_width(a) * mlxr_depth_model_height(a);
         float* x = runScene(a, SCENE_ROOM, 0.0f);
@@ -531,9 +540,13 @@ static void sleepMs(int ms) {
 static void groupEngine(void) {
     printf("engine\n");
     MlxrDepthConfig cfg = { 0 };
-    cfg.modelPath = modelPath(MLXR_DEPTH_ZIPDEPTH_256_INT8DR);
+    cfg.modelPath = modelPath(MLXR_DEPTH_ZIPDEPTH_512x288);
     cfg.threads = 3;
     cfg.keepRaw = 1;
+    // The stops here wait the thread out however long its run takes (a map
+    // takes over 2 s on the CPU under qemu): the default limit would let it
+    // go, and then no engine starts again in this process
+    cfg.stopTimeoutMs = -1;
     mlxr_depth_params_default(&cfg.params);
     MlxrDepthEngine* e = mlxr_depth_start(&cfg);
     CHECK(e != NULL, "engine starts");
@@ -543,7 +556,8 @@ static void groupEngine(void) {
     CHECK(st == MLXR_DEPTH_READY, "engine ready: %s", err);
     int w, h;
     mlxr_depth_size(e, &w, &h);
-    CHECK(w == 256 && h == 256, "engine size %dx%d", w, h);
+    const MlxrDepthModelSpec* spec = mlxr_depth_model_spec(MLXR_DEPTH_ZIPDEPTH_512x288);
+    CHECK(w == spec->width && h == spec->height, "engine size %dx%d", w, h);
     uint8_t* rgba = malloc((size_t)w * h * 4);
     uint8_t* part = malloc((size_t)w * h);
     sceneRender(SCENE_ROOM, w, h, 0.0f, rgba, NULL);
@@ -643,28 +657,94 @@ static void groupEngine(void) {
     for (int i = 0; i < FEED; i++) free(feed[i]);
     free(rgba);
     free(part);
-    mlxr_depth_stop(e);
+    CHECK(mlxr_depth_stop(e) == 0, "a stop waits the thread out");
 
     // A model that will not load says so
-    cfg.modelPath = "/nonexistent.tflite";
+    cfg.modelPath = "/nonexistent.ncnn";
     e = mlxr_depth_start(&cfg);
+    CHECK(e != NULL, "an engine starts after a stop that waited");
+    if (e == NULL) return;
     st = mlxr_depth_wait_ready(e, 5000, err, sizeof err);
     CHECK(st == MLXR_DEPTH_FAILED && err[0], "a bad model fails: %s", err);
     CHECK(mlxr_depth_due(e, mlxr_depth_now_ns()) == 0, "never due when failed");
-    mlxr_depth_stop(e);
+    CHECK(mlxr_depth_stop(e) == 0, "a failed engine stops");
+}
+
+// A stop that cannot wait the thread out (here: still loading and warming
+// up, as a run stuck on a hung GPU would be) lets it go instead of blocking,
+// says so, and no engine starts after it; the thread frees the engine itself
+// when it ends. Its own process: the refusal to start again is for good.
+static void groupStop(void) {
+    printf("stop\n");
+    MlxrDepthConfig cfg = { 0 };
+    cfg.modelPath = modelPath(MLXR_DEPTH_ZIPDEPTH_512x288);
+    cfg.threads = 1;
+    cfg.warmupRuns = 3;
+    cfg.stopTimeoutMs = 1;
+    mlxr_depth_params_default(&cfg.params);
+    MlxrDepthEngine* e = mlxr_depth_start(&cfg);
+    CHECK(e != NULL, "engine starts");
+    if (e == NULL) return;
+    int64_t t0 = mlxr_depth_now_ns();
+    int rc = mlxr_depth_stop(e);
+    float stopMs = (float)(mlxr_depth_now_ns() - t0) / 1e6f;
+    printf("  stop with a 1 ms limit while loading: %d after %.1f ms\n", rc, stopMs);
+    CHECK(rc == 1, "a stop that runs out of time lets the thread go");
+    CHECK(stopMs < 500.0f, "and does not wait for it (%.1f ms)", stopMs);
+    CHECK(mlxr_depth_start(&cfg) == NULL, "no engine starts after a thread was let go");
+    // The orphan finishes its load, sees the exit and frees the engine
+    CHECK(mlxr_depth_threads_live() == 1, "the thread let go is still running (%d)", mlxr_depth_threads_live());
+    int left = -1;
+    for (int i = 0; i < 1200 && (left = mlxr_depth_threads_live()) > 0; i++) sleepMs(100);
+    CHECK(left == 0, "the thread that was let go ends on its own (%d left)", left);
+}
+
+// A GPU that stops answering (run with MLXR_NCNN_FENCE_TIMEOUT_MS=1, so the
+// first fence wait runs out): the load fails without falling back to the CPU
+// under the GPU's feet or freeing what it may still use, says so, and no
+// engine starts after it. The process ends cleanly (ncnn leaves the device
+// alone at exit). Skipped (77) without a Vulkan device or the ncnn patch.
+static int hangSkipped;
+static void groupHang(void) {
+    printf("hang\n");
+    char err[256] = "";
+    MlxrDepthModelOptions o = { 2, MLXR_DEPTH_GPU | MLXR_DEPTH_FP16 };
+    MlxrDepthModel* m = mlxr_depth_model_load(modelPath(MLXR_DEPTH_ZIPDEPTH_512x288), &o, err, sizeof err);
+    if (!mlxr_depth_gpu_hung()) {
+        // No device (the CPU path loaded), or an ncnn without the patch
+        printf("  no fence ran out (%s): skipped\n", m != NULL && mlxr_depth_model_gpu(m) ? "GPU" : "no GPU");
+        mlxr_depth_model_free(m);
+        hangSkipped = 1;
+        return;
+    }
+    printf("  load with a 1 ms fence limit: %s (%s)\n", m != NULL ? "loaded" : "failed", err);
+    if (m != NULL) {
+        // The load got through (its trial run's waits held): the next run hangs
+        int rc = mlxr_depth_model_run(m, NULL);
+        CHECK(rc == MLXR_DEPTH_RUN_HUNG || rc == 0, "a run says it hung (%d)", rc);
+        mlxr_depth_model_free(m);
+    } else {
+        CHECK(strstr(err, "GPU") != NULL, "the load says the GPU stopped answering: %s", err);
+    }
+    MlxrDepthConfig cfg = { 0 };
+    cfg.modelPath = modelPath(MLXR_DEPTH_ZIPDEPTH_512x288);
+    cfg.threads = 1;
+    mlxr_depth_params_default(&cfg.params);
+    CHECK(mlxr_depth_start(&cfg) == NULL, "no engine starts after the GPU hung");
 }
 
 int main(int argc, char** argv) {
     const char* only = argc > 1 ? argv[1] : NULL;
     struct { const char* name; void (*fn)(void); } groups[] = {
         { "spec", groupSpec }, { "order", groupOrder }, { "stable", groupStable },
-        { "agree", groupAgree }, { "arith", groupArith }, { "norm", groupNorm }, { "motion", groupMotion },
+        { "gpu", groupGpu }, { "arith", groupArith }, { "norm", groupNorm }, { "motion", groupMotion },
         { "scale", groupScale },
-        { "engine", groupEngine },
+        { "engine", groupEngine }, { "stop", groupStop }, { "hang", groupHang },
     };
     for (size_t i = 0; i < sizeof groups / sizeof groups[0]; i++) {
         if (only == NULL || strcmp(only, groups[i].name) == 0) groups[i].fn();
     }
     printf("%d checks, %d failures\n", checks, failures);
+    if (hangSkipped && failures == 0) return 77;
     return failures ? 1 : 0;
 }

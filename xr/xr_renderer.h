@@ -233,7 +233,7 @@ static inline float nativePointerTunable(const char* env, float def) {
 #define PICKER_WIDTH_FRAC 0.91f
 #define OUTLINE_TEX 128
 
-#define COG_WIDTH_FRAC 0.36f
+#define COG_WIDTH_FRAC 0.48f
 #define COG_THUMB_TEX 64
 
 // Metres. Deliberately well under the settings slider's 1 m floor, so the
@@ -507,7 +507,7 @@ typedef struct XrCtx {
     // separation, resolved against the model), which the panel's own
     // panelSeparation overrides while it is >= 0
     float separationPref;
-    // Native: the depth model this session runs (depth/litert_backend.h
+    // Native: the depth model this session runs (depth/ncnn_backend.h
     // MlxrDepthModelId), and why the 3D is off when it cannot be had
     int depthModel;
     // Native (1.3.3): a model chosen on the 3D tab, MlxrDepthModelId + 1 (0 for none), which the next
@@ -859,7 +859,7 @@ typedef struct XrCtx {
     int hintHoverZone;
     XrPosef hintPose;
     float hintW, hintH;
-    // Native (1.3.3): what the hint sheet is up for, HINT_KIND_HANDS or HINT_KIND_DEPTH_FULL
+    // Native (1.3.3): what the hint sheet is up for, HINT_KIND_HANDS
     int hintKind;
     // Native (1.3.4): [display] foveated as the Picture tab's row has it (FOVEATED_*), for the next stream
     int foveated;
@@ -1795,12 +1795,6 @@ int cogOptionValue(XrCtx* ctx, int option, int headLocked);
 int cogApplyOption(XrCtx* ctx, int option, int cell);
 int cogCellInForce(XrCtx* ctx, int face, int row);
 void cogApplyCell(XrCtx* ctx, int face, int row, int cell, float* out);
-// Native (1.3.3): ZipDepth Full asks first. The settings panel goes away for
-// the hint sheet with the question (HINT_KIND_DEPTH_FULL); its answer, yes for
-// I Understand, changes the model and hands depth_source to Java to store
-// (out's IN_SETTING), and either way the panel comes back on the 3D tab.
-void depthFullSheetOpen(XrCtx* ctx);
-void depthFullSheetAnswer(XrCtx* ctx, int yes, float* out);
 // Native (1.3.4): passthrough draws no controller models and no glow until I Understand on its sheet
 // (HINT_KIND_PT_CONTROLLERS, HINT_KIND_PT_GLOW). Whether it is holding them back now:
 int xrPassthroughHidesModels(XrCtx* ctx);
@@ -1871,6 +1865,7 @@ void displayFrameBegun(XrCtx* ctx, const XrFrameState* state);
 void displayFrameEnded(XrCtx* ctx);
 void setRefreshKnob(XrCtx* ctx, int hz);
 void setDepthRate(XrCtx* ctx, int perSecond, const char* why);
+void resetDepthGovernor(XrCtx* ctx, const char* why);
 void xrSetDepthRate(XrCtx* ctx, int perSecond);
 float xrGetDisplayRate(XrCtx* ctx);
 // The display rate the runtime last reported, whole Hz, readable from any thread; 0 when not known yet.

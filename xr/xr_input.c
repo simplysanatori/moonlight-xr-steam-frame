@@ -1593,8 +1593,8 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         int heldCurved = winGrab ? 0 : curved;
         if (ctx->grabByGaze) {
             float gu, gv;
-            if (!screenProject(aims[hand], heldPose, heldW, heldH, heldR, heldCurved,
-                               &gu, &gv)) {
+            if (!screenProjectTwoSided(aims[hand], heldPose, heldW, heldH, heldR, heldCurved,
+                                       &gu, &gv, NULL)) {
                 ctx->grabByGaze = 0;
                 return;
             }
@@ -2327,12 +2327,13 @@ static void hoverSource(XrCtx* ctx, InputFrame* f, int h) {
     // hangs in front of the bar, so a ray that lands on it must not reach the
     // picture or the furniture behind.
     float kbU = 0.0f, kbV = 0.0f;
+    int kbBack = 0;
     int onKbPlane = ctx->kbOpen
-            && screenProject(f->aimPoses[h], ctx->kbPose, ctx->kbW, ctx->kbH, 0.0f, 0,
-                             &kbU, &kbV);
-    int onKeyboard = onKbPlane && kbU >= 0.0f && kbU <= 1.0f && kbV >= 0.0f && kbV <= 1.0f;
+            && screenProjectTwoSided(f->aimPoses[h], ctx->kbPose, ctx->kbW, ctx->kbH, 0.0f, 0,
+                                     &kbU, &kbV, &kbBack);
+    int onKeyboard = onKbPlane && !kbBack && kbU >= 0.0f && kbU <= 1.0f && kbV >= 0.0f && kbV <= 1.0f;
     // Native (owner's request): the keyboard's move bar, under it, with the
-    // same generous zone around the pill the picture's has
+    // same generous zone around the pill the picture's has (also reachable from behind)
     int onKbBar = onKbPlane && !onKeyboard && kbBarHit(ctx, kbU, kbV);
     if (onKeyboard) {
         f->hovers[h] = HOVER_KBPANEL;
@@ -2345,11 +2346,20 @@ static void hoverSource(XrCtx* ctx, InputFrame* f, int h) {
         f->hitV[h] = kbV;
     }
     else if (!f->roomOn) {
-        if (screenProject(f->aimPoses[h], f->screenPose, ctx->screenWidth, f->height,
-                          f->radius, f->curved, &f->hitU[h], &f->hitV[h])) {
+        int screenBack = 0;
+        if (screenProjectTwoSided(f->aimPoses[h], f->screenPose, ctx->screenWidth, f->height,
+                                  f->radius, f->curved, &f->hitU[h], &f->hitV[h], &screenBack)) {
             int hover = hoverTest(f->hitU[h], f->hitV[h], ctx->screenWidth, f->height,
                                   f->cornerSide, &f->corners[h]);
-            f->hovers[h] = furnitureHover(ctx, hover, f->hitU[h], f->hitV[h], &f->bar);
+            if (screenBack) {
+                // From behind a spun-around screen, keep only the move bar grabbable
+                if (hover == HOVER_BAR) {
+                    f->hovers[h] = HOVER_BAR;
+                }
+            }
+            else {
+                f->hovers[h] = furnitureHover(ctx, hover, f->hitU[h], f->hitV[h], &f->bar);
+            }
         }
     }
     else {
@@ -2359,11 +2369,11 @@ static void hoverSource(XrCtx* ctx, InputFrame* f, int h) {
     // behind it but not of the keyboard. A grip on it takes it (applyGrab);
     // the trigger is still whatever the thing behind it makes of it, and
     // where nothing is behind it the window is a hover of its own so the ray
-    // is known to be on something.
+    // is known to be on something. Also reachable from behind if spun around.
     f->onStats[h] = 0;
     if (statsShown(ctx) && !onKeyboard && !onKbBar) {
         float su, sv;
-        if (screenProject(f->aimPoses[h], ctx->statsPose, ctx->statsW, ctx->statsH, 0.0f, 0, &su, &sv)
+        if (screenProjectTwoSided(f->aimPoses[h], ctx->statsPose, ctx->statsW, ctx->statsH, 0.0f, 0, &su, &sv, NULL)
                 && su >= 0.0f && su <= 1.0f && sv >= 0.0f && sv <= 1.0f) {
             f->onStats[h] = 1;
             if (f->hovers[h] == HOVER_NONE) {
@@ -3946,7 +3956,7 @@ static void updateHintOpening(XrCtx* ctx, InputFrame* f) {
     }
     ctx->hintOpen = 1;
     ctx->hintShown = 1;
-    ctx->hintKind = HINT_KIND_HANDS;   // native (1.3.3): the sheet may last have asked about ZipDepth Full
+    ctx->hintKind = HINT_KIND_HANDS;
     ctx->hintHoverZone = HINT_ZONE_NONE;
     ctx->hintPose = handHintPose(ctx, &ctx->hintW, &ctx->hintH);
     // The press that puts it away wants a ray to aim with
@@ -3997,12 +4007,7 @@ static void updateHandHint(XrCtx* ctx, InputFrame* f) {
     if (on != HINT_ZONE_NONE) {
         ctx->clickPending = 1;
     }
-    if (ctx->hintKind == HINT_KIND_DEPTH_FULL) {
-        // Native (1.3.3): ZipDepth Full's question. Only I Understand (the
-        // OK button's place) says yes; Cancel or a press anywhere else no.
-        depthFullSheetAnswer(ctx, on == HINT_ZONE_OK, f->out);
-    }
-    else if (ctx->hintKind == HINT_KIND_PT_CONTROLLERS || ctx->hintKind == HINT_KIND_PT_GLOW) {
+    if (ctx->hintKind == HINT_KIND_PT_CONTROLLERS || ctx->hintKind == HINT_KIND_PT_GLOW) {
         // Native (1.3.4): the passthrough questions, the same way
         ptSheetAnswer(ctx, on == HINT_ZONE_OK, f->out);
     }
@@ -6115,7 +6120,7 @@ static void padPutPanelsAway(XrCtx* ctx, float* out) {
     ctx->kbOpen = 0;
     ctx->exitConfirmOpen = 0;
     ctx->reportOpen = 0;
-    ctx->hintOpen = 0;   // native (1.3.3): a ZipDepth Full (1.3.4: or passthrough) question put away unanswered is a Cancel
+    ctx->hintOpen = 0;   // native (1.3.3): a question put away unanswered is a Cancel
     ctx->kofiOpen = 0;
     ctx->hostOpen = 0;
     ctx->buttonsDown = 0;
@@ -6208,7 +6213,7 @@ static void handBack(XrCtx* ctx, float* out) {
         // The next notice goes up once its turn comes and the splash has
         // gone, and Java draws it the same frame. Native (1.3.3 final): and
         // while SteamVR's own menu has the headset (not focused) it waits for
-        // the way back (retest 2026-11-15 03:17: a heat warning said behind it)
+        // the way back
         Notice up;
         int noticeHeld = ctx->splash.phase != SPLASH_GONE || ctx->sessionState != XR_SESSION_STATE_FOCUSED;
         if (noticeAdvance(&ctx->notices, nowNs(), noticeHeld, &up)) {

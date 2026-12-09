@@ -39,7 +39,7 @@
 // Draws a synthetic bar through the warp and reads back where it landed in
 // each eye, so the shift direction is measured rather than eyeballed
 #define DEPTH_MODE_SHIFTTEST 5
-// Real depth from a model, ZipDepth or MiDaS, run in Java on LiteRT
+// Real depth from the ZipDepth model, run on ncnn
 #define DEPTH_MODE_MODEL 6
 // Native (PLAN 4.3): the host renders the stereo pair itself, side by side or
 // top and bottom in the one video frame. Each eye is given its half and none
@@ -59,11 +59,10 @@
 // the host drew it
 #define SBS_SHIFT_MAX 0.02f
 
-// The depth map is the size of the model input it is made from, which Java
-// picks per session from the model and the headset and hands to nativeInit:
-// 512x288 for ZipDepth on a Gen 2 headset, 256 square for MiDaS and for the
-// Gen 1 ZipDepth. The default is what a size out of range falls back to, and
-// the maxima are the largest map any route runs at.
+// The depth map is the size of the model input it is made from: 512x288
+// for ZipDepth Full, 352x192 for ZipDepth Light. The default is what a size
+// out of range falls back to, and the maxima are the largest map any route
+// runs at.
 #define DEPTH_TEX_SIZE_DEFAULT 256
 #define DEPTH_TEX_W_MAX 512
 #define DEPTH_TEX_H_MAX 288
@@ -107,11 +106,11 @@
 #define DEPTH_SCALE_DEFAULT 100
 
 // Native (lane wave5-depth, PLAN 5.5): [debug] depth_threads, the depth
-// model's XNNPACK threads counting the depth thread itself. 2 is upstream's
-// CPU route. 3 on the Frame (docs/dev/reports/depth.md): 33.4 maps a second
-// unlimited against 27 for 2, about 7 ms less a map (the report's summary
-// says up to 10 ms of latency), for another core; at the held 20 a second the
-// model took 37 ms against 38. MLXR_DEPTH_THREADS still wins.
+// model's threads counting the depth thread itself. 3 on the Frame
+// (docs/dev/reports/depth.md, measured on the old LiteRT CPU path): 33.4 maps
+// a second unlimited against 27 for 2, about 7 ms less a map (the report's
+// summary says up to 10 ms of latency), for another core; at the held 20 a
+// second the model took 37 ms against 38. MLXR_DEPTH_THREADS still wins.
 #define DEPTH_THREADS_MIN 1
 #define DEPTH_THREADS_MAX 4
 #define DEPTH_THREADS_DEFAULT 2
@@ -533,8 +532,8 @@
 // Settings panel. Same shape as the picker: the art is drawn in Java and shown
 // on one quad, the thumbs are separate little quads so dragging one never costs
 // an upload.
-#define COG_TEX_W 768
-#define COG_TEX_H 640
+#define COG_TEX_W 1024
+#define COG_TEX_H 912
 
 // Where the tabs, rows and tracks sit in the panel texture, as fractions of it
 #define COG_TRACK_L 0.42f
@@ -549,12 +548,12 @@
 #define COG_RUN_L (COG_TRACK_L + COG_RUN_INSET)
 #define COG_RUN_R (COG_TRACK_R - COG_RUN_INSET)
 // Anything above this is the tab bar, split evenly between the tabs
-#define COG_TAB_BAR_B 0.16f
+#define COG_TAB_BAR_B 0.11f
 #define COG_RESET_L 0.35f
 #define COG_RESET_R 0.65f
 // Clear of the last row of every tab that has the button
-#define COG_RESET_T 0.87f
-#define COG_RESET_B 0.97f
+#define COG_RESET_T 0.905f
+#define COG_RESET_B 0.975f
 
 // The tabs. Native (1.3.4): seven that never change name; a room greys the
 // rows it sets itself and the Room tab greys its own outside one.
@@ -606,10 +605,10 @@
 #define COG_ACCESS_EYECAL_CELLS 2
 #define COG_ACCESS_EYECAL_START 0
 #define COG_ACCESS_EYECAL_RESET 1
-#define COG_ACCESS_ROW_V0 0.215f
-#define COG_ACCESS_ROW_STEP 0.065f
-#define COG_ACCESS_ROW_HALF 0.0325f
-#define COG_ACCESS_CELL_HALF 0.028f
+#define COG_ACCESS_ROW_V0 0.165f
+#define COG_ACCESS_ROW_STEP 0.070f
+#define COG_ACCESS_ROW_HALF 0.035f
+#define COG_ACCESS_CELL_HALF 0.027f
 // The eye tracking line, the instructions under the rows, and the footer
 // (its rule, then the description's first baseline; up to three lines).
 // Native (lane eye-calibration): a row further down, under the calibration's
@@ -651,11 +650,11 @@
 #define COG_SCREEN_CELL_BRING 3
 // The per app row's cells: the switch's two, then the forget press
 #define COG_SCREEN_CELL_FORGET 2
-// Eleven rows over the reset button, as the 3D tab's. The last row's band ends at 0.85, clear of the button.
-#define COG_SCREEN_ROW_V0 0.2f
-#define COG_SCREEN_ROW_STEP 0.06f
-#define COG_SCREEN_ROW_HALF 0.03f
-#define COG_SCREEN_CELL_HALF 0.026f
+// Eleven rows over the reset button, as the 3D tab's. The last row's band ends at 0.89, clear of the button.
+#define COG_SCREEN_ROW_V0 0.155f
+#define COG_SCREEN_ROW_STEP 0.070f
+#define COG_SCREEN_ROW_HALF 0.035f
+#define COG_SCREEN_CELL_HALF 0.028f
 
 // Room tab rows, in the order they are drawn: what is around the picture. The
 // first four everywhere (the reset button covers Background dim, Glow level
@@ -671,10 +670,10 @@
 #define COG_ROOM_ROW_LIGHT 5
 #define COG_ROOM_ROW_LIGHT_LEVEL 6
 #define COG_ROOM_ROW_COUNT 7
-#define COG_ROOM_ROW_V0 0.23f
-#define COG_ROOM_ROW_STEP 0.094f
-#define COG_ROOM_ROW_HALF 0.045f
-#define COG_ROOM_CELL_HALF 0.038f
+#define COG_ROOM_ROW_V0 0.185f
+#define COG_ROOM_ROW_STEP 0.108f
+#define COG_ROOM_ROW_HALF 0.050f
+#define COG_ROOM_CELL_HALF 0.036f
 // The value beside a track: where it sits on the panel, as fractions of it,
 // and how wide it is, in the panel's texels
 #define COG_READOUT_TEX_W 96
@@ -685,9 +684,9 @@
 // which only pauses a session that started with 3D; where the 3D comes from
 // (the depth model, SBS, Top-bottom), live in every session, which switches
 // between the model and a host-rendered pair at once; which depth model,
-// ZipDepth Light or ZipDepth Full (config.ini depth_source zipdepth-int8 or
-// zipdepth; Full asks first on the hint sheet, HINT_KIND_DEPTH_FULL, and the
-// model restarts with the one chosen); a row of preset cells over the depth
+// ZipDepth Light or ZipDepth Full (config.ini depth_source zipdepth-light or
+// zipdepth, both fp16 on the GPU; the model restarts with the one chosen,
+// no question first); a row of preset cells over the depth
 // and convergence tracks; then the depth model's own five tracks, which act on
 // the next depth map. With a host-rendered pair only the switch, the source
 // and the convergence track act (which moves the two halves apart or together).
@@ -717,12 +716,12 @@
 #define COG_MOTION_STEPS ((MOTION_RESET_MAX - MOTION_RESET_MIN) / COG_MOTION_STEP)
 #define COG_BALANCE_STEP 10
 #define COG_BALANCE_STEPS ((EYE_BALANCE_MAX - EYE_BALANCE_MIN) / COG_BALANCE_STEP)
-// Eleven rows over the reset button. The last row's band ends at 0.85625,
+// Eleven rows over the reset button. The last row's band ends at 0.89,
 // clear of the button.
-#define COG_3D_ROW_V0 0.2f
-#define COG_3D_ROW_STEP 0.0625f
-#define COG_3D_ROW_HALF 0.03125f
-#define COG_3D_CELL_HALF 0.027f
+#define COG_3D_ROW_V0 0.155f
+#define COG_3D_ROW_STEP 0.070f
+#define COG_3D_ROW_HALF 0.035f
+#define COG_3D_CELL_HALF 0.028f
 #define COG_STEREO_CELLS 2
 #define COG_SOURCE_CELLS STEREO_SOURCE_COUNT
 // The presets, in the order their cells are drawn. Each is a separation on the
@@ -796,11 +795,11 @@
 // Native (1.4.0): Use all CPU cores, last so that where it is hidden (the session gave every CPU) it leaves no gap
 #define COG_PICTURE_ROW_CPU_CORES 17
 #define COG_PICTURE_ROW_COUNT 18
-// Eighteen rows over the reset button, closer than the 3D tab's eleven. The last row's band ends at 0.857.
-#define COG_PICTURE_ROW_V0 0.184f
-#define COG_PICTURE_ROW_STEP 0.0384f
-#define COG_PICTURE_ROW_HALF 0.0192f
-#define COG_PICTURE_CELL_HALF 0.0168f
+// Eighteen rows over the reset button on the expanded 1024x912 panel (~40 px/row). The last row's band ends at 0.8975.
+#define COG_PICTURE_ROW_V0 0.138f
+#define COG_PICTURE_ROW_STEP 0.0434f
+#define COG_PICTURE_ROW_HALF 0.0217f
+#define COG_PICTURE_CELL_HALF 0.0185f
 
 // Controls tab rows, in the order they are drawn: Mode (Pointer or Gamepad,
 // what the controllers are, the bar's button for the session), what the ray
@@ -823,11 +822,10 @@
 #define COG_CONTROLS_ROW_AIM_SENSITIVITY 10
 #define COG_CONTROLS_ROW_AIM_DEADZONE 11
 #define COG_CONTROLS_ROW_COUNT 12
-// Twelve rows and no reset button, closer than the eleven were (the 3D tab's
-// pitch, near enough): the last band ends at 0.9645, as the eleventh's did at 0.9655
-#define COG_CONTROLS_ROW_V0 0.2055f
-#define COG_CONTROLS_ROW_STEP 0.066f
-#define COG_CONTROLS_ROW_HALF 0.033f
+// Twelve rows and no reset button: the last band ends at 0.9665.
+#define COG_CONTROLS_ROW_V0 0.150f
+#define COG_CONTROLS_ROW_STEP 0.071f
+#define COG_CONTROLS_ROW_HALF 0.0355f
 #define COG_CONTROLS_CELL_HALF 0.027f
 // The scroll speed's places along its track, the flat Settings page's own
 // (percent: 50, 75, 100, 150, 200, 300, xr_layout.h scrollStepPercent)
@@ -906,7 +904,8 @@
 #define COG_HDR_CELLS 2
 #define COG_VR_RATE_CELLS 2
 // The time and the battery on a strip just over the panel's top edge, drawn
-// in Java when the minute or the battery moves. Half the panel's width.
+// (ui/panel_misc.c) when the minute or the battery moves. 3/8 of the panel's
+// width (xr_layers.c scales it with the panel).
 #define COG_CLOCK_TEX_W 384
 #define COG_CLOCK_TEX_H 48
 
@@ -1089,11 +1088,8 @@
 #define HINT_ZONE_NONE  0
 #define HINT_ZONE_OK    1
 #define HINT_ZONE_NEVER 2
-// Native (1.3.3): what the hint sheet says. The hand lock hint, or the 3D
-// tab's question before ZipDepth Full: its title, its words, and I Understand
-// in the OK button's place and Cancel in the other's.
+// Native (1.3.3): what the hint sheet says, the hand lock hint.
 #define HINT_KIND_HANDS 0
-#define HINT_KIND_DEPTH_FULL 1
 // Native (1.3.4): and the passthrough questions, the Controls tab's Show controllers row and Glow's On
 // while passthrough is on: "Controllers in Passthrough?" and "Glow in Passthrough?"
 #define HINT_KIND_PT_CONTROLLERS 2

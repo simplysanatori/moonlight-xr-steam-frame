@@ -40,6 +40,7 @@ struct VrKey {
 };
 const VrKey kVrKeys[] = {
     { "stream.virtual_surround", 'b', 0, 0, 1, nullptr },
+    { "stream.microphone", 'b', 0, 0, 1, nullptr },
     { "stream.vpn_only_away", 'b', 1, 0, 1, nullptr },   // Native (lane vpn-fallback)
     // Native (lane hdr10): 10-bit video and HDR, as ui/settings.c (kept in config.keep.ini too, isKeepKey)
     { "stream.ten_bit", 'b', 0, 0, 1, nullptr },
@@ -73,8 +74,10 @@ const VrKey kVrKeys[] = {
     { "vr.passthrough_controllers_ok", 'b', 0, 0, 1, nullptr },
     { "vr.passthrough_glow_ok", 'b', 0, 0, 1, nullptr },
     { "vr.environment", 'e', 0, 0, 5, "auto|passthrough|void|home_theater|grand_cinema|synthwave" },
-    // Native (1.3.3, issue #6): ZipDepth Light (zipdepth-int8) by default, as ui/settings.c DEPTH_SOURCE_DEFAULT
-    { "vr.depth_source", 'e', 8, 0, 8, "zipdepth|midas|off|flat|ramp|blob|eyetest|shifttest|zipdepth-int8" },
+    // Native (1.3.3, issue #6; ncnn): ZipDepth Full by default, ZipDepth Light (zipdepth-light) the smaller map, as
+    // ui/settings.c DEPTH_NAMES; MiDaS was dropped with the ncnn runtime, and an old "midas" value reads as zipdepth,
+    // 1.4.0's ZipDepth Light (zipdepth-int8) as zipdepth-light
+    { "vr.depth_source", 'e', 0, 0, 7, "zipdepth|off|flat|ramp|blob|eyetest|shifttest|zipdepth-light" },
     { "vr.env_res", 'e', 1, 0, 3, "low|standard|high|ultra" },
     { "vr.picture_brightness", 'i', 0, -50, 50, nullptr },
     { "vr.picture_contrast", 'i', 100, 50, 150, nullptr },
@@ -115,7 +118,8 @@ static bool isKeepKey(const QString& id)
            id == QLatin1String("display.vr_rate_restart") ||
            id == QLatin1String("stream.ten_bit") || id == QLatin1String("stream.hdr") ||
            id == QLatin1String("stream.hdr_white") || id == QLatin1String("stream.hdr_black") ||
-           id == QLatin1String("stream.hdr_saturation") || id == QLatin1String("network.hotspot_off");
+           id == QLatin1String("stream.hdr_saturation") || id == QLatin1String("stream.microphone") ||
+           id == QLatin1String("network.hotspot_off");
 }
 
 const VrKey* findVrKey(const QString& id)
@@ -167,6 +171,20 @@ QString MlxrPrefs::vrNormalize(const QString& id, const QString& raw)
         const QStringList names = vrNames(*k);
         for (const QString& n : names) {
             if (n.compare(v, Qt::CaseInsensitive) == 0) return n;
+        }
+        if (id == QLatin1String("vr.depth_source")) {
+            if (v.compare("midas", Qt::CaseInsensitive) == 0) {
+                return QStringLiteral("zipdepth");
+            }
+            if (v.compare("zipdepth-int8", Qt::CaseInsensitive) == 0) {
+                return QStringLiteral("zipdepth-light");
+            }
+            // 1.4.0's numbers, as ui/settings.c DEPTH_OLD_INDEX: 8 was zipdepth-int8
+            static const int kDepthOldIndex[] = { 0, 0, 1, 2, 3, 4, 5, 6, 7 };
+            bool ok = false;
+            const int i = v.toInt(&ok);
+            return ok && i >= 0 && i < int(sizeof(kDepthOldIndex) / sizeof(kDepthOldIndex[0]))
+                ? names[kDepthOldIndex[i]] : vrDefault(*k);
         }
         bool ok = false;
         const int i = v.toInt(&ok);
@@ -401,7 +419,7 @@ void MlxrPrefs::load()
     renderMode = iniBool(iniValue(ini, "3d", "stereo", "true")) ? 1 : 0;
     const int sep = iniValue(ini, "3d", "separation", "-1").toInt();
     strengthIsDefault = sep < 0;
-    // the depth model's own: ZipDepth 6 (MiDaS 5); shown as Artemis's scale
+    // the depth model's own: ZipDepth 6; shown as Artemis's scale
     strength = strengthFromSeparation(sep < 0 ? 6 : sep);
     const int conv = iniValue(ini, "3d", "convergence", "-1").toInt();
     convergenceIsDefault = conv < 0;
@@ -511,7 +529,7 @@ void MlxrPrefs::load()
 
     // Native (lane launcher-bundle, PLAN 6.7): the rest, as the VR client reads them. Native (1.3.3): active
     // lines only, as the client does: a commented-out line is an older version's default (1.3.2 wrote
-    // "#depth_source = zipdepth" where 1.3.3's default is zipdepth-int8)
+    // "#depth_source = zipdepth" where the default is zipdepth)
     m_vr.clear();
     for (const VrKey& k : kVrKeys) {
         const QString id = QLatin1String(k.id);

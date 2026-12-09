@@ -9,6 +9,11 @@ target_link_libraries(mlxr_stream PUBLIC PkgConfig::AV moonlight-common-c OpenSS
 # file is built through a wrapper that includes it and then commonc_servercmd.inc. The submodule is
 # not touched; if upstream ever renames what the .inc uses, this configure step says so.
 set(MLXR_CC_SRC ${PROJECT_SOURCE_DIR}/third_party/moonlight-common-c/src)
+# The wrappers and checks here are made from these common-c files when CMake configures: a change to
+# any of them (a submodule bump) configures again, so the anchors are checked and the wrappers redone
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  ${MLXR_CC_SRC}/ControlStream.c ${MLXR_CC_SRC}/Connection.c ${MLXR_CC_SRC}/RtspConnection.c
+  ${MLXR_CC_SRC}/SdpGenerator.c)
 file(READ ${MLXR_CC_SRC}/ControlStream.c MLXR_CC_TEXT)
 foreach(needle "static bool sendMessageAndForget(" "static bool encryptedControlStream;"
                "static ENetPeer* peer;" "static ENetHost* client;" "CTRL_CHANNEL_GENERIC")
@@ -33,5 +38,179 @@ endif()
 set_property(TARGET moonlight-common-c PROPERTY SOURCES ${MLXR_CC_SOURCES_NEW})
 set_property(SOURCE ${CMAKE_CURRENT_BINARY_DIR}/ControlStream_mlxr.c APPEND PROPERTY OBJECT_DEPENDS
   ${CMAKE_CURRENT_SOURCE_DIR}/commonc_servercmd.inc)
+
+# Artemis/Apollo-compatible negotiated UDP microphone passthrough (without modifying the upstream
+# moonlight-common-c submodule): generate wrapped Connection.c, RtspConnection.c, SdpGenerator.c
+# and add stream/mic_stream.c to moonlight-common-c.
+target_include_directories(moonlight-common-c PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+function(mlxr_cc_replace text_var from_str to_str label)
+  string(FIND "${${text_var}}" "${from_str}" _pos)
+  if(_pos LESS 0)
+    message(FATAL_ERROR "moonlight-common-c anchor not found for mic passthrough (${label}): ${from_str}")
+  endif()
+  string(REPLACE "${from_str}" "${to_str}" _out "${${text_var}}")
+  set(${text_var} "${_out}" PARENT_SCOPE)
+endfunction()
+
+function(mlxr_cc_write_if_changed path content)
+  set(_write TRUE)
+  if(EXISTS "${path}")
+    file(READ "${path}" _old)
+    if("${_old}" STREQUAL "${content}")
+      set(_write FALSE)
+    endif()
+  endif()
+  if(_write)
+    file(WRITE "${path}" "${content}")
+  endif()
+endfunction()
+
+# 1. Connection.c
+file(READ "${MLXR_CC_SRC}/Connection.c" MLXR_CC_CONN)
+mlxr_cc_replace(MLXR_CC_CONN
+  "uint16_t VideoPortNumber;"
+  "uint16_t VideoPortNumber;\nextern uint16_t MicPortNumber;\nextern int g_mlxrMicEnabled;\nextern int initializeMicrophoneStream(void);\nextern void destroyMicrophoneStream(void);"
+  "Connection.c externs")
+mlxr_cc_replace(MLXR_CC_CONN
+  "    if (stage == STAGE_INPUT_STREAM_START) {"
+  "    destroyMicrophoneStream();\n    if (stage == STAGE_INPUT_STREAM_START) {"
+  "Connection.c stop")
+mlxr_cc_replace(MLXR_CC_CONN
+  "    // Wiggle the mouse a bit to wake the display up"
+  "    if (g_mlxrMicEnabled && MicPortNumber != 0) {\n        Limelog(\"Initializing microphone stream...\");\n        int micErr = initializeMicrophoneStream();\n        if (micErr != 0) {\n            Limelog(\"failed: %d (microphone will be unavailable)\\n\", micErr);\n        } else {\n            Limelog(\"done\\n\");\n        }\n    }\n    // Wiggle the mouse a bit to wake the display up"
+  "Connection.c start")
+mlxr_cc_write_if_changed("${CMAKE_CURRENT_BINARY_DIR}/Connection_mlxr.c" "${MLXR_CC_CONN}")
+
+# 2. RtspConnection.c. The microphone is optional: it is only asked for when the host offers the mono
+# Opus mic stream and can encrypt it (SS_ENC_MICROPHONE, 0x08), and any failure on the way (SETUP or
+# PLAY refused, no port in the reply) leaves MicPortNumber at 0, says so in the log and lets the stream
+# go on without it. There is no well-known mic port to guess.
+file(READ "${MLXR_CC_SRC}/RtspConnection.c" MLXR_CC_RTSP)
+mlxr_cc_replace(MLXR_CC_RTSP
+  "int performRtspHandshake(PSERVER_INFORMATION serverInfo) {"
+  [=[extern uint16_t MicPortNumber;
+extern int g_mlxrMicEnabled;
+int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
+    bool hostSupportsMic = false;]=]
+  "RtspConnection.c entry")
+mlxr_cc_replace(MLXR_CC_RTSP
+  "    AudioEncryptionEnabled = false;"
+  [=[    AudioEncryptionEnabled = false;
+    MicPortNumber = 0;]=]
+  "RtspConnection.c reset")
+mlxr_cc_replace(MLXR_CC_RTSP
+  "        // Parse the Opus surround parameters out of the RTSP DESCRIBE response."
+  [=[        hostSupportsMic = strstr(response.payload, "a=rtpmap:96 opus/48000/1") != NULL &&
+                          (EncryptionFeaturesSupported & 0x08u) != 0;
+        if (g_mlxrMicEnabled && !hostSupportsMic) {
+            Limelog("Host does not offer an encrypted microphone stream; continuing without microphone passthrough\n");
+        }
+        // Parse the Opus surround parameters out of the RTSP DESCRIBE response.]=]
+  "RtspConnection.c describe")
+mlxr_cc_replace(MLXR_CC_RTSP
+  [=[            Limelog("Video port: %u\n", VideoPortNumber);
+        }
+
+        freeMessage(&response);
+    }
+
+    if (AppVersionQuad[0] >= 5) {]=]
+  [=[            Limelog("Video port: %u\n", VideoPortNumber);
+        }
+
+        freeMessage(&response);
+    }
+    if (g_mlxrMicEnabled && hostSupportsMic) {
+        RTSP_MESSAGE response;
+        int error = -1;
+        if (!setupStream(&response, AppVersionQuad[0] >= 5 ? "streamid=mic/0/0" : "streamid=mic", &error)) {
+            Limelog("RTSP SETUP streamid=mic request failed: %d (continuing without microphone)\n", error);
+        }
+        else {
+            if (response.message.response.statusCode != 200) {
+                Limelog("RTSP SETUP streamid=mic failed: %d (continuing without microphone)\n",
+                    response.message.response.statusCode);
+            }
+            else if (!parseServerPortFromTransport(&response, &MicPortNumber)) {
+                MicPortNumber = 0;
+                Limelog("RTSP SETUP streamid=mic gave no port (continuing without microphone)\n");
+            }
+            else {
+                Limelog("Microphone port: %u\n", MicPortNumber);
+            }
+            freeMessage(&response);
+        }
+    }
+
+    if (AppVersionQuad[0] >= 5) {]=]
+  "RtspConnection.c setup")
+mlxr_cc_replace(MLXR_CC_RTSP
+  [=[            if (response.message.response.statusCode != 200) {
+                Limelog("RTSP PLAY streamid=audio failed: %d\n",
+                    response.message.response.statusCode);
+                ret = response.message.response.statusCode;
+                goto Exit;
+            }
+
+            freeMessage(&response);
+        }]=]
+  [=[            if (response.message.response.statusCode != 200) {
+                Limelog("RTSP PLAY streamid=audio failed: %d\n",
+                    response.message.response.statusCode);
+                ret = response.message.response.statusCode;
+                goto Exit;
+            }
+
+            freeMessage(&response);
+        }
+        if (g_mlxrMicEnabled && MicPortNumber != 0) {
+            RTSP_MESSAGE response;
+            int error = -1;
+            if (!playStream(&response, "streamid=mic", &error)) {
+                Limelog("RTSP PLAY streamid=mic request failed: %d (continuing without microphone)\n", error);
+                MicPortNumber = 0;
+            }
+            else {
+                if (response.message.response.statusCode != 200) {
+                    Limelog("RTSP PLAY streamid=mic failed: %d (continuing without microphone)\n",
+                        response.message.response.statusCode);
+                    MicPortNumber = 0;
+                }
+                freeMessage(&response);
+            }
+        }]=]
+  "RtspConnection.c play")
+mlxr_cc_write_if_changed("${CMAKE_CURRENT_BINARY_DIR}/RtspConnection_mlxr.c" "${MLXR_CC_RTSP}")
+
+# 3. SdpGenerator.c: mic encryption is switched on only for a microphone that was set up
+file(READ "${MLXR_CC_SRC}/SdpGenerator.c" MLXR_CC_SDP)
+mlxr_cc_replace(MLXR_CC_SDP
+  "static PSDP_OPTION getAttributesList(char*urlSafeAddr) {"
+  [=[extern int g_mlxrMicEnabled;
+extern uint16_t MicPortNumber;
+static PSDP_OPTION getAttributesList(char*urlSafeAddr) {]=]
+  "SdpGenerator.c extern")
+mlxr_cc_replace(MLXR_CC_SDP
+  [=[        snprintf(payloadStr, sizeof(payloadStr), "%" PRIu32, EncryptionFeaturesEnabled);]=]
+  [=[        if (g_mlxrMicEnabled && MicPortNumber != 0 && (EncryptionFeaturesSupported & 0x08u)) {
+            EncryptionFeaturesEnabled |= 0x08u;
+        }
+        snprintf(payloadStr, sizeof(payloadStr), "%" PRIu32, EncryptionFeaturesEnabled);]=]
+  "SdpGenerator.c enc")
+mlxr_cc_write_if_changed("${CMAKE_CURRENT_BINARY_DIR}/SdpGenerator_mlxr.c" "${MLXR_CC_SDP}")
+
+get_target_property(MLXR_CC_SOURCES2 moonlight-common-c SOURCES)
+list(TRANSFORM MLXR_CC_SOURCES2 REPLACE "^.*src/Connection[.]c$" "${CMAKE_CURRENT_BINARY_DIR}/Connection_mlxr.c")
+list(TRANSFORM MLXR_CC_SOURCES2 REPLACE "^.*src/RtspConnection[.]c$" "${CMAKE_CURRENT_BINARY_DIR}/RtspConnection_mlxr.c")
+list(TRANSFORM MLXR_CC_SOURCES2 REPLACE "^.*src/SdpGenerator[.]c$" "${CMAKE_CURRENT_BINARY_DIR}/SdpGenerator_mlxr.c")
+foreach(f Connection RtspConnection SdpGenerator)
+  list(FIND MLXR_CC_SOURCES2 "${CMAKE_CURRENT_BINARY_DIR}/${f}_mlxr.c" MLXR_CC_FOUND)
+  if(MLXR_CC_FOUND LESS 0)
+    message(FATAL_ERROR "moonlight-common-c's source list has no src/${f}.c to build through the mic passthrough wrapper")
+  endif()
+endforeach()
+list(APPEND MLXR_CC_SOURCES2 "${CMAKE_CURRENT_SOURCE_DIR}/mic_stream.c")
+set_property(TARGET moonlight-common-c PROPERTY SOURCES ${MLXR_CC_SOURCES2})
 
 add_subdirectory(${PROJECT_SOURCE_DIR}/tests/stream ${CMAKE_CURRENT_BINARY_DIR}/tests)

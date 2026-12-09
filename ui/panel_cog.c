@@ -193,6 +193,10 @@ static void chrome(Dc* dc, int tab) {
         int current = i == tab;
         // native (lane a11y-tab): the slots are of their own widths (xr_layout.h cogTabLeft)
         float x0 = cogTabLeft(i) * dc->nw + 4.0f, x1 = cogTabRight(i) * dc->nw - 4.0f, y0 = 12.0f, y1 = bar_b - 8.0f;
+        // the end tabs keep clear of the sheet's rounded corners, as the line under the bar does (a long
+        // translation such as Bildschirm ran into the corner); only the drawing moves, the slots stay
+        if (x0 < 20.0f) x0 = 20.0f;
+        if (x1 > dc->nw - 20.0f) x1 = dc->nw - 20.0f;
         if (current) dc_fill_rrect(dc, x0, y0, x1, y1, 14.0f, 0x28FFFFFFu);
         else if (dc_hover(dc, UI_HIT_TAB, i, -1)) dc_fill_rrect(dc, x0, y0, x1, y1, 14.0f, 0x14FFFFFFu);
         const char* name = ui_str(TABS[i]);
@@ -695,7 +699,7 @@ static void tab_3d(Dc* dc) {
     label(dc, ui_str(UIS_ROW_3D_SOURCE), y, 1);
     cells(dc, COG_TAB_3D, COG_ROW3D_SOURCE, SOURCES, COG_SOURCE_CELLS, y, 1, tick_half, src);
     depth_tracks(dc, ok && !host_drawn, tick_half);
-    // native (1.3.3, issue #6): the depth model, Light or Full (depth_source zipdepth-int8 or zipdepth); with
+    // native (1.3.3, issue #6): the depth model, Light or Full (depth_source zipdepth-light or zipdepth); with
     // the 3D off in settings its place says why instead
     static const UiStr MODELS[COG_MODEL_CELLS] = { UIS_DEPTH_LIGHT, UIS_DEPTH_FULL };
     y = row_y(dc, COG_TAB_3D, COG_ROW3D_MODEL);

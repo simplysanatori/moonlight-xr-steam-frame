@@ -299,7 +299,11 @@ void displayRateChanged(XrCtx* ctx, float from, float to) {
           hzText(to, toHz, sizeof(toHz)));
     ctx->displayRate = to;
     reportDisplayHz(to);
-    rateBudgetStart(&ctx->rateBudget, nowNs(), RATE_SETTLE_WINDOWS);
+    if (!sameRate(from, to)) {
+        resetDepthGovernor(ctx, "display rate changed");
+    } else {
+        rateBudgetStart(&ctx->rateBudget, nowNs(), RATE_SETTLE_WINDOWS);
+    }
     // Native (lane rate-match): the runtime's new word is taken until the frame
     // timing has been measured against it again
     if (ctx->displayRateMeasured > 0.0f) {
@@ -561,7 +565,11 @@ void displayFrameEnded(XrCtx* ctx) {
 
     // The 3D switched, which moves the warp's ceiling
     if (warpRunning(ctx) != ctx->rateWarpOn) {
-        applyRate(ctx, warpRunning(ctx) ? "3D on" : "3D off");
+        int nowOn = warpRunning(ctx);
+        applyRate(ctx, nowOn ? "3D on" : "3D off");
+        // The governor keeps its failed target and backoff across the switch:
+        // the same model on the same display fails at the same rate. Only an
+        // environment or display rate change forgets them (resetDepthGovernor).
         rateBudgetStart(&ctx->rateBudget, now, RATE_SETTLE_WINDOWS);
     }
 
@@ -788,6 +796,16 @@ void setDepthRate(XrCtx* ctx, int perSecond, const char* why) {
         LOGEV("depth rate: setting %d maps/s (%s) unchanged, running at %d", ctx->depthGov.cap,
               why, ctx->depthGov.target);
     }
+}
+
+void resetDepthGovernor(XrCtx* ctx, const char* why) {
+    int was = ctx->depthGov.target;
+    int failed = ctx->depthGov.failedTarget;
+    if (depthGovernorReset(&ctx->depthGov)) {
+        LOGEV("depth rate: %s, failed target %d and backoff forgotten, running at %d maps/s "
+              "(was %d)", why, failed, ctx->depthGov.target, was);
+    }
+    rateBudgetStart(&ctx->rateBudget, nowNs(), RATE_SETTLE_WINDOWS);
 }
 
 // The preference, in maps a second, which the governor starts at and never

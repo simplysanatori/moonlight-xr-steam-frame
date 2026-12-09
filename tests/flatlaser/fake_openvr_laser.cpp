@@ -55,6 +55,7 @@ int g_noTip = 0;              // the render models have no tip
 int g_hover = 0;              // IsHoverTargetOverlay's answer for the panel
 uint32_t g_primary = k_unTrackedDeviceIndexInvalid;
 float g_scaleW = 1920, g_scaleH = 804;
+int g_scaleFail, g_scaleReads;
 char g_key[128] = "valve.steam.desktopgame.4242";
 const VROverlayHandle_t kPanel = 7;
 HmdMatrix34_t g_pose[3];
@@ -157,6 +158,8 @@ const char* ovlErrName(void*, EVROverlayError e) {
 }
 EVROverlayError ovlMouseScale(void*, VROverlayHandle_t h, HmdVector2_t* s) {
     if (h != kPanel) return VROverlayError_InvalidHandle;
+    g_scaleReads++;
+    if (g_scaleFail) return VROverlayError_RequestFailed;
     s->v[0] = g_scaleW;
     s->v[1] = g_scaleH;
     return VROverlayError_None;
@@ -301,6 +304,11 @@ __attribute__((visibility("default"))) void fake_laser_hover(int on) { g_hover =
 __attribute__((visibility("default"))) void fake_laser_scale(float w, float h) {
     g_scaleW = w;
     g_scaleH = h;
+}
+// The mouse scale unreadable for a while (1) or readable again (0); returns how many times it was read
+__attribute__((visibility("default"))) int fake_laser_scale_fail(int on) {
+    if (on >= 0) g_scaleFail = on;
+    return g_scaleReads;
 }
 // Counters: inits, shutdowns, SetSDKVersion calls, the last application type, intersections, finds
 __attribute__((visibility("default"))) void fake_laser_counts(int out[6]) {

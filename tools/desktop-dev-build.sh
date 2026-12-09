@@ -2,7 +2,7 @@
 # Dev build of the XR client for THIS Steam Frame, cross-compiled on the desktop (never on the Frame).
 #   tools/desktop-dev-build.sh            sync source, build, run ctest under qemu, refresh app-dev
 #   NO_TEST=1 ...                         skip ctest
-#   SYNC_SYSROOT=1 ...                    re-copy the Frame's /usr, LiteRT and bundled libs first
+#   SYNC_SYSROOT=1 ...                    re-copy the Frame's /usr, ncnn and bundled libs first
 #   DEV_DIR=mlxr-x ...                    build in ~/frame-build/mlxr-x on the desktop instead (a second
 #                                         tree or worktree side by side), sharing mlxr's sysroot read-only
 #   NO_INSTALL=1 ...                      leave app-dev alone (the binaries stay on the desktop)
@@ -22,7 +22,7 @@ if [ "$DEV_DIR" != mlxr ] && [ "${SYNC_SYSROOT:-0}" = 1 ]; then
 fi
 if [ "${SYNC_SYSROOT:-0}" = 1 ] || ! ssh $D "test -d $R/sysroot/usr/include"; then
     echo "== syncing the Frame's /usr into the desktop sysroot"
-    ssh $D "mkdir -p $R/sysroot/usr/share $R/sysroot/mlxr-tp/litert $R/sysroot/mlxr-tp/bundled"
+    ssh $D "mkdir -p $R/sysroot/usr/share $R/sysroot/mlxr-tp/ncnn $R/sysroot/mlxr-tp/bundled"
     (cd / && nice rsync -a --copy-unsafe-links -e ssh \
       --exclude='/lib/python*' --exclude='/lib/modules' --exclude='/lib/firmware' --exclude='/lib/perl*' \
       --exclude='/lib/locale' --exclude='/lib/qt6' --exclude='/lib/libreoffice' --exclude='/lib/steam*' \
@@ -31,7 +31,7 @@ if [ "${SYNC_SYSROOT:-0}" = 1 ] || ! ssh $D "test -d $R/sysroot/usr/include"; th
     (cd /usr/share && nice rsync -a --copy-unsafe-links -e ssh pkgconfig wayland wayland-protocols vulkan $D:'frame-build/mlxr/sysroot/usr/share/') || [ $? = 23 ]
     ssh $D "cd $R/sysroot && ln -sfn usr/lib lib && ln -sfn usr/lib lib64 && ln -sfn lib usr/lib64"
     TP="$ROOT_DIR/third-party-build"
-    for d in litert bundled; do nice rsync -a --delete -e ssh "$TP/$d/dist" $D:"frame-build/mlxr/sysroot/mlxr-tp/$d/"; done
+    for d in ncnn bundled; do nice rsync -a --delete -e ssh "$TP/$d/dist" $D:"frame-build/mlxr/sysroot/mlxr-tp/$d/"; done
     # the bundled .pc files point into the sysroot copy
     ssh $D 'cd $HOME/frame-build/mlxr/sysroot/mlxr-tp/bundled/dist/lib/pkgconfig && sed -i "s#/home/steamos/Games/MoonlightXRNative/third-party-build#$HOME/frame-build/mlxr/sysroot/mlxr-tp#" *.pc'
 fi
@@ -56,7 +56,7 @@ mkdir -p bin
 for c in clang clang++; do printf '#!/bin/sh\nexec /usr/bin/%s "$@" -Wno-error\n' $c > bin/$c; chmod +x bin/$c; done
 cmake -S src -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=$R/src/tools/desktop-dev.cmake \
   -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-  -DMLXR_LITERT_DIR=$S/litert/dist -DMLXR_BUNDLED_LIBS_DIR=$S/bundled/dist >build-configure.log 2>&1 || { tail -40 build-configure.log; exit 1; }
+  -DMLXR_NCNN_DIR=$S/ncnn/dist -DMLXR_BUNDLED_LIBS_DIR=$S/bundled/dist >build-configure.log 2>&1 || { tail -40 build-configure.log; exit 1; }
 nice -n 5 ninja -C build -j16 2>&1 | tail -25
 if [ "$1" != 1 ]; then
   echo "== ctest (under qemu-aarch64; Vulkan tests skip)"

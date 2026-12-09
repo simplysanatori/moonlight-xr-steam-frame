@@ -36,7 +36,7 @@ target_link_libraries(mlxr_xr PUBLIC mlxr_xrui PkgConfig::AV mlxr_video mlxr_pas
 # flat_mode.c loads libX11 at run time (gamescope's mode for the flat window)
 target_link_libraries(mlxr_xr PUBLIC ${CMAKE_DL_LIBS})
 
-# M6: the depth model behind the 3D, when lane D's LiteRT build is there
+# M6: the depth model behind the 3D, when lane D's ncnn build is there
 # (depth/CMakeLists.txt skips mlxr_depth otherwise and the 3D stays off)
 if(TARGET mlxr_depth)
   add_library(mlxr_xrdepth STATIC xr_depth_engine.c)
