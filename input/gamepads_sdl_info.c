@@ -121,6 +121,7 @@ void gpSdlDescribe(SDL_GameController* c, GpInfo* info) {
     // moonlight-qt: a known power level, or an SDL that sends battery events
     f.battery = SDL_JoystickCurrentPowerLevel(js) != SDL_JOYSTICK_POWER_UNKNOWN || SDL_VERSION_ATLEAST(2, 24, 0);
     info->caps = gpCapsFor(&f);
+    info->touchpads = f.touchpads;
 }
 
 static short stickY(short v) { return (short)-(v < -32767 ? -32767 : v); } // as moonlight-qt

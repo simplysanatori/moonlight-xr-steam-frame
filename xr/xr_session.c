@@ -43,6 +43,7 @@
 #include "xr_report.h"
 #include "crash.h"
 #include "flat_window.h"
+#include "../input/gamepads.h"
 #include <dirent.h>
 
 // Native: the GPU time each Vulkan device in this process used since the last
@@ -3674,6 +3675,11 @@ int xr_app_run(const XrAppConfig* cfg) {
         xrStatsWristFrame(ctx, now);   // native (lane stats-view)
         updateTexts(&host, now, frames, videoFrames);
         xrPanelsUpdate(ctx, &host.live, &lv, host.statsText, host.clockText, now);
+        // Native (1.6.0): a panel that opens lets go of what a gamepad's trackpad holds (pad_trackpad = mouse)
+        static int panelWasUp;
+        int panelIsUp = panelUp(ctx);
+        if (panelIsUp && !panelWasUp) gamepadsTrackpadLetGo();
+        panelWasUp = panelIsUp;
         if (ctx->launcher != LAUNCHER_NONE || ctx->videoShown) ctx->everRendered = 1;
 
         // ---- the GPU work of this frame, one submission

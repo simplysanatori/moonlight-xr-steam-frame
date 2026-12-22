@@ -611,12 +611,19 @@ static void* run(void* arg) {
             case SDL_CONTROLLERTOUCHPADDOWN:
             case SDL_CONTROLLERTOUCHPADUP:
             case SDL_CONTROLLERTOUCHPADMOTION:
-                if (ev.ctouchpad.touchpad == 0) { // one touchpad is advertised (a DualSense has one)
+                { // native (1.6.0): every touchpad; the core sends the PC the first and picks the mouse's
                     int et = ev.type == SDL_CONTROLLERTOUCHPADDOWN ? LI_TOUCH_EVENT_DOWN
                            : ev.type == SDL_CONTROLLERTOUCHPADUP ? LI_TOUCH_EVENT_UP : LI_TOUCH_EVENT_MOVE;
-                    gpTouch(gamepadsGlobal(), ev.ctouchpad.which, et, (uint32_t)ev.ctouchpad.finger, ev.ctouchpad.x,
-                            ev.ctouchpad.y, ev.ctouchpad.pressure);
+                    gpTouchOn(gamepadsGlobal(), ev.ctouchpad.which, ev.ctouchpad.touchpad, et,
+                              (uint32_t)ev.ctouchpad.finger, ev.ctouchpad.x, ev.ctouchpad.y, ev.ctouchpad.pressure);
                 }
+                break;
+            // Native (1.6.0): a 2026 Steam Controller's right pad click is raw button 16 in SDL's driver (the gamepad
+            // mapping calls it misc2, which SDL2's API has no name for); the core takes it from that controller only
+            case SDL_JOYBUTTONDOWN:
+            case SDL_JOYBUTTONUP:
+                if (ev.jbutton.button == 16)
+                    gpTrackpadClick(gamepadsGlobal(), ev.jbutton.which, ev.type == SDL_JOYBUTTONDOWN);
                 break;
 #endif
 #if SDL_VERSION_ATLEAST(2, 24, 0)
