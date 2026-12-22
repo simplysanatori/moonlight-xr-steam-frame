@@ -64,6 +64,7 @@ typedef enum { JOB_PANEL, JOB_CLOCK, JOB_REPORT, JOB_TOAST, JOB_OVERLAY, JOB_PC_
 typedef struct {
     SysHistory history;   // not filled in for the strip alone
     FrameRing frames;
+    MlxrHudCum video;     // native (lane streaming-160): the stream's codec and depth
 } GraphData;
 
 // Everything a panel is drawn from, by value: the worker never reads the
@@ -474,6 +475,8 @@ static int jobDraw(XrPanels* p, PanelJob* j, UiCanvas* cv, UiHits* hits) {
         }
         // Native (lane stats-view)
         statsGraphBuild(&p->graph, &j->graph->history, &j->graph->frames, &p->memTop);
+        mlxr_stats_video_figure(&j->graph->video, p->graph.videoName, sizeof(p->graph.videoName), p->graph.video,
+                                sizeof(p->graph.video)); // native (lane streaming-160)
         j->outW = cv->w;
         j->outH = ui_draw_stats_graphs(cv, p->font, &p->graph);
         j->outStrip = p->graph.frames > 0;
@@ -1664,6 +1667,7 @@ static void updateGraphs(XrCtx* ctx, XrPanels* p, int64_t now) {
     j.graph->frames = ctx->frameRing;
     if (whole) {
         j.graph->history = ctx->sysHistory;
+        j.graph->video = ctx->statsVideo;
         p->graphsNs = now;
     }
     p->stripNs = now;

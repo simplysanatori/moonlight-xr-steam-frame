@@ -17,6 +17,12 @@
 #define STATS_STYLE_LITE 2   // speed / latency / decode / loss / fps on one line
 #define STATS_STYLE_GRAPHS 3 // the frame time and the headset's load as graphs (xr_statsgraph.h, ui/panel_stats.c)
 
+// Native (lane streaming-160): the codec the PC's video is in (MlxrHudCum.codec)
+#define MLXR_HUD_CODEC_NONE 0
+#define MLXR_HUD_CODEC_H264 1
+#define MLXR_HUD_CODEC_HEVC 2
+#define MLXR_HUD_CODEC_AV1  3
+
 // The stream's running totals, read at one moment. Every counter only goes
 // up within a stream; the window is the difference of two readings.
 typedef struct MlxrHudCum {
@@ -37,7 +43,16 @@ typedef struct MlxrHudCum {
     uint64_t udpDrops;         // datagrams the kernel dropped for a full receive buffer (whole system)
     int poor;                  // the connection status common-c last reported is "poor"
     int setKbps;               // the bitrate the stream was started with (0 unknown); wave4b-abr
+    // Native (lane streaming-160): what the video is, as negotiated, and the PC's HDR state now
+    int codec;                 // MLXR_HUD_CODEC_*
+    int tenBit, hdr;
 } MlxrHudCum;
+
+// Native (lane streaming-160): "HEVC, 10-bit, HDR" with sep ", "; "" with no codec. HDR only on a 10-bit stream.
+void mlxr_stats_video_words(const MlxrHudCum* c, const char* sep, char* buf, size_t cap);
+
+// The Graphs style's figure, its name and value: "Video" / "HEVC", or for 10-bit "HEVC" / "10-bit HDR"
+void mlxr_stats_video_figure(const MlxrHudCum* c, char* name, size_t nameCap, char* value, size_t valueCap);
 
 // One window of it
 typedef struct MlxrHudFigures {

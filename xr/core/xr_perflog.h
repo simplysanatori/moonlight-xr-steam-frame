@@ -50,6 +50,9 @@ typedef struct MlxrPerfRow {
     int haveView;
     int curve, glow;
     int source3d;              // MLXR_PERF_3D_*
+    // Native (lane streaming-160): the negotiated video, the last columns; empty with no stream
+    int streamCodec;           // MLXR_HUD_CODEC_*
+    int tenBit, hdr;
 } MlxrPerfRow;
 
 #define MLXR_PERF_3D_OFF 0

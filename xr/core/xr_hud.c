@@ -252,3 +252,28 @@ int mlxr_slow_update(MlxrSlowConn* s, int64_t nowMs, const MlxrHudFigures* f) {
     }
     return s->on;
 }
+
+void mlxr_stats_video_words(const MlxrHudCum* c, const char* sep, char* buf, size_t cap) {
+    static const char* const NAMES[] = { "", "H.264", "HEVC", "AV1" };
+    if (cap == 0) return;
+    buf[0] = '\0';
+    if (c == NULL || c->codec <= MLXR_HUD_CODEC_NONE || c->codec > MLXR_HUD_CODEC_AV1) return;
+    snprintf(buf, cap, "%s%s%s%s%s", NAMES[c->codec], c->tenBit ? sep : "", c->tenBit ? "10-bit" : "",
+             c->tenBit && c->hdr ? sep : "", c->tenBit && c->hdr ? "HDR" : "");
+}
+
+void mlxr_stats_video_figure(const MlxrHudCum* c, char* name, size_t nameCap, char* value, size_t valueCap) {
+    MlxrHudCum codecOnly = { 0 }, depth;
+    name[0] = value[0] = '\0';
+    if (c == NULL || !c->valid) return;
+    codecOnly.codec = c->codec;
+    mlxr_stats_video_words(&codecOnly, " ", value, valueCap);
+    if (!value[0]) return;
+    depth = *c;
+    if (!depth.tenBit) {
+        snprintf(name, nameCap, "Video");
+        return;
+    }
+    snprintf(name, nameCap, "%s", value);
+    snprintf(value, valueCap, "10-bit%s", depth.hdr ? " HDR" : "");
+}

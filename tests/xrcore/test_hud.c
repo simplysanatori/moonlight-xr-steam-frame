@@ -243,7 +243,7 @@ static void testSlow(void) {
 }
 
 // the newest columns with nothing in them
-#define NEW_EMPTY ",,,,,,,,,,,,,,,,,,\n"
+#define NEW_EMPTY ",,,,,,,,,,,,,,,,,,,,,\n"
 
 static void testPerf(void) {
     char head[MLXR_PERF_LINE], row[MLXR_PERF_LINE];
@@ -291,7 +291,7 @@ static void testPerf(void) {
     CHECK(strncmp(head + strlen(OLD_HEADER) + 12, ",cpu_slowed,gpu_slowed,gpu_mhz", 30) == 0);
     CHECK(strcmp(head + strlen(OLD_HEADER) + 42,
                  ",cpu_pct,cpu_top_pct,cpu_app_pct,gpu_pct,gpu_app_pct,gpu_mem_mb,gpu_mem_app_mb,ram_used_mb,watts,"
-                 "frame_avg_ms,frame_p95_ms,frame_p99_ms,frame_max_ms,low1_fps,missed,curve,glow,source_3d\n") == 0);
+                 "frame_avg_ms,frame_p95_ms,frame_p99_ms,frame_max_ms,low1_fps,missed,curve,glow,source_3d,stream_codec,ten_bit,hdr\n") == 0);
     r.haveCpuC = 1;
     r.cpuC = 91.25f;
     rn = mlxr_perf_row(&r, row, sizeof(row));
@@ -330,7 +330,11 @@ static void testPerf(void) {
     r.curve = 40;
     r.source3d = MLXR_PERF_3D_SBS;
     rn = mlxr_perf_row(&r, row, sizeof(row));
-    CHECK(rn > 0 && strstr(row, ",903,34.0,,,,,610,,,11.20,6.94,6.94,6.94,13.89,118.0,0,40,0,sbs\n") != NULL);
+    CHECK(rn > 0 && strstr(row, ",903,34.0,,,,,610,,,11.20,6.94,6.94,6.94,13.89,118.0,0,40,0,sbs,,,\n") != NULL);
+    r.streamCodec = MLXR_HUD_CODEC_HEVC; // native (lane streaming-160): the negotiated video
+    r.tenBit = 1;
+    rn = mlxr_perf_row(&r, row, sizeof(row));
+    CHECK(rn > 0 && strstr(row, ",sbs,hevc,1,0\n") != NULL);
     rc = 1;
     for (const char* p = row; *p; p++) rc += *p == ',';
     CHECK(hc == rc);
@@ -398,7 +402,35 @@ static void testUnknowns(void) {
     CHECK(strcmp(buf, "Audio: 2ch, 40 ms buffered, 2 underruns, 0 lost") == 0);
 }
 
+// Native (lane streaming-160): the stats' codec, 10-bit and HDR words
+static void testVideoWords(void) {
+    MlxrHudCum c = { 0 };
+    char w[32], name[8], value[16];
+    c.valid = 1;
+    mlxr_stats_video_words(&c, ", ", w, sizeof(w));
+    CHECK(w[0] == 0);
+    mlxr_stats_video_figure(&c, name, sizeof(name), value, sizeof(value));
+    CHECK(name[0] == 0);
+    c.codec = MLXR_HUD_CODEC_H264;
+    c.hdr = 1; // HDR is only said of a 10-bit stream
+    mlxr_stats_video_words(&c, ", ", w, sizeof(w));
+    CHECK(strcmp(w, "H.264") == 0);
+    mlxr_stats_video_figure(&c, name, sizeof(name), value, sizeof(value));
+    CHECK(strcmp(name, "Video") == 0 && strcmp(value, "H.264") == 0);
+    c.codec = MLXR_HUD_CODEC_HEVC;
+    c.tenBit = 1;
+    mlxr_stats_video_words(&c, ", ", w, sizeof(w));
+    CHECK(strcmp(w, "HEVC, 10-bit, HDR") == 0);
+    mlxr_stats_video_figure(&c, name, sizeof(name), value, sizeof(value));
+    CHECK(strcmp(name, "HEVC") == 0 && strcmp(value, "10-bit HDR") == 0);
+    c.codec = MLXR_HUD_CODEC_AV1;
+    c.hdr = 0;
+    mlxr_stats_video_words(&c, ", ", w, sizeof(w));
+    CHECK(strcmp(w, "AV1, 10-bit") == 0);
+}
+
 int main(void) {
+    testVideoWords();
     testWindow();
     testWords();
     testSlow();

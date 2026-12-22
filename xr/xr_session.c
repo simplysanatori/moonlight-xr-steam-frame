@@ -2717,6 +2717,11 @@ static void perfRow(Host* h, int64_t now, uint64_t videoFrames) {
                     : settings_bitrate_kbps(s) > 0 ? settings_bitrate_kbps(s)
                                                    : settings_default_bitrate_kbps(r.width, r.height, r.streamFps);
     r.codec = s->codec;
+    if (have) { // native (lane streaming-160): what was negotiated
+        r.streamCodec = cum.codec;
+        r.tenBit = cum.tenBit;
+        r.hdr = cum.hdr;
+    }
     r.displayHz = xrGetDisplayRate(ctx);
     r.stereo = ctx->stereoMode != DEPTH_MODE_OFF && ctx->stereoLive;
     r.environment = s->environment;
@@ -2886,6 +2891,7 @@ static void updateTexts(Host* h, int64_t now, uint64_t frames, uint64_t videoFra
     xrMetricsSample(ctx, &h->comp);
     // Native (lane wave3-hud): the HUD and Lite styles, while a stream gives figures
     // (lane stats-view: the graphs are drawn from the sampler's figures, not from lines)
+    ctx->statsVideo = h->hudPrev; // native (lane streaming-160): the Graphs style's Video figure
     if (ctx->statsStyle == STATS_STYLE_GRAPHS || (ctx->statsStyle != STATS_STYLE_FULL && h->fig.valid)) {
         if (ctx->statsStyle == STATS_STYLE_GRAPHS) {
             h->statsText[0] = '\0';
@@ -2913,9 +2919,12 @@ static void updateTexts(Host* h, int64_t now, uint64_t frames, uint64_t videoFra
     // Native (1.3.3 final): the headset's temperatures under the display's line
     char heat[HEAT_TEXT_CAP];
     heatStatsLine(&h->heatNow, heat, sizeof(heat));
-    int n = snprintf(h->statsText, sizeof(h->statsText), "Display %.0f Hz, %.0f fps\n%s%sVideo %dx%d, %.0f fps\n",
+    // Native (lane streaming-160): the codec, 10-bit and HDR, while a stream says
+    char video[32] = "";
+    if (h->hudPrev.valid) mlxr_stats_video_words(&h->hudPrev, ", ", video, sizeof(video));
+    int n = snprintf(h->statsText, sizeof(h->statsText), "Display %.0f Hz, %.0f fps\n%s%sVideo %dx%d, %.0f fps%s%s\n",
                      xrGetDisplayRate(ctx), (frames - lastFrames) / secs, heat, heat[0] ? "\n" : "",
-                     ctx->videoWidth, ctx->videoHeight, (videoFrames - lastVideo) / secs);
+                     ctx->videoWidth, ctx->videoHeight, (videoFrames - lastVideo) / secs, video[0] ? ", " : "", video);
     lastFrames = frames;
     lastVideo = videoFrames;
     // The app's line, one clause a line

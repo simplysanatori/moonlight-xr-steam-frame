@@ -316,6 +316,8 @@ int stream_offer_ten_bit(int formats, int mode) {
 // ---- native (lane hdr10): the stream's colour for the 10-bit picture
 static int g_fullRange;          // the range the stream asked for (stream_start)
 static atomic_int g_hdrActive = -1; // the PC's HDR state last applied (-1 none yet)
+static atomic_int g_videoCodec;  // native (lane streaming-160): MLXR_HUD_CODEC_* of the negotiated video, 0 none yet
+static atomic_int g_videoTenBit;
 
 // Applies the PC's HDR state: BT.2020 PQ while on (as moonlight-qt forces), the asked-for range always; the peak
 // from the PC's HDR metadata: the content's brightest (MaxCLL), else its display's, else none (the shader's 1000)
@@ -356,6 +358,8 @@ static int drSetup(int videoFormat, int width, int height, int redrawRate, void*
     int tenBit = (videoFormat & VIDEO_FORMAT_MASK_10BIT) != 0; // native (lane hdr10)
     MLOG_I("video setup: %s%s %dx%d at %d fps, %s decode", av1 ? "AV1" : hevc ? "HEVC" : "H.264", tenBit ? " 10-bit" : "",
            width, height, redrawRate, g_useHw ? "hardware" : "software");
+    atomic_store(&g_videoCodec, av1 ? MLXR_HUD_CODEC_AV1 : hevc ? MLXR_HUD_CODEC_HEVC : MLXR_HUD_CODEC_H264);
+    atomic_store(&g_videoTenBit, tenBit);
     if (tenBit) applyHdr(LiGetCurrentHostDisplayHdrMode() ? 1 : 0);
     if (g_useHw) {
         // Native (lane wave1-burst): the decoder's IDR requests (errors, damaged pictures) go through
@@ -584,6 +588,8 @@ int stream_start(const StreamHost* host, STREAM_CONFIGURATION* cfg, FrameSlot* v
     // Native (lane hdr10): the colour starts as asked (BT.709, the asked-for range) until the PC says HDR
     g_fullRange = cfg->colorRange == COLOR_RANGE_FULL;
     atomic_store(&g_hdrActive, -1);
+    atomic_store(&g_videoCodec, MLXR_HUD_CODEC_NONE);
+    atomic_store(&g_videoTenBit, 0);
     mlxr_vkimp_set_stream_colour(g_fullRange ? MLXR_COLOUR_FULL_RANGE : 0, 0.0f);
     atomic_store(&g_connected, 0);
     atomic_store(&g_failed, 0);
@@ -864,6 +870,9 @@ int stream_hud(MlxrHudCum* out) {
     pthread_mutex_unlock(&g_latLock);
     out->valid = 1;
     out->setKbps = g_setKbps;
+    out->codec = atomic_load(&g_videoCodec);
+    out->tenBit = atomic_load(&g_videoTenBit);
+    out->hdr = out->tenBit && atomic_load(&g_hdrActive) == 1;
     out->rttMs = rtt;
     out->rttVarMs = var;
     out->poor = atomic_load(&g_poor);

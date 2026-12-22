@@ -413,6 +413,7 @@ typedef struct XrCtx {
     // Lite), and what the clock strip over the cog shows beside the time: the headset battery
     // (present, percent, charging; a machine with none shows nothing) and the slow connection badge
     int statsStyle;
+    MlxrHudCum statsVideo; // native (lane streaming-160): the stream's video, for the graphs (valid 0 none)
     int batteryPresent;
     int batteryPercent;
     int batteryCharging;

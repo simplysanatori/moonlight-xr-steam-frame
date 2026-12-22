@@ -137,10 +137,15 @@ static int figures(const StatsGraph* g, Figure* f) {
     FIGURE(g->low1Fps, "1% low", "%.0f", g->low1Fps)
     FIGURE(g->missed, "Missed", "%.0f", g->missed)
     FIGURE(g->latencyMs, "Latency", "%.0f ms", g->latencyMs)
-    FIGURE(g->mbps, "Bitrate", "%.0f Mb/s", g->mbps)
+    FIGURE(g->mbps, g->lowered ? "Lowered rate" : "Bitrate", "%.0f Mb/s", g->mbps)
     FIGURE(g->watts, "Power", "%.1f W", g->watts)
     FIGURE(g->gpuMhz, "GPU clock", "%.0f MHz", g->gpuMhz)
 #undef FIGURE
+    // Native (lane streaming-160): last, so the others stay where they are
+    if (g->videoName[0]) {
+        f[n].name = g->videoName;
+        snprintf(f[n++].value, sizeof(f[0].value), "%s", g->video);
+    }
     return n;
 }
 
@@ -150,7 +155,7 @@ void ui_draw_stats_strip(UiCanvas* cv, const StatsGraph* g) {
 }
 
 int ui_draw_stats_graphs(UiCanvas* cv, UiFont* font, const StatsGraph* g) {
-    Figure f[7];
+    Figure f[8];
     int nf = figures(g, f), lanes = 0;
     for (int l = 0; l < STATS_LANES; l++) lanes += g->lane[l].on;
     float top = g->frames > 0 ? (float)LANE_TOP : PAD;

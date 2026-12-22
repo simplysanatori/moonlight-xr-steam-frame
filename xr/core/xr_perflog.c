@@ -16,7 +16,8 @@ static const char HEADER[] =
     ",cpu_slowed,gpu_slowed,gpu_mhz"
     // the load, the frames and the picture's set-up
     ",cpu_pct,cpu_top_pct,cpu_app_pct,gpu_pct,gpu_app_pct,gpu_mem_mb,gpu_mem_app_mb,ram_used_mb,watts"
-    ",frame_avg_ms,frame_p95_ms,frame_p99_ms,frame_max_ms,low1_fps,missed,curve,glow,source_3d";
+    ",frame_avg_ms,frame_p95_ms,frame_p99_ms,frame_max_ms,low1_fps,missed,curve,glow,source_3d"
+    ",stream_codec,ten_bit,hdr";
 
 static const char* const SOURCE_WORDS[] = { "off", "depth", "sbs", "top-bottom" };
 
@@ -96,6 +97,11 @@ size_t mlxr_perf_row(const MlxrPerfRow* r, char* buf, size_t cap) {
     size_t used = strlen(tail);
     snprintf(tail + used, sizeof(tail) - used, ",%s",
              r->haveView && r->source3d >= 0 && r->source3d < 4 ? SOURCE_WORDS[r->source3d] : "");
+    static const char* const STREAM_WORDS[] = { "", "h264", "hevc", "av1" };
+    used = strlen(tail);
+    if (r->streamCodec > 0 && r->streamCodec < 4)
+        snprintf(tail + used, sizeof(tail) - used, ",%s,%d,%d", STREAM_WORDS[r->streamCodec], r->tenBit != 0, r->hdr != 0);
+    else snprintf(tail + used, sizeof(tail) - used, ",,,");
     int n = snprintf(buf, cap, "%.0f,%d,%d,%d,%d,%s,%.0f,%d,%d,%d,%d,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.0f,%.2f,"
                      "%.1f,%u,%u,%llu,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s%s\n",
                      r->tSec, r->width, r->height, r->streamFps, r->bitrateKbps, CODEC_WORDS[codec], r->displayHz,
