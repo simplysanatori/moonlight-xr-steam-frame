@@ -277,7 +277,9 @@ static int alive(const World* w, int tab, int row) {
         return row >= 9 ? w->headLocked && !room : !(w->gun && (row == 4 || row == 5));
     case COG_TAB_ACCESS: return row == 0;   // the controllers point, so the rest have nothing to set
     // native (lane hdr10): the PC's SDR brightness only with HDR on (off in these files)
-    case COG_TAB_PICTURE: return row < COG_PICTURE_ROW_HDR_WHITE || row > COG_PICTURE_ROW_HDR_SATURATION;
+    case COG_TAB_PICTURE:
+        if (row == COG_PICTURE_ROW_SPLIT) return !room && !w->headLocked && !w->stereo;   // native (lane screens-160)
+        return row < COG_PICTURE_ROW_HDR_WHITE || row > COG_PICTURE_ROW_HDR_SATURATION;
     default: return 1;
     }
 }
@@ -324,7 +326,8 @@ static void cellMakes(const World* w, int tab, int row, int cell, Settings* s, T
     case COG_TAB_PICTURE * 100 + 12: s->ten_bit = cell; break;   // native (lane hdr10)
     case COG_TAB_PICTURE * 100 + 13: s->hdr = cell; break;
     case COG_TAB_PICTURE * 100 + 17: s->hotspot_off = cell; break;   // native (lane flatfix2)
-    case COG_TAB_PICTURE * 100 + 18: s->cpu_all_cores = cell; break;   // native (1.4.0)
+    case COG_TAB_PICTURE * 100 + 18: s->screen_split = cell; break;   // native (lane screens-160)
+    case COG_TAB_PICTURE * 100 + 19: s->cpu_all_cores = cell; break;   // native (1.4.0)
     case COG_TAB_3D * 100 + 0: t->stereoLive = cell; break;
     case COG_TAB_3D * 100 + 1: s->stereo_source = cell; break;
     case COG_TAB_3D * 100 + 2:

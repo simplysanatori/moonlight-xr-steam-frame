@@ -1230,7 +1230,8 @@ static void optionCells(void) {
             CHECK(cogOptionRow(option, &tab, &row) && cogRowOption(tab, row) == option);
             int live = cogRowLive(c, tab, row);
             CHECK(ui_cog_row_live(v, tab, row) == live);
-            CHECK(live || option == COG_OPTION_HEAD_AIM || option == COG_OPTION_SEAT || (round == 3 ? option == COG_OPTION_HEAD_LOCK : option == COG_OPTION_ROOM_LIGHT));
+            // native (lane screens-160): the split's row, head locked or in a room
+            CHECK(live || option == COG_OPTION_HEAD_AIM || option == COG_OPTION_SEAT || (option == COG_OPTION_SPLIT && round >= 2) || (round == 3 ? option == COG_OPTION_HEAD_LOCK : option == COG_OPTION_ROOM_LIGHT));
             if (!live) continue;
             int drawn = ui_cog_option_cell(v, option);
             int logic = cogOptionValue(c, option, s->settings.head_locked);

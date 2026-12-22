@@ -1,0 +1,795 @@
+// Moonlight XR Native, tests/m4: [screen] split (lane screens-160, xr_split.c). Each screen's layer
+// has its own columns of the picture there already is, once a frame and back to front; the pointer
+// lands on the right PC pixel, the front screen first, and never in between; the bar and the corners
+// take the screen they hang on; the arrangement is kept in its own keys; and the single screen comes
+// back as it was, whatever was done to the split. Pictures of the three modes go to the folder in
+// MLXR_SPLIT_PNG. GPLv3.
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "check.h"
+#include "scene.h"
+
+#define FAKE(n) ((uintptr_t)(n))
+#define RIGHT_AIM ((XrSpace)FAKE(0x202))
+#define VIEW ((XrSpace)FAKE(0x203))
+#define LOCAL ((XrSpace)FAKE(0x204))
+#define TRIGGER ((XrAction)FAKE(0x401))
+#define GRIP ((XrAction)FAKE(0x403))
+#define FRAME_NS 6944444LL
+
+static const Vec3 HAND = { 0.2f, -0.3f, -0.1f };
+static Vec3 g_target = { 0.0f, 0.0f, -2.0f };
+static float g_pull, g_grip;
+static int64_t g_now = 1000000000LL;
+static float g_out[IN_SLOTS];
+static int g_saves;       // of the single screen's place, as the session would
+
+static XrPosef aimAt(Vec3 from, Vec3 target) {
+    Vec3 d = vecNorm(vecSub(target, from));
+    Vec3 z = { -d.x, -d.y, -d.z };
+    Vec3 up = { 0, 1, 0 };
+    Vec3 x = vecNorm(vecCross(up, z));
+    Vec3 y = vecCross(z, x);
+    XrPosef p = { quatFromBasis(x, y, z), { from.x, from.y, from.z } };
+    return p;
+}
+
+static XrResult fakeLocate(XrCtx* ctx, XrSpace space, XrSpace base, XrTime time, XrSpaceLocation* out) {
+    (void)ctx; (void)base; (void)time;
+    out->locationFlags = 0xf;
+    memset(&out->pose, 0, sizeof(out->pose));
+    out->pose.orientation.w = 1.0f;
+    if (space == RIGHT_AIM) out->pose = aimAt(HAND, g_target);
+    return space == VIEW || space == RIGHT_AIM ? XR_SUCCESS : XR_ERROR_HANDLE_INVALID;
+}
+static int fakePoseActive(XrCtx* ctx, XrAction action, int hand) { (void)ctx; (void)action; return hand == HAND_RIGHT; }
+static float fakeFloat(XrCtx* ctx, XrAction action, int hand) {
+    (void)ctx;
+    return hand != HAND_RIGHT ? 0.0f : action == TRIGGER ? g_pull : action == GRIP ? g_grip : 0.0f;
+}
+static int fakeBool(XrCtx* ctx, XrAction action, int hand) { (void)ctx; (void)action; (void)hand; return 0; }
+static XrVector2f fakeVec2(XrCtx* ctx, XrAction action, int hand) {
+    (void)ctx; (void)action; (void)hand;
+    return (XrVector2f){ 0.0f, 0.0f };
+}
+
+// A session's frame: the input, what it stores, the layout, the split's step and the layers
+static void frame(Scene* s) {
+    XrCtx* c = s->ctx;
+    g_now += FRAME_NS;
+    c->predictedDisplayTime = (XrTime)g_now;
+    c->pointerAwake = 1;
+    c->stillFor = 0.0f;
+    xrPointerFrameStep(c, g_now, s->settings.head_locked, g_out);
+    if (g_out[IN_POSE_DIRTY] != 0.0f) {
+        xrPoseToSettings(&g_out[IN_POSE], xrCurveSetting(c), &s->settings);
+        g_saves++;
+    }
+    xrSplitSave(c, &s->settings);
+    if (g_out[IN_SETTING] >= 0.0f) xrStoreSetting(c, &s->settings, (int)g_out[IN_SETTING], (int)g_out[IN_SETTING_VALUE]);
+    xrLayoutFrame(c, &s->settings, g_now);
+    xrSplitStep(c);
+    scene_frame(s, NULL);
+}
+
+static Scene* wide(int w, int h) {
+    Scene* s = scene_new();
+    XrCtx* c = s->ctx;
+    s->settings.stereo = 0;
+    s->settings.screen_distance_cm = 260;
+    s->settings.screen_width_cm = 300;
+    s->settings.screen_height_cm = 20;
+    s->settings.screen_tilt_deg = 4;
+    s->settings.screen_curve = 30;
+    s->settings.glow = 0;
+    xrApplySettings(c, &s->settings);
+    xrPictureShape(c, w, h);
+    c->stereoLive = 0;
+    c->viewSpace = VIEW;
+    c->localSpace = LOCAL;
+    c->aimSpaces[HAND_LEFT] = XR_NULL_HANDLE;
+    c->aimSpaces[HAND_RIGHT] = RIGHT_AIM;
+    c->aimAction = (XrAction)FAKE(0x405);
+    c->triggerAction = TRIGGER;
+    c->grabAction = GRIP;
+    c->profileKind[HAND_LEFT] = PROFILE_NONE;
+    c->profileKind[HAND_RIGHT] = PROFILE_CONTROLLER;
+    c->locateSpace = fakeLocate;
+    c->poseActive = fakePoseActive;
+    c->readFloat = fakeFloat;
+    c->readBool = fakeBool;
+    c->readVec2 = fakeVec2;
+    c->inputReady = c->pointerOn = c->placementValid = 1;
+    c->pointerMinCutoff = 1.0f;
+    c->splash.phase = SPLASH_GONE;
+    c->cogDragSlider = -1;
+    g_pull = g_grip = 0.0f;
+    g_target = (Vec3){ 0.0f, 3.0f, -1.0f };
+    frame(s);
+    return s;
+}
+
+static void split(Scene* s, int mode) {
+    s->settings.screen_split = mode;
+    s->ctx->split.want = mode;
+    frame(s);
+}
+
+// The picture's layers of the last frame, in their order
+static int videos(const Scene* s, const XrCompositionLayerQuad* out[8]) {
+    int n = 0;
+    for (uint32_t i = 0; i < s->out.count; i++) {
+        const XrCompositionLayerQuad* q = (const XrCompositionLayerQuad*)s->out.order[i];
+        if (q->type == XR_TYPE_COMPOSITION_LAYER_QUAD && q->subImage.swapchain == SCENE_VIDEO_SWAPCHAIN && n < 8) out[n++] = q;
+    }
+    return n;
+}
+
+static Vec3 onScreen(XrCtx* c, int i, float u, float v) {
+    SplitPlace p;
+    xrSplitPlace(c, i, &p);
+    Vec3 local = { (u - 0.5f) * p.width, (0.5f - v) * p.height, 0.0f };
+    Vec3 off = quatRotate(p.pose.orientation, local);
+    return (Vec3){ p.pose.position.x + off.x, p.pose.position.y + off.y, p.pose.position.z + off.z };
+}
+
+static int poseSame(XrPosef a, XrPosef b, float tol) {
+    float dot = a.orientation.x * b.orientation.x + a.orientation.y * b.orientation.y + a.orientation.z * b.orientation.z
+            + a.orientation.w * b.orientation.w;
+    return fabsf(a.position.x - b.position.x) <= tol && fabsf(a.position.y - b.position.y) <= tol
+            && fabsf(a.position.z - b.position.z) <= tol && fabsf(dot) > 1.0f - tol;
+}
+
+// ---- the layers ----
+
+static void cuts(int w, int h, int cropL, int cropT) {
+    Scene* s = wide(w, h);
+    XrCtx* c = s->ctx;
+    s->settings.screen_crop_left = cropL;
+    s->settings.screen_crop_top = cropT;
+    frame(s);
+    xrPictureShape(c, w, h);
+    frame(s);
+    for (int mode = SPLIT_TWO; mode < SPLIT_MODES; mode++) {
+        split(s, mode);
+        CHECK(c->split.live == mode);
+        const XrCompositionLayerQuad* q[8];
+        int n = videos(s, q);
+        CHECK(n == splitCount(mode));
+        CHECK(s->out.order[0] == (const XrCompositionLayerBaseHeader*)q[0]);
+        // Side by side they are the whole cropped picture, no column twice and none left out
+        int covered = 0;
+        for (int x = c->cropX; covered < c->videoWidth;) {
+            int k = 0;
+            while (k < n && q[k]->subImage.imageRect.offset.x != x) k++;
+            CHECK(k < n);
+            if (k == n) break;
+            const XrRect2Di* r = &q[k]->subImage.imageRect;
+            CHECK(r->offset.y == c->cropY && r->extent.height == c->videoHeight);
+            // drawn in its own shape
+            CHECK_NEAR(q[k]->size.width / q[k]->size.height, (float)r->extent.width / (float)r->extent.height, 2e-3);
+            x += r->extent.width;
+            covered += r->extent.width;
+        }
+        CHECK(covered == c->videoWidth);
+        if (mode == SPLIT_WIDE) {
+            int widest = 0;
+            for (int k = 0; k < n; k++) if (q[k]->subImage.imageRect.extent.width > widest) widest = q[k]->subImage.imageRect.extent.width;
+            CHECK(abs(widest * 2 - c->videoWidth) <= 2);
+        }
+        // The supersampled picture's own image is cut in the same places
+        XrFrameIn in;
+        XrFrameOut out;
+        memset(&in, 0, sizeof(in));
+        memset(&out, 0, sizeof(out));
+        in.picture = (XrSwapchain)FAKE(0x6161);
+        in.pictureW = 1376;
+        in.pictureH = 576;
+        xrBuildLayers(c, &in, &out);
+        int sum = 0, own = 0;
+        for (uint32_t i = 0; i < out.count; i++) {
+            const XrCompositionLayerQuad* l = (const XrCompositionLayerQuad*)out.order[i];
+            if (l->subImage.swapchain != in.picture) continue;
+            own++;
+            sum += l->subImage.imageRect.extent.width;
+            CHECK(l->subImage.imageRect.offset.x >= 0 && l->subImage.imageRect.offset.y == 0
+                  && l->subImage.imageRect.offset.x + l->subImage.imageRect.extent.width <= in.pictureW
+                  && l->subImage.imageRect.extent.height == in.pictureH);
+        }
+        CHECK(own == n && sum == in.pictureW);
+    }
+    split(s, SPLIT_OFF);
+    const XrCompositionLayerQuad* q[8];
+    CHECK(!c->split.live && videos(s, q) <= 1);
+    scene_free(s);
+}
+
+// ---- the pointer ----
+
+static void pointAt(Scene* s, Vec3 at, int frames) {
+    g_target = at;
+    for (int i = 0; i < frames; i++) frame(s);
+}
+
+static void pixels(void) {
+    Scene* s = wide(3440, 1440);
+    XrCtx* c = s->ctx;
+    static const float US[] = { 0.004f, 0.3f, 0.5f, 0.996f };
+    for (int mode = SPLIT_TWO; mode < SPLIT_MODES; mode++) {
+        split(s, mode);
+        for (int i = 0; i < splitCount(mode); i++) {
+            int x, w;
+            splitRegion(mode, i, c->videoWidth, &x, &w);
+            for (int k = 0; k < 4; k++) {
+                pointAt(s, onScreen(c, i, US[k], 0.4f), 60);
+                CHECK(g_out[IN_HIT] != 0.0f);
+                CHECK_NEAR(g_out[IN_U] * c->videoWidth, x + US[k] * w, 1.0);
+                CHECK_NEAR(g_out[IN_V], 0.4, 1e-3);
+                // and the beam ends there
+                Vec3 at = onScreen(c, i, US[k], 0.4f);
+                CHECK_NEAR(c->beamEnd.x, at.x, 5e-3);
+                CHECK_NEAR(c->beamEnd.z, at.z, 5e-3);
+            }
+        }
+    }
+    // Moved apart: over the gap nothing is sent, and the cursor is never between the two ends of it
+    split(s, SPLIT_THREE);
+    SplitLayout* l = &c->split.layout[SPLIT_THREE];
+    xrSplitSelect(c, 1);
+    for (int i = 0; i < 3; i += 2) l->at[i].pose.position.x *= 1.4f;
+    frame(s);
+    int gap = 0, sent = 0, on = -1;
+    pointAt(s, onScreen(c, 0, 0.5f, 0.5f), 60);
+    float last = -1.0f;
+    for (int f = 0; f <= 400; f++) {
+        Vec3 a = onScreen(c, 0, 0.5f, 0.5f), b = onScreen(c, 1, 0.5f, 0.5f);
+        float t = (float)f / 400.0f;
+        pointAt(s, (Vec3){ a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t }, 1);
+        if (g_out[IN_HIT] == 0.0f) {
+            gap++;
+            CHECK(c->beamVisible);
+            continue;
+        }
+        float px = g_out[IN_U] * c->videoWidth;
+        int now = px >= 3440 / 3;
+        if (last >= 0.0f && now == on) CHECK(px - last > -1.0f && px - last < 40.0f);
+        if (now != on && on == 0) CHECK_NEAR(px, 3440 / 3, 30.0);
+        CHECK(now >= on);
+        on = now;
+        last = px;
+        sent++;
+    }
+    CHECK(gap > 20 && sent > 200 && on == 1);
+    if (on != 1 || gap <= 20 || sent <= 200) fprintf(stderr, "  %d frames in the gap, %d sent, on %d\n", gap, sent, on);
+    // One in front of the other: the front one's pixel, and its layer is the later one
+    xrSplitSelect(c, 0);
+    c->screenPose = l->at[1].pose;
+    c->screenPose.position.z += 0.6f;
+    c->poseDirty = 1;
+    frame(s);
+    frame(s);
+    pointAt(s, onScreen(c, 0, 0.5f, 0.5f), 60);
+    CHECK_NEAR(g_out[IN_U] * c->videoWidth, 3440 / 6.0, 2.0);
+    const XrCompositionLayerQuad* q[8];
+    CHECK(videos(s, q) == 3 && q[2]->subImage.imageRect.offset.x == 0);
+    scene_free(s);
+}
+
+// ---- the handles ----
+
+static Vec3 underScreen(XrCtx* c, int i) {
+    SplitPlace p;
+    xrSplitPlace(c, i, &p);
+    float across = fmaxf(p.width, p.height * 16.0f / 9.0f);
+    return onScreen(c, i, 0.5f, 1.0f + BAR_DROP_FRAC * across / p.height);
+}
+
+static void handles(void) {
+    Scene* s = wide(3440, 1440);
+    XrCtx* c = s->ctx;
+    for (int mode = SPLIT_TWO; mode < SPLIT_MODES; mode++) {
+        split(s, mode);
+        for (int i = 0; i < splitCount(mode); i++) {
+            SplitPlace was[SPLIT_MAX], now;
+            for (int k = 0; k < splitCount(mode); k++) xrSplitPlace(c, k, &was[k]);
+            int order[SPLIT_MAX];
+            memcpy(order, c->split.order, sizeof(order));
+            // down off its picture onto its bar, which is then the selected screen's
+            pointAt(s, onScreen(c, i, 0.5f, 0.9f), 3);
+            Vec3 bar = underScreen(c, i);
+            pointAt(s, bar, 3);
+            CHECK(c->hoverKind == HOVER_BAR && xrSplitSelected(c) == i && c->split.live == mode);
+            CHECK(g_out[IN_HIT] == 0.0f);
+            // held and carried down and to the left, past a neighbour or not: it alone moves, and nothing changes
+            // places in the frame's list until it is let go
+            g_grip = 1.0f;
+            pointAt(s, bar, 2);
+            CHECK(c->grabMode == GRAB_MOVE);
+            for (int f = 0; f < 30; f++) {
+                pointAt(s, (Vec3){ bar.x - 0.02f * f, bar.y - 0.01f * f, bar.z }, 1);
+                CHECK(memcmp(order, c->split.order, sizeof(int) * (size_t)splitCount(mode)) == 0);
+            }
+            g_grip = 0.0f;
+            frame(s);
+            CHECK(c->grabMode == GRAB_NONE);
+            for (int k = 0; k < splitCount(mode); k++) {
+                xrSplitPlace(c, k, &now);
+                CHECK(poseSame(now.pose, was[k].pose, 1e-5f) == (k != i));
+                CHECK_NEAR(now.height, was[k].height, 1e-4);
+                was[k] = now;
+            }
+            // the row's ends hang over the next screen: what shows is what is hit while it is up, and with the
+            // pointer up on that screen's picture first, the picture
+            xrSplitReset(c);
+            pointAt(s, underScreen(c, i), 3);
+            Vec3 local;
+            float size;
+            BarFrame frameOf = barFrame(c);
+            barSlotPlacement(BAR_SLOT_HOST, frameOf.width, frameOf.height, &local, &size);
+            Vec3 host = onScreen(c, i, 0.5f + local.x / was[i].width, 0.5f - local.y / was[i].height);
+            pointAt(s, host, 2);
+            CHECK(c->hoverKind == HOVER_HOSTBUTTON && xrSplitSelected(c) == i && g_out[IN_HIT] == 0.0f);
+            for (int k = 0; k < splitCount(mode); k++) xrSplitPlace(c, k, &was[k]);
+            // a corner: it alone grows, about its middle, in its own shape
+            int right = i > 0;
+            // (from the picture side: where two screens meet the far half of the zone is the next one's picture)
+            Vec3 out = onScreen(c, i, right ? 0.996f : 0.004f, 0.996f);
+            pointAt(s, onScreen(c, i, right ? 0.9f : 0.1f, 0.8f), 3);
+            pointAt(s, out, 3);
+            if (c->hoverKind == HOVER_CORNER && xrSplitSelected(c) == i) {
+                g_grip = 1.0f;
+                frame(s);
+                CHECK(c->grabMode == GRAB_RESIZE);
+                Vec3 further = onScreen(c, i, right ? 1.10f : -0.10f, 1.10f);
+                pointAt(s, further, 5);
+                g_grip = 0.0f;
+                frame(s);
+                xrSplitPlace(c, i, &now);
+                CHECK(now.height > was[i].height * 1.05f);
+                CHECK_NEAR(now.width / now.height, was[i].width / was[i].height, 1e-3);
+                CHECK(poseSame(now.pose, was[i].pose, 1e-4f));
+            }
+            else {
+                CHECK(!"the corner is hovered");
+                fprintf(stderr, "  mode %d screen %d: %s, selected %d\n", mode, i, xrHoverKindName(c->hoverKind), xrSplitSelected(c));
+            }
+            xrSplitReset(c);
+            frame(s);
+        }
+    }
+    scene_free(s);
+}
+
+// ---- the single screen, whatever was done to the split ----
+
+typedef struct {
+    XrPosef pose;
+    float width, radius, curve;
+    int d, w, h, az, tilt, turn, cu;
+} Single;
+
+static Single singleOf(const Scene* s) {
+    const XrCtx* c = s->ctx;
+    const Settings* f = &s->settings;
+    return (Single){ c->screenPose, c->screenWidth, c->screenRadius, c->panelCurve, f->screen_distance_cm, f->screen_width_cm,
+                     f->screen_height_cm, f->screen_azimuth_deg, f->screen_tilt_deg, f->screen_rotate_deg, f->screen_curve };
+}
+
+static void sameSingle(const Scene* s, const Single* was, const char* what) {
+    Single now = singleOf(s);
+    int ok = memcmp(&now, was, sizeof(now)) == 0 && !s->ctx->split.live;
+    CHECK(ok);
+    if (!ok) {
+        fprintf(stderr, "  after %s: %.4f %.4f %.4f %.4f m wide (was %.4f %.4f %.4f %.4f), %d %d %d %d %d (was %d %d %d %d %d)\n", what,
+                now.pose.position.x, now.pose.position.y, now.pose.position.z, now.width, was->pose.position.x,
+                was->pose.position.y, was->pose.position.z, was->width, now.d, now.w, now.h, now.tilt, now.cu, was->d, was->w,
+                was->h, was->tilt, was->cu);
+    }
+}
+
+// The Screen tab's track pulled at pu
+static void track(Scene* s, int row, float pu) {
+    XrCtx* c = s->ctx;
+    c->cogOpen = 1;
+    c->cogTab = COG_TAB_SCREEN;
+    c->cogPose = cogPanelPose(c, &c->cogW, &c->cogH);
+    scene_frame(s, NULL);
+    float u = COG_TRACK_L + pu * (COG_TRACK_R - COG_TRACK_L), v = cogRowV(COG_TAB_SCREEN, row);
+    Vec3 local = { (u - 0.5f) * c->cogW, (0.5f - v) * c->cogH, 0.0f };
+    Vec3 off = quatRotate(c->cogPose.orientation, local);
+    pointAt(s, (Vec3){ c->cogPose.position.x + off.x, c->cogPose.position.y + off.y, c->cogPose.position.z + off.z }, 40);
+    g_pull = 1.0f;
+    for (int i = 0; i < 3; i++) frame(s);
+    g_pull = 0.0f;
+    for (int i = 0; i < 3; i++) frame(s);
+    c->cogOpen = 0;
+    frame(s);
+}
+
+static void untouched(void) {
+    enum { MOVE, DISTANCE, HEIGHT, TILT, ROTATE, SIZE, RESET, RECENTRE, SLIDERS, PRESET, HERE, SHAPE, LOCK_ANGLE, STEP_COUNT };
+    static const char* const NAMES[STEP_COUNT] = { "a move", "Distance", "Height", "Tilt", "Rotate", "Size", "Reset", "a recentre",
+                                                   "the launcher's sliders", "a preset", "Bring here", "another picture and back",
+                                                   "Angular-size lock" };
+    for (int step = 0; step < STEP_COUNT; step++) {
+        Scene* s = wide(3440, 1440);
+        XrCtx* c = s->ctx;
+        // moved by hand first, so it is no preset's place
+        c->screenPose.position.x = 0.31f;
+        c->poseDirty = 1;
+        frame(s);
+        frame(s);
+        g_saves = 0;
+        Single was = singleOf(s);
+        split(s, SPLIT_THREE);
+        CHECK(c->split.live == SPLIT_THREE);
+        SplitPlace before, after;
+        xrSplitSelect(c, 2);
+        xrSplitPlace(c, 2, &before);
+        switch (step) {
+        case MOVE: {
+            pointAt(s, onScreen(c, 2, 0.5f, 0.9f), 3);
+            Vec3 bar = underScreen(c, 2);
+            pointAt(s, bar, 3);
+            g_grip = 1.0f;
+            pointAt(s, bar, 2);
+            pointAt(s, (Vec3){ bar.x + 0.3f, bar.y, bar.z }, 5);
+            g_grip = 0.0f;
+            frame(s);
+            break;
+        }
+        case DISTANCE: track(s, COG_SLIDER_DISTANCE, 0.8f); break;
+        case HEIGHT: track(s, COG_SLIDER_HEIGHT, 0.7f); break;
+        case TILT: track(s, COG_SLIDER_TILT, 0.7f); break;
+        case ROTATE: track(s, COG_SLIDER_ROTATE, 0.7f); break;
+        case SIZE: track(s, COG_SLIDER_SIZE, 0.8f); break;
+        case RESET:
+            c->screenPose.position.y += 0.2f;
+            c->poseDirty = 1;
+            frame(s);
+            CHECK(s->settings.split_three[0] != 0);
+            xrSplitReset(c);
+            frame(s);
+            frame(s);
+            CHECK(s->settings.split_three[0] == 0);
+            break;
+        case RECENTRE: recentreScreen(c); frame(s); break;
+        case SLIDERS:
+            c->sliderSeen = 1;
+            CHECK(updatePlacement(c, 4.0f, 5.0f, 0.5f) == 0);
+            frame(s);
+            break;
+        case PRESET: xrScreenApplyPreset(c, 2); break;
+        case HERE: CHECK(!xrBringHereCanAct(c)); break;
+        case SHAPE:
+            xrPictureShape(c, 1920, 1080);
+            CHECK(c->split.live == SPLIT_THREE);
+            frame(s);
+            xrPictureShape(c, 3440, 1440);
+            frame(s);
+            break;
+        case LOCK_ANGLE:
+            s->settings.angular_lock = 1;
+            for (int i = 0; i < 5; i++) frame(s);
+            s->settings.angular_lock = 0;
+            frame(s);
+            break;
+        }
+        CHECK(c->split.live == SPLIT_THREE);
+        xrSplitPlace(c, 2, &after);
+        // what a control did, it did to the selected screen
+        int moved = !poseSame(before.pose, after.pose, 1e-3f) || fabsf(before.height - after.height) > 1e-3f;
+        CHECK(step > SIZE || moved);
+        if (step <= SIZE && !moved) fprintf(stderr, "  %s did nothing\n", NAMES[step]);
+        CHECK(g_saves == 0);
+        split(s, SPLIT_OFF);
+        frame(s);
+        if (step == PRESET) {
+            // (the row is greyed while the split shows, so this comes from nowhere; it lands on the selected screen)
+            CHECK(!c->split.live);
+        }
+        sameSingle(s, &was, NAMES[step]);
+        CHECK(g_saves == 0);
+        // And the pose the session would write is the single screen's
+        float out[POSE_VALUES];
+        split(s, SPLIT_THREE);
+        xrScreenPoseOut(c, out);
+        CHECK_NEAR(out[0], was.pose.position.x, 1e-6);
+        CHECK_NEAR(out[2], was.pose.position.z, 1e-6);
+        scene_free(s);
+    }
+}
+
+// ---- what turns it off, and back ----
+
+static void waits(void) {
+    Scene* s = wide(3440, 1440);
+    XrCtx* c = s->ctx;
+    const XrCompositionLayerQuad* q[8];
+    Single was = singleOf(s);
+    split(s, SPLIT_TWO);
+    for (int why = 0; why < 6; why++) {
+        CHECK(c->split.live == SPLIT_TWO && videos(s, q) == 2);
+        SplitPlace a, b;
+        xrSplitPlace(c, 1, &a);
+        switch (why) {
+        case 0: s->settings.head_locked = c->headLockedPref = 1; break;
+        case 1: s->settings.head_follow = 1; break;
+        case 2: c->stereoMode = DEPTH_MODE_MODEL; c->stereoLive = 1; break;
+        case 3: c->zoomPct = 150; s->settings.zoom = 150; break;
+        case 4: xrSetEnvironment(c, ENV_CELL_HOME_THEATER); break;
+        case 5: c->launcher = LAUNCHER_PCS; break;
+        }
+        frame(s);
+        CHECK(!c->split.live && c->split.want == SPLIT_TWO);
+        CHECK(videos(s, q) <= 1);
+        if (why != 1 && why != 4) {
+            Single now = singleOf(s);
+            CHECK(poseSame(now.pose, was.pose, 1e-6f) && now.width == was.width);
+        }
+        switch (why) {
+        case 0: s->settings.head_locked = c->headLockedPref = 0; break;
+        case 1: s->settings.head_follow = 0; break;
+        case 2: c->stereoMode = DEPTH_MODE_OFF; c->stereoLive = 0; break;
+        case 3: c->zoomPct = 100; s->settings.zoom = 100; break;
+        case 4: xrSetEnvironment(c, ENV_CELL_VOID); break;
+        case 5: c->launcher = LAUNCHER_NONE; break;
+        }
+        frame(s);
+        frame(s);
+        xrSplitPlace(c, 1, &b);
+        CHECK(poseSame(a.pose, b.pose, 1e-5f) && fabsf(a.height - b.height) < 1e-4f);
+    }
+    // With a stereo mode set and its 3D off the split shows, on the picture's own chain
+    c->stereoMode = DEPTH_MODE_MODEL;
+    c->stereoLive = 0;
+    frame(s);
+    CHECK(c->split.live == SPLIT_TWO && !xrPictureProjected(c) && videos(s, q) == 2);
+    c->stereoMode = DEPTH_MODE_OFF;
+    // Head locked in the middle of a hold: the hold ends, what was held stays the split's
+    pointAt(s, onScreen(c, 1, 0.5f, 0.9f), 3);
+    Vec3 bar = underScreen(c, 1);
+    pointAt(s, bar, 3);
+    g_grip = 1.0f;
+    pointAt(s, bar, 2);
+    pointAt(s, (Vec3){ bar.x + 0.4f, bar.y, bar.z }, 5);
+    CHECK(c->grabMode == GRAB_MOVE);
+    s->settings.head_locked = c->headLockedPref = 1;
+    frame(s);
+    g_grip = 0.0f;
+    frame(s);
+    frame(s);
+    CHECK(!c->split.live && c->grabMode == GRAB_NONE && s->settings.split_two[0] != 0);
+    s->settings.head_locked = c->headLockedPref = 0;
+    split(s, SPLIT_OFF);
+    frame(s);
+    sameSingle(s, &was, "a hold cut short");
+    // A room came up after the input pass: the layers have the single picture
+    split(s, SPLIT_TWO);
+    xrSetEnvironment(c, ENV_CELL_HOME_THEATER);
+    scene_frame(s, NULL);
+    CHECK(!c->split.live && videos(s, q) == 1);
+    scene_free(s);
+}
+
+// ---- config.ini ----
+
+static void kept(void) {
+    Scene* s = wide(3440, 1440);
+    XrCtx* c = s->ctx;
+    SplitPlace two[2], three[3], at;
+    split(s, SPLIT_TWO);
+    CHECK(s->settings.split_two[0] == 0);
+    xrSplitSelect(c, 1);
+    c->screenPose.position.y = 0.4f;
+    c->screenWidth *= 0.8f;
+    c->poseDirty = 1;
+    frame(s);
+    CHECK(s->settings.split_two[0] != 0 && s->settings.split_three[0] == 0 && s->settings.split_wide[0] == 0);
+    for (int i = 0; i < 2; i++) xrSplitPlace(c, i, &two[i]);
+    split(s, SPLIT_THREE);
+    xrSplitSelect(c, 0);
+    c->screenPose.position.z = -1.7f;
+    c->poseDirty = 1;
+    frame(s);
+    for (int i = 0; i < 3; i++) xrSplitPlace(c, i, &three[i]);
+    Settings file = s->settings;
+    scene_free(s);
+
+    // Through the file's own text, into another session
+    char path[] = "/tmp/mlxr-split-XXXXXX";
+    int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    close(fd);
+    CHECK(settings_save(&file, path) == 0);
+    Settings back;
+    settings_defaults(&back);
+    CHECK(back.screen_split == SPLIT_OFF);
+    settings_load(&back, path, NULL);
+    unlink(path);
+    char keep[64];
+    snprintf(keep, sizeof(keep), "%s.keep.ini", path);
+    unlink(keep);
+    CHECK(back.screen_split == SPLIT_THREE && strcmp(back.split_two, file.split_two) == 0);
+    s = wide(3440, 1440);
+    c = s->ctx;
+    s->settings = back;
+    xrApplySettings(c, &s->settings);
+    frame(s);
+    CHECK(c->split.live == SPLIT_THREE);
+    for (int i = 0; i < 3; i++) {
+        xrSplitPlace(c, i, &at);
+        CHECK(poseSame(at.pose, three[i].pose, 1.5e-3f) && fabsf(at.height - three[i].height) < 1e-3f);
+    }
+    split(s, SPLIT_TWO);
+    for (int i = 0; i < 2; i++) {
+        xrSplitPlace(c, i, &at);
+        CHECK(poseSame(at.pose, two[i].pose, 1.5e-3f) && fabsf(at.height - two[i].height) < 1e-3f);
+    }
+    // One nobody can read is the arrangement it starts as
+    snprintf(s->settings.split_two, sizeof(s->settings.split_two), "1 2 three");
+    xrApplySettings(c, &s->settings);
+    frame(s);
+    SplitLayout start;
+    splitArrange(&start, SPLIT_TWO, 3440.0f / 1440.0f);
+    xrSplitPlace(c, 1, &at);
+    CHECK(c->split.live == SPLIT_TWO && poseSame(at.pose, start.at[1].pose, 1e-5f));
+    scene_free(s);
+}
+
+// ---- a recentre turns it as one ----
+
+static void recentred(void) {
+    Scene* s = wide(3440, 1440);
+    XrCtx* c = s->ctx;
+    split(s, SPLIT_THREE);
+    SplitPlace a[3], b[3];
+    xrSplitRecentre(c, 0.7f);
+    frame(s);
+    for (int i = 0; i < 3; i++) xrSplitPlace(c, i, &a[i]);
+    recentreScreen(c);
+    frame(s);
+    for (int i = 0; i < 3; i++) xrSplitPlace(c, i, &b[i]);
+    CHECK_NEAR(b[1].pose.position.x, 0.0, 1e-3);
+    CHECK(fabsf(a[1].pose.position.x) > 0.5f);
+    for (int i = 0; i < 3; i++) {
+        for (int k = 0; k < i; k++) {
+            XrVector3f p = a[i].pose.position, q = a[k].pose.position, r = b[i].pose.position, t = b[k].pose.position;
+            CHECK_NEAR(hypotf(p.x - q.x, p.z - q.z), hypotf(r.x - t.x, r.z - t.z), 1e-3);
+        }
+    }
+    scene_free(s);
+}
+
+// ---- the layer budget, and the beam's place in the list ----
+
+static int slotAt(const Scene* s, int slot) {
+    UiRectPx b = xrAtlasRect(slot);
+    for (uint32_t i = 0; i < s->out.count; i++) {
+        const XrCompositionLayerQuad* q = (const XrCompositionLayerQuad*)s->out.order[i];
+        if (q->type == XR_TYPE_COMPOSITION_LAYER_QUAD && q->subImage.imageRect.offset.x == b.x
+                && q->subImage.imageRect.offset.y == b.y && q->subImage.imageRect.extent.width == b.w) return (int)i;
+    }
+    return -1;
+}
+
+static void budget(void) {
+    Scene* s = wide(3440, 1440);
+    XrCtx* c = s->ctx;
+    split(s, SPLIT_THREE);
+    c->overlayVisible = 1;
+    c->stereoButtonReady = c->padButtonReady = c->rayButtonReady = c->aimButtonReady = 1;
+    noticePush(&c->notices, TOAST_3D_ON, 0);
+    Notice up;
+    if (noticeAdvance(&c->notices, nowNs(), 0, &up)) xrPanelsToast(c, up.kind, up.arg);
+    // in passthrough, a controller drawn: every layer a split can meet at once
+    c->passthrough = c->alphaBlendSupported = 1;
+    c->focusedFrames = 2;
+    c->modelSwapchain[0] = c->modelSwapchain[1] = (XrSwapchain)FAKE(0x7171);
+    c->modelsShowing = c->modelRendered = 1;
+    s->settings.passthrough_controllers_ok = c->ptControllersOk = 1;
+    c->passthroughSwapchain = (XrSwapchain)FAKE(0x7272);
+    uint32_t most = 0;
+    int idle = -1;
+    for (int state = -1; state < 5; state++) {
+        c->hoverKind = state == 0 ? HOVER_BAR : HOVER_NONE;
+        c->cogOpen = state == 1;
+        c->cogTab = COG_TAB_SCREEN;
+        c->kbOpen = state == 2 || state == 4;
+        c->exitConfirmOpen = state == 3;
+        if (c->kbOpen) kbPlace(c);
+        if (c->cogOpen) c->cogPose = cogPanelPose(c, &c->cogW, &c->cogH);
+        if (c->exitConfirmOpen) c->exitPose = exitPromptPose(c, &c->exitW, &c->exitH);
+        Vec3 at = { 0.0f, -1.0f, -2.4f };
+        scene_ray_to(s, HAND, at);
+        scene_frame(s, "stats");
+        const XrCompositionLayerQuad* q[8];
+        // over the limit the toast and the model go, as they do without a split; never a screen, and the beam stays
+        CHECK(videos(s, q) == 3 && s->out.count <= 16);
+        int models = 0, toast = slotAt(s, UI_PANEL_TOAST) >= 0;
+        for (uint32_t i = 0; i < s->out.count; i++) {
+            const XrCompositionLayerProjection* p = (const XrCompositionLayerProjection*)s->out.order[i];
+            models += p->type == XR_TYPE_COMPOSITION_LAYER_PROJECTION && p->viewCount == 2 && p->views[0].subImage.swapchain == c->modelSwapchain[0];
+        }
+        printf("split in three, state %d: %u layers%s%s\n", state, s->out.count, toast ? "" : ", no toast", models ? "" : ", no controller");
+        if (state == -1) idle = slotAt(s, ATLAS_BEAM);
+        if (state <= 0) CHECK(idle > 0 && slotAt(s, ATLAS_BEAM) == idle);
+        CHECK(state == 0 || (toast && models));
+        if (s->out.count > most) most = s->out.count;
+    }
+    CHECK(most <= 16);
+    scene_free(s);
+
+    // The pointer across the screens, the gaps, the bars and the corners: the beam keeps its place
+    s = wide(3440, 1440);
+    c = s->ctx;
+    split(s, SPLIT_THREE);
+    int beam = -1, shifts = 0, seen = 0, picked = 0;
+    for (int f = 0; f < 4000; f++) {
+        float t = (float)f / 144.0f;
+        Vec3 at = { 2.6f * sinf(t * 0.9f), -0.4f + 1.4f * sinf(t * 2.3f), -2.1f };
+        int sel = xrSplitSelected(c);
+        pointAt(s, at, 1);
+        picked += sel != xrSplitSelected(c);
+        const XrCompositionLayerQuad* q[8];
+        CHECK(videos(s, q) == 3 && s->out.order[2] == (const XrCompositionLayerBaseHeader*)q[2]);
+        CHECK(s->out.count + 1 <= 16);
+        int now = slotAt(s, ATLAS_BEAM);
+        if (now < 0) continue;
+        seen++;
+        shifts += beam >= 0 && now != beam;
+        beam = now;
+    }
+    CHECK(seen > 2000 && shifts == 0 && picked > 3);
+    scene_free(s);
+}
+
+// ---- the pictures ----
+
+static void pictures(const char* dir) {
+    static const char* const NAMES[SPLIT_MODES] = { "off", "two", "three", "wide-centre" };
+    Scene* s = wide(3440, 1440);
+    XrCtx* c = s->ctx;
+    char path[1024];
+    for (int mode = 0; mode < SPLIT_MODES; mode++) {
+        split(s, mode);
+        s->settings.screen_curve = 0;
+        if (mode) {
+            pointAt(s, onScreen(c, 1, 0.5f, 0.9f), 3);
+            pointAt(s, underScreen(c, 1), 60);
+        }
+        snprintf(path, sizeof(path), "%s/split-%s.png", dir, NAMES[mode]);
+        scene_render(s, 1600, 800, 110.0f, path);
+    }
+    // the cog's row while it shows
+    c->cogOpen = 1;
+    c->cogTab = COG_TAB_PICTURE;
+    c->cogPose = cogPanelPose(c, &c->cogW, &c->cogH);
+    pointAt(s, (Vec3){ 0.0f, 3.0f, -1.0f }, 40);
+    snprintf(path, sizeof(path), "%s/split-cog.png", dir);
+    scene_render(s, 1600, 1600, 70.0f, path);
+    c->cogTab = COG_TAB_SCREEN;
+    for (int i = 0; i < 40; i++) frame(s);
+    snprintf(path, sizeof(path), "%s/split-cog-screen.png", dir);
+    scene_render(s, 1600, 1600, 70.0f, path);
+    scene_free(s);
+}
+
+int main(void) {
+    cuts(3440, 1440, 0, 0);
+    cuts(2563, 1081, 0, 0);
+    cuts(3440, 1440, 7, 5);
+    pixels();
+    handles();
+    untouched();
+    waits();
+    kept();
+    recentred();
+    budget();
+    const char* dir = getenv("MLXR_SPLIT_PNG");
+    if (dir != NULL) pictures(dir);
+    return checksDone("m4 split");
+}

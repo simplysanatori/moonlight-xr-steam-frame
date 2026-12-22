@@ -248,7 +248,7 @@
 // nothing. Every frame. As many as COG_OPTION_COUNT below, which the native
 // side checks when it builds.
 #define IN_MARKS    (IN_CLICK + 1)
-#define MARK_VALUES 26
+#define MARK_VALUES 27
 // 1 while the settings panel is up, fading out included, so Java keeps the
 // clock line over it up to the minute
 #define IN_COG_OPEN (IN_MARKS + MARK_VALUES)
@@ -806,14 +806,16 @@
 // Native (lane flatfix2): the Wi-Fi adapter hotspot off while streaming (Off, On; [network] hotspot_off, from the
 // next stream)
 #define COG_PICTURE_ROW_HOTSPOT 17
+// Native (lane screens-160): Split screen (Off, Two, Three, Wide centre; [screen] split, at once)
+#define COG_PICTURE_ROW_SPLIT 18
 // Native (1.4.0): Use all CPU cores, last so that where it is hidden (the session gave every CPU) it leaves no gap
-#define COG_PICTURE_ROW_CPU_CORES 18
-#define COG_PICTURE_ROW_COUNT 19
-// Nineteen rows over the reset button on the expanded 1024x912 panel (~37 px/row). The last row's band ends at 0.8975.
-#define COG_PICTURE_ROW_V0 0.1370f
-#define COG_PICTURE_ROW_STEP 0.0411f
-#define COG_PICTURE_ROW_HALF 0.0205f
-#define COG_PICTURE_CELL_HALF 0.0175f
+#define COG_PICTURE_ROW_CPU_CORES 19
+#define COG_PICTURE_ROW_COUNT 20
+// Twenty rows over the reset button on the expanded 1024x912 panel (~36 px/row). The last row's band ends at 0.9000.
+#define COG_PICTURE_ROW_V0 0.1355f
+#define COG_PICTURE_ROW_STEP 0.0392f
+#define COG_PICTURE_ROW_HALF 0.0195f
+#define COG_PICTURE_CELL_HALF 0.0170f
 
 // Controls tab rows, in the order they are drawn: Mode (Pointer or Gamepad,
 // what the controllers are, the bar's button for the session), what the ray
@@ -889,7 +891,9 @@
 #define COG_OPTION_SEAT    24   // native (lane seat-rows)
 // Native (lane stats-view): Stats position (In front, On wrist), [display] stats_position, at once
 #define COG_OPTION_STATS_POS 25
-#define COG_OPTION_COUNT   26
+// Native (lane screens-160): Split screen (the SPLIT_ modes, xr_split.h), [screen] split, at once
+#define COG_OPTION_SPLIT 26
+#define COG_OPTION_COUNT   27
 #define COG_SHARPEN_CELLS 3
 #define COG_SUPERSAMPLE_CELLS 3
 // Off, then the stats window's styles: Full, Compact, Minimal, Graphs (stats_style full, hud, lite, graphs)
@@ -921,6 +925,7 @@
 #define COG_HOTSPOT_CELLS 2   // native (lane flatfix2): Off, On
 #define COG_HDR_CELLS 2
 #define COG_VR_RATE_CELLS 2
+#define COG_SPLIT_CELLS 4     // native (lane screens-160): Off, Two, Three, Wide centre
 // The time and the battery on a strip just over the panel's top edge, drawn
 // (ui/panel_misc.c) when the minute or the battery moves. 3/8 of the panel's
 // width (xr_layers.c scales it with the panel).

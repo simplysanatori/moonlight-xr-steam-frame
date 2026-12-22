@@ -342,6 +342,11 @@ CogState ui_cog_state(const UiView* v) {
         .gun = v->gun,
         .cpuAllAlready = v->cpu_all_already,   // native (1.4.0)
         .hdrOn = v->settings->hdr != 0,   // native (lane hdr10)
+        // native (lane screens-160)
+        .headFollow = v->settings->head_follow,
+        .threeDOn = v->stereo_ok && v->session.stereo_on,
+        .zoomed = v->settings->zoom > 100,
+        .split = v->settings->screen_split != 0,
         .seatRows = settings_room_seat_rows(v->room_env),   // native (lane seat-rows)
         .seatSides = v->room_env == ENV_ID_HOME_THEATER,   // native (lane sofa-seat)
     };

@@ -52,7 +52,7 @@
 // Native (lane a11y-2): room for the cog's key, which holds the whole Settings (near 3 KB): at
 // 2048 the key was cut inside the settings, so the tab, the hover and the rest after them never
 // asked for a redraw on their own (CogKey's assert below)
-#define KEY_MAX 4096
+#define KEY_MAX 4608   // (lane screens-160: 4096 before the split screens' places)
 
 // ---- a panel drawing, as the worker gets it ------------------------------------------
 

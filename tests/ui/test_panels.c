@@ -347,7 +347,9 @@ static void test_cog_rows_present(void) {
         for (int row = 0; row < cogTabRowCount(tab); row++) {
             int live = (tab != COG_TAB_ROOM || row < COG_ROOM_ROW_BRIGHTNESS)
                     // native (lane hdr10): HDR's tracks only with HDR on (off here)
-                    && (tab != COG_TAB_PICTURE || row < COG_PICTURE_ROW_HDR_WHITE || row > COG_PICTURE_ROW_HDR_SATURATION);
+                    && (tab != COG_TAB_PICTURE || row < COG_PICTURE_ROW_HDR_WHITE || row > COG_PICTURE_ROW_HDR_SATURATION)
+                    // native (lane screens-160): the split only with the head lock off (on here)
+                    && (tab != COG_TAB_PICTURE || row != COG_PICTURE_ROW_SPLIT);
             CHECK(ui_cog_row_live(&v, tab, row) == live);
             if (cogRowIsTrack(tab, row)) {
                 int i = ui_hits_find(&hits, UI_HIT_TRACK_RUN, row, -1);
@@ -371,6 +373,27 @@ static void test_cog_rows_present(void) {
         free(g.base);
     }
     CHECK(cogRowCells(COG_TAB_PICTURE, COG_PICTURE_ROW_STATS) == 5);
+    // Native (lane screens-160): Split screen's cells are live with nothing in its way, and while it shows the Screen
+    // tab's Preset and Curve are not
+    s.head_locked = 0;
+    v.session.stereo_on = 0;
+    for (int split = 0; split < COG_SPLIT_CELLS; split++) {
+        s.screen_split = split;
+        v.cog_tab = COG_TAB_PICTURE;
+        draw(UI_PANEL_COG, &v, 1.0f, &g);
+        for (int c = 0; c < COG_SPLIT_CELLS; c++) {
+            int i = ui_hits_find(&hits, UI_HIT_CELL, COG_PICTURE_ROW_SPLIT, c);
+            CHECK(i >= 0 && hits.hit[i].enabled);
+        }
+        CHECK(ui_cog_option_cell(&v, COG_OPTION_SPLIT) == split);
+        free(g.base);
+        CHECK(ui_cog_row_live(&v, COG_TAB_SCREEN, COG_SCREEN_ROW_PRESET) == !split);
+        CHECK(ui_cog_row_live(&v, COG_TAB_SCREEN, COG_SLIDER_CURVE) == (!split && v.curve_ok));
+        CHECK(ui_cog_row_live(&v, COG_TAB_SCREEN, COG_SLIDER_SIZE));
+    }
+    CHECK(strcmp(ui_str(UIS_ROW_SPLIT), "Split screen") == 0);
+    s.screen_split = 0;
+    s.head_locked = 1;
     CHECK(cogRowCells(COG_TAB_PICTURE, COG_PICTURE_ROW_STATS_POS) == 2);
     CHECK(cogRowCells(COG_TAB_PICTURE, COG_PICTURE_ROW_FOVEATED) == 2);
     CHECK(strcmp(ui_str(UIS_ROW_FOVEATED), "Foveated rendering") == 0);

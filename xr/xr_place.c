@@ -60,8 +60,9 @@ static void locateHead(XrCtx* ctx) {
 
 // A screen locked to the head is already where you look, and a room hangs
 // its picture on a wall
+// Native (lane screens-160): and a split is not one placement to bring
 int xrBringHereCanAct(XrCtx* ctx) {
-    return ctx != NULL && !ctx->headLockedPref && roomEffective(ctx) <= 0;
+    return ctx != NULL && !ctx->split.live && !ctx->headLockedPref && roomEffective(ctx) <= 0;
 }
 
 int xrBringScreenHere(XrCtx* ctx) {
@@ -188,10 +189,15 @@ void xrBringBackFromSettings(XrCtx* ctx, const Settings* s) {
 // ---- the picture's shape (native, lane aspect-ratio) ------------------------------------------------------
 
 float xrScreenWidthScale(const XrCtx* ctx) {
-    return layoutAspectWidthScale(ctx->videoWidth, ctx->videoHeight);
+    return layoutAspectWidthScale(xrScreenPictureWidth(ctx), ctx->videoHeight);
 }
 
 float xrScreenWidthHeld(const XrCtx* ctx, float width) {
+    if (ctx->split.live) {
+        // Native (lane screens-160): the Size row's range, by height, so a narrow screen may be as small as a wide one
+        float k = xrScreenWidthScale(ctx);
+        return fminf(fmaxf(width, SCREEN_MIN_WIDTH * k), SCREEN_MAX_WIDTH * k);
+    }
     return layoutAspectWidthHeld(width, xrScreenWidthScale(ctx), SCREEN_MIN_WIDTH, SCREEN_MAX_WIDTH);
 }
 
@@ -260,11 +266,17 @@ static float slotBase(const XrCtx* ctx, int slot) {
 }
 
 float xrScreenSize(const XrCtx* ctx, int slot) {
+    if (ctx->split.live && (slot == SCREEN_SLOT_SHOWN || slot == SCREEN_SLOT_LOCK)) {
+        return *slotWidth((XrCtx*)ctx, slot) / xrScreenWidthScale(ctx);   // native (lane screens-160)
+    }
     return slotBase(ctx, slot) / baseScale(ctx);
 }
 
 float xrScreenWidthFor(XrCtx* ctx, int slot, float size) {
     float shown = xrScreenWidthHeld(ctx, size * xrScreenWidthScale(ctx));
+    if (ctx->split.live && slot == SCREEN_SLOT_SHOWN) {
+        return shown;   // native (lane screens-160)
+    }
     float k = baseScale(ctx);
     ctx->widthKept[slot].at[0] = shown;
     ctx->widthKept[slot].at[1] = ctx->baseWidth > 0 ? widthHeldAt(size * k, k) : 0.0f;
@@ -293,7 +305,8 @@ static int shapeSame(const XrCtx* ctx, const PictureShape* s) {
 }
 
 void xrPictureEdgesFrom(XrCtx* ctx, const Settings* s) {
-    ctx->pictureFade = (float)s->screen_edge_fade / 200.0f;   // 100: the two sides' fades meet in the middle
+    ctx->pictureFade = ctx->split.live ? 0.0f   // native (lane screens-160): a split's screens have none
+                     : (float)s->screen_edge_fade / 200.0f;   // 100: the two sides' fades meet in the middle
     ctx->cropPct[0] = s->screen_crop_left;
     ctx->cropPct[1] = s->screen_crop_right;
     ctx->cropPct[2] = s->screen_crop_top;
@@ -314,6 +327,7 @@ int xrPictureShape(XrCtx* ctx, int fw, int fh) {
     if (shapeSame(ctx, &s)) {
         return 0;
     }
+    int split = xrSplitHold(ctx);   // native (lane screens-160): the widths kept are the single screen's
     const int *base = s.base, *pic = &s.px[2];
     int was[2], shown[2] = { ctx->videoWidth, ctx->videoHeight };
     // Back to the shape kept, over to the new one as any stream's change of picture, and out to the one shown
@@ -348,6 +362,7 @@ int xrPictureShape(XrCtx* ctx, int fw, int fh) {
     }
     LOGEV("picture shown: %dx%d of a %dx%d frame, was %dx%d, the screen %.2f m wide", pic[0], pic[1], fw, fh, shown[0],
           shown[1], ctx->screenWidth);
+    xrSplitRelease(ctx, split);
     return 1;
 }
 

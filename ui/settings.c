@@ -60,6 +60,8 @@ const int SETTINGS_RESOLUTION_CUSTOM = (int)(sizeof(SETTINGS_RESOLUTIONS) / size
 const SettingsResolution SETTINGS_RESOLUTION_PRESETS[] = { RES_PRESETS(RES_ENTRY) };
 #define RES_PRESET_COUNT ((int)(sizeof(SETTINGS_RESOLUTION_PRESETS) / sizeof(SETTINGS_RESOLUTION_PRESETS[0])))
 _Static_assert(sizeof(SETTINGS_RESOLUTIONS) / sizeof(SETTINGS_RESOLUTIONS[0]) == RES_PRESET_COUNT + 1, "one name per preset, then custom");
+// Native (lane screens-160): [screen] split, xr_split.h SPLIT_*
+static const char* const SPLIT_NAMES[] = { "off", "two", "three", "wide-centre" };
 // [stream] aspect: SETTINGS_ASPECT_*
 static const char* const ASPECT_NAMES[] = { "4:3", "16:9", "16:10", "21:9", "32:9" };
 _Static_assert(sizeof(ASPECT_NAMES) / sizeof(ASPECT_NAMES[0]) == SETTINGS_ASPECT_COUNT, "aspect names follow SETTINGS_ASPECT_");
@@ -356,6 +358,10 @@ static const SettingDesc TABLE[] = {
     DI("screen", "crop_top", screen_crop_top, 0, 25, 0, "native: the same off the top edge, percent (black bars in a film)"),
     DI("screen", "crop_bottom", screen_crop_bottom, 0, 25, 0, "native: the same off the bottom edge, percent"),
     DI("screen", "edge_fade", screen_edge_fade, 0, 100, 0, "native (lane picture-160): the picture's edges fade into what is behind it, percent: at 100 the fades of two sides meet in the middle of the short side"),
+    DE("screen", "split", screen_split, SPLIT_NAMES, 0, "native (lane screens-160): Picture tab Split screen: a wide picture shown as separate screens, each moved and sized on its own: two halves, three thirds, or wide-centre, the middle half with a quarter on each side. The crop comes first. For 2D in the void or in passthrough: with the 3D on, in a room, with Head locked on or Follow, or zoomed in, the single screen shows, and the split comes back after"),
+    DS("screen", "split_two", split_two, "", "native: where the two screens are, left to right, ';' between them: x y z in millimetres from the seat, yaw tilt rotate in tenths of a degree, height in millimetres (empty: side by side round the seat). A line that does not read whole is ignored"),
+    DS("screen", "split_three", split_three, "", "native: the same for three"),
+    DS("screen", "split_wide", split_wide, "", "native: the same for wide-centre"),
     // ui (lane wave6-i18n)
     DE("ui", "language", language, LANGUAGE_NAMES, 0, "native: the headset's menus, keyboard and notices in a language: auto (the system's, from LC_ALL, LC_MESSAGES or LANG; English when it has no translation), en, or one of the codes listed; read when the app starts, so a change takes effect at the next start. Chinese, Japanese and Korean need the headset's Noto Sans CJK fonts, else English. The flat launcher has its own Language setting"),
     // rooms
@@ -1663,6 +1669,7 @@ int settings_option_cell(const Settings* s, const SessionToggles* t, int option)
     case COG_OPTION_CPU_CORES: return s->cpu_all_cores != 0;   // native (1.4.0): Off, On
     case COG_OPTION_HOTSPOT: return s->hotspot_off != 0;   // native (lane flatfix2): Off, On
     case COG_OPTION_VR_RATE: return s->vr_rate_restart != 0;   // native (lane vrrate): Off, On
+    case COG_OPTION_SPLIT: return clamp_int(s->screen_split, 0, 3);   // native (lane screens-160)
     case COG_OPTION_TEN_BIT: return s->ten_bit || s->hdr;   // native (lane hdr10): Off, On (On while HDR is)
     case COG_OPTION_HDR: return s->hdr != 0;
     default: return -1;

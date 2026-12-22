@@ -246,6 +246,11 @@ typedef struct CogState {
     int gun;            // the light gun's policy sets the pointer
     int cpuAllAlready;  // native (1.4.0): the session gave the client every CPU (Use all CPU cores is hidden)
     int hdrOn;          // native (lane hdr10): HDR is on (10-bit video greyed On; the PC's SDR brightness live)
+    // Native (lane screens-160): what else keeps [screen] split from showing, and whether it does
+    int headFollow;     // Head locked is on Follow
+    int threeDOn;       // the 3D is on, with a stereo mode to show it
+    int zoomed;         // the picture is zoomed past 100 %
+    int split;          // [screen] split is not off
 } CogState;
 // Why a row can do nothing. COG_LIVE for one that can, and for every row of
 // the Accessibility tab, which has rules of its own (xr_access.h).
@@ -261,7 +266,14 @@ typedef struct CogState {
 #define COG_DEAD_NO_ROW 9
 #define COG_DEAD_HIDDEN 10      // native (1.4.0): not drawn at all (Use all CPU cores with every CPU given)
 #define COG_DEAD_GREYED 11      // native (lane hdr10): drawn greyed with its cells and their mark, no reason line
+// Native (lane screens-160): [screen] split is for the flat 2D picture in the void or in passthrough
+#define COG_DEAD_BY_3D 12       // not with the 3D on
+#define COG_DEAD_BY_HEAD 13     // not with Head locked on, or on Follow
+#define COG_DEAD_BY_ZOOM 14     // not zoomed in
+#define COG_DEAD_BY_SPLIT 15    // not while the split shows
 int cogRowWhy(const CogState* state, int tab, int row);
+// What keeps the split from showing, whatever its mode: COG_LIVE for nothing
+int cogSplitWhy(const CogState* state);
 // The tabs with a reset button, and whether a press on it does anything here
 int cogTabHasReset(int tab);
 int cogResetLive(const CogState* state, int tab);
