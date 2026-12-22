@@ -515,6 +515,7 @@ docs="$HOME/Documents"; dir="$MLXR_CONFIG_DIR"; rm -rf "$docs"
 cp "$CONF" "$t/conf.keep"; cp "$ini" "$t/ini.keep"; rm -f "$dir/bindings.ini" "$dir/flatvr.ini" "$dir/config.keep.ini"
 printf '[stream]\nhost = SECRET-HOST\napp = SECRET-APP\n\n[vr]\nopentrack_host = SECRET-ADDRESS\neye_calibration = SECRET-EYES\nnotices = important\n\n[debug]\nfile_log = verbose\n\n[screen]\ndistance_cm = 280\n' > "$dir/config.ini"
 printf '[pointer]\nright.x = key:a\n' > "$dir/bindings.ini"
+mkdir -p "$t/crash"; echo SECRET-CRASH > "$t/crash/backup-test.crash"
 echo SECRET-DSN > "$dir/sentry.dsn"; echo SECRET-TOKEN > "$dir/token"; echo SECRET-LOG > "$dir/moonlight-xr.log"
 setconf SECRET_TOKEN=SECRET-TOKEN
 SECTION=mlxr setconf last_pc=SECRET-LASTPC on_start_pc=SECRET-STARTPC on_start_app=SECRET-STARTAPP
@@ -576,7 +577,7 @@ refute "restore: a key the backup does not have is at its default again" "$(cat 
 grep -q '^opentrack_host = SECRET-ADDRESS$' "$dir/config.ini" && grep -q 'SECRET-LASTPC' "$CONF" && grep -q '^certificate=' "$CONF" \
     && ok "restore: what a backup does not hold is left alone" || fail "restore: touched what it does not hold"
 pops 'remove|Kept' >/dev/null
-cp "$t/conf.keep" "$CONF"; cp "$t/ini.keep" "$ini"; rm -rf "$docs"; rm -f "$dir/bindings.ini" "$dir/sentry.dsn" "$dir/token" "$dir/moonlight-xr.log"
+cp "$t/conf.keep" "$CONF"; cp "$t/ini.keep" "$ini"; rm -rf "$docs"; rm -f "$dir/bindings.ini" "$dir/sentry.dsn" "$dir/token" "$dir/moonlight-xr.log" "$t/crash/backup-test.crash"
 
 # --- 3e. lane wave4-launcher: the check before a stream (PLAN 4.8) and launch by app UUID. A fake PC on
 # localhost answers serverinfo and applist from files (MLXR_LAUNCHER_PREFLIGHT_URL points the check at it).
