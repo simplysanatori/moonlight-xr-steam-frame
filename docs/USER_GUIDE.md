@@ -119,6 +119,14 @@ If you used the Moonlight flatpak on the Frame before, its PC list and pairing a
 
 Once a day at most, the flat window asks GitHub for this project's latest release (`api.github.com`, nothing else). When it is newer than the installed version, an update button (the round arrow icon) appears at the top, with "Update available for Moonlight XR for Frame: Version N" for a few seconds; it opens the release page, in Steam's browser in Game Mode. Nothing is downloaded or installed: update as under "Update" in the readme. No information about you, the headset or your PCs is sent, and if GitHub cannot be reached nothing is shown (`moonlight-launcher.log` has one `MLXR_LAUNCHER_UPDATE: check failed` line). Between checks the last answer is used. Turn it off with **Check for updates** (General settings).
 
+### Test Stream
+
+**Test Stream** in a PC's menu finds video settings for that PC on the connection you are on. It opens Desktop on the PC and streams it with one setting after another for about 90 seconds, with no picture or sound on the headset, then closes it. If an app is already running on the PC, the test does not start. **Cancel**, or leaving the page, ends it and closes Desktop.
+
+It shows up to three results: **Lowest Latency**, **Balanced** and **Best Picture**. **Apply** writes one to the video settings, or to the stream profile the PC uses. If nothing ran well enough, it says whether the network, the headset's decoder or the PC was the limit.
+
+A still desktop sends little video. A result the PC never sent enough for says "Not proven" with what it did send. Play a video on the PC during the test for a better answer. The PC's own sound is left as it is.
+
 ### Opening a stream by itself
 
 **On start** (General settings) makes the flat window start a stream as soon as it opens and the PC answers, as if you had selected the app: **Last PC's Desktop** (the Desktop app of the PC you streamed from last) or **An app** (choose it in **App to open on start** from the apps of your PCs). The default is **Nothing**. It waits up to 2 minutes for the PC (and wakes it, as Moonlight's own command line does), then gives up quietly. If another app is already running on that PC, it does not start, so nothing of yours is quit. When the stream ends you are back in the PC list. `moonlight-launcher.log` has `MLXR_LAUNCHER_ONSTART:` lines for each step.

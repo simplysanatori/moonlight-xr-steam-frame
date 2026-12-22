@@ -1,6 +1,6 @@
 # Moonlight XR Native: stream side (orchestrator). GPLv3.
 find_package(OpenSSL REQUIRED)
-add_library(mlxr_stream STATIC frame_slot.c sw_decoder.c file_source.c session.c evdev_keyboard.c hw_video.c pacer.c rfi_watch.c cadence.c vr_keyboard.c au_gather.c reconnect.c log_throttle.c failover.c failover_session.c host_app.c lower_rate.c)
+add_library(mlxr_stream STATIC frame_slot.c sw_decoder.c file_source.c session.c evdev_keyboard.c hw_video.c pacer.c rfi_watch.c cadence.c vr_keyboard.c au_gather.c reconnect.c log_throttle.c failover.c failover_session.c host_app.c lower_rate.c stream_test.c)
 target_include_directories(mlxr_stream PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/moonlight-common-c/src)
 target_link_libraries(mlxr_stream PUBLIC PkgConfig::AV moonlight-common-c OpenSSL::Crypto pthread mlxr_video mlxr_xrcore mlxr_input mlxr_input_core mlxr_audio mlxr_backend m)
 
@@ -13,7 +13,7 @@ set(MLXR_CC_SRC ${PROJECT_SOURCE_DIR}/third_party/moonlight-common-c/src)
 # any of them (a submodule bump) configures again, so the anchors are checked and the wrappers redone
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   ${MLXR_CC_SRC}/ControlStream.c ${MLXR_CC_SRC}/Connection.c ${MLXR_CC_SRC}/RtspConnection.c
-  ${MLXR_CC_SRC}/SdpGenerator.c)
+  ${MLXR_CC_SRC}/SdpGenerator.c ${MLXR_CC_SRC}/RtpVideoQueue.c)
 file(READ ${MLXR_CC_SRC}/ControlStream.c MLXR_CC_TEXT)
 foreach(needle "static bool sendMessageAndForget(" "static bool encryptedControlStream;"
                "static ENetPeer* peer;" "static ENetHost* client;" "CTRL_CHANNEL_GENERIC")
@@ -47,7 +47,7 @@ target_include_directories(moonlight-common-c PRIVATE ${CMAKE_CURRENT_SOURCE_DIR
 function(mlxr_cc_replace text_var from_str to_str label)
   string(FIND "${${text_var}}" "${from_str}" _pos)
   if(_pos LESS 0)
-    message(FATAL_ERROR "moonlight-common-c anchor not found for mic passthrough (${label}): ${from_str}")
+    message(FATAL_ERROR "moonlight-common-c anchor not found (${label}): ${from_str}")
   endif()
   string(REPLACE "${from_str}" "${to_str}" _out "${${text_var}}")
   set(${text_var} "${_out}" PARENT_SCOPE)
@@ -200,14 +200,27 @@ mlxr_cc_replace(MLXR_CC_SDP
   "SdpGenerator.c enc")
 mlxr_cc_write_if_changed("${CMAKE_CURRENT_BINARY_DIR}/SdpGenerator_mlxr.c" "${MLXR_CC_SDP}")
 
+# 4. Lane streamtest-160: RtpVideoQueue.c counts the video packets for the stream test (commonc_rtpcount.inc)
+file(READ "${MLXR_CC_SRC}/RtpVideoQueue.c" MLXR_CC_RTPV)
+mlxr_cc_replace(MLXR_CC_RTPV
+  "int RtpvAddPacket(PRTP_VIDEO_QUEUE queue, PRTP_PACKET packet, int length, PRTPV_QUEUE_ENTRY packetEntry) {"
+  "#include \"${CMAKE_CURRENT_SOURCE_DIR}/commonc_rtpcount.inc\"
+int RtpvAddPacket(PRTP_VIDEO_QUEUE queue, PRTP_PACKET packet, int length, PRTPV_QUEUE_ENTRY packetEntry) {
+    if (__atomic_load_n(&mlxrCountOn, __ATOMIC_ACQUIRE)) mlxrCountPacket(packet->sequenceNumber);"
+  "RtpVideoQueue.c count")
+mlxr_cc_write_if_changed("${CMAKE_CURRENT_BINARY_DIR}/RtpVideoQueue_mlxr.c" "${MLXR_CC_RTPV}")
+set_property(SOURCE ${CMAKE_CURRENT_BINARY_DIR}/RtpVideoQueue_mlxr.c APPEND PROPERTY OBJECT_DEPENDS
+  ${CMAKE_CURRENT_SOURCE_DIR}/commonc_rtpcount.inc)
+
 get_target_property(MLXR_CC_SOURCES2 moonlight-common-c SOURCES)
 list(TRANSFORM MLXR_CC_SOURCES2 REPLACE "^.*src/Connection[.]c$" "${CMAKE_CURRENT_BINARY_DIR}/Connection_mlxr.c")
 list(TRANSFORM MLXR_CC_SOURCES2 REPLACE "^.*src/RtspConnection[.]c$" "${CMAKE_CURRENT_BINARY_DIR}/RtspConnection_mlxr.c")
 list(TRANSFORM MLXR_CC_SOURCES2 REPLACE "^.*src/SdpGenerator[.]c$" "${CMAKE_CURRENT_BINARY_DIR}/SdpGenerator_mlxr.c")
-foreach(f Connection RtspConnection SdpGenerator)
+list(TRANSFORM MLXR_CC_SOURCES2 REPLACE "^.*src/RtpVideoQueue[.]c$" "${CMAKE_CURRENT_BINARY_DIR}/RtpVideoQueue_mlxr.c")
+foreach(f Connection RtspConnection SdpGenerator RtpVideoQueue)
   list(FIND MLXR_CC_SOURCES2 "${CMAKE_CURRENT_BINARY_DIR}/${f}_mlxr.c" MLXR_CC_FOUND)
   if(MLXR_CC_FOUND LESS 0)
-    message(FATAL_ERROR "moonlight-common-c's source list has no src/${f}.c to build through the mic passthrough wrapper")
+    message(FATAL_ERROR "moonlight-common-c's source list has no src/${f}.c to build through the fork's wrapper")
   endif()
 endforeach()
 list(APPEND MLXR_CC_SOURCES2 "${CMAKE_CURRENT_SOURCE_DIR}/mic_stream.c")

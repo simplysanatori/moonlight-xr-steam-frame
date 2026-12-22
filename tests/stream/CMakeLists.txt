@@ -82,3 +82,14 @@ add_test(NAME stream_file_source_av1 COMMAND test_file_source_av1 ${CMAKE_SOURCE
 add_executable(test_lower_rate test_lower_rate.c)
 target_link_libraries(test_lower_rate PRIVATE mlxr_stream)
 add_test(NAME stream_lower_rate COMMAND test_lower_rate)
+# Lane streamtest-160: the stream test's plan, measuring and ranking
+add_executable(test_stream_test test_stream_test.c)
+target_link_libraries(test_stream_test PRIVATE mlxr_stream mlxr_xr)
+add_test(NAME stream_stream_test COMMAND test_stream_test)
+# ... and the whole of moonlight-xr --stream-test against a made-up PC on 127.0.0.1 (app/stream_test_run.h)
+add_executable(test_stream_test_run test_stream_test_run.c ${CMAKE_SOURCE_DIR}/tests/backend/fake_host.c)
+target_link_libraries(test_stream_test_run PRIVATE mlxr_backend PkgConfig::AV enet pthread)
+target_include_directories(test_stream_test_run PRIVATE ${CMAKE_SOURCE_DIR}/backend)
+add_test(NAME stream_stream_test_run COMMAND test_stream_test_run $<TARGET_FILE:moonlight-xr>
+  ${CMAKE_SOURCE_DIR}/tests/video/fixtures/h264_64x64_10f.mp4)
+set_tests_properties(stream_stream_test_run PROPERTIES TIMEOUT 240)

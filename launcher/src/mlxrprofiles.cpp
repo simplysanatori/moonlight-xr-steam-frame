@@ -593,6 +593,27 @@ QString MlxrProfiles::updateFromCurrent(const QString& name)
     return QString();
 }
 
+QVariant MlxrProfiles::value(const QString& name, const char* key) const
+{
+    const int i = indexOf(name);
+    return i < 0 ? QVariant() : m_profiles[i].values.value(QString::fromLatin1(key));
+}
+
+QString MlxrProfiles::setValues(const QString& name, const QVariantMap& values)
+{
+    const int i = indexOf(name);
+    if (i < 0) {
+        return tr("There is no profile called %1.").arg(name);
+    }
+    QVariantMap all = m_profiles[i].values;
+    all.insert(cleanMap(values));
+    m_profiles[i].values = all;
+    save();
+    touched();
+    qInfo().noquote() << "MLXR_LAUNCHER_PROFILE: updated" << m_profiles[i].name << "-" << summaryOf(all);
+    return QString();
+}
+
 QString MlxrProfiles::loadIntoSettings(const QString& name)
 {
     const int i = indexOf(name);

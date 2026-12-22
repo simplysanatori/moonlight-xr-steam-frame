@@ -27,6 +27,11 @@ typedef struct {
     bool more_cmds;
     bool cmd_denied;
     bool clipboard_404;
+    /* Native (lane streamtest-160): the sessionUrl0 launch and resume give (default a port nobody listens on);
+     * an app list with no Desktop; /launch refused with a 503 */
+    const char *rtsp_url;
+    bool no_desktop;
+    bool refuse_launch;
 } fake_opts;
 
 typedef struct fake_host fake_host;
@@ -38,6 +43,8 @@ const char *fake_host_cert_pem(const fake_host *h);
 void fake_host_set_pin(fake_host *h, const char *pin);
 bool fake_host_is_paired(const fake_host *h);
 int fake_host_current_game(const fake_host *h);
+/* Native (lane streamtest-160): something else started, or the running app ended, on the PC itself (0) */
+void fake_host_set_current_game(fake_host *h, int id);
 /* copy of the last launch/resume query ("" if none) */
 void fake_host_last_launch(const fake_host *h, char *out, int cap);
 /* uniqueid seen on the most recent request */
