@@ -364,7 +364,9 @@ The same question gives the app's UUID on Apollo. The flat window passes it to t
 | Setting | Options | Default |
 | --- | --- | --- |
 | Stats | on, off | off. Same as Stats in the headset's Picture tab. In `config.ini`, `stats = hud` or `stats = lite` turns them on in that style (see Stats styles below). |
-| Stats style | Full, Compact, Minimal | Full. In `config.ini`: `[display] stats_style`. |
+| Stats style | Full, Compact, Minimal, Graphs | Full. In `config.ini`: `[display] stats_style`. |
+| Stats position | In front, On wrist | In front. Same as the headset's Picture tab. In `config.ini`: `stats_position` (`front`, `wrist`). |
+| Wrist side | Back, Inside | Back. Which side of your wrist the stats sit on. In `config.ini`: `stats_wrist_side` (`back`, `inside`). |
 | Change codec settings | Automatic (Recommended), Prefer HEVC, Prefer H.264 | Automatic: AV1 when both the PC and the headset have it, else HEVC, else H.264. The headset has AV1 on SteamOS 0.5.10 or later; on older versions it streams HEVC or H.264. Force software decoding streams HEVC or H.264. Prefer H.264 is greyed while the Video resolution is wider than 4096. |
 | Force full range video (experimental) | on, off | off. Hardware decoding only. |
 | Force software decoding | on, off | off. Slow; for troubleshooting. |
@@ -442,6 +444,7 @@ The Room tab is always there, in a room, in the void and in passthrough.
 | Room brightness | 0 to 100 % | 20 % in Home Theater, 10 % in Grand Cinema, 30 % in Synthwave. Per room. Greyed "only in a room" outside one. |
 | Screen light | Off, On | On. The screen lights the room. Shared by all rooms. Greyed "only in a room" outside one. |
 | Light level | 0 to 100 % | 75 %. How much the screen lights the room. Per room. Greyed "only in a room" outside one. |
+| Seat | Home Theater: Left, Middle, Right. Grand Cinema: Front, Back | Middle in Home Theater, Back in Grand Cinema. Where you sit. Per room. Synthwave has no seats. |
 
 **Reset** puts Background dim, Glow level and Glow spread back, and not the void's colour, which only the file has (or the launcher's Settings page: **Void colour**, under UI settings, next to **Background dim**; press a row to step it).
 
@@ -456,7 +459,8 @@ The Room tab is always there, in a room, in the void and in passthrough.
 | Sharpen | Off, Normal, Quality | Normal. With the screen curved or 3D on, it sharpens at the headset's own pixels, where it also crisps black text on white, and never rings past an edge. It sharpens brightness only and leaves colour as Off has it; text looks a little bolder, and light text on a dark background keeps more of its light than with Off. Quality is sharper still and holds back on black and white edges so white text on black does not shimmer. With a flat screen it sharpens the stream's pixels and leaves black on white alone. |
 | Supersample | Off, Normal, Quality | Normal. Not used while the screen is curved or 3D is on. |
 | Foveated rendering | Off, On | Off. On gives full detail in the middle of your view and less at the edges. Applies from the next stream. Valve's foveation is set up when the app starts, so if you change it here and then start a stream from the headset's own PC and app lists, the app restarts itself with that PC and app first. A stream from the flat window starts the app anyway. `MLXR_FDM_LAYER=0` in the environment still turns it off whatever the row says. |
-| Stats | Off, Full, Compact, Minimal | Off. See [Stats styles](#stats-styles-battery-and-the-slow-connection-badge). |
+| Stats | Off, Full, Compact, Minimal, Graphs | Off. See [Stats styles](#stats-styles-battery-and-the-slow-connection-badge). |
+| Stats position | In front, On wrist | In front. On wrist puts the stats on your left controller. They show while you turn it to face you. |
 | Notices | All, Important, Off | All. The small pop-ups that appear below the picture for about 2.5 seconds. Important leaves out "Display N Hz" and "3D on/off" and keeps mode changes (gamepad, head aim, hands) and messages such as errors. Off shows none. The flat window's Settings page has the same choice. |
 | Start streams in | Last used, VR, Flat | Last used. Where a stream opens. From the next stream. See [Flat and VR](#flat-and-vr). |
 | Flat window | Off, On | On. Off: streams stay in VR. From the next stream. |
@@ -506,7 +510,7 @@ The version, the log file, **Support simplysanatori on Ko-fi**, and **Report a P
 
 ### Stats styles, battery and the slow connection badge
 
-The Stats row on the Picture tab (Off, Full, Compact, Minimal) turns the overlay on and picks its style. In `config.ini` that is `stats` (`true` or `false`) and `stats_style` (`[display]`): `full` is every line the session writes, `hud` (Compact) is a few lines (latency with its parts, round trip, loss, bit rate, frame rate, and the compositor's frame times and dropped frames when SteamVR reports them), and `lite` (Minimal) is one line: `54 Mb/s | 11 ms | dec 3.1 | loss 0.2% | 90 fps` (speed, latency from the host's capture to the end of decoding, decode time, frames lost on the network, pictures drawn a second). `stats = hud` in the file means stats on in the Compact style. While stats are on and a stream is up, `perf-<date>-<time>.csv` next to `vrtiming.log` gets a row every 5 seconds with the figures and the settings they were measured in (size, rate, bit rate, codec, display rate, 3D, room, sharpening), for comparing runs.
+The Stats row on the Picture tab (Off, Full, Compact, Minimal, Graphs) turns the overlay on and picks its style. In `config.ini` that is `stats` (`true` or `false`) and `stats_style` (`[display]`): `full` is every line the session writes, `hud` (Compact) is a few lines (latency with its parts, round trip, loss, bit rate, frame rate, and the compositor's frame times and dropped frames when SteamVR reports them), and `lite` (Minimal) is one line: `54 Mb/s | 11 ms | dec 3.1 | loss 0.2% | 90 fps` (speed, latency from the host's capture to the end of decoding, decode time, frames lost on the network, pictures drawn a second). `graphs` (Graphs) draws the frame time over the last 5 seconds, and GPU use, CPU use, GPU memory and temperature over the last 2 minutes. `stats = hud` in the file means stats on in the Compact style. While stats are on and a stream is up, `perf-<date>-<time>.csv` next to `vrtiming.log` gets a row every 5 seconds with the figures and the settings they were measured in (size, rate, bit rate, codec, display rate, 3D, room, sharpening), for comparing runs.
 
 Over the cog the clock strip also shows the headset's battery (a cell, the percentage, a bolt while it charges; read every 30 seconds, nothing on a PC with no battery) and a **Slow connection** badge once the connection has been poor, or more than 1.5 % of frames lost, for 5 seconds on end. The badge goes when it has been fine for 5 seconds. The Compact line starts with `!` or says slow connection while it is up.
 
