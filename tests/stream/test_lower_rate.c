@@ -36,8 +36,6 @@ int main(void) {
     CHECK(mlxr_lower_may_offer(&c) == 0);
     c = good(); c.flat = 1;
     CHECK(mlxr_lower_may_offer(&c) == 0);
-    c = good(); c.slept = 1;
-    CHECK(mlxr_lower_may_offer(&c) == 0);
 
     CHECK(mlxr_lower_pc_ready(1, 7, 7));
     CHECK(!mlxr_lower_pc_ready(0, 7, 7));

@@ -2056,10 +2056,9 @@ void xrSetPicture(XrCtx* ctx, const int* units) {
 // here. kbps is the offer (0 none). Returns -1 when the sheet is not the offer's, else the answer given this frame
 // (MLXR_LOWER_*, MLXR_LOWER_WAIT none), and then its buttons do not reach the exit prompt's handling.
 int xrLowerOfferStep(XrCtx* ctx, const Settings* s, int kbps, const float* in) {
-    PadLive pad;
-    gamepadsLiveState(&pad);
-    int a = ctx->padRead[HAND_RIGHT].lower || (pad.buttons & (s->flip_face_buttons ? B_FLAG : A_FLAG)) != 0;
-    int b = ctx->padRead[HAND_RIGHT].upper || (pad.buttons & (s->flip_face_buttons ? A_FLAG : B_FLAG)) != 0;
+    int held = gamepadsButtonsHeld(); // a gamepad's, though no stream takes them now
+    int a = ctx->padRead[HAND_RIGHT].lower || (held & (s->flip_face_buttons ? B_FLAG : A_FLAG)) != 0;
+    int b = ctx->padRead[HAND_RIGHT].upper || (held & (s->flip_face_buttons ? A_FLAG : B_FLAG)) != 0;
     if (kbps != ctx->lowerKbps) {
         ctx->lowerKbps = kbps;
         ctx->lowerAnswered = 0;
@@ -2070,6 +2069,8 @@ int xrLowerOfferStep(XrCtx* ctx, const Settings* s, int kbps, const float* in) {
             // Nothing else may take the ray first
             ctx->cogOpen = ctx->pickerOpen = ctx->hostOpen = ctx->stereoPickOpen = 0;
             ctx->hintOpen = ctx->kofiOpen = 0;
+            ctx->cogDragSlider = -1;
+            ctx->grabMode = GRAB_NONE;
             ctx->exitPose = lowerOfferPose(ctx, &ctx->exitW, &ctx->exitH);
             MLOG_I("lower bitrate offer up: %d kbps", kbps);
         }
@@ -2085,6 +2086,9 @@ int xrLowerOfferStep(XrCtx* ctx, const Settings* s, int kbps, const float* in) {
         answer = choice;
         MLOG_I("lower bitrate offer: %s", choice == MLXR_LOWER_TRY ? "Try" : "Close");
     }
+    // It came up unasked, after a frozen picture: the ray is there for the first press
+    ctx->pointerAwake = 1;
+    ctx->stillFor = 0.0f;
     // A press off the sheet, or anything else that put the prompt away, does not answer it
     ctx->exitConfirmOpen = !ctx->lowerAnswered;
     return answer;

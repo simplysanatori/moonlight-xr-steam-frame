@@ -141,8 +141,8 @@ static int figures(const StatsGraph* g, Figure* f) {
     FIGURE(g->watts, "Power", "%.1f W", g->watts)
     FIGURE(g->gpuMhz, "GPU clock", "%.0f MHz", g->gpuMhz)
 #undef FIGURE
-    // Native (lane streaming-160): last, so the others stay where they are
-    if (g->videoName[0]) {
+    // Native (lane streaming-160): last, so the others stay where they are, and only into a row that has room
+    if (g->videoName[0] && n % FIGURE_COLS != 0) {
         f[n].name = g->videoName;
         snprintf(f[n++].value, sizeof(f[0].value), "%s", g->video);
     }

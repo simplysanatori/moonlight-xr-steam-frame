@@ -1685,7 +1685,7 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
         snprintf(bitrateWhy, sizeof(bitrateWhy), "lowered after a failed reconnect");
     }
     stream_set_bitrate_source(bitrateWhy);
-    stream_set_bitrate_lowered(g_loweredKbps > 0);
+    stream_set_bitrate_lowered(g_loweredKbps > 0 && g_job.cfg.bitrate == g_loweredKbps);
     g_job.cfg.packetSize = 1392;
     g_job.cfg.streamingRemotely = STREAM_CFG_AUTO;
     if (g_args.packetSize > 0) {
@@ -2026,7 +2026,6 @@ static void streamEnded(Net* n) {
 static int offerLowerRate(Net* n) {
     MlxrLowerCase c = { .enabled = g_settings.lower_bitrate_offer, .lowered = g_loweredKbps > 0,
                         .flat = atomic_load(&g_fvFlat),
-                        .slept = mlxr_crash_slept_seconds() > atomic_load(&g_sleptAtLaunch),
                         .kbps = g_streamKbps, .termCode = g_goneCode, .last = g_goneLast };
     int kbps = mlxr_lower_may_offer(&c);
     int pc = n->streamPc, app = n->streamApp;

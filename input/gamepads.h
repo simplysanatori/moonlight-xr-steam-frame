@@ -316,6 +316,8 @@ GpGlyphSet gpGlyphSetInUse(const Gamepads* g);
 // the host, and how long ago it was used. out->present is gpPhysicalActive. Zeroed (style generic
 // until a pad has been used) when no pad has been used.
 void gpLiveState(Gamepads* g, PadLive* out);
+// Native (lane streaming-160): the buttons down on any physical pad now, whether or not a stream takes them
+int gpButtonsHeld(Gamepads* g);
 
 // ---- classification (no SDL): what a pad is, from the facts a source has ----
 // gamepads_sdl.c fills a GpInfo from SDL and finishes it with gpClassify();
@@ -408,6 +410,7 @@ int gamepadsFrameControllersAsleep(void);
 GpGlyphSet gamepadsGlyphSet(void);
 // The pad card's view of the pad used last (gpLiveState); zeroed, present 0, before gamepadsInit
 void gamepadsLiveState(PadLive* out);
+int gamepadsButtonsHeld(void); // gpButtonsHeld; 0 before gamepadsInit
 // For the source's loop (gamepads_sdl.c)
 int gamepadsWantsTick(void);
 void gamepadsTick(void);

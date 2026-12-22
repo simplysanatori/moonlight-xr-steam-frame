@@ -19,7 +19,6 @@ typedef struct MlxrLowerCase {
     int enabled;               // [stream] lower_bitrate_offer
     int lowered;               // this stream has had its lower bitrate already
     int flat;                  // the flat window is showing: nobody would see the offer
-    int slept;                 // the headset slept: the drop was not the link's
     int kbps;                  // the bitrate the stream was started with
     int termCode;              // the code the series began with
     MlxrReconnectOutcome last; // what the last try came to

@@ -8,7 +8,7 @@ int mlxr_lower_kbps(int kbps) {
 }
 
 int mlxr_lower_may_offer(const MlxrLowerCase* c) {
-    if (!c->enabled || c->lowered || c->flat || c->slept || c->last == MLXR_RC_FATAL) return 0;
+    if (!c->enabled || c->lowered || c->flat || c->last == MLXR_RC_FATAL) return 0;
     // A failover's or a rate restart's series carries its own code, not a drop's
     if (c->termCode != MLXR_RC_CODE_SWITCH && !mlxr_reconnect_retryable(c->termCode)) return 0;
     return mlxr_lower_kbps(c->kbps);

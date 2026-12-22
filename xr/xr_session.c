@@ -3898,7 +3898,8 @@ int xr_app_run(const XrAppConfig* cfg) {
             ctx->atlasAcquiredNow = atlasAcquired; // native (lane beam-order)
             xrBuildLayers(ctx, &fin, &fout);
         }
-        xrSplashLayers(ctx, &fout, nowNs()); // Native (lane wave6-splash): the logo until the first frame, while it reconnects
+        // (not over the lower bitrate offer: lane streaming-160)
+        if (!ctx->lowerKbps) xrSplashLayers(ctx, &fout, nowNs()); // Native (lane wave6-splash): the logo until the first frame, while it reconnects
         xrSettleLayers(ctx, &fout); // native (lane hover-line)
         // Native (lane fif-sync): the passthrough backdrop's clears, when xrBuildLayers made or
         // recoloured it, went up in submissions of their own (backdropClear)

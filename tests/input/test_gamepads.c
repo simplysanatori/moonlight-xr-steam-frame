@@ -425,6 +425,13 @@ static void testGatingLate(void) {
     PadOutPacket p = pkt(A_FLAG, 0, 0);
     gpState(&g, 2, &p);
     CHECK(eventCount == 1);
+    // Native (lane streaming-160): the buttons are still read with no stream, for the lower bitrate offer
+    CHECK(gpButtonsHeld(&g) == A_FLAG);
+    p = pkt(0, 0, 0);
+    gpState(&g, 2, &p);
+    CHECK(gpButtonsHeld(&g) == 0);
+    p = pkt(A_FLAG, 0, 0);
+    gpState(&g, 2, &p);
     gpStreamStart(&g);
     CHECK(eventCount == 3 && events[1].kind == 1 && events[2].pk.buttonFlags == A_FLAG);
     gpDestroy(&g);
