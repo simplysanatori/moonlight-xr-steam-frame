@@ -81,6 +81,24 @@ int xrDepthChainWidth(XrCtx* ctx, int pictureWidth);
 // goes back to what depth_source gave (off if the model gave up). Any change
 // switches the 3D on, as a preset does. 1 when something changed.
 int xrDepthSetSource(XrCtx* ctx, int source);
+
+// ---- the 3D a tag in the app's name starts (native, lane sbs-ipd; core/xr_stream3d.h) ----
+// It outlives the context (Switch to Flat and back) and never goes into the Settings.
+// A stream of app starts, on any thread before its first picture: a tag in the name ("Game [SBS]") takes the 3D
+// source for this stream and turns the 3D on, unless profileSets (the app's settings profile has a 3D source,
+// which config.ini holds during the stream). Not for a reconnect: that is the same stream. Logs where the 3D
+// source came from.
+void xrStream3dStart(const struct Settings* s, const char* app, int profileSets);
+// The stream is over: the settings' own 3D again
+void xrStream3dEnd(void);
+// The 3D source and switch in force with these settings
+void xrStream3dInForce(const struct Settings* s, int* source, int* stereo);
+// Once a frame, before xrDepthFrame: takes a start or an end into the context
+void xrStream3dFrame(XrCtx* ctx, const struct Settings* s);
+// The headset's 3D switch (ctx->stereoLive) into the settings, but for one a tag turned on. 1 when they changed.
+int xrStream3dStoreStereo(XrCtx* ctx, struct Settings* s);
+// And a source picked on the 3D tab: what the settings should hold for it (setting: what they hold now)
+int xrStream3dStoreSource(XrCtx* ctx, int source, int setting);
 // Native (1.3.3): the 3D tab's Depth model row, a depth_source naming a model
 // (DEPTH_SOURCE_FULL or DEPTH_SOURCE_LIGHT). With the depth model in force and
 // that model's file there, the next xrDepthFrame stops the engine, frees its

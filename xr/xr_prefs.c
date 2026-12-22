@@ -622,7 +622,7 @@ int xrStoreSetting(XrCtx* ctx, Settings* s, int setting, int value) {
     case SETTING_SEPARATION: s->separation = value; break;
     case SETTING_CONVERGENCE: s->convergence = value; break;
     case SETTING_RESET_3D: settings_reset_3d(s); break;
-    case SETTING_STEREO_SOURCE: s->stereo_source = value; break;
+    case SETTING_STEREO_SOURCE: s->stereo_source = xrStream3dStoreSource(ctx, value, s->stereo_source); break;
     case SETTING_DEPTH_SOURCE:   // native (1.3.3): the 3D tab's Depth model row, ZipDepth Full or Light only
         if (value == DEPTH_SOURCE_FULL || value == DEPTH_SOURCE_LIGHT) s->depth_source = value;
         break;

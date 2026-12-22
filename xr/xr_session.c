@@ -2470,6 +2470,8 @@ static void dispatchInput(Host* h, XrUiEvents* ev) {
     if (xrLayoutFrame(ctx, s, nowNs())) {
         saveSettings(h, "app layout");
     }
+    // Native (lane sbs-ipd): the 3D a tag in the app's name starts, after the layout kept for the app
+    xrStream3dFrame(ctx, s);
     // Native (lane wave3-cards): the first-run card and the pad card; the card shows once, so the
     // frame it comes up is written down
     if (xrCardsFrame(ctx, nowNs())) {
@@ -2482,9 +2484,7 @@ static void dispatchInput(Host* h, XrUiEvents* ev) {
     if (h->heatStopped && ctx->stereoLive) {
         h->heatStopped = 0;
     }
-    if (ctx->stereoMode != DEPTH_MODE_OFF && !ctx->depthFailed && !h->heatStopped
-            && s->stereo != ctx->stereoLive) {
-        s->stereo = ctx->stereoLive;
+    if (ctx->stereoMode != DEPTH_MODE_OFF && !ctx->depthFailed && !h->heatStopped && xrStream3dStoreStereo(ctx, s)) {
         saveSettings(h, "3d switch");
     }
 }
@@ -2538,7 +2538,7 @@ static int source3d(Host* h) {
     if (ctx->stereoMode != DEPTH_MODE_SBS) {
         return MLXR_PERF_3D_DEPTH;
     }
-    return h->cfg->settings->stereo_source == STEREO_SOURCE_TB ? MLXR_PERF_3D_TB : MLXR_PERF_3D_SBS;
+    return ctx->stereoSource == STEREO_SOURCE_TB ? MLXR_PERF_3D_TB : MLXR_PERF_3D_SBS;
 }
 
 // Every frame shown: the time since the one before, by the predicted display times, so that a refresh

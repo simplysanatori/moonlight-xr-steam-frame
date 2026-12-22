@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "xr_depth.h"
 #include "xr_native.h"
 
 // A change to the layout has to sit this long before it is written, so a drag
@@ -338,7 +339,9 @@ static void layoutIntoContext(XrCtx* ctx, Settings* s) {
     xrZoomFromSettings(ctx, s);
     // The 3D state, where there is a 3D to set
     if (ctx->stereoMode != DEPTH_MODE_OFF) {
-        setStereoLive(ctx, s->stereo, "the layout kept for this app");
+        int source, stereo;
+        xrStream3dInForce(s, &source, &stereo);   // native (lane sbs-ipd): a tag in the app's name wins
+        setStereoLive(ctx, stereo, "the layout kept for this app");
         ctx->panelSeparation = separationOf(settings_separation_units(s));
         ctx->separationCurrent = ctx->panelSeparation;
         ctx->convergence = (float)settings_convergence_percent(s) / 100.0f;

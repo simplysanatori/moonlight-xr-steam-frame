@@ -48,6 +48,8 @@ public:
     {
         ~Applied();
         QString profile;
+        // Native (lane sbs-ipd): the profile has a 3D source, which wins over a tag such as [SBS] in the app's name
+        bool has3dSource = false;
         // the stream settings (StreamingPreferences) as they were: the property values
         QVariantMap before;
         // config.ini keys the profile changed: what they were and what the profile made them

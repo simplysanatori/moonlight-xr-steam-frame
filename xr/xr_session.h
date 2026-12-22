@@ -162,3 +162,8 @@ void xr_app_toggle_keyboard(void);
 // The PC and app now streaming (names), which the layout kept per app is keyed
 // by. Same function as xr_native.h's.
 void xrSetStreamIdentity(const char* host, const char* app);
+// Native (lane sbs-ipd), any thread: the 3D a tag in the app's name starts, xr_depth.h's
+struct Settings;
+void xrStream3dStart(const struct Settings* s, const char* app, int profileSets);
+void xrStream3dEnd(void);
+void xrStream3dInForce(const struct Settings* s, int* source, int* stereo);

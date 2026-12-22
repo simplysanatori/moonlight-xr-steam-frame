@@ -460,6 +460,10 @@ typedef struct XrCtx {
     int stereoSource;
     int sbsFull;
     int depthModeSet;
+    // Native (lane sbs-ipd): config.ini's sbs_full (sbsFull is what is in force, which a tag in the app's name
+    // can set), and the xrStream3dStart or End this context has taken in
+    int sbsFullSet;
+    unsigned stream3dGen;
     // The 3D switch on the bar and the 3D tab. Native: remembered in
     // config.ini ([3d] stereo) rather than starting on in every session
     int stereoLive;

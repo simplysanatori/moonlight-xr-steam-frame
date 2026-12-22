@@ -32,6 +32,11 @@
 //             the picture, the pointer goes to the left half, the letterbox
 //             detector stands down; a session with the model off still gets
 //             SBS from the row
+//   tag       a tag in the app's name ("Game [SBS]"): the pair's kind and
+//             size and the 3D on for that stream, over the settings and the
+//             layout kept for the app, never written into them; what the
+//             headset changes meanwhile, through a reconnect and a new context
+//             (the flat window), and what of it is kept; the next app
 // GPLv3.
 #define _GNU_SOURCE
 #include <math.h>
@@ -1077,6 +1082,132 @@ static void testSbs(void) {
     m6_ctx_free(ctx);
 }
 
+// ---- tag (lane sbs-ipd) -----------------------------------------------------------------------
+
+// A frame of the session's own (dispatchInput): the stream's 3D into the context, the switch into the settings
+static void tagFrame(XrCtx* ctx, Settings* s) {
+    static int64_t now;
+    xrLayoutFrame(ctx, s, now += 1000000000LL);   // past the layout's debounce every time
+    xrStream3dFrame(ctx, s);
+    if (ctx->stereoMode != DEPTH_MODE_OFF && !ctx->depthFailed) xrStream3dStoreStereo(ctx, s);
+}
+
+static void tagStart(const Settings* s, const char* app, int profile) {
+    xrSetStreamIdentity("Desk PC", app);
+    xrStream3dStart(s, app, profile);
+}
+
+static void testTag(void) {
+    Settings s, was;
+    settings_defaults(&s);
+    s.stereo = 0;
+    s.per_app = 1;
+    XrCtx* ctx = m6_ctx(&g, &FAKE, assets, &s);
+    tagStart(&s, "Desktop", 0);
+    tagFrame(ctx, &s);
+    was = s;
+    CHECK(ctx->stereoMode == DEPTH_MODE_MODEL && !ctx->stereoLive);
+
+    // Each tag, and nothing of it in the settings
+    static const struct { const char* app; int source, full; } TAGGED[] = {
+        { "Game [SBS]", STEREO_SOURCE_SBS, 1 }, { "Game [hsbs] Demo", STEREO_SOURCE_SBS, 0 },
+        { "[TAB] Film", STEREO_SOURCE_TB, 1 }, { "Film [HTAB]", STEREO_SOURCE_TB, 0 },
+    };
+    for (int i = 0; i < 4; i++) {
+        tagStart(&s, TAGGED[i].app, 0);
+        for (int f = 0; f < 3; f++) tagFrame(ctx, &s);
+        CHECK(ctx->stereoMode == DEPTH_MODE_SBS && ctx->stereoLive == 1 && ctx->stereoButtonReady);
+        CHECK(ctx->stereoSource == TAGGED[i].source && ctx->sbsFull == TAGGED[i].full);
+        CHECK(settings_equal(&s, &was));
+    }
+    // A stream with no tag straight after, and the end of a tagged one: the settings' 3D
+    tagStart(&s, "Desktop", 0);
+    tagFrame(ctx, &s);
+    CHECK(ctx->stereoMode == DEPTH_MODE_MODEL && ctx->stereoSource == STEREO_SOURCE_DEPTH && !ctx->stereoLive);
+    CHECK(ctx->sbsFull == 0 && settings_equal(&s, &was));
+    tagStart(&s, "Game [SBS]", 0);
+    tagFrame(ctx, &s);
+    int pw = 0, ph = 0;
+    xrDepthPictureSize(ctx, 3840, 1080, &pw, &ph);
+    CHECK(pw == 1920 && ph == 1080 && ctx->stereoLive);
+    xrStream3dEnd();
+    // the frame between the end and its being taken in stores nothing
+    CHECK(!xrStream3dStoreStereo(ctx, &s));
+    tagFrame(ctx, &s);
+    CHECK(ctx->stereoMode == DEPTH_MODE_MODEL && !ctx->stereoLive && settings_equal(&s, &was));
+    // The app's settings profile has a 3D source: the tag is not read
+    tagStart(&s, "Game [SBS]", 1);
+    tagFrame(ctx, &s);
+    CHECK(ctx->stereoMode == DEPTH_MODE_MODEL && !ctx->stereoLive);
+
+    // A layout kept for the app holds a 3D switch of its own, off: put back at its next stream, under the tag
+    tagStart(&s, "Game [SBS]", 0);
+    tagFrame(ctx, &s);
+    s.convergence = 60;
+    for (int f = 0; f < 3; f++) tagFrame(ctx, &s);
+    const AppLayout* kept = settings_layout_find(&s, settings_app_hash("Desk PC", "Game [SBS]"));
+    CHECK(kept != NULL && kept->convergence == 60 && kept->stereo == 0);
+    xrStream3dEnd();
+    tagStart(&s, "Desktop", 0);
+    tagFrame(ctx, &s);
+    tagStart(&s, "Game [SBS]", 0);
+    tagFrame(ctx, &s);
+    CHECK(ctx->stereoLive && ctx->stereoMode == DEPTH_MODE_SBS && ctx->convergence == 0.6f && !s.stereo);
+    was = s;
+
+    // The headset turns the 3D off (the setting was off: nothing to keep), and the session goes on: the layout
+    // comes round again with a reconnect, then the flat window and a new context
+    tagStart(&s, "Game [SBS]", 0);
+    tagFrame(ctx, &s);
+    setStereoLive(ctx, 0, "test");
+    tagFrame(ctx, &s);
+    CHECK(settings_equal(&s, &was));
+    xrSetStreamIdentity("Desk PC", "Game [SBS]");
+    tagFrame(ctx, &s);
+    CHECK(!ctx->stereoLive && ctx->stereoSource == STEREO_SOURCE_SBS && ctx->sbsFull);
+    m6_ctx_free(ctx);
+    ctx = m6_ctx(&g, &FAKE, assets, &s);
+    CHECK(!ctx->stereoLive && ctx->stereoMode == DEPTH_MODE_SBS && ctx->sbsFull);
+    tagFrame(ctx, &s);
+    CHECK(!ctx->stereoLive && ctx->stereoMode == DEPTH_MODE_SBS && ctx->sbsFull);
+    setStereoLive(ctx, 1, "test");
+    tagFrame(ctx, &s);
+    CHECK(ctx->stereoLive && settings_equal(&s, &was));
+
+    // Another source from the 3D tab is the session's and is kept; the tag's own again puts the setting back
+    float out[IN_SLOTS];
+    sourceCell(ctx, STEREO_SOURCE_TB, out);
+    CHECK(xrStoreSetting(ctx, &s, (int)out[IN_SETTING], (int)out[IN_SETTING_VALUE]) == 1);
+    tagFrame(ctx, &s);
+    CHECK(s.stereo_source == STEREO_SOURCE_TB && ctx->stereoSource == STEREO_SOURCE_TB && !ctx->sbsFull && !s.sbs_full);
+    sourceCell(ctx, STEREO_SOURCE_SBS, out);
+    xrStoreSetting(ctx, &s, (int)out[IN_SETTING], (int)out[IN_SETTING_VALUE]);
+    tagFrame(ctx, &s);
+    CHECK(s.stereo_source == STEREO_SOURCE_DEPTH && ctx->sbsFull == 1);
+    // Depth in a tagged stream, then the next stream of it: the tag again, the setting Depth
+    sourceCell(ctx, STEREO_SOURCE_DEPTH, out);
+    xrStoreSetting(ctx, &s, (int)out[IN_SETTING], (int)out[IN_SETTING_VALUE]);
+    tagFrame(ctx, &s);
+    CHECK(ctx->stereoMode == DEPTH_MODE_MODEL && s.stereo_source == STEREO_SOURCE_DEPTH);
+    xrStream3dEnd();
+    tagStart(&s, "Game [SBS]", 0);
+    tagFrame(ctx, &s);
+    CHECK(ctx->stereoMode == DEPTH_MODE_SBS && ctx->stereoLive && ctx->sbsFull && s.stereo_source == STEREO_SOURCE_DEPTH);
+    CHECK(!s.stereo);
+
+    // With the setting on, off in the headset is kept, as a settings profile's end has it
+    xrStream3dEnd();
+    s.stereo = 1;
+    tagStart(&s, "Film [HTAB]", 0);
+    tagFrame(ctx, &s);
+    setStereoLive(ctx, 0, "test");
+    tagFrame(ctx, &s);
+    CHECK(!s.stereo);
+    xrStream3dEnd();
+    xrSetStreamIdentity("", "");
+    m6_ctx_free(ctx);
+}
+
 // ---- budget --------------------------------------------------------------------------------
 
 #define FAKE_ROOM ((XrSwapchain)(uintptr_t)0x7001)
@@ -1282,6 +1413,7 @@ int main(int argc, char** argv) {
     if (all || !strcmp(group, "eyebalance")) testEyeBalance();
     if (all || !strcmp(group, "budget")) testBudget();
     if (all || !strcmp(group, "sbs")) testSbs();
+    if (all || !strcmp(group, "tag")) testTag();
     if (all || !strcmp(group, "params")) testParams();
     if (all || !strcmp(group, "model")) testModelRow();
     vkDeviceWaitIdle(g.vk.device);

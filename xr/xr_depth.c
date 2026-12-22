@@ -21,6 +21,7 @@
 #include "xr_vk.h"
 #include "xr_world.h"
 #include "xr_heat.h"
+#include "xr_stream3d.h"
 
 // ---- the engine -----------------------------------------------------------------
 
@@ -246,6 +247,74 @@ const char* xrDepthModelPath(XrCtx* ctx) {
     return path;
 }
 
+// ---- the 3D a tag in the app's name starts (native, lane sbs-ipd) --------------------
+
+// The stream's, set by the thread that starts it. Here and not in the context: the flat window's turn ends the
+// context, and the stream goes on.
+static pthread_mutex_t g_stream3dLock = PTHREAD_MUTEX_INITIALIZER;
+static Stream3d g_stream3d;
+static unsigned g_stream3dGen;
+
+static const char* pairName(int source, int full) {
+    return source == STEREO_SOURCE_TB ? (full ? "top-bottom, full size" : "top-bottom, half size")
+         : source == STEREO_SOURCE_SBS ? (full ? "side by side, full size" : "side by side, half size") : "depth";
+}
+
+void xrStream3dStart(const Settings* s, const char* app, int profileSets) {
+    pthread_mutex_lock(&g_stream3dLock);
+    int was = g_stream3d.tagged;
+    int from = stream3dStart(&g_stream3d, app, profileSets);
+    // Nothing for the context to take in when there was no tag and is none
+    if (was || g_stream3d.tagged) g_stream3dGen++;
+    pthread_mutex_unlock(&g_stream3dLock);
+    int source = s->stereo_source, full = s->sbs_full;
+    const char* tag = stream3dTag(app, &source, &full);
+    if (from == STREAM3D_FROM_TAG) {
+        LOGEV("3d source: %s, 3D on, from %s in the app's name (this stream only)", pairName(source, full), tag);
+    }
+    else {
+        LOGEV("3d source: %s, 3D %s, from %s%s%s", pairName(s->stereo_source, s->sbs_full), s->stereo ? "on" : "off",
+              from == STREAM3D_FROM_PROFILE ? "the settings profile" : "the settings",
+              tag != NULL ? ", over the app name's " : "", tag != NULL ? tag : "");
+    }
+}
+
+void xrStream3dEnd(void) {
+    pthread_mutex_lock(&g_stream3dLock);
+    if (g_stream3d.tagged) g_stream3dGen++;
+    stream3dEnd(&g_stream3d);
+    pthread_mutex_unlock(&g_stream3dLock);
+}
+
+void xrStream3dInForce(const Settings* s, int* source, int* stereo) {
+    int full = s->sbs_full;
+    *source = s->stereo_source;
+    *stereo = s->stereo;
+    pthread_mutex_lock(&g_stream3dLock);
+    stream3dInForce(&g_stream3d, source, &full, stereo);
+    pthread_mutex_unlock(&g_stream3dLock);
+}
+
+int xrStream3dStoreStereo(XrCtx* ctx, Settings* s) {
+    int want = s->stereo;
+    pthread_mutex_lock(&g_stream3dLock);
+    // Not while a start or an end is still to be taken in: the context has the last stream's switch
+    if (ctx->stream3dGen == g_stream3dGen) want = stream3dKeepStereo(&g_stream3d, ctx->stereoLive, s->stereo);
+    pthread_mutex_unlock(&g_stream3dLock);
+    if (want == s->stereo) {
+        return 0;
+    }
+    s->stereo = want;
+    return 1;
+}
+
+int xrStream3dStoreSource(XrCtx* ctx, int source, int setting) {
+    pthread_mutex_lock(&g_stream3dLock);
+    int want = ctx != NULL && ctx->stream3dGen == g_stream3dGen ? stream3dKeepSource(&g_stream3d, source, setting) : source;
+    pthread_mutex_unlock(&g_stream3dLock);
+    return want;
+}
+
 void xrDepthConfigure(XrCtx* ctx, const Settings* s) {
     int model;
     int mode = modeForSource(s->depth_source, &model);
@@ -280,16 +349,21 @@ void xrDepthConfigure(XrCtx* ctx, const Settings* s) {
     // Native (PLAN 4.3): a pair the host draws needs no model; depth_source's
     // mode is kept for the 3D source row's Depth cell
     ctx->depthModeSet = mode;
-    ctx->stereoSource = s->stereo_source > STEREO_SOURCE_DEPTH && s->stereo_source < STEREO_SOURCE_COUNT
-            ? s->stereo_source : STEREO_SOURCE_DEPTH;
-    ctx->sbsFull = s->sbs_full != 0;
+    int source = s->stereo_source, full = s->sbs_full, stereo = s->stereo;
+    ctx->sbsFullSet = full != 0;
+    pthread_mutex_lock(&g_stream3dLock);
+    stream3dInForce(&g_stream3d, &source, &full, &stereo);   // native (lane sbs-ipd): a tag in the app's name
+    ctx->stream3dGen = g_stream3dGen;
+    pthread_mutex_unlock(&g_stream3dLock);
+    ctx->stereoSource = source > STEREO_SOURCE_DEPTH && source < STEREO_SOURCE_COUNT ? source : STEREO_SOURCE_DEPTH;
+    ctx->sbsFull = full != 0;
     if (ctx->stereoSource != STEREO_SOURCE_DEPTH) {
         mode = DEPTH_MODE_SBS;
     }
     ctx->stereoMode = mode;
     // Native: the switch as it was last left (upstream: on in every session
     // with stereo, for that session only)
-    ctx->stereoLive = mode != DEPTH_MODE_OFF && s->stereo;
+    ctx->stereoLive = mode != DEPTH_MODE_OFF && stereo;
     ctx->stereoWaiting = 0;
     ctx->drawnEyes = 1;
     ctx->depthFailed = 0;
@@ -302,10 +376,8 @@ void xrDepthConfigure(XrCtx* ctx, const Settings* s) {
                   : (ctx->sbsFull ? ", side by side, full size" : ", side by side, half size"));
 }
 
-int xrDepthSetSource(XrCtx* ctx, int source) {
-    if (source < 0 || source >= STEREO_SOURCE_COUNT || source == ctx->stereoSource) {
-        return 0;
-    }
+// The source in force, the 3D switch left to the caller. The mode it makes.
+static int sourceInto(XrCtx* ctx, int source) {
     ctx->stereoSource = source;
     // Depth goes back to what depth_source gave, unless the model gave up
     int mode = source != STEREO_SOURCE_DEPTH ? DEPTH_MODE_SBS : ctx->depthFailed ? DEPTH_MODE_OFF : ctx->depthModeSet;
@@ -313,6 +385,41 @@ int xrDepthSetSource(XrCtx* ctx, int source) {
     ctx->stereoButtonReady = mode != DEPTH_MODE_OFF;
     ctx->warpRedraw = 1;
     ctx->barTestFramesLogged = 0;
+    return mode;
+}
+
+void xrStream3dFrame(XrCtx* ctx, const Settings* s) {
+    int source = s->stereo_source, full = s->sbs_full, stereo = s->stereo;
+    pthread_mutex_lock(&g_stream3dLock);
+    int same = ctx->stream3dGen == g_stream3dGen;
+    ctx->stream3dGen = g_stream3dGen;
+    stream3dInForce(&g_stream3d, &source, &full, &stereo);
+    pthread_mutex_unlock(&g_stream3dLock);
+    if (same || source < 0 || source >= STEREO_SOURCE_COUNT) {
+        return;
+    }
+    ctx->sbsFull = full != 0;
+    int moved = source != ctx->stereoSource;
+    if (sourceInto(ctx, source) == DEPTH_MODE_OFF) {
+        ctx->stereoLive = 0;
+        ctx->stereoWaiting = 0;
+    }
+    else {
+        // Another source's 3D comes on afresh, as a pick on the 3D tab has it
+        if (moved) ctx->stereoLive = 0;
+        setStereoLive(ctx, stereo, "the stream");
+    }
+}
+
+int xrDepthSetSource(XrCtx* ctx, int source) {
+    if (source < 0 || source >= STEREO_SOURCE_COUNT || source == ctx->stereoSource) {
+        return 0;
+    }
+    pthread_mutex_lock(&g_stream3dLock);
+    // Native (lane sbs-ipd): with a tag in the app's name the pair's size is the tag's for its own source only
+    if (g_stream3d.tagged) ctx->sbsFull = stream3dFull(&g_stream3d, source, ctx->sbsFullSet);
+    pthread_mutex_unlock(&g_stream3dLock);
+    int mode = sourceInto(ctx, source);
     LOGEV("3d source %s from the panel", source == STEREO_SOURCE_SBS ? "side by side"
           : source == STEREO_SOURCE_TB ? "top-bottom" : mode == DEPTH_MODE_OFF ? "depth (off here)" : "depth");
     if (mode == DEPTH_MODE_OFF) {

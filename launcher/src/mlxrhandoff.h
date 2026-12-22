@@ -43,7 +43,8 @@ struct Plan {
     // What the check before the stream found (mlxrpreflight.h), one hint to a line; shown as a toast and added to an
     // error dialog if the stream fails
     QStringList hints;
-    // More environment for the VR client: MLXR_APP_UUID, the app's UUID from an Apollo host (launch by appuuid)
+    // More environment for the VR client: MLXR_APP_UUID, the app's UUID from an Apollo host (launch by appuuid), and
+    // MLXR_3D_SOURCE_FROM=profile when the settings profile in force has a 3D source
     QMap<QString, QString> extraEnv;
     // For the client's exit code 5: gives the Plan the id the PC has the app under now, or says no
     std::function<bool(Plan*)> findApp;
