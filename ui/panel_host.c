@@ -25,7 +25,8 @@ static void rectPx(const Dc* dc, const float r[4], float* x0, float* y0, float* 
     *y1 = r[3] * dc->nh;
 }
 
-// One cell: a rounded outline, the keys' name (at size px), and under it what they do
+// One cell: a rounded outline, the keys' name (at size px), and under it what they do (larger on the wrist,
+// where the whole sheet is small: xr_wristkeys.h has the sizes)
 static void cell(Dc* dc, int index, const char* label, float size, const char* hint, uint32_t ink, int hot) {
     float r[4];
     float x0, y0, x1, y1;
@@ -34,11 +35,13 @@ static void cell(Dc* dc, int index, const char* label, float size, const char* h
     if (hot) dc_fill_rrect(dc, x0, y0, x1, y1, 14.0f, (ink & 0x00FFFFFFu) | 0x38000000u);
     dc_stroke_rrect(dc, x0, y0, x1, y1, 14.0f, hot ? 4.0f : 2.5f, ink);
     float cx = (x0 + x1) * 0.5f, w = (x1 - x0) - 20.0f;
+    // Native (lane deck-160): a combo too long for its cell is smaller on the wrist rather than cut
+    while (dc->v->host_wrist && size > 19.0f && dc_text_width(dc, UI_WEIGHT_REGULAR, size, label) > w) size -= 1.0f;
     if (hint != NULL && hint[0] != '\0') {
         dc_text_fit_center(dc, UI_WEIGHT_REGULAR, size, cx, y0 + (y1 - y0) * 0.38f, w, ink, label);
         // the hint is fainter than the label, also on a dimmed cell (the PC page's DIM)
         uint32_t a = ink >> 24, ha = a >= 0xEEu ? 0x90u : a * 0x90u / 0xEEu;
-        dc_text_fit_center(dc, UI_WEIGHT_REGULAR, 17.0f, cx, y0 + (y1 - y0) * 0.74f, w,
+        dc_text_fit_center(dc, UI_WEIGHT_REGULAR, dc->v->host_wrist ? 19.0f : 17.0f, cx, y0 + (y1 - y0) * 0.74f, w,
                            (ink & 0x00FFFFFFu) | (ha << 24), hint);
     } else {
         dc_text_fit_center(dc, UI_WEIGHT_REGULAR, size, cx, (y0 + y1) * 0.5f, w, ink, label);
@@ -110,15 +113,18 @@ void panel_host(Dc* dc) {
     dc_text_left_mid(dc, UI_WEIGHT_REGULAR, pc ? 30.0f : 38.0f, 34.0f, 46.0f, 0xFFFFFFFFu,
                      ui_str(pc ? UIS_HOST_PC_TITLE : UIS_HOST_TITLE));
 
-    // Close, top right
-    xrHostCloseRect(r);
-    rectPx(dc, r, &x0, &y0, &x1, &y1);
-    dc_button(dc, x0, y0, x1, y1, 14.0f, 3.0f, INK, ui_str(UIS_HOST_CLOSE), 24.0f,
-              !confirm && dc_hover(dc, UI_HIT_BUTTON, UI_BTN_HOST_CLOSE, -1));
-    if (!confirm) dc_hit_uv(dc, UI_HIT_BUTTON, UI_BTN_HOST_CLOSE, 0, r[0], r[1], r[2], r[3], 1);
+    // Close, top right. Native (lane deck-160): none on the wrist, the page button has its corner
+    if (!v->host_wrist) {
+        xrHostCloseRect(r);
+        rectPx(dc, r, &x0, &y0, &x1, &y1);
+        dc_button(dc, x0, y0, x1, y1, 14.0f, 3.0f, INK, ui_str(UIS_HOST_CLOSE), 24.0f,
+                  !confirm && dc_hover(dc, UI_HIT_BUTTON, UI_BTN_HOST_CLOSE, -1));
+        if (!confirm) dc_hit_uv(dc, UI_HIT_BUTTON, UI_BTN_HOST_CLOSE, 0, r[0], r[1], r[2], r[3], 1);
+    }
 
     // The button beside it between the main page and the PC page
-    xrHostPageRect(r);
+    if (v->host_wrist) xrHostWristPageRect(r);
+    else xrHostPageRect(r);
     rectPx(dc, r, &x0, &y0, &x1, &y1);
     dc_button(dc, x0, y0, x1, y1, 14.0f, 3.0f, INK, ui_str(pc ? UIS_HOST_PAGE_BACK : UIS_HOST_PAGE_PC), 24.0f,
               !confirm && dc_hover(dc, UI_HIT_BUTTON, UI_BTN_HOST_PAGE, -1));

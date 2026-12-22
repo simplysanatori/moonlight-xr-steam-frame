@@ -2201,6 +2201,15 @@ Flickable {
             summary: qsTr("Hold a mouse's middle button for 3 seconds in the headset to switch it between the PC and a free pointer that also works on the headset's panels. Off, the mouse is always the PC's and the middle button is an ordinary click.")
         }
 
+        // Native (lane deck-160): the headset's PC Keys position row, Controls tab (PROPOSED text)
+        VrChoice {
+            key: "vr.pc_keys_position"
+            title: qsTr("PC Keys position")
+            tip: qsTr("Where the PC Keys sheet is: the panel the bar opens, or on your left wrist too.")
+            values: ["panel", "wrist"]
+            names: [qsTr("Panel"), qsTr("On wrist")]
+        }
+
         // The cog's Ray row: Off, Dot (the dot where the ray lands) or Ray (the ray and the dot)
         PrefRow {
             id: rayRow

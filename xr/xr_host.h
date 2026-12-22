@@ -22,6 +22,20 @@ int xrHostZone(XrCtx* ctx, float u, float v);
 // keys puts the keyboard up in chord mode, Close puts the sheet away. 1 in
 // *tick if the press is one to click for.
 int xrHostPress(XrCtx* ctx, float u, float v, int* tick);
+// Native (lane deck-160): the sheet on the left wrist, [vr] pc_keys_position. Its page, question, hover and
+// atlas slot are the sheet's own: only one of the two is ever up. wristKeysMay: nothing is in its way (a
+// panel, the launcher, the head pointing); wristKeysUp: it is up, drawn and pressable; wristKeysDrawn:
+// worth keeping its drawing current, as it nears the eyes.
+int wristKeysMay(const XrCtx* ctx);
+int wristKeysUp(const XrCtx* ctx);
+int wristKeysDrawn(const XrCtx* ctx);
+float wristKeysHeight(void);
+// It is about to come up: macros.ini read again, and the first page
+void xrHostWristNear(XrCtx* ctx);
+int xrHostWristZone(XrCtx* ctx, float u, float v);
+// A press on a zone of it: what it does on the sheet, but it stays up. Send keys and Send text to PC need the
+// keyboard, which the controllers cannot reach in gamepad mode, so they go to pointer mode first.
+void xrHostWristPress(XrCtx* ctx, int zone, int* tick);
 // Native (lane wave4-apollo, PC page): a key the keyboard typed, by its table code, while "Send text to
 // PC" has it. Returns 1 if the field took it (so it does not go to the host), 0 when nothing is
 // composing. Enter sends what was typed (hostActKind XR_HOSTACT_COPY) and puts the keyboard away.

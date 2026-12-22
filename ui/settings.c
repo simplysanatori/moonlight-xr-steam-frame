@@ -128,6 +128,7 @@ static const char* const KEYMAP_NAMES[] = { "qwerty", "azerty", "qwertz" };
 static const char* const STATS_STYLE_NAMES[] = { "full", "hud", "lite", "graphs" };
 static const char* const STATS_POS_NAMES[] = { "front", "wrist" };   // native (lane stats-view)
 static const char* const STATS_WRIST_NAMES[] = { "back", "inside" };
+static const char* const PC_KEYS_POS_NAMES[] = { "panel", "wrist" };   // native (lane deck-160)
 // [ui] language: auto, then ui_strings.h's languages in their order (English first)
 #define LANG_NAME(ident, code, name, script) code,
 static const char* const LANGUAGE_NAMES[] = { "auto", "en", UI_I18N_LANGS(LANG_NAME) };
@@ -285,6 +286,7 @@ static const SettingDesc TABLE[] = {
     DI("vr", "pad_rumble_right", pad_rumble_right, 0, 100, 100, "native: percent, the right controller's share of the PC's rumble, on top of rumble_intensity"),
     DE("vr", "gyro_mouse", gyro_mouse, GYROMOUSE_NAMES, GYRO_MOUSE_OFF, "native: in gamepad mode, turning the right controller moves the PC's mouse: off, on or trigger (only while the left trigger is held). It starts once every control is let go. pad_gyro_ratchet = stick_touch pauses it while the right thumb is off the stick, and pad_gyro is off while this is on"),
     DI("vr", "gyro_mouse_speed", gyro_mouse_speed, GYRO_MOUSE_SPEED_MIN, GYRO_MOUSE_SPEED_MAX, GYRO_MOUSE_SPEED_DEFAULT, "native: percent, how far gyro_mouse moves the mouse (100 is 10 pixels a degree)"),
+    DE("vr", "pc_keys_position", pc_keys_position, PC_KEYS_POS_NAMES, 0, "native: Controls tab PC Keys position: panel (the sheet the bar opens) or wrist (on the left controller too, up while that wrist faces you, pressed with the right controller's ray)"),
     // debug
     DI("debug", "depth_rate", depth_rate, DEPTH_RATE_MIN, DEPTH_RATE_MAX, DEPTH_RATE_DEFAULT, "seekbar_vr_inference_cadence: the most depth maps made per second (the 3D picture follows the video; fewer saves the CPU)"),
     DI("debug", "depth_threads", depth_threads, DEPTH_THREADS_MIN, DEPTH_THREADS_MAX, DEPTH_THREADS_DEFAULT, "native: the CPU threads the depth model runs on in 3D, 1..4; 2 as Moonlight XR runs it, 3 makes each depth map a few milliseconds sooner (up to about 10) for another core's worth of CPU (the MLXR_DEPTH_THREADS variable overrides it); read when the model starts"),
@@ -1642,6 +1644,7 @@ int settings_option_cell(const Settings* s, const SessionToggles* t, int option)
     case COG_OPTION_SUPERSAMPLE: return clamp_int(s->supersampling, 0, 2);
     case COG_OPTION_STATS: return s->stats ? 1 + clamp_int(s->stats_style, 0, COG_STATS_CELLS - 2) : 0;
     case COG_OPTION_STATS_POS: return clamp_int(s->stats_position, 0, COG_STATS_POS_CELLS - 1);   // native (lane stats-view)
+    case COG_OPTION_PC_KEYS_POS: return clamp_int(s->pc_keys_position, 0, COG_PC_KEYS_POS_CELLS - 1);   // native (lane deck-160)
     case COG_OPTION_MOUSE_MODE: return s->mouse_mode == MOUSE_MODE_RELATIVE;
     case COG_OPTION_HEAD_LOCK: return settings_head_lock_cell(s);
     case COG_OPTION_HEAD_AIM: return t->head_aim;

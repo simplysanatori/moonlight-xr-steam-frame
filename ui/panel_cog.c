@@ -223,6 +223,7 @@ static const UiStr OPT_SEAT_SIDES[] = { UIS_SEAT_LEFT, UIS_SEAT_MIDDLE, UIS_SEAT
 static const UiStr OPT_OFF_NORMAL_QUALITY[] = { UIS_OFF, UIS_NORMAL, UIS_QUALITY };
 static const UiStr OPT_STATS[] = { UIS_OFF, UIS_STATS_FULL, UIS_STATS_COMPACT, UIS_STATS_MINIMAL, UIS_STATS_GRAPHS };
 static const UiStr OPT_STATS_POS[] = { UIS_STATS_FRONT, UIS_STATS_WRIST };   // native (lane stats-view)
+static const UiStr OPT_PC_KEYS_POS[] = { UIS_PC_KEYS_PANEL, UIS_STATS_WRIST };   // native (lane deck-160)
 static const UiStr OPT_HEAD_LOCK[] = { UIS_OFF, UIS_ON, UIS_FOLLOW };
 static const UiStr OPT_MODE[] = { UIS_POINTER, UIS_GAMEPAD };
 static const UiStr OPT_MODEL[] = { UIS_OFF, UIS_MODEL_FRAME, UIS_MODEL_GUN };
@@ -260,6 +261,7 @@ static const struct {
     [COG_OPTION_HOTSPOT] = { UIS_ROW_HOTSPOT, OPT_OFF_ON },   // native (lane flatfix2)
     [COG_OPTION_HDR] = { UIS_ROW_HDR, OPT_OFF_ON },
     [COG_OPTION_STATS_POS] = { UIS_ROW_STATS_POS, OPT_STATS_POS },   // native (lane stats-view)
+    [COG_OPTION_PC_KEYS_POS] = { UIS_ROW_PC_KEYS_POS, OPT_PC_KEYS_POS },   // native (lane deck-160)
     [COG_OPTION_VR_RATE] = { UIS_ROW_VR_RATE, OPT_OFF_ON },   // native (lane vrrate)
 };
 

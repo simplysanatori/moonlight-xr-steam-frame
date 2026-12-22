@@ -248,7 +248,7 @@
 // nothing. Every frame. As many as COG_OPTION_COUNT below, which the native
 // side checks when it builds.
 #define IN_MARKS    (IN_CLICK + 1)
-#define MARK_VALUES 26
+#define MARK_VALUES 27
 // 1 while the settings panel is up, fading out included, so Java keeps the
 // clock line over it up to the minute
 #define IN_COG_OPEN (IN_MARKS + MARK_VALUES)
@@ -832,14 +832,16 @@
 #define COG_CONTROLS_ROW_CLICK_SOUND 6
 #define COG_CONTROLS_ROW_SCROLL 7
 #define COG_CONTROLS_ROW_MOUSE_SWITCH 8
-#define COG_CONTROLS_ROW_HEAD_AIM 9
-#define COG_CONTROLS_ROW_AIM_SENSITIVITY 10
-#define COG_CONTROLS_ROW_AIM_DEADZONE 11
-#define COG_CONTROLS_ROW_COUNT 12
-// Twelve rows and no reset button: the last band ends at 0.9665.
-#define COG_CONTROLS_ROW_V0 0.150f
-#define COG_CONTROLS_ROW_STEP 0.071f
-#define COG_CONTROLS_ROW_HALF 0.0355f
+// Native (lane deck-160): PC Keys position (Panel, On wrist)
+#define COG_CONTROLS_ROW_PC_KEYS 9
+#define COG_CONTROLS_ROW_HEAD_AIM 10
+#define COG_CONTROLS_ROW_AIM_SENSITIVITY 11
+#define COG_CONTROLS_ROW_AIM_DEADZONE 12
+#define COG_CONTROLS_ROW_COUNT 13
+// Thirteen rows and no reset button: the last band ends at 0.9660.
+#define COG_CONTROLS_ROW_V0 0.1475f
+#define COG_CONTROLS_ROW_STEP 0.0655f
+#define COG_CONTROLS_ROW_HALF 0.0325f
 #define COG_CONTROLS_CELL_HALF 0.027f
 // The scroll speed's places along its track, the flat Settings page's own
 // (percent: 50, 75, 100, 150, 200, 300, xr_layout.h scrollStepPercent)
@@ -889,7 +891,9 @@
 #define COG_OPTION_SEAT    24   // native (lane seat-rows)
 // Native (lane stats-view): Stats position (In front, On wrist), [display] stats_position, at once
 #define COG_OPTION_STATS_POS 25
-#define COG_OPTION_COUNT   26
+// Native (lane deck-160): PC Keys position (Panel, On wrist), [vr] pc_keys_position, at once
+#define COG_OPTION_PC_KEYS_POS 26
+#define COG_OPTION_COUNT   27
 #define COG_SHARPEN_CELLS 3
 #define COG_SUPERSAMPLE_CELLS 3
 // Off, then the stats window's styles: Full, Compact, Minimal, Graphs (stats_style full, hud, lite, graphs)
@@ -921,6 +925,7 @@
 #define COG_HOTSPOT_CELLS 2   // native (lane flatfix2): Off, On
 #define COG_HDR_CELLS 2
 #define COG_VR_RATE_CELLS 2
+#define COG_PC_KEYS_POS_CELLS 2
 // The time and the battery on a strip just over the panel's top edge, drawn
 // (ui/panel_misc.c) when the minute or the battery moves. 3/8 of the panel's
 // width (xr_layers.c scales it with the panel).
