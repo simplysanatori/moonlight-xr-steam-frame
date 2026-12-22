@@ -22,9 +22,47 @@ void xrZoomRect(const XrCtx* ctx, float rect[4]) {
     zoomRect(ctx->zoomPct, ctx->zoomX, ctx->zoomY, rect);
 }
 
+// Native (lane picture-160): the crop's part of the picture as shown, all of it with no crop
+void xrPictureCrop(const XrCtx* ctx, float rect[4]) {
+    rect[0] = rect[1] = 0.0f;
+    rect[2] = rect[3] = 1.0f;
+    if (ctx->picWidth > 0 && ctx->picHeight > 0) {
+        rect[0] = (float)ctx->cropX / (float)ctx->picWidth;
+        rect[1] = (float)ctx->cropY / (float)ctx->picHeight;
+        rect[2] = (float)ctx->videoWidth / (float)ctx->picWidth;
+        rect[3] = (float)ctx->videoHeight / (float)ctx->picHeight;
+    }
+}
+
+void xrPictureFull(const XrCtx* ctx, int* w, int* h) {
+    int cropped = ctx->picWidth > 0 && ctx->picHeight > 0;
+    *w = cropped ? ctx->picWidth : ctx->videoWidth;
+    *h = cropped ? ctx->picHeight : ctx->videoHeight;
+}
+
+void xrPicturePart(const XrCtx* ctx, float rect[4]) {
+    float crop[4], zoom[4];
+    xrPictureCrop(ctx, crop);
+    xrZoomRect(ctx, zoom);
+    pictureCropZoom(crop, zoom, rect);
+}
+
+void xrPictureDraw(const XrCtx* ctx, float rect[4]) {
+    float crop[4], zoom[4];
+    xrPictureCrop(ctx, crop);
+    xrZoomRect(ctx, zoom);
+    pictureCropDraw(crop, zoom, rect);
+}
+
+void xrPictureOpaque(const XrCtx* ctx, float w, float h, float* innerW, float* innerH) {
+    float cut = ctx->pictureFade > 0.0f ? 2.0f * ctx->pictureFade * fminf(w, h) : 0.0f;
+    *innerW = fmaxf(w - cut, 0.0f);
+    *innerH = fmaxf(h - cut, 0.0f);
+}
+
 void xrZoomPointer(const XrCtx* ctx, float* u, float* v) {
     float rect[4];
-    xrZoomRect(ctx, rect);
+    xrPicturePart(ctx, rect);
     zoomPointerUv(rect, u, v);
 }
 

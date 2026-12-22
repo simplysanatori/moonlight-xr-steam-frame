@@ -96,6 +96,7 @@ int xrBringHereToggle(XrCtx* ctx) {
         ctx->bringBackValid = 1;
         ctx->bringBackPose = ctx->screenPose;
         ctx->bringBackWidth = ctx->screenWidth;
+        ctx->widthKept[SCREEN_SLOT_BACK] = ctx->widthKept[SCREEN_SLOT_SHOWN];   // native (lane picture-160)
         ctx->bringBackRadius = ctx->screenRadius;
         ctx->bringBackCurve = ctx->panelCurve;
         xrScreenApplyPreset(ctx, LAYOUT_PRESET_DESK);
@@ -103,6 +104,7 @@ int xrBringHereToggle(XrCtx* ctx) {
     else if (next == BRING_BACK) {
         ctx->screenPose = ctx->bringBackPose;
         ctx->screenWidth = ctx->bringBackWidth;
+        ctx->widthKept[SCREEN_SLOT_SHOWN] = ctx->widthKept[SCREEN_SLOT_BACK];
         ctx->screenRadius = ctx->bringBackRadius;
         ctx->panelCurve = ctx->bringBackCurve;
     }
@@ -138,7 +140,7 @@ void xrBringBackToSettings(XrCtx* ctx, Settings* s) {
     float pose[POSE_VALUES] = {
         ctx->bringBackPose.position.x, ctx->bringBackPose.position.y, ctx->bringBackPose.position.z,
         ctx->bringBackPose.orientation.x, ctx->bringBackPose.orientation.y, ctx->bringBackPose.orientation.z,
-        ctx->bringBackPose.orientation.w, ctx->bringBackWidth / xrScreenWidthScale(ctx), ctx->bringBackRadius,
+        ctx->bringBackPose.orientation.w, xrScreenSize(ctx, SCREEN_SLOT_BACK), ctx->bringBackRadius,
         ctx->bringBackCurve
     };
     xrPoseToSettings(pose, ctx->bringBackCurve >= 0.0f ? ctx->bringBackCurve : ctx->prefCurvature, tmp);
@@ -177,7 +179,7 @@ void xrBringBackFromSettings(XrCtx* ctx, const Settings* s) {
     }
     ctx->bringBackPose.position = (XrVector3f){ p[0], p[1], p[2] };
     ctx->bringBackPose.orientation = quatNorm((XrQuaternionf){ p[3], p[4], p[5], p[6] });
-    ctx->bringBackWidth = xrScreenWidthHeld(ctx, p[7] * xrScreenWidthScale(ctx));
+    ctx->bringBackWidth = xrScreenWidthFor(ctx, SCREEN_SLOT_BACK, p[7]);
     ctx->bringBackRadius = p[8];
     ctx->bringBackCurve = p[9];
     ctx->bringBackValid = 1;
@@ -217,6 +219,136 @@ void xrPictureShapeChanged(XrCtx* ctx, int pictureWidth, int pictureHeight) {
     ctx->lockBaseWidth = widthHeldAt(ctx->lockBaseWidth * f, after);
     LOGEV("picture %dx%d to %dx%d: the screen keeps its height, %.2f m wide", ctx->videoWidth, ctx->videoHeight,
           pictureWidth, pictureHeight, ctx->screenWidth);
+}
+
+// ---- the picture as shown (native, lane picture-160) -------------------------------------------------------
+// The screen's Size is kept for one shape, the picture with its 3D on (ctx->baseWidth x baseHeight, 0 when that is
+// the shape shown). What is shown can have another, a pair whole with the 3D off or a picture cropped, and is held
+// at 8 m in that one; widthKept has, for each width in force, the width it stands for at the kept shape, so going back
+// gives the screen there was and config.ini never sees the other. A width changed by hand meanwhile matches
+// nothing kept, and counts as what it is.
+
+void xrPictureBase(const XrCtx* ctx, int* w, int* h) {
+    int own = ctx->baseWidth > 0 && ctx->baseHeight > 0;
+    *w = own ? ctx->baseWidth : ctx->videoWidth;
+    *h = own ? ctx->baseHeight : ctx->videoHeight;
+}
+
+static float baseScale(const XrCtx* ctx) {
+    int w, h;
+    xrPictureBase(ctx, &w, &h);
+    return layoutAspectWidthScale(w, h);
+}
+
+static float* slotWidth(XrCtx* ctx, int slot) {
+    return slot == SCREEN_SLOT_SAVED ? &ctx->savedScreenWidth : slot == SCREEN_SLOT_BACK ? &ctx->bringBackWidth
+         : slot == SCREEN_SLOT_LOCK ? &ctx->lockBaseWidth : &ctx->screenWidth;
+}
+
+// A slot's width at the kept shape
+static float slotBase(const XrCtx* ctx, int slot) {
+    float width = *slotWidth((XrCtx*)ctx, slot);
+    if (ctx->baseWidth <= 0) {
+        return width;
+    }
+    const float* kept = ctx->widthKept[slot].at;
+    if (kept[1] > 0.0f && kept[0] == width) {
+        return kept[1];
+    }
+    float k = baseScale(ctx);
+    return widthHeldAt(width / xrScreenWidthScale(ctx) * k, k);
+}
+
+float xrScreenSize(const XrCtx* ctx, int slot) {
+    return slotBase(ctx, slot) / baseScale(ctx);
+}
+
+float xrScreenWidthFor(XrCtx* ctx, int slot, float size) {
+    float shown = xrScreenWidthHeld(ctx, size * xrScreenWidthScale(ctx));
+    float k = baseScale(ctx);
+    ctx->widthKept[slot].at[0] = shown;
+    ctx->widthKept[slot].at[1] = ctx->baseWidth > 0 ? widthHeldAt(size * k, k) : 0.0f;
+    return shown;
+}
+
+typedef struct PictureShape {
+    int base[2];     // the shape kept
+    int full[2];     // the picture as drawn
+    int px[4];       // what the crop leaves of it, x, y, w, h: the picture shown
+} PictureShape;
+
+// The picture a frame of fw x fh is shown as
+static void shapeOf(XrCtx* ctx, int fw, int fh, PictureShape* s) {
+    xrDepthPairShape(ctx, fw, fh, &s->base[0], &s->base[1]);
+    xrDepthPictureSize(ctx, fw, fh, &s->full[0], &s->full[1]);
+    pictureCropPx(s->full[0], s->full[1], ctx->cropPct, s->px);
+}
+
+static int shapeSame(const XrCtx* ctx, const PictureShape* s) {
+    int base[2], full[2];
+    xrPictureBase(ctx, &base[0], &base[1]);
+    xrPictureFull(ctx, &full[0], &full[1]);
+    return s->px[2] == ctx->videoWidth && s->px[3] == ctx->videoHeight && s->px[0] == ctx->cropX && s->px[1] == ctx->cropY
+            && s->full[0] == full[0] && s->full[1] == full[1] && s->base[0] == base[0] && s->base[1] == base[1];
+}
+
+void xrPictureEdgesFrom(XrCtx* ctx, const Settings* s) {
+    ctx->pictureFade = (float)s->screen_edge_fade / 200.0f;   // 100: the two sides' fades meet in the middle
+    ctx->cropPct[0] = s->screen_crop_left;
+    ctx->cropPct[1] = s->screen_crop_right;
+    ctx->cropPct[2] = s->screen_crop_top;
+    ctx->cropPct[3] = s->screen_crop_bottom;
+}
+
+int xrPictureShapeStale(XrCtx* ctx, int fw, int fh) {
+    PictureShape s;
+    shapeOf(ctx, fw, fh, &s);
+    return !shapeSame(ctx, &s);
+}
+
+int xrPictureShape(XrCtx* ctx, int fw, int fh) {
+    ctx->frameWidth = fw;
+    ctx->frameHeight = fh;
+    PictureShape s;
+    shapeOf(ctx, fw, fh, &s);
+    if (shapeSame(ctx, &s)) {
+        return 0;
+    }
+    const int *base = s.base, *pic = &s.px[2];
+    int was[2], shown[2] = { ctx->videoWidth, ctx->videoHeight };
+    // Back to the shape kept, over to the new one as any stream's change of picture, and out to the one shown
+    float widths[SCREEN_SLOTS];
+    for (int i = 0; i < SCREEN_SLOTS; i++) widths[i] = slotBase(ctx, i);
+    for (int i = 0; i < SCREEN_SLOTS; i++) *slotWidth(ctx, i) = widths[i];
+    xrPictureBase(ctx, &was[0], &was[1]);
+    ctx->videoWidth = was[0];
+    ctx->videoHeight = was[1];
+    xrPictureShapeChanged(ctx, base[0], base[1]);
+    int other = pic[0] != base[0] || pic[1] != base[1];
+    ctx->baseWidth = other ? base[0] : 0;
+    ctx->baseHeight = other ? base[1] : 0;
+    ctx->videoWidth = pic[0];
+    ctx->videoHeight = pic[1];
+    int cropped = pic[0] != s.full[0] || pic[1] != s.full[1];
+    ctx->picWidth = cropped ? s.full[0] : 0;
+    ctx->picHeight = cropped ? s.full[1] : 0;
+    ctx->cropX = s.px[0];
+    ctx->cropY = s.px[1];
+    memset(ctx->widthKept, 0, sizeof(ctx->widthKept));
+    for (int i = 0; i < SCREEN_SLOTS && other; i++) {
+        float* w = slotWidth(ctx, i);
+        if (*w > 0.0f) {
+            *w = xrScreenWidthFor(ctx, i, *w / layoutAspectWidthScale(base[0], base[1]));
+        }
+    }
+    // A room hangs the picture on its wall by its shape: at once, not at the layers' next pass
+    int style = roomEffective(ctx);
+    if (style > 0 && ctx->roomHoldingScreen) {
+        applyRoomPlacement(ctx, style, (float)pic[1] / (float)pic[0], 0);
+    }
+    LOGEV("picture shown: %dx%d of a %dx%d frame, was %dx%d, the screen %.2f m wide", pic[0], pic[1], fw, fh, shown[0],
+          shown[1], ctx->screenWidth);
+    return 1;
 }
 
 // ---- Follow -------------------------------------------------------------------------------------------
@@ -324,7 +456,7 @@ static void layoutIntoContext(XrCtx* ctx, Settings* s) {
             ctx->savedScreenPose.orientation.z = pose[5];
             ctx->savedScreenPose.orientation.w = pose[6];
             ctx->savedScreenPose.orientation = quatNorm(ctx->savedScreenPose.orientation);
-            ctx->savedScreenWidth = xrScreenWidthHeld(ctx, pose[7] * xrScreenWidthScale(ctx));
+            ctx->savedScreenWidth = xrScreenWidthFor(ctx, SCREEN_SLOT_SAVED, pose[7]);
             ctx->savedScreenRadius = pose[8];
             ctx->panelCurve = (pose[9] >= 0.0f && pose[9] <= 1.0f) ? pose[9] : -1.0f;
         }
@@ -423,11 +555,16 @@ int xrLayoutFrame(XrCtx* ctx, Settings* s, int64_t now) {
     ctx->followLeashDeg = s->follow_leash_deg;
     ctx->angularLockOn = s->angular_lock;
     ctx->perAppOn = s->per_app;
+    xrPictureEdgesFrom(ctx, s);
     locateHead(ctx);
     int save = identityFrame(ctx, s);
     // Native (PLAN 4b.6): a zoom step the bindings took, into the settings before the layout is compared
     save |= xrZoomSync(ctx, s);
     angularLockFrame(ctx);
+    // Native (lane picture-160): a width set by hand since stands for itself
+    for (int i = 0; i < SCREEN_SLOTS; i++) {
+        if (ctx->widthKept[i].at[0] != *slotWidth(ctx, i)) ctx->widthKept[i].at[1] = 0.0f;
+    }
     followFrame(ctx, now);
     save |= syncFrame(ctx, s, now);
     return save;

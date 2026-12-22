@@ -415,6 +415,10 @@ void sbsPictureSize(int source, int full, int frameW, int frameH, int* w, int* h
 // A point on the picture (0..1 each way) onto the left (top) eye's half of the
 // frame, where the PC's pointer lives
 void sbsPointerUv(int source, float* u, float* v);
+// Native (lane picture-160): the source whose halves the picture on the screen is made of. A pair drawn for both
+// eyes is one half each; with the 3D off the whole frame is the picture, the PC's desktop as it is (Moonlight XR's
+// videoInputAspect and videoInputMatrix, for eyes other than 2), so there is no half: STEREO_SOURCE_DEPTH.
+int pairShownSource(int stereoMode, int source, int eyes);
 // The pixel rectangle of an eye's half in the decoded frame (x, y, w, h)
 void sbsHalfRect(int source, int half, int frameW, int frameH, int rect[4]);
 // Whether the letterbox detector runs and its crop applies: not on a
@@ -459,6 +463,18 @@ void videoShownRect(int source, const float* zoom, float out[4]);
 // (crop: x0, y0, w, h in frame uv). Where nothing of the shown part is inside,
 // the shown part itself.
 void videoGlowRect(const float shown[4], const float crop[4], float out[4]);
+
+// ---- the picture's crop (native, lane picture-160) ----------------------------------------
+// A share cut off each edge of the picture (one eye's half with a pair), in whole percent, 0 to PICTURE_CROP_MAX,
+// left, right, top, bottom. What is left fills the screen, which takes its shape, and the zoom is inside it.
+#define PICTURE_CROP_MAX 25
+// What is left of a w x h picture, in whole pixels: x, y, w, h
+void pictureCropPx(int w, int h, const int pct[4], int px[4]);
+// The part of the picture on the screen, through the zoom's rect inside the crop's, both x0, y0, w, h in uv
+void pictureCropZoom(const float crop[4], const float zoom[4], float part[4]);
+// The rect to draw the whole picture through, so that the crop's part of what is drawn is that part: the drawing
+// stays the picture's size, and the crop is only where it is read from
+void pictureCropDraw(const float crop[4], const float zoom[4], float draw[4]);
 
 // How much of a room's screen the picture hangs at, in whole percent: inside
 // the size row's lane where the room may be resized, and all of it where not

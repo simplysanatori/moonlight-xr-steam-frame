@@ -33,7 +33,8 @@ layout(push_constant) uniform PC {
     vec4 shape;
     vec4 uvRect;
     vec4 color;
-    vec4 picture;   // x filter (0 plain, 1 the picture's), y sharpen, z its reach over high contrast, w spare
+    vec4 picture;   // x filter (0 plain, 1 the picture's), y sharpen, z its reach over high contrast,
+                    // w (EDGE_FADE) minus the fade's share
 } pc;
 
 #include "common.glsl"
@@ -131,5 +132,6 @@ void main() {
         vec3 straight = c.a > 0.0 ? c.rgb / c.a : vec3(0.0);
         c.rgb = srgbToLinear(clamp(straight, 0.0, 1.0)) * c.a;
     }
-    fragColor = c;
+    // Native (lane picture-160): in the picture's own uv, whatever part of the texture it shows
+    fragColor = EDGE_FADE ? c * edgeFadeAt((v_uv - pc.uvRect.xy) / pc.uvRect.zw, pc.shape.xy, -pc.picture.w) : c;
 }

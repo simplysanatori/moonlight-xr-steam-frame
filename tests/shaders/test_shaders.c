@@ -3264,6 +3264,135 @@ static void testPanel(void) {
     vkh_image_free(&vk, &tex);
 }
 
+// Native (lane picture-160): the picture's edges faded. In each of the three passes the picture is the plain pass's,
+// times an alpha that is 0 at the edge, 1 from the share of the short side in and the same on all four sides;
+// with no share the pass is the plain one to the byte
+static float fadeWant(float u, float v, float w, float h, float share) {
+    float reach = share * fminf(w, h);
+    float x = fminf(fminf(u, 1.0f - u) * w / reach, 1.0f), y = fminf(fminf(v, 1.0f - v) * h / reach, 1.0f);
+    x = fmaxf(x, 0.0f);
+    y = fmaxf(y, 0.0f);
+    return x * x * (3.0f - 2.0f * x) * y * y * (3.0f - 2.0f * y);
+}
+
+// The worst channel of got against plain (encoded, opaque) times the alpha, over rect of the target, alpha last;
+// linear: an _SRGB target, where the light is what is multiplied
+static float fadeWorst(const uint8_t* got, const uint8_t* plain, int W, int H, const float rect[4], float share,
+                       int linear, float* worstA) {
+    float worst = 0.0f;
+    *worstA = 0.0f;
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            float u = ((x + 0.5f) / W - rect[0]) / rect[2], v = ((y + 0.5f) / H - rect[1]) / rect[3];
+            if (u < 0.0f || v < 0.0f || u > 1.0f || v > 1.0f) continue;
+            float a = fadeWant(u, v, rect[2] * W, rect[3] * H, share);
+            const uint8_t *g = got + ((size_t)y * W + x) * 4, *p = plain + ((size_t)y * W + x) * 4;
+            *worstA = fmaxf(*worstA, fabsf(g[3] / 255.0f - a));
+            for (int c = 0; c < 3; c++) {
+                float was = p[c] / 255.0f, now = g[c] / 255.0f;
+                float d = linear ? toLinear(now) - toLinear(was) * a : now - was * a;
+                worst = fmaxf(worst, fabsf(d));
+            }
+        }
+    return worst;
+}
+
+static void testEdgeFade(void) {
+    const uint32_t W = 320, H = 180;
+    Video vd;
+    videoMake(&vd, W, H, fillEdges);
+    static const float RECTS[2][4] = { { 0, 0, 1, 1 }, { 0.1f, 0.2f, 0.7f, 0.5f } };
+    for (int f = 0; f < 2; f++) {
+        Target t;
+        targetMake(&t, W, H, f ? VK_FORMAT_R8G8B8A8_SRGB : UNORM);
+        MlxrWarpParams w = warpDefaults(&vd.yuv);
+        w.sharpen = 0.5f;
+        uint8_t* plain = runWarp(&t, &w);
+        for (int r = 0; r < 2; r++) {
+            for (int k = 0; k < 2; k++) {
+                w.feather = k ? 0.5f : 0.1f;
+                if (r) memcpy(w.fadeRect, RECTS[r], sizeof(w.fadeRect));
+                else memset(w.fadeRect, 0, sizeof(w.fadeRect));
+                uint8_t* got = runWarp(&t, &w);
+                float a, c = fadeWorst(got, plain, (int)W, (int)H, RECTS[r], w.feather, f, &a);
+                note("warp, %s, rect %d, share %.1f: colour off by %.4f, alpha by %.4f", f ? "srgb" : "unorm", r,
+                     w.feather, c, a);
+                check(c <= 0.012f && a <= 0.006f, "the flat picture fades (%.4f, %.4f)", c, a);
+                if (!f && !r && !k) ppm("edge_fade_warp", got, W, H);
+                free(got);
+            }
+        }
+        w.feather = 0.0f;
+        uint8_t* again = runWarp(&t, &w);
+        check(memcmp(plain, again, (size_t)W * H * 4) == 0, "no fade: the plain warp, opaque");
+        free(again);
+        free(plain);
+        targetFree(&t);
+    }
+    // The supersample's and the panel's, from a picture of their own
+    uint8_t* px = malloc((size_t)W * H * 4);
+    for (uint32_t i = 0; i < W * H; i++) {
+        px[i * 4] = 200;
+        px[i * 4 + 1] = (uint8_t)(i % W * 255 / W);
+        px[i * 4 + 2] = 90;
+        px[i * 4 + 3] = 255;
+    }
+    VkhImage src;
+    textureMake(&src, W, H, px);
+    static const float part[4] = { 0.25f, 0.1f, 0.5f, 0.8f };
+    for (int pass = 0; pass < 2; pass++) {
+        uint8_t* shots[2];
+        float share = 0.2f;
+        int tw = 160, th = 144;
+        for (int on = 0; on < 2; on++) {
+            Target t;
+            targetMake(&t, (uint32_t)tw, (uint32_t)th, UNORM);
+            t.t.clear = 1;
+            VkCommandBuffer cmd = vkh_begin(&vk);
+            vkh_layout(&vk, &t.img, COLOR_ATT);
+            if (pass == 0) {
+                MlxrSupersampleParams sp = { src.view, { 0 }, 2, on ? share : 0.0f };
+                memcpy(sp.srcRect, part, sizeof(part));
+                mlxr_pass_supersample(P, cmd, &t.t, &sp);
+            } else {
+                MlxrPanelParams pp;
+                memset(&pp, 0, sizeof(pp));
+                pp.src = src.view;
+                pp.eyes = 1;
+                for (int i = 0; i < 16; i++) pp.mvp[0][i] = i % 5 == 0 ? 1.0f : 0.0f;
+                pp.eyeRect[0] = t.t.rect;
+                memcpy(pp.uvRect[0], part, sizeof(part));
+                pp.width = pp.height = 2.0f;
+                pp.segments = 8;
+                pp.color[0] = pp.color[1] = pp.color[2] = pp.color[3] = 1.0f;
+                pp.feather = on ? share : 0.0f;
+                mlxr_pass_panel(P, cmd, &t.t, &pp);
+            }
+            vkh_submit(&vk);
+            shots[on] = readTarget(&t);
+            targetFree(&t);
+        }
+        // The panel is square to its own metres (2 x 2), whatever the target's pixels are
+        float a = 0.0f, c = 0.0f;
+        for (int y = 0; y < th; y++)
+            for (int x = 0; x < tw; x++) {
+                float want = pass ? fadeWant((x + 0.5f) / tw, (y + 0.5f) / th, 2.0f, 2.0f, share)
+                                  : fadeWant((x + 0.5f) / tw, (y + 0.5f) / th, (float)tw, (float)th, share);
+                const uint8_t *g = shots[1] + (y * tw + x) * 4, *p = shots[0] + (y * tw + x) * 4;
+                a = fmaxf(a, fabsf(g[3] / 255.0f - want));
+                for (int k = 0; k < 3; k++) c = fmaxf(c, fabsf(g[k] / 255.0f - p[k] / 255.0f * want));
+            }
+        note("%s: colour off by %.4f, alpha by %.4f", pass ? "panel" : "supersample", c, a);
+        check(c <= 0.012f && a <= 0.006f, "%s fades (%.4f, %.4f)", pass ? "the panel" : "the supersampled picture", c, a);
+        check(shots[0][3] == 255, "no fade: opaque to the edge");
+        free(shots[0]);
+        free(shots[1]);
+    }
+    free(px);
+    vkh_image_free(&vk, &src);
+    videoFree(&vd);
+}
+
 // ---- bench (not a ctest): GPU time of each pass at stream sizes ----------
 
 static int cmpf(const void* a, const void* b) {
@@ -4550,6 +4679,7 @@ int main(int argc, char** argv) {
                  {"supersample", testSupersample},
                  {"panel", testPanel},
                  {"text", testText},
+                 {"edge_fade", testEdgeFade},
                  {"bench", testBench}};
     int ran = 0;
     for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {

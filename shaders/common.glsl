@@ -12,6 +12,18 @@
 // decoded as it stands, which is what keeps the bytes equal.
 layout(constant_id = 0) const bool OUT_LINEAR = false;
 
+// Native (lane picture-160): the picture's edges faded into what is behind it, in pipelines of their own
+// (MLXR_PASS_WARP_FADE, _SUPERSAMPLE_FADE, _PANEL_FADE): off, the constant folds and the program is the plain one
+layout(constant_id = 1) const bool EDGE_FADE = false;
+
+// The picture's alpha at uv (0..1 across what is shown of it), its size in any unit; share: how far in the fade
+// reaches from each edge, of the short side
+float edgeFadeAt(vec2 uv, vec2 size, float share) {
+    vec2 reach = max(share * min(size.x, size.y) / size, vec2(1e-6));
+    vec2 a = smoothstep(vec2(0.0), reach, min(uv, 1.0 - uv));
+    return a.x * a.y;
+}
+
 vec3 srgbToLinear(vec3 c) {
     return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
 }

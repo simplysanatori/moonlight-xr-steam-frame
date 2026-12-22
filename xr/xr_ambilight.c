@@ -306,10 +306,23 @@ void finishAmbiBarDetect(XrCtx* ctx) {
 // from, x0 y0 w h in frame uv: what the screen shows (the zoom's part of the
 // picture, which with a host-rendered pair is the left or top eye's half),
 // narrowed to the content inside the letterbox bars where the detector runs
+static void glowPartNow(const XrCtx* ctx, float shown[4]) {
+    float zoom[4];
+    xrPicturePart(ctx, zoom);   // native (lane picture-160): and the crop
+    // Native (lane picture-160): a pair as it was drawn, the whole frame with the 3D off
+    videoShownRect(pairShownSource(ctx->stereoMode, ctx->stereoSource, ctx->drawnEyes), zoom, shown);
+}
+
+// Whether that part is another than the colours are of
+static int glowPartMoved(const XrCtx* ctx, const float of[4]) {
+    float shown[4];
+    glowPartNow(ctx, shown);
+    return memcmp(shown, of, sizeof(shown)) != 0;
+}
+
 static void glowSampleRect(const XrCtx* ctx, float out[4]) {
-    float zoom[4], shown[4];
-    xrZoomRect(ctx, zoom);
-    videoShownRect(ctx->stereoMode == DEPTH_MODE_SBS ? ctx->stereoSource : STEREO_SOURCE_DEPTH, zoom, shown);
+    float shown[4];
+    glowPartNow(ctx, shown);
     videoGlowRect(shown, ambiBarDetectOn(ctx) ? ctx->ambiCrop : AMBI_CROP_FULL, out);
 }
 
@@ -344,11 +357,8 @@ void runFrameColorSample(XrCtx* ctx, const MlxrVideo* video) {
     // where this takes about ten to get there. The first frame has nothing to
     // mix with, so it lands whole.
     // (a zoom that moved lands whole too: the old colours are of another part of the picture)
-    int moved = ctx->glowZoom[0] != ctx->zoomPct || ctx->glowZoom[1] != ctx->zoomX || ctx->glowZoom[2] != ctx->zoomY;
-    a.blend = ctx->ambiSeeded && !moved ? ctx->ambiSmooth : 1.0f;
-    ctx->glowZoom[0] = ctx->zoomPct;
-    ctx->glowZoom[1] = ctx->zoomX;
-    ctx->glowZoom[2] = ctx->zoomY;
+    a.blend = ctx->ambiSeeded && !glowPartMoved(ctx, ctx->glowPart) ? ctx->ambiSmooth : 1.0f;
+    glowPartNow(ctx, ctx->glowPart);
     mlxr_pass_ambi(ctx->passes, ctx->frameCmd, &t, &a);
     xrVkImageTo(ctx, &ctx->ambiTexture, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     ctx->ambiSeeded = 1;
@@ -406,8 +416,7 @@ static void runBacklightZones(XrCtx* ctx, const MlxrVideo* video) {
     BacklightShape s;
     backlightShapeNow(ctx, &s);
     int64_t now = xrBacklightClock();
-    int moved = ctx->glowZonesZoom[0] != ctx->zoomPct || ctx->glowZonesZoom[1] != ctx->zoomX
-            || ctx->glowZonesZoom[2] != ctx->zoomY || ctx->glowDrawnShape.zonesAcross != s.zonesAcross;
+    int moved = glowPartMoved(ctx, ctx->glowZonesPart) || ctx->glowDrawnShape.zonesAcross != s.zonesAcross;
     int whole = !ctx->glowZonesSeeded || moved;
     MlxrTarget t;
     memset(&t, 0, sizeof(t));
@@ -430,9 +439,8 @@ static void runBacklightZones(XrCtx* ctx, const MlxrVideo* video) {
     ctx->glowUnsettled = whole ? 0.0f : ctx->glowUnsettled * (1.0f - a.blend);
     ctx->glowEasedNs = now;
     ctx->glowZonesSeeded = 1;
-    ctx->glowZonesZoom[0] = ctx->glowZoom[0] = ctx->zoomPct;
-    ctx->glowZonesZoom[1] = ctx->glowZoom[1] = ctx->zoomX;
-    ctx->glowZonesZoom[2] = ctx->glowZoom[2] = ctx->zoomY;
+    glowPartNow(ctx, ctx->glowZonesPart);
+    glowPartNow(ctx, ctx->glowPart);
 
     xrVkImageTo(ctx, &ctx->glowSpreadTexture, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     t.view = ctx->glowSpreadTexture.view;
@@ -492,8 +500,8 @@ int glowStale(XrCtx* ctx) {
     int on;
     float level;
     ambiEffective(ctx, &on, &level);
-    // Native (PLAN 4b.6): or the zoom moved, which changes what the colours are of
-    int zoomed = ctx->glowZoom[0] != ctx->zoomPct || ctx->glowZoom[1] != ctx->zoomX || ctx->glowZoom[2] != ctx->zoomY;
+    // Native (PLAN 4b.6): or the zoom moved, or a pair went whole or back, which changes what the colours are of
+    int moved = glowPartMoved(ctx, ctx->glowPart);
     if (!on) {
         return 0;
     }
@@ -501,7 +509,7 @@ int glowStale(XrCtx* ctx) {
     BacklightShape s;
     backlightShapeNow(ctx, &s);
     return !ctx->glowDrawnOn || level != ctx->glowDrawnLevel || !backlightShapeSame(&s, &ctx->glowDrawnShape)
-            || ctx->glowDrawnProjected != backlightProjected(ctx) || zoomed || xrBacklightSettling(ctx);
+            || ctx->glowDrawnProjected != backlightProjected(ctx) || moved || xrBacklightSettling(ctx);
 }
 
 // A desktop standing still sends no frames, which left the level slider and

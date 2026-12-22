@@ -180,6 +180,9 @@ static const PassDesc kPasses[MLXR_PASS_COUNT] = {
     [MLXR_PASS_MODEL_TEX] = {MOD_MODEL_TEX_V, MOD_MODEL_TEX_F, -1, PL_MODEL_TEX, BLEND_NONE, 1, VERTS_MODEL_TEX},
     [MLXR_PASS_PANEL_DEPTH] = {MOD_PANEL_V, MOD_PANEL_F, -1, PL_TEX, BLEND_NONE, 1, VERTS_NONE, 1},
     [MLXR_PASS_BLIT] = {MOD_VERTEX, MOD_BLIT, -1, PL_TEX, BLEND_NONE, 0, VERTS_NONE},
+    [MLXR_PASS_WARP_FADE] = {MOD_VERTEX, MOD_WARP, MOD_WARP_NV12, PL_VIDEO, BLEND_NONE, 0, VERTS_NONE},
+    [MLXR_PASS_SUPERSAMPLE_FADE] = {MOD_VERTEX, MOD_SUPERSAMPLE, -1, PL_TEX, BLEND_NONE, 0, VERTS_NONE},
+    [MLXR_PASS_PANEL_FADE] = {MOD_PANEL_V, MOD_PANEL_F, -1, PL_TEX, BLEND_PREMUL, 0, VERTS_NONE},
 };
 
 static int isSrgb(VkFormat f) {
@@ -526,8 +529,10 @@ static VkPipeline buildPipeline(MlxrPasses* p, int pass, int kind, VkFormat colo
     if (!vs || !fs || !p->layout[layout]) return VK_NULL_HANDLE;
 
     VkBool32 outLinear = isSrgb(color) ? VK_TRUE : VK_FALSE;
-    VkSpecializationMapEntry me = {0, 0, sizeof(VkBool32)};
-    VkSpecializationInfo spec = {1, &me, sizeof(outLinear), &outLinear};
+    // Native (lane picture-160): and EDGE_FADE (common.glsl)
+    VkBool32 consts[2] = {outLinear, pass >= MLXR_PASS_WARP_FADE && pass <= MLXR_PASS_PANEL_FADE};
+    VkSpecializationMapEntry me[2] = {{0, 0, sizeof(VkBool32)}, {1, sizeof(VkBool32), sizeof(VkBool32)}};
+    VkSpecializationInfo spec = {2, me, sizeof(consts), consts};
     VkPipelineShaderStageCreateInfo st[2] = {
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_VERTEX_BIT, vs, "main", NULL},
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fs, "main",
@@ -842,7 +847,9 @@ static void videoHeader(const MlxrVideo* v, float out[8]) {
 }
 
 void mlxr_pass_warp(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, const MlxrWarpParams* w) {
-    VkPipeline pipe = pipeline(p, MLXR_PASS_WARP, w->video.kind, t->format, VK_FORMAT_UNDEFINED);
+    int fade = w->feather > 0.0f;
+    VkPipeline pipe = pipeline(p, fade ? MLXR_PASS_WARP_FADE : MLXR_PASS_WARP, w->video.kind, t->format,
+                               VK_FORMAT_UNDEFINED);
     if (!pipe) return;
     VkPipelineLayout layout = videoLayout(p, &w->video);
     float pc[32];
@@ -860,6 +867,14 @@ void mlxr_pass_warp(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, con
     pc[21] = (float)w->video.width;
     pc[22] = w->srcInset;
     pc[23] = w->edgeFade;
+    if (fade) {
+        // Native (lane picture-160): the fade's, where the disparity's are not read
+        int whole = w->fadeRect[2] <= 0.0f || w->fadeRect[3] <= 0.0f;
+        for (int i = 0; i < 4; i++) pc[16 + i] = whole ? (i < 2 ? 0.0f : 1.0f) : w->fadeRect[i];
+        pc[20] = pc[18] * (float)t->rect.extent.width;
+        pc[21] = pc[19] * (float)t->rect.extent.height;
+        pc[23] = w->feather;
+    }
     // The four switches as bits of one number (warp.frag's WARP_ flags), which
     // frees the push block's last three floats for the zoom's rectangle
     // Native (lane text-clarity): 16 chroma from luma; where its chroma sites
@@ -876,8 +891,8 @@ void mlxr_pass_warp(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, con
     // 8-bit target; a deep target (the pre-pass itself) keeps the steps as they are
     int deepSrc = w->video.kind == MLXR_VIDEO_P010 || (w->video.kind == MLXR_VIDEO_RGBA && w->video.deep);
     int dither = deepSrc && !isDeep(t->format) ? 128 : 0;
-    pc[24] = (float)((w->occlusion ? 1 : 0) | (w->depthCubic ? 2 : 0) | (w->showDepth ? 4 : 0) | (w->barTest ? 8 : 0) |
-                     chroma | dither);
+    pc[24] = (float)((w->occlusion && !fade ? 1 : 0) | (w->depthCubic ? 2 : 0) | (w->showDepth ? 4 : 0) |
+                     (w->barTest ? 8 : 0) | chroma | dither);
     int zoomed = w->zoomSize > 0.0f && w->zoomSize < 1.0f;
     pc[25] = zoomed ? w->zoomX : 0.0f;
     pc[26] = zoomed ? w->zoomY : 0.0f;
@@ -1233,7 +1248,8 @@ void mlxr_pass_model(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, co
 }
 
 void mlxr_pass_supersample(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, const MlxrSupersampleParams* s) {
-    VkPipeline pipe = pipeline(p, MLXR_PASS_SUPERSAMPLE, 0, t->format, VK_FORMAT_UNDEFINED);
+    VkPipeline pipe = pipeline(p, s->feather > 0.0f ? MLXR_PASS_SUPERSAMPLE_FADE : MLXR_PASS_SUPERSAMPLE, 0, t->format,
+                               VK_FORMAT_UNDEFINED);
     if (!pipe) return;
     VkPipelineLayout layout = p->layout[PL_TEX];
     float pc[8];
@@ -1241,7 +1257,7 @@ void mlxr_pass_supersample(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget*
     pc[4] = (float)t->rect.extent.width;
     pc[5] = (float)t->rect.extent.height;
     pc[6] = (float)(s->taps < 1 ? 1 : s->taps);
-    pc[7] = 0.0f;
+    pc[7] = s->feather;
     beginRender(p, cmd, t, 1, VK_NULL_HANDLE, t->clear);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
     pushTex(p, cmd, layout, s->src);
@@ -1273,7 +1289,7 @@ static void panelDraws(MlxrPasses* p, VkCommandBuffer cmd, VkPipelineLayout layo
     pc[28] = pp->pictureFilter ? 1.0f : 0.0f;
     pc[29] = pp->pictureFilter ? pp->sharpen : 0.0f;
     pc[30] = pp->pictureFilter ? pp->sharpenReach : 0.0f;
-    pc[31] = packHole(pp->holeU, pp->holeV);
+    pc[31] = pp->feather > 0.0f ? -pp->feather : packHole(pp->holeU, pp->holeV);
     // With a hole, three rows of quads a segment (panel.vert)
     uint32_t verts = (uint32_t)segments * (pc[31] > 0.0f ? 18u : 6u);
     for (int e = 0; e < eyes; e++) {
@@ -1288,7 +1304,8 @@ static void panelDraws(MlxrPasses* p, VkCommandBuffer cmd, VkPipelineLayout layo
 void mlxr_pass_panel(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, const MlxrPanelParams* pp) {
     // Native (lane gpu-144): chained, into the rendering left open (whose depth the pipeline names)
     VkFormat depth = beginOrJoin(p, cmd, t, 0, VK_NULL_HANDLE, VK_FORMAT_UNDEFINED, t->clear, 0);
-    VkPipeline pipe = pipelineAt(p, MLXR_PASS_PANEL, 0, t->format, depth, 1);
+    VkPipeline pipe = pipelineAt(p, pp->feather > 0.0f ? MLXR_PASS_PANEL_FADE : MLXR_PASS_PANEL, 0, t->format,
+                                 depth, 1);
     if (!pipe) {
         endUnlessChained(p, cmd, t);
         return;

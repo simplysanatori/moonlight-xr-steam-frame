@@ -126,6 +126,10 @@ typedef enum MlxrPassId {
     MLXR_PASS_MODEL_TEX,    // new: the textured controller model (the Frame's own, mlxr_pass_model with textured)
     MLXR_PASS_PANEL_DEPTH,  // new (lane gpu-144): a panel's surface into the depth only (the room's occluder)
     MLXR_PASS_BLIT,         // fullscreen bilinear blit of an offscreen colour target (half-res room -> eye)
+    // Native (lane picture-160): the same programs with the picture's edges faded, only used with a fade
+    MLXR_PASS_WARP_FADE,
+    MLXR_PASS_SUPERSAMPLE_FADE,
+    MLXR_PASS_PANEL_FADE,
     MLXR_PASS_COUNT
 } MlxrPassId;
 
@@ -216,6 +220,11 @@ typedef struct MlxrWarpParams {
     // New (lane text-clarity): chroma from luma (warp.frag guidedChroma), 0
     // the plain bilinear chroma of before
     int chromaGuided;
+    // Native (lane picture-160): how far in from each edge the picture fades out (premultiplied), a share of its
+    // short side; 0 none, opaque. For the flat 2D picture alone: disparity must be 0 and nothing split. fadeRect is
+    // what is shown of the target, x0, y0, w, h in its uv, all 0 for all of it.
+    float feather;
+    float fadeRect[4];
 } MlxrWarpParams;
 #define MLXR_SPLIT_NONE 0
 #define MLXR_SPLIT_SBS 1
@@ -388,6 +397,7 @@ typedef struct MlxrSupersampleParams {
     VkImageView src;
     float srcRect[4];      // region of src in uv
     int taps;
+    float feather;         // native (lane picture-160): as MlxrWarpParams', at the target's edges
 } MlxrSupersampleParams;
 void mlxr_pass_supersample(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, const MlxrSupersampleParams* s);
 
@@ -415,6 +425,7 @@ typedef struct MlxrPanelParams {
     // in the surface's own uv (0..1 across the drawn width and height), rounded inward to whole
     // segments; 0 for none. The glow under the picture's opaque middle, which would never be seen.
     float holeU, holeV;
+    float feather;         // native (lane picture-160): as MlxrWarpParams', at the surface's edges; no hole with it
 } MlxrPanelParams;
 void mlxr_pass_panel(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, const MlxrPanelParams* pp);
 

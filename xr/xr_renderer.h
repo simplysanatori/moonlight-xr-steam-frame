@@ -389,6 +389,10 @@ struct XrCurve;     // xr_session.c: the curved picture's projection layer
 // Native (lane frames-in-flight): the most frames the loop keeps on the GPU at once
 #define XR_FRAMES_MAX 2
 
+// Native (lane picture-160): the widths the screen keeps: in force, waiting behind a room, the one Bring here goes
+// back to, and the angular lock's
+enum { SCREEN_SLOT_SHOWN, SCREEN_SLOT_SAVED, SCREEN_SLOT_BACK, SCREEN_SLOT_LOCK, SCREEN_SLOTS };
+
 typedef struct XrCtx {
     XrInstance instance;
     // The runtime's name and version as the log line gives them
@@ -456,6 +460,20 @@ typedef struct XrCtx {
 
     int videoWidth;
     int videoHeight;
+    // Native (lane picture-160): the decoded frame the picture is of, the shape its Size is kept for where that is
+    // not the one shown (0 when it is), and for each width in force the one it stands for at that shape: at[0]
+    // shown, at[1] kept (0 none) (xr_place.c, xrPictureShape)
+    int frameWidth, frameHeight;
+    int baseWidth, baseHeight;
+    // The crop: percent off the left, right, top and bottom, and where that leaves the picture: videoWidth x
+    // videoHeight of a picWidth x picHeight one, from cropX, cropY (picWidth 0 with no crop)
+    int cropPct[4];
+    int picWidth, picHeight, cropX, cropY;
+    // How far in from each edge the picture fades out, a share of its short side (0 none), and whether the image the
+    // flat picture's quad shows was drawn with one
+    float pictureFade;
+    int pictureFaded;
+    struct { float at[2]; } widthKept[SCREEN_SLOTS];
 
     // Stereo test path. When stereoMode is not OFF the swapchain is double
     // wide and each eye gets its own warped copy of the frame (native M6:
@@ -603,7 +621,7 @@ typedef struct XrCtx {
     int glowZonesSeeded;
     int64_t glowEasedNs, glowPictureNs;
     float glowUnsettled;
-    int glowZonesZoom[3];
+    float glowZonesPart[4];
     BacklightShape glowDrawnShape;
     int glowDrawnProjected;
     int ambilightOn;
@@ -1507,14 +1525,14 @@ typedef struct XrCtx {
     // Native (lane wave4b-zoom, PLAN 4b.6): the part of the picture shown (xr_zoom.c).
     // zoomPct is 100..400, zoomX and zoomY the centre in percent; zoomHit is where
     // the pointer last landed on the screen (uv), which the zoom actions aim at;
-    // glowZoom is the part the glow's colour sample was last taken from
+    // glowPart is the part of the frame the glow's colour sample was last taken from
     int zoomPct;
     int zoomX;
     int zoomY;
     float zoomHitU;
     float zoomHitV;
     int zoomHitValid;
-    int glowZoom[3];
+    float glowPart[4];
     int cogHoverSlider;
     int cogHoverCell;
     int cogHoverStep;
@@ -1787,6 +1805,15 @@ void redrawGlow(XrCtx* ctx, const struct MlxrVideo* video);
 // screen uv (0..1) onto the picture's uv through it
 void xrZoomRect(const XrCtx* ctx, float rect[4]);
 void xrZoomPointer(const XrCtx* ctx, float* u, float* v);
+// Native (lane picture-160): the crop's part of the picture, in its uv, and the picture's size before the crop
+// (videoWidth x videoHeight is what is left); the part on the screen, through the zoom inside the crop; and the
+// rect the whole picture is drawn through for that (pictureCropDraw)
+void xrPictureCrop(const XrCtx* ctx, float rect[4]);
+void xrPictureFull(const XrCtx* ctx, int* w, int* h);
+void xrPicturePart(const XrCtx* ctx, float rect[4]);
+void xrPictureDraw(const XrCtx* ctx, float rect[4]);
+// The middle of a w x h picture the edge fade leaves opaque, all of it with no fade, 0 with none left
+void xrPictureOpaque(const XrCtx* ctx, float w, float h, float* innerW, float* innerH);
 
 // xr_model.c: the controller models
 void updateControllerModels(XrCtx* ctx);
@@ -1917,6 +1944,17 @@ float xrScreenWidthHeld(const XrCtx* ctx, float width);
 // native, lane aspect-ratio), radius, curve
 void xrScreenPoseOut(const XrCtx* ctx, float* pose);
 void xrPictureShapeChanged(XrCtx* ctx, int pictureWidth, int pictureHeight);
+// Native (lane picture-160): the picture a decoded frame of fw x fh is shown as, put in force with the 3D's switch
+// as it is now: videoWidth and videoHeight, the widths above, and the picture's place in a room. The host calls
+// it for the frame it is about to draw, so the picture and the screen change over together. 1 when it changed
+// anything; xrPictureShapeStale says whether it would.
+int xrPictureShape(XrCtx* ctx, int fw, int fh);
+int xrPictureShapeStale(XrCtx* ctx, int fw, int fh);
+// The shape the screen's Size is kept for in config.ini: the picture's with its 3D on
+void xrPictureBase(const XrCtx* ctx, int* w, int* h);
+// A width in force as its Size (a 16:9 picture's width), and a Size as the width to put in force there
+float xrScreenSize(const XrCtx* ctx, int slot);
+float xrScreenWidthFor(XrCtx* ctx, int slot, float size);
 void cogDragEnded(XrCtx* ctx, float* out);
 void cogStepTrack(XrCtx* ctx, int face, int row, int dir, float* out);
 int cogCellAt(float pu, int cells);

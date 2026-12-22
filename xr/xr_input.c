@@ -1104,7 +1104,7 @@ int updatePlacement(XrCtx* ctx, float distance, float quadWidth, float curvature
         ctx->screenPose.orientation.w = 1.0f;
         ctx->screenPose.position.z = -distance;
         // Native (lane aspect-ratio): quadWidth is a size, a 16:9 picture's width; another shape keeps its height
-        ctx->screenWidth = xrScreenWidthHeld(ctx, quadWidth * xrScreenWidthScale(ctx));
+        ctx->screenWidth = xrScreenWidthFor(ctx, SCREEN_SLOT_SHOWN, quadWidth);
         // Radius runs from 4x distance (slightly curved) down to the distance
         // itself (wrapped around the viewer) as curvature rises
         ctx->screenRadius = distance * (1.0f + 3.0f * (1.0f - curvature));
@@ -1187,7 +1187,7 @@ void xrScreenPoseOut(const XrCtx* ctx, float* pose) {
     pose[5] = at->orientation.z;
     pose[6] = at->orientation.w;
     // native (lane aspect-ratio): the Size, as config.ini keeps it
-    pose[7] = (room ? ctx->savedScreenWidth : ctx->screenWidth) / xrScreenWidthScale(ctx);
+    pose[7] = xrScreenSize(ctx, room ? SCREEN_SLOT_SAVED : SCREEN_SLOT_SHOWN);
     pose[8] = room ? ctx->savedScreenRadius : ctx->screenRadius;
     pose[9] = ctx->panelCurve;
 }
@@ -7267,7 +7267,7 @@ void xrSetScreenPose(XrCtx* ctx, const float* p) {
     ctx->screenPose.orientation = quatNorm(ctx->screenPose.orientation);
     // Native (lane aspect-ratio): p[7] is the size (a 16:9 picture's width); this picture keeps its height, at
     // most 8 m wide
-    ctx->screenWidth = xrScreenWidthHeld(ctx, p[7] * xrScreenWidthScale(ctx));
+    ctx->screenWidth = xrScreenWidthFor(ctx, SCREEN_SLOT_SHOWN, p[7]);
     ctx->screenRadius = p[8];
     ctx->placementValid = 1;
     ctx->sliderSeen = 0;

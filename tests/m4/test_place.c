@@ -981,8 +981,251 @@ static void roomFitNotSaved(void) {
     scene_free(s);
 }
 
+// Native (lane picture-160): a full size pair with its 3D switched off is the whole frame, 32:9, and back is the
+// eye's 16:9: the screen, what waits behind a room, Bring here's and config.ini come out as they were, even where
+// the whole frame's screen is held at 8 m
+static void pairSwitch(void) {
+    static const struct { int source, fw, fh, ow, oh; } PAIRS[] = {
+        { STEREO_SOURCE_SBS, 3840, 1080, 1920, 1080 }, { STEREO_SOURCE_TB, 1920, 2160, 1920, 1080 },
+        { STEREO_SOURCE_SBS, 6880, 1440, 3440, 1440 }, { STEREO_SOURCE_TB, 3440, 2880, 3440, 1440 },
+    };
+    float out[IN_SLOTS];
+    for (int i = 0; i < 4; i++) {
+        Scene* s = scene_new();
+        XrCtx* c = s->ctx;
+        c->stereoMode = DEPTH_MODE_SBS;
+        c->stereoSource = PAIRS[i].source;
+        c->sbsFull = 1;
+        c->stereoLive = 1;
+        int fw = PAIRS[i].fw, fh = PAIRS[i].fh;
+        xrPictureShape(c, fw, fh);
+        CHECK(c->videoWidth == PAIRS[i].ow && c->videoHeight == PAIRS[i].oh && !xrPictureShapeStale(c, fw, fh));
+        freshOut(out);
+        cogApplyCell(c, COG_TAB_SCREEN, COG_SCREEN_ROW_PRESET, LAYOUT_PRESET_CINEMA, out);
+        c->bringBackValid = 1;
+        c->bringBackPose = c->screenPose;
+        c->bringBackWidth = 6.5f;
+        c->bringBackRadius = c->screenRadius;
+        c->bringBackCurve = 0.0f;
+        float width = c->screenWidth, height = width * (float)c->videoHeight / (float)c->videoWidth;
+        Settings on = s->settings, off;
+        settings_screen_picture(&on, c->videoWidth, c->videoHeight);
+        on.layout_count = 1;
+        on.layouts[0].width_cm = 590;
+        xrSettingsFromCtx(c, &on);
+        off = on;
+        for (int turn = 0; turn < 3; turn++) {
+            c->stereoLive = 0;
+            CHECK(xrPictureShapeStale(c, fw, fh) && xrPictureShape(c, fw, fh) && !xrPictureShapeStale(c, fw, fh));
+            CHECK(c->videoWidth == fw && c->videoHeight == fh);
+            CHECK(c->screenWidth <= SCREEN_MAX_WIDTH + 1e-4f);
+            float k = (float)fw / (float)fh;
+            if (height * k < SCREEN_MAX_WIDTH) CHECK_NEAR(c->screenWidth / k, height, 1e-4);   // the same height
+            // saved with the 3D off, as the session does
+            int bw, bh;
+            xrPictureBase(c, &bw, &bh);
+            CHECK(bw == PAIRS[i].ow && bh == PAIRS[i].oh);
+            settings_screen_picture_now(&off, bw, bh);
+            xrSettingsFromCtx(c, &off);
+            CHECK(off.screen_width_cm == on.screen_width_cm && off.screen_back_width_cm == on.screen_back_width_cm);
+            CHECK(off.layouts[0].width_cm == on.layouts[0].width_cm);
+            CHECK(cogCellInForce(c, COG_TAB_SCREEN, COG_SCREEN_ROW_PRESET) == LAYOUT_PRESET_CINEMA);
+            c->stereoLive = 1;
+            CHECK(xrPictureShape(c, fw, fh));
+            CHECK_NEAR(c->screenWidth, width, 1e-4);
+            CHECK_NEAR(c->bringBackWidth, 6.5, 1e-4);
+        }
+        char* a = settings_to_text(&on);
+        char* b = settings_to_text(&off);
+        CHECK(strcmp(a, b) == 0);
+        free(a);
+        free(b);
+        // A half size pair is the frame's shape either way: nothing moves
+        c->sbsFull = 0;
+        xrPictureShape(c, 1920, 1080);
+        float half = c->screenWidth;
+        c->stereoLive = 0;
+        CHECK(!xrPictureShape(c, 1920, 1080) && c->screenWidth == half);
+        // Sized by hand while the whole pair is up: that is the screen from then on
+        c->sbsFull = 1;
+        xrPictureShape(c, fw, fh);
+        c->screenWidth = 3.0f;
+        scene_frame(s, NULL);
+        xrLayoutFrame(c, &s->settings, 1000000000LL);
+        float size = xrScreenSize(c, SCREEN_SLOT_SHOWN);
+        CHECK_NEAR(size, 3.0f / xrScreenWidthScale(c), 1e-4);
+        c->stereoLive = 1;
+        xrPictureShape(c, fw, fh);
+        CHECK_NEAR(c->screenWidth / xrScreenWidthScale(c), size, 1e-3);
+        scene_free(s);
+    }
+    // In a room: the wall takes the new shape in the same call, and the user's screen waits unchanged
+    Scene* s = scene_new();
+    XrCtx* c = s->ctx;
+    c->stereoMode = DEPTH_MODE_SBS;
+    c->stereoSource = STEREO_SOURCE_SBS;
+    c->sbsFull = c->stereoLive = 1;
+    xrPictureShape(c, 3840, 1080);
+    c->screenWidth = 6.0f;
+    c->roomOverride = ROOM_STYLE_THEATER;
+    applyRoomPlacement(c, ROOM_STYLE_THEATER, 9.0f / 16.0f, 0);
+    float wall = c->screenWidth;
+    c->stereoLive = 0;
+    xrPictureShape(c, 3840, 1080);
+    float hung = c->screenWidth;
+    applyRoomPlacement(c, ROOM_STYLE_THEATER, 1080.0f / 3840.0f, 0);
+    CHECK(c->screenWidth == hung);
+    c->stereoLive = 1;
+    xrPictureShape(c, 3840, 1080);
+    CHECK_NEAR(c->screenWidth, wall, 1e-5);
+    c->stereoLive = 0;
+    xrPictureShape(c, 3840, 1080);
+    applyRoomPlacement(c, 0, 1080.0f / 3840.0f, 0);
+    c->stereoLive = 1;
+    xrPictureShape(c, 3840, 1080);
+    CHECK_NEAR(c->screenWidth, 6.0, 1e-4);
+    scene_free(s);
+}
+
+static const XrCompositionLayerQuad* pictureQuad(Scene* s) {
+    for (uint32_t i = 0; i < s->out.count; i++) {
+        const XrCompositionLayerQuad* q = (const XrCompositionLayerQuad*)s->out.order[i];
+        if (q->type == XR_TYPE_COMPOSITION_LAYER_QUAD && q->subImage.swapchain == s->ctx->swapchain) return q;
+    }
+    return NULL;
+}
+
+// Native (lane picture-160): [screen] crop_*, taken from the settings as they change: the quad reads the part left
+// and has its shape at the same height, the pointer and the zoom are inside it, on the uncropped PC picture, no
+// layer comes with it, and the saved screen stays
+static void crop(void) {
+    Scene* s = scene_new();
+    XrCtx* c = s->ctx;
+    Settings* st = &s->settings;
+    float out[IN_SLOTS];
+    freshOut(out);
+    cogApplyCell(c, COG_TAB_SCREEN, COG_SCREEN_ROW_PRESET, LAYOUT_PRESET_CINEMA, out);
+    xrPictureShape(c, 2560, 1440);
+    float width = c->screenWidth, height = width * 9.0f / 16.0f;
+    scene_frame(s, NULL);
+    uint32_t layers = s->out.count;
+    const XrCompositionLayerQuad* q = pictureQuad(s);
+    CHECK(q != NULL && q->subImage.imageRect.offset.x == 0 && q->subImage.imageRect.extent.width == 2560
+          && q->layerFlags == 0);
+    Settings before = *st;
+    settings_screen_picture(&before, 2560, 1440);
+    xrSettingsFromCtx(c, &before);
+    // a letterboxed film's bars off: 12 % top and bottom
+    static const struct { int l, r, t, b, x, y, w, h; } CROPS[] = {
+        { 0, 0, 12, 12, 0, 173, 2560, 1094 },
+        { 25, 25, 0, 0, 640, 0, 1280, 1440 },
+        { 10, 0, 0, 20, 256, 0, 2304, 1152 },
+        { 25, 25, 25, 25, 640, 360, 1280, 720 },
+    };
+    for (int i = 0; i < 4; i++) {
+        st->screen_crop_left = CROPS[i].l;
+        st->screen_crop_right = CROPS[i].r;
+        st->screen_crop_top = CROPS[i].t;
+        st->screen_crop_bottom = CROPS[i].b;
+        xrLayoutFrame(c, st, 1000000000LL + i);
+        CHECK(xrPictureShapeStale(c, 2560, 1440) && xrPictureShape(c, 2560, 1440));
+        CHECK(c->videoWidth == CROPS[i].w && c->videoHeight == CROPS[i].h);
+        CHECK_NEAR(c->screenWidth * (float)CROPS[i].h / (float)CROPS[i].w, height, 2e-3);
+        scene_frame(s, NULL);
+        q = pictureQuad(s);
+        CHECK(s->out.count == layers && q != NULL);
+        if (q == NULL) continue;
+        CHECK(q->subImage.imageRect.offset.x == CROPS[i].x && q->subImage.imageRect.offset.y == CROPS[i].y);
+        CHECK(q->subImage.imageRect.extent.width == CROPS[i].w && q->subImage.imageRect.extent.height == CROPS[i].h);
+        CHECK_NEAR(q->size.width, c->screenWidth, 1e-5);
+        CHECK_NEAR(q->size.height, height, 2e-3);
+        // the corners of the screen are the corners of the part left, on the PC's own picture
+        float u = 0.0f, v = 0.0f;
+        xrDepthPointerUv(c, &u, &v);
+        CHECK_NEAR(u, CROPS[i].x / 2560.0, 1e-6);
+        CHECK_NEAR(v, CROPS[i].y / 1440.0, 1e-6);
+        u = v = 1.0f;
+        xrDepthPointerUv(c, &u, &v);
+        CHECK_NEAR(u, (CROPS[i].x + CROPS[i].w) / 2560.0, 1e-6);
+        CHECK_NEAR(v, (CROPS[i].y + CROPS[i].h) / 1440.0, 1e-6);
+        // 200 % about the middle of what is left
+        c->zoomPct = 200;
+        u = v = 0.0f;
+        xrDepthPointerUv(c, &u, &v);
+        CHECK_NEAR(u, (CROPS[i].x + 0.25 * CROPS[i].w) / 2560.0, 1e-6);
+        CHECK_NEAR(v, (CROPS[i].y + 0.25 * CROPS[i].h) / 1440.0, 1e-6);
+        c->zoomPct = 100;
+        int fw, fh;
+        xrPictureFull(c, &fw, &fh);
+        CHECK(fw == 2560 && fh == 1440);
+        Settings now = before;
+        int bw, bh;
+        xrPictureBase(c, &bw, &bh);
+        settings_screen_picture_now(&now, bw, bh);
+        xrSettingsFromCtx(c, &now);
+        CHECK(settings_equal(&now, &before));
+    }
+    // A pair: each eye's half has its own edges cut, and whole, the frame has
+    c->stereoMode = DEPTH_MODE_SBS;
+    c->stereoSource = STEREO_SOURCE_SBS;
+    c->sbsFull = c->stereoLive = 1;
+    c->drawnEyes = 2;
+    xrPictureShape(c, 3840, 1080);
+    CHECK(c->videoWidth == 960 && c->videoHeight == 540 && c->cropX == 480 && c->picWidth == 1920);
+    float u = 0.0f, v = 0.0f;
+    xrDepthPointerUv(c, &u, &v);
+    CHECK_NEAR(u, 0.125, 1e-6);
+    CHECK_NEAR(v, 0.25, 1e-6);
+    c->stereoLive = 0;
+    c->drawnEyes = 1;
+    xrPictureShape(c, 3840, 1080);
+    CHECK(c->videoWidth == 1920 && c->videoHeight == 540 && c->cropX == 960 && c->picWidth == 3840);
+    u = v = 0.0f;
+    xrDepthPointerUv(c, &u, &v);
+    CHECK_NEAR(u, 0.25, 1e-6);
+    CHECK_NEAR(v, 0.25, 1e-6);
+    // off again: as it was
+    c->stereoMode = DEPTH_MODE_OFF;
+    st->screen_crop_left = st->screen_crop_right = st->screen_crop_top = st->screen_crop_bottom = 0;
+    xrLayoutFrame(c, st, 2000000000LL);
+    xrPictureShape(c, 2560, 1440);
+    CHECK(c->picWidth == 0 && c->cropX == 0 && c->cropY == 0 && c->baseWidth == 0);
+    CHECK_NEAR(c->screenWidth, width, 1e-3);
+    scene_free(s);
+}
+
+// Native (lane picture-160): [screen] edge_fade. The picture's quad blends once the image it shows was drawn with
+// the fade, not before, and no layer comes with it
+static void edgeFade(void) {
+    Scene* s = scene_new();
+    XrCtx* c = s->ctx;
+    CHECK(s->settings.screen_edge_fade == 0);
+    scene_frame(s, NULL);
+    uint32_t layers = s->out.count;
+    const XrCompositionLayerQuad* q = pictureQuad(s);
+    CHECK(q != NULL && q->layerFlags == 0);
+    s->settings.screen_edge_fade = 20;
+    xrLayoutFrame(c, &s->settings, 1000000000LL);
+    CHECK_NEAR(c->pictureFade, 0.1, 1e-6);
+    scene_frame(s, NULL);
+    q = pictureQuad(s);
+    CHECK(q != NULL && q->layerFlags == 0);
+    c->pictureFaded = 1;
+    scene_frame(s, NULL);
+    q = pictureQuad(s);
+    CHECK(q != NULL && q->layerFlags == XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT);
+    CHECK(s->out.count == layers);
+    s->settings.screen_edge_fade = 0;
+    xrLayoutFrame(c, &s->settings, 2000000000LL);
+    CHECK(c->pictureFade == 0.0f);
+    scene_free(s);
+}
+
 int main(void) {
     rowsAreCells();
+    pairSwitch();
+    crop();
+    edgeFade();
     aspectKeepsHeight();
     wideHeldAt8m();
     roomFitNotSaved();

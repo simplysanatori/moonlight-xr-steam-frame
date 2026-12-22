@@ -911,7 +911,7 @@ float cogSliderValue(XrCtx* ctx, int face, int slider) {
     }
     else if (slider == COG_SLIDER_SIZE) {
         // Native (lane aspect-ratio): the size, a 16:9 picture's width at this height
-        t = (ctx->screenWidth / xrScreenWidthScale(ctx) - SCREEN_MIN_WIDTH) / (SCREEN_MAX_WIDTH - SCREEN_MIN_WIDTH);
+        t = (xrScreenSize(ctx, SCREEN_SLOT_SHOWN) - SCREEN_MIN_WIDTH) / (SCREEN_MAX_WIDTH - SCREEN_MIN_WIDTH);
     }
 
     return t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
@@ -1132,8 +1132,8 @@ static void screenSlider(XrCtx* ctx, int slider, float pu) {
     else if (slider == COG_SLIDER_SIZE) {
         // Native (lane aspect-ratio): the track is the size; the picture keeps that height in its own shape, at
         // most 8 m wide (the presets come here too)
-        float wanted = xrScreenWidthHeld(ctx, (SCREEN_MIN_WIDTH + t * (SCREEN_MAX_WIDTH - SCREEN_MIN_WIDTH))
-                                                      * xrScreenWidthScale(ctx));
+        float wanted = xrScreenWidthFor(ctx, SCREEN_SLOT_SHOWN,
+                                        SCREEN_MIN_WIDTH + t * (SCREEN_MAX_WIDTH - SCREEN_MIN_WIDTH));
         if (ctx->screenWidth > 0.01f) {
             // Keeping the arc the same shape rather than flattening as it
             // grows, same rule the corner resize follows
@@ -1543,7 +1543,7 @@ static void cogApply3dCell(XrCtx* ctx, int row, int cell, float* out) {
 int xrScreenPresetNow(XrCtx* ctx) {
     XrVector3f p = ctx->screenPose.position;
     float d = sqrtf(p.x * p.x + p.y * p.y + p.z * p.z);
-    return layoutPresetAt((int)lroundf(d * 100.0f), (int)lroundf(ctx->screenWidth / xrScreenWidthScale(ctx) * 100.0f));
+    return layoutPresetAt((int)lroundf(d * 100.0f), (int)lroundf(xrScreenSize(ctx, SCREEN_SLOT_SHOWN) * 100.0f));
 }
 
 // A preset puts the distance and the width where it says, by the same sums the

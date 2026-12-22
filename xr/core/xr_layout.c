@@ -218,9 +218,13 @@ void sbsPointerUv(int source, float* u, float* v) {
     if (source == STEREO_SOURCE_TB) {
         *v *= 0.5f;
     }
-    else {
+    else if (source == STEREO_SOURCE_SBS) {
         *u *= 0.5f;
     }
+}
+
+int pairShownSource(int stereoMode, int source, int eyes) {
+    return stereoMode == DEPTH_MODE_SBS && eyes == 2 ? source : STEREO_SOURCE_DEPTH;
 }
 
 void sbsHalfRect(int source, int half, int frameW, int frameH, int rect[4]) {
@@ -327,6 +331,32 @@ void videoShownRect(int source, const float* zoom, float out[4]) {
     out[1] = pic[1] + zoom[1] * pic[3];
     out[2] = zoom[2] * pic[2];
     out[3] = zoom[3] * pic[3];
+}
+
+void pictureCropPx(int w, int h, const int pct[4], int px[4]) {
+    int cut[4];
+    for (int i = 0; i < 4; i++) {
+        int p = pct[i] < 0 ? 0 : (pct[i] > PICTURE_CROP_MAX ? PICTURE_CROP_MAX : pct[i]);
+        cut[i] = ((i < 2 ? w : h) * p + 50) / 100;
+    }
+    px[0] = cut[0];
+    px[1] = cut[2];
+    px[2] = w - cut[0] - cut[1] > 0 ? w - cut[0] - cut[1] : 1;
+    px[3] = h - cut[2] - cut[3] > 0 ? h - cut[2] - cut[3] : 1;
+}
+
+void pictureCropZoom(const float crop[4], const float zoom[4], float part[4]) {
+    for (int i = 0; i < 2; i++) {
+        part[i] = crop[i] + zoom[i] * crop[i + 2];
+        part[i + 2] = zoom[i + 2] * crop[i + 2];
+    }
+}
+
+void pictureCropDraw(const float crop[4], const float zoom[4], float draw[4]) {
+    for (int i = 0; i < 2; i++) {
+        draw[i] = crop[i] * (1.0f - zoom[i + 2]) + zoom[i] * crop[i + 2];
+        draw[i + 2] = zoom[i + 2];
+    }
 }
 
 void videoGlowRect(const float shown[4], const float crop[4], float out[4]) {

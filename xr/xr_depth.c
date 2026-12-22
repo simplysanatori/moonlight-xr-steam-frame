@@ -488,14 +488,13 @@ void xrDepthPointerUv(XrCtx* ctx, float* u, float* v) {
     // Native (PLAN 4b.6): the zoom narrows the picture first, and with a
     // host-rendered pair the picture is the eye's half, so then the half
     xrZoomPointer(ctx, u, v);
-    if (ctx->stereoMode != DEPTH_MODE_SBS) {
-        return;
-    }
-    sbsPointerUv(ctx->stereoSource, u, v);
+    // Native (lane picture-160): by the picture as drawn, so it and the pointer change over in the same frame
+    sbsPointerUv(pairShownSource(ctx->stereoMode, ctx->stereoSource, ctx->drawnEyes), u, v);
 }
 
 void xrDepthPictureSize(XrCtx* ctx, int frameW, int frameH, int* w, int* h) {
-    if (ctx->stereoMode != DEPTH_MODE_SBS) {
+    // Native (lane picture-160): with the 3D off a pair is the PC's whole picture, as sent
+    if (pairShownSource(ctx->stereoMode, ctx->stereoSource, ctx->stereoLive ? 2 : 1) == STEREO_SOURCE_DEPTH) {
         *w = frameW;
         *h = frameH;
         return;
@@ -503,6 +502,14 @@ void xrDepthPictureSize(XrCtx* ctx, int frameW, int frameH, int* w, int* h) {
     // A full size pair: one eye's half is the picture (3840x1080 shows as a
     // 1920x1080 screen); a half size one is stretched back to the frame's shape
     sbsPictureSize(ctx->stereoSource, ctx->sbsFull, frameW, frameH, w, h);
+}
+
+void xrDepthPairShape(XrCtx* ctx, int frameW, int frameH, int* w, int* h) {
+    *w = frameW;
+    *h = frameH;
+    if (ctx->stereoMode == DEPTH_MODE_SBS) {
+        sbsPictureSize(ctx->stereoSource, ctx->sbsFull, frameW, frameH, w, h);
+    }
 }
 
 int xrDepthChainWidth(XrCtx* ctx, int pictureWidth) {
@@ -1101,7 +1108,7 @@ static void ipdFrame(XrCtx* ctx) {
         }
     }
     float zoom[4];
-    xrZoomRect(ctx, zoom);
+    xrPicturePart(ctx, zoom);
     float ipd = ipdInUse(&ctx->ipd, now), shown = ctx->screenWidth / zoom[2];
     float separation = ipdSeparation(ctx->separationCurrent, ctx->convergence, shown, ipd);
     float shift = ipdPairShift(xrDepthSbsShift(ctx->convergence), shown, ipd);
@@ -1297,10 +1304,11 @@ static void recordCapture(XrCtx* ctx, XrDepth* d, const MlxrVideo* video, uint64
 // the convergence track (the halves apart for more than 0.5, together for
 // less), eye 0 the left (or top) half. [debug] eye_swap is the layers' (which
 // image each eye's view shows), as for the depth model's pair. Switched off,
-// the left eye's half alone is the flat picture.
+// the frame is drawn whole, flat (native, lane picture-160: it was the left
+// eye's half alone).
 static void sbsPicture(XrCtx* ctx, const MlxrVideo* video, XrDepthDraw* out) {
     int eyes = ctx->stereoLive ? 2 : 1;
-    int split = ctx->stereoSource == STEREO_SOURCE_TB ? MLXR_SPLIT_TB : MLXR_SPLIT_SBS;
+    int split = eyes != 2 ? MLXR_SPLIT_NONE : ctx->stereoSource == STEREO_SOURCE_TB ? MLXR_SPLIT_TB : MLXR_SPLIT_SBS;
     float shift = eyes != 2 ? 0.0f : ctx->ipdAware ? ctx->ipdShift : xrDepthSbsShift(ctx->convergence);
     out->eyes = eyes;
     for (int eye = 0; eye < eyes; eye++) {
@@ -1498,7 +1506,7 @@ void xrDepthRecordWarpEyes(XrCtx* ctx, VkCommandBuffer cmd, const MlxrTarget eye
         // Native (PLAN 4b.6): the part of the picture shown, the same for both eyes and
         // inside the eye's half when there is one
         float zoom[4];
-        xrZoomRect(ctx, zoom);
+        xrPictureDraw(ctx, zoom);
         w.zoomX = zoom[0];
         w.zoomY = zoom[1];
         w.zoomSize = zoom[2];

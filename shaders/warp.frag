@@ -280,7 +280,8 @@ vec2 halfTc(vec2 uv) {
     return clamp(r.xy + uv * r.zw, r.xy + hold, r.xy + r.zw - hold);
 }
 
-void main() {
+// The picture itself, opaque
+void picture() {
     v_plain = u_zoom.xy + v_screen * u_zoom.z;
     if (u_depthCubic > 0.5) {
         depthSize = vec2(textureSize(u_depth, 0));
@@ -297,7 +298,7 @@ void main() {
     // The shift dies away over the last few pixels at the side edges, so
     // nothing asks to leave the frame and the edge column is not smeared
     float edgeW = smoothstep(0.0, max(u_edgeFade, 1e-6), min(v_plain.x, 1.0 - v_plain.x));
-    float disp = edgeW * u_disparity;
+    float disp = EDGE_FADE ? 0.0 : edgeW * u_disparity;
     if (u_split > 0.5) {
         // Native: the host drew this eye; only the convergence track's shift
         tc.x += u_shift;
@@ -419,4 +420,13 @@ void main() {
         fragColor.rgb = clamp(fragColor.rgb + (bayer8(gl_FragCoord.xy) - 0.5) / 255.0, 0.0, 1.0);
     }
     fragColor = encodeOut(fragColor);
+}
+
+void main() {
+    picture();
+    // Native (lane picture-160): the flat 2D picture's edge fade, which has no disparity: dispA is what is shown of
+    // the target (the crop), x0, y0, w, h in its uv, and dispB.xy its size in pixels, w the fade's share
+    if (EDGE_FADE) {
+        fragColor *= edgeFadeAt((v_screen - pc.dispA.xy) / pc.dispA.zw, pc.dispB.xy, pc.dispB.w);
+    }
 }

@@ -252,12 +252,15 @@ typedef struct Plane {
 
 typedef struct Video {
     int width, height;          // the swapchain's size: the picture's, double wide with a stereo mode (M6)
-    int picW;                   // the picture's width
+    int picW, picH;             // the picture's, as drawn
+    int pics;                   // native (lane picture-160): how many the curved or 3D picture draws, one per eye or 1
+    int frameW, frameH;         // the decoded frame it is of
     XrSwapchain swapchain;
     uint32_t count;
     XrSwapchainImageVulkan2KHR images[VIDEO_IMAGES];
     VkImageView views[VIDEO_IMAGES];
     int64_t format;
+    int wideSaid;               // UIS_SBS_WIDE said for this chain
     // software frames: three planes and their staging
     Plane planes[3];
     int planeW, planeH;
@@ -283,6 +286,7 @@ typedef struct Video {
     int drawnEyes, drawnShowDepth;
     float drawnSep, drawnConv;
     int drawnZoom[3];           // native (PLAN 4b.6): zoom percent and pan centre as last drawn
+    float drawnFade;            // native (lane picture-160): the edge fade
     uint64_t draws;
     // Native (lane hdr10): the HDR scene peak's measurement (made with the first HDR picture)
     MlxrHdrPeak* peak;
@@ -397,6 +401,27 @@ static void freeVideoSwapchain(XrCtx* ctx, Video* vd) {
     ctx->videoShown = 0;
 }
 
+// What the next picture is drawn as, pw x ph of a fw x fh frame, and the screen's shape with it
+static void videoShape(XrCtx* ctx, Video* vd, int fw, int fh, int pw, int ph, int* reshaped) {
+    vd->picW = pw;
+    vd->picH = ph;
+    // One image an eye with a stereo mode, but for a full size pair shown whole, which is another size (videoTarget)
+    vd->pics = ctx->stereoMode == DEPTH_MODE_OFF
+            || (ctx->stereoMode == DEPTH_MODE_SBS && ctx->sbsFull && !ctx->stereoLive) ? 1 : 2;
+    // The picture's shape follows the stream's (native, lane aspect-ratio: the screen keeping its height)
+    int changed = xrPictureShape(ctx, fw, fh);
+    *reshaped = changed;
+    ctx->pointerBeta = nativePointerTunable("MLXR_POINTER_BETA", NATIVE_POINTER_BETA_PER_PX) * (float)ctx->videoWidth;
+    // Native (lane aspect-ratio): a 32:9 stream with the 3D source on full-size SBS shows as one eye of a pair;
+    // said once for each new picture, in case it is a Super Ultrawide 2D picture (native, lane picture-160: once
+    // it is split, so not with the 3D off)
+    if (!vd->wideSaid && ctx->stereoMode == DEPTH_MODE_SBS && ctx->stereoLive
+            && sbsSplitsWidePicture(ctx->stereoSource, ctx->sbsFull, fw, fh)) {
+        vd->wideSaid = 1;
+        xrPanelsNoticeMore(ctx, ui_str(UIS_SBS_WIDE), ui_str(UIS_SBS_WIDE_MORE));
+    }
+}
+
 // The picture's swapchain at the picture's size, double wide with a stereo
 // mode (upstream's chainWidth: each eye's half, or the left one flat).
 // Native (lane eye-swapchains): with a stereo mode SteamVR is never shown this
@@ -404,11 +429,22 @@ static void freeVideoSwapchain(XrCtx* ctx, Video* vd) {
 // projection layer, an image per eye), so its width past 3458 costs memory
 // but no downsampling. Native (PLAN 4.3): the picture is what one eye sees of
 // the decoded frame, fw x fh, which is half of a full size host-rendered pair.
-static int videoSwapchain(XrCtx* ctx, Video* vd, int fw, int fh) {
-    int pw, h;
-    xrDepthPictureSize(ctx, fw, fh, &pw, &h);
-    int w = xrDepthChainWidth(ctx, pw);
-    if (vd->swapchain && vd->width == w && vd->picW == pw && vd->height == h) {
+// Native (lane picture-160): a pair's chain holds it either way, a half per eye or whole with the 3D off, so the
+// 3D's switch makes no new one. The picture's shape in force (xrPictureShape) is taken here, for the frame about
+// to be drawn; *reshaped says it changed.
+static int videoSwapchain(XrCtx* ctx, Video* vd, int fw, int fh, int* reshaped) {
+    int pw, ph, ew, eh;
+    xrDepthPictureSize(ctx, fw, fh, &pw, &ph);
+    xrDepthPairShape(ctx, fw, fh, &ew, &eh);
+    int w = xrDepthChainWidth(ctx, ew), h = eh;
+    if (ctx->stereoMode == DEPTH_MODE_SBS) {
+        w = w > fw ? w : fw;
+        h = h > fh ? h : fh;
+    }
+    vd->frameW = fw;
+    vd->frameH = fh;
+    if (vd->swapchain && vd->width == w && vd->height == h) {
+        videoShape(ctx, vd, fw, fh, pw, ph, reshaped);
         return 0;
     }
     vkDeviceWaitIdle(ctx->vk->device);
@@ -435,21 +471,12 @@ static int videoSwapchain(XrCtx* ctx, Video* vd, int fw, int fh) {
         if (vkCreateImageView(ctx->vk->device, &vi, NULL, &vd->views[i]) != VK_SUCCESS) return -1;
     }
     vd->width = w;
-    vd->picW = pw;
     vd->height = h;
     ctx->swapchain = vd->swapchain;
-    // The picture's shape follows the stream's (native, lane aspect-ratio: the screen keeping its height)
-    xrPictureShapeChanged(ctx, pw, h);
-    ctx->videoWidth = pw;
-    ctx->videoHeight = h;
-    ctx->pointerBeta = nativePointerTunable("MLXR_POINTER_BETA", NATIVE_POINTER_BETA_PER_PX) * (float)pw;
+    vd->wideSaid = 0;
     LOGEV("video swapchain %dx%d (%s), %u images; swapchains alive %d of 16", w, h,
-          w != pw ? "double wide, stereo" : "flat", vd->count, ctx->swapchainsAlive);
-    // Native (lane aspect-ratio): a 32:9 stream with the 3D source on full-size SBS shows as one eye of a pair;
-    // said once for each new picture, in case it is a Super Ultrawide 2D picture
-    if (ctx->stereoMode == DEPTH_MODE_SBS && sbsSplitsWidePicture(ctx->stereoSource, ctx->sbsFull, fw, fh)) {
-        xrPanelsNoticeMore(ctx, ui_str(UIS_SBS_WIDE), ui_str(UIS_SBS_WIDE_MORE));
-    }
+          w != ew ? "double wide, stereo" : "flat", vd->count, ctx->swapchainsAlive);
+    videoShape(ctx, vd, fw, fh, pw, ph, reshaped);
     return 0;
 }
 
@@ -705,6 +732,11 @@ typedef struct XrCurve {
     int pics;
     uint32_t mips;
     int w, h;                  // each image's
+    // Native (lane picture-160): the images a full size pair had before its 3D was switched, for when it is
+    // switched back: a frame in flight may still read them, and nothing waits for the GPU
+    CurvePicture spare[CURVE_PICTURES];
+    int sparePics, spareW, spareH;
+    uint32_t spareMips;
     int valid;                 // a frame has been warped into it
     // Native (lane eye-swapchains): the projection layer's swapchain per eye
     XrSwapchain swapchain[ROOM_EYES];
@@ -735,17 +767,45 @@ typedef struct XrCurve {
     int64_t roomOffIdleNs;     // since when they have not been drawn, 0 while they are (PREPASS_IDLE_NS)
 } XrCurve;
 
-static void curveFreePicture(const XrVk* vk, XrCurve* cv) {
+static void curveFreePictures(const XrVk* vk, CurvePicture* of) {
     for (int i = 0; i < CURVE_PICTURES; i++) {
-        CurvePicture* p = &cv->pic[i];
+        CurvePicture* p = &of[i];
         if (p->view) vkDestroyImageView(vk->device, p->view, NULL);
         if (p->rtView) vkDestroyImageView(vk->device, p->rtView, NULL);
         if (p->image) vkDestroyImage(vk->device, p->image, NULL);
         if (p->mem) vkFreeMemory(vk->device, p->mem, NULL);
         memset(p, 0, sizeof(*p));
     }
+}
+
+static void curveFreeSpare(const XrVk* vk, XrCurve* cv) {
+    curveFreePictures(vk, cv->spare);
+    cv->sparePics = cv->spareW = cv->spareH = 0;
+}
+
+static void curveFreePicture(const XrVk* vk, XrCurve* cv) {
+    curveFreePictures(vk, cv->pic);
     cv->pics = 0;
     cv->w = cv->h = 0;
+    cv->valid = 0;
+}
+
+// The images in use and the spare ones the other way round
+static void curveSwapSpare(XrCurve* cv) {
+    CurvePicture was[CURVE_PICTURES];
+    int pics = cv->pics, w = cv->w, h = cv->h;
+    uint32_t mips = cv->mips;
+    memcpy(was, cv->pic, sizeof(was));
+    memcpy(cv->pic, cv->spare, sizeof(was));
+    memcpy(cv->spare, was, sizeof(was));
+    cv->pics = cv->sparePics;
+    cv->w = cv->spareW;
+    cv->h = cv->spareH;
+    cv->mips = cv->spareMips;
+    cv->sparePics = pics;
+    cv->spareW = w;
+    cv->spareH = h;
+    cv->spareMips = mips;
     cv->valid = 0;
 }
 
@@ -801,6 +861,7 @@ static int curveRoomOffSize(const XrCtx* ctx, const XrCurve* cv, int* outW, int*
 static void curveDestroy(XrCtx* ctx, XrCurve* cv) {
     curveFreeRoomOff(ctx, cv);
     curveFreePicture(ctx->vk, cv);
+    curveFreeSpare(ctx->vk, cv);
     for (int e = 0; e < ROOM_EYES; e++) {
         for (uint32_t i = 0; i < cv->count[e]; i++) vkDestroyImageView(ctx->vk->device, cv->views[e][i], NULL);
         cv->count[e] = 0;
@@ -849,13 +910,26 @@ static int curvePictureMake(const XrVk* vk, CurvePicture* p, int w, int h, uint3
 // the _SRGB target; through an _SRGB view the sampler had decoded it once
 // already, and the curved picture came out darker than the flat one.
 // Native (lane eye-swapchains): pics images of w x h, one per eye in 3D.
-static int curvePicture(XrCtx* ctx, XrCurve* cv, int w, int h, int pics) {
+// Native (lane picture-160): keep, a full size pair, whose 3D switch changes the size: the ones it had are kept too.
+static int curvePicture(XrCtx* ctx, XrCurve* cv, int w, int h, int pics, int keep) {
+    const XrVk* vk = ctx->vk;
+    if (!keep && cv->sparePics > 0) {
+        vkDeviceWaitIdle(vk->device);
+        curveFreeSpare(vk, cv);
+    }
     if (cv->pics == pics && cv->w == w && cv->h == h) {
         return 0;
     }
-    const XrVk* vk = ctx->vk;
-    vkDeviceWaitIdle(vk->device);
-    curveFreePicture(vk, cv);
+    if (keep) {
+        curveSwapSpare(cv);
+        if (cv->pics == pics && cv->w == w && cv->h == h) {
+            return 0;
+        }
+    }
+    if (cv->pics > 0) {
+        vkDeviceWaitIdle(vk->device);
+        curveFreePicture(vk, cv);
+    }
     // Native: mip chain made after every warp (curveMips), so the panel pass
     // shrinking a 2560 wide picture into an eye filters it rather than skipping
     // texels (text crawled and broke up as the head moved, owner 2026-10-10).
@@ -1012,6 +1086,7 @@ static uint64_t curveStateKey(XrCtx* ctx, const XrCurve* cv, XrPosef picturePose
     uint64_t sp = (uint64_t)(uintptr_t)space;
     MIX(sp);
     MIX(ctx->screenWidth); MIX(ctx->screenRadius); MIX(ctx->videoWidth); MIX(ctx->videoHeight);
+    MIX(ctx->cropX); MIX(ctx->cropY); MIX(ctx->pictureFade);
     MIX(ctx->drawnEyes); MIX(eyeSwap); MIX(ctx->sharpenMode); MIX(cv->w); MIX(cv->pics);
     MIX(ctx->roomInPicture); MIX(ctx->modelsInPicture); MIX(ctx->passthroughInPicture); MIX(ctx->passthrough);
     MIX(ctx->roomReady); MIX(ctx->roomBuiltStyle); MIX(ctx->bgDim); MIX(ctx->roomLightOn);
@@ -1159,6 +1234,7 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
     pp.pictureFilter = pictureFilterOn(ctx);
     pp.sharpen = panelSharpenFor(ctx->sharpenMode);
     pp.sharpenReach = panelSharpenReachFor(ctx->sharpenMode);
+    pp.feather = ctx->pictureFade;   // native (lane picture-160)
     int said = 1 + pp.pictureFilter * 2 + ctx->sharpenMode * 4 + chromaFromLumaOn(ctx) * 16;
     if (cv->filterSaid != said) {
         cv->filterSaid = said;
@@ -1177,10 +1253,7 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
         // (the double wide image needed SEAM_INSET_TEXELS at each side).
         int half = ctx->drawnEyes == 2 && cv->pics > 1 ? sbsEyeHalf(e, eyeSwap) : 0;
         src[e] = cv->pic[half].view;
-        pp.uvRect[e][0] = 0.0f;
-        pp.uvRect[e][1] = 0.0f;
-        pp.uvRect[e][2] = cv->w > 0 ? (float)ctx->videoWidth / (float)cv->w : 1.0f;
-        pp.uvRect[e][3] = 1.0f;
+        xrPictureCrop(ctx, pp.uvRect[e]);   // native (lane picture-160): all of it with no crop
         // Native (lane eye-swapchains): each view its own swapchain's image
         xrProjectionEye(&cv->eyes[e], &views[e], cv->swapchain[e], cv->eyeW, cv->eyeH);
     }
@@ -1190,11 +1263,13 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
     if (gpuKnob("MLXR_ROOM_OCCLUDE", 1)) {
         float keep = 1.0f - 2.0f * GLOW_HOLE_FILTER_FRAC;
         occ.pose = picturePose;
-        occ.width = pp.width * keep;
-        occ.height = pp.height * keep;
+        // Native (lane picture-160): inside its edge fade, which the room shows through
+        xrPictureOpaque(ctx, pp.width, pp.height, &occ.width, &occ.height);
+        occ.width *= keep;
+        occ.height *= keep;
         occ.radius = pp.radius;
         occ.segments = pp.segments;
-        tg.occluder = &occ;
+        if (occ.width > 0.0f && occ.height > 0.0f) tg.occluder = &occ;
     }
     // Half-res offscreen room pass: renders the room + depth into a smaller
     // per-eye texture (~1712x1712 standard), then composites it into the sharp
@@ -1400,7 +1475,7 @@ static void recordWarp(XrCtx* ctx, Video* vd, MlxrPasses* passes, VkCommandBuffe
     MlxrTarget tg[ROOM_EYES];
     memset(tg, 0, sizeof(tg));
     for (int e = 0; e < ROOM_EYES; e++) {
-        tg[e].rect.extent = (VkExtent2D){ (uint32_t)vd->picW, (uint32_t)vd->height };
+        tg[e].rect.extent = (VkExtent2D){ (uint32_t)vd->picW, (uint32_t)vd->picH };
     }
     if (curve != NULL) {
         // The curved picture's own images, sampled afterwards by the panel pass
@@ -1435,6 +1510,14 @@ static void recordWarp(XrCtx* ctx, Video* vd, MlxrPasses* passes, VkCommandBuffe
     // The curved or 3D picture is sharpened by the panel pass (curveRecord)
     w.sharpen = curve != NULL && curve->mode == 1 ? 0.0f : sharpenFor(ctx->sharpenMode);
     w.chromaGuided = prepassed ? 0 : guidedOn;
+    // Native (lane picture-160): the flat 2D picture's edges faded as it is drawn; a supersampled one's in its own
+    // second pass (superRecord), a curved or 3D one's in the panel pass
+    if (curve == NULL && dd.eyes == 1) {
+        w.feather = ctx->pictureFade;
+        xrPictureCrop(ctx, w.fadeRect);
+    }
+    ctx->pictureFaded = w.feather > 0.0f || (curve != NULL && curve->mode != 1 && ctx->pictureFade > 0.0f);
+    vd->drawnFade = ctx->pictureFade;
     xrDepthRecordWarpEyes(ctx, cmd, tg, &w, &dd);
     if (curve != NULL) {
         if (dd.eyes == 2) {
@@ -1481,6 +1564,8 @@ static int videoStale(XrCtx* ctx, const Video* vd, int curved) {
     return vd->draws > 0 && (vd->drawnGradeOn != ctx->gradeOn || vd->drawnSharpen != ctx->sharpenMode
                              || vd->drawnChroma != chromaFromLumaOn(ctx)
                              || vd->drawnCurved != curved || ctx->warpRedraw || stereo3d || zoomed
+                             || (curved != 1 && vd->drawnFade != ctx->pictureFade)
+                             || xrPictureShapeStale(ctx, vd->frameW, vd->frameH)
                              || memcmp(&vd->drawnGrade, &ctx->grade, sizeof(PictureGrade)) != 0);
 }
 
@@ -1492,8 +1577,8 @@ static int videoTarget(XrCtx* ctx, Video* vd, XrCurve* curve, int curved, uint32
         // The curve's own image is the picture's size, one per eye with a
         // stereo chain (native, lane eye-swapchains; it was as wide as the
         // chain), the supersampled picture's one (never in 3D)
-        int pics = curve->mode == 1 && vd->width != vd->picW ? 2 : 1;
-        return curvePicture(ctx, curve, vd->picW, vd->height, pics) == 0;
+        return curvePicture(ctx, curve, vd->picW, vd->picH, curve->mode == 1 ? vd->pics : 1,
+                            ctx->stereoMode == DEPTH_MODE_SBS && ctx->sbsFull) == 0;
     }
     XrSwapchainImageAcquireInfo ai = { XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO };
     XrSwapchainImageWaitInfo wi = { XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO };
@@ -1587,22 +1672,33 @@ static int superWanted(XrCtx* ctx, const Video* vd, XrSuper* ss, int curvedNow) 
         return 0;
     }
     float covered = 2.0f * atanf(0.5f * pw / d) * (float)ctx->recommendedEyeWidth / fov;
-    float ratio = (float)vd->picW / covered;
+    float ratio = (float)ctx->videoWidth / covered;
     ss->ratio = ratio;
     if (ratio < SUPER_MIN_RATIO) {
         return 0;
     }
-    int tw = ((int)ceilf((float)vd->picW / ratio) + 15) & ~15;
+    int tw = ((int)ceilf((float)ctx->videoWidth / ratio) + 15) & ~15;
     if (tw < 64) tw = 64;
-    int th = (int)lroundf((float)tw * (float)vd->height / (float)vd->picW);
+    int th = (int)lroundf((float)tw * (float)ctx->videoHeight / (float)ctx->videoWidth);
     int dragging = ctx->grabMode != GRAB_NONE || ctx->cogDragSlider >= 0;
     if (ss->swapchain && (dragging || abs(tw - ss->w) * 100 < 15 * ss->w)) {
         tw = ss->w;
-        th = ss->h;
+        // Native (lane picture-160): in the picture's shape as it is now
+        th = (int)lroundf((float)tw * (float)ctx->videoHeight / (float)ctx->videoWidth);
     }
     ss->wantW = tw;
     ss->wantH = th;
     return 1;
+}
+
+// Where this frame's warp goes: the curved or 3D picture's own image, the supersampled one's, or NULL for the
+// swapchain; *key is what it counts as for videoStale
+static XrCurve* pictureWay(XrCtx* ctx, const Video* vd, XrCurve* curve, XrSuper* ss, int curvedNow, int shouldRender,
+                           int* ssNow, int* key) {
+    *ssNow = shouldRender && superWanted(ctx, vd, ss, curvedNow);
+    *key = curvedNow ? 1 : *ssNow ? 2 + ((ss->wantW << 4) | ctx->supersampleMode) : 0;
+    ss->pic.mode = *key;
+    return curvedNow ? curve : *ssNow ? &ss->pic : NULL;
 }
 
 static int superSwapchain(XrCtx* ctx, XrSuper* ss, int64_t format) {
@@ -1665,9 +1761,10 @@ static void superRecord(XrCtx* ctx, XrSuper* ss, MlxrPasses* passes, VkCommandBu
     MlxrSupersampleParams sp;
     memset(&sp, 0, sizeof(sp));
     sp.src = ss->pic.pic[0].view;
-    sp.srcRect[2] = sp.srcRect[3] = 1.0f;
+    xrPictureCrop(ctx, sp.srcRect);   // native (lane picture-160): all of it with no crop
     // Normal and Quality, upstream's two levels
     sp.taps = ctx->supersampleMode >= 2 ? 4 : 2;
+    sp.feather = ctx->pictureFade;   // native (lane picture-160)
     mlxr_pass_supersample(passes, cmd, &t, &sp);
     ss->acquired = 1;
     if (ss->saidW != ss->w) {
@@ -2299,7 +2396,10 @@ typedef struct Host {
 static void saveSettings(Host* h, const char* why) {
     Settings* s = h->cfg->settings;
     // native (lane aspect-ratio): the real widths written are at the picture shown now
-    if (h->ctx->videoWidth > 0 && h->ctx->videoHeight > 0) settings_screen_picture_now(s, h->ctx->videoWidth, h->ctx->videoHeight);
+    // (lane picture-160: with its 3D on, so the switch leaves every width in the file as it was)
+    int pw, ph;
+    xrPictureBase(h->ctx, &pw, &ph);
+    if (pw > 0 && ph > 0) settings_screen_picture_now(s, pw, ph);
     int r = settings_save(s, h->cfg->settingsPath);
     if (r != 0) {
         LOGW("config.ini not saved (%s): error %d", why, r);
@@ -2323,7 +2423,8 @@ static void dispatchInput(Host* h, XrUiEvents* ev) {
     }
     if (streaming) {
         if (in[IN_HIT] != 0.0f && hk->pointer) {
-            int w = ctx->videoWidth, hgt = ctx->videoHeight;
+            int w, hgt;
+            xrPictureFull(ctx, &w, &hgt);   // native (lane picture-160): the PC's picture, before the crop
             // Native (PLAN 4.3): on a host-rendered pair, onto the left eye's half
             float pu = in[IN_U], pv = in[IN_V];
             xrDepthPointerUv(ctx, &pu, &pv);
@@ -2603,8 +2704,7 @@ static void statsTick(Host* h, int64_t now) {
         sysSummaryReset(&h->summary);
         h->summaryOn = 1;
         h->summaryNs = 0;
-        h->summaryW = ctx->videoWidth;
-        h->summaryH = ctx->videoHeight;
+        xrPictureFull(ctx, &h->summaryW, &h->summaryH);
         h->summaryRate = h->cfg->fps;
         h->summary3d = MLXR_PERF_3D_OFF;
     }
@@ -2616,8 +2716,7 @@ static void statsTick(Host* h, int64_t now) {
         if (h->summaryNs == 0) {
             h->summaryNs = now;
         }
-        h->summaryW = ctx->videoWidth;
-        h->summaryH = ctx->videoHeight;
+        xrPictureFull(ctx, &h->summaryW, &h->summaryH);
         h->summary3d = source3d(h);
     }
     SysSample s;
@@ -2717,8 +2816,7 @@ static void perfRow(Host* h, int64_t now, uint64_t videoFrames) {
     MlxrPerfRow r;
     memset(&r, 0, sizeof(r));
     r.tSec = (double)(now - h->perfStartNs) / 1e9;
-    r.width = ctx->videoWidth;
-    r.height = ctx->videoHeight;
+    xrPictureFull(ctx, &r.width, &r.height);
     r.streamFps = h->cfg->fps;
     // Native (lane wave4b-abr): the bitrate the stream started with (a path's own setting may have replaced the launcher's)
     r.bitrateKbps = fig.setKbps > 0 ? fig.setKbps
@@ -3634,10 +3732,10 @@ int xr_app_run(const XrAppConfig* cfg) {
         int curvedNow = xrPictureProjected(ctx) && !curve.failed;
         // M5: or supersampled, through an image of its own and the
         // supersample pass into a swapchain the size it shows at
-        int ssNow = fs.shouldRender && superWanted(ctx, &vd, &ss, curvedNow);
-        XrCurve* own = curvedNow ? &curve : ssNow ? &ss.pic : NULL;
-        int ownKey = curvedNow ? 1 : ssNow ? 2 + ((ss.wantW << 4) | ctx->supersampleMode) : 0;
-        ss.pic.mode = ownKey;
+        int ssNow = 0, ownKey = 0;
+        XrCurve* own = pictureWay(ctx, &vd, &curve, &ss, curvedNow, fs.shouldRender, &ssNow, &ownKey);
+        // Native (lane picture-160): the picture took another shape in this frame, and the way there is asked again
+        int reshaped = 0;
         uint64_t signal = 0;
         int hwNew = 0;
         uint64_t shownSubmitNs = 0; // Native (av-latency): when the picture drawn now went to the decoder
@@ -3658,10 +3756,11 @@ int xr_app_run(const XrAppConfig* cfg) {
                 const mlxr_vkimp_image* img = fs.shouldRender && cmd ? mlxr_vkimp_get(vd.imp, &hf) : NULL;
                 MlxrVideo mv;
                 int shown = hwVideoOf(&vk, &vd, passes, img, &hf, &mv); // native (lane hdr10): NV12 or 10-bit
-                if (!shown || videoSwapchain(ctx, &vd, (int)hf.width, (int)hf.height) != 0) {
+                if (!shown || videoSwapchain(ctx, &vd, (int)hf.width, (int)hf.height, &reshaped) != 0) {
                     hw_video_release(hv, &hf);
                 }
                 else {
+                    if (reshaped) own = pictureWay(ctx, &vd, &curve, &ss, curvedNow, 1, &ssNow, &ownKey);
                     if (videoTarget(ctx, &vd, own, own != NULL, &videoIdx, &swapAcquired)) {
                         videoAcquired = 1;
                         mlxr_vkimp_cmd_acquire(vd.imp, cmd, img, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
@@ -3687,7 +3786,8 @@ int xr_app_run(const XrAppConfig* cfg) {
         // A software frame (the --sw-decode stream, or --file with it)
         AVFrame* f = cfg->video ? frame_slot_take(cfg->video) : NULL;
         if (f && !videoAcquired && fs.shouldRender && cmd) {
-            if (swPlanes(&vk, &vd, f) == 0 && videoSwapchain(ctx, &vd, f->width, f->height) == 0) {
+            if (swPlanes(&vk, &vd, f) == 0 && videoSwapchain(ctx, &vd, f->width, f->height, &reshaped) == 0) {
+                if (reshaped) own = pictureWay(ctx, &vd, &curve, &ss, curvedNow, 1, &ssNow, &ownKey);
                 if (videoTarget(ctx, &vd, own, own != NULL, &videoIdx, &swapAcquired)) {
                     videoAcquired = 1;
                     swUpload(ctx, &vd, cmd, f);
@@ -3715,7 +3815,8 @@ int xr_app_run(const XrAppConfig* cfg) {
         int carriedNow = 0;
         if (carried && !videoAcquired && fs.shouldRender && cmd) {
             int cw = vd.heldValid ? (int)vd.held.width : vd.planeW, ch = vd.heldValid ? (int)vd.held.height : vd.planeH;
-            carriedNow = videoSwapchain(ctx, &vd, cw, ch) == 0;
+            carriedNow = videoSwapchain(ctx, &vd, cw, ch, &reshaped) == 0;
+            if (carriedNow && reshaped) own = pictureWay(ctx, &vd, &curve, &ss, curvedNow, 1, &ssNow, &ownKey);
             carried = 0;
             LOGEV("flatvr: the picture held across the switch %s", carriedNow ? "drawn" : "could not be drawn");
         }
@@ -3744,11 +3845,16 @@ int xr_app_run(const XrAppConfig* cfg) {
                 mv.chroma = MLXR_CHROMA_LEFT;
                 have = 1;
             }
-            if (have && redrawPicture && videoTarget(ctx, &vd, own, own != NULL, &videoIdx, &swapAcquired)) {
+            // Native (lane picture-160): in the shape it has now (the 3D switched on a pair standing still)
+            int ready = have && redrawPicture && videoSwapchain(ctx, &vd, (int)mv.width, (int)mv.height, &reshaped) == 0;
+            if (ready && reshaped) own = pictureWay(ctx, &vd, &curve, &ss, curvedNow, 1, &ssNow, &ownKey);
+            if (ready && videoTarget(ctx, &vd, own, own != NULL, &videoIdx, &swapAcquired)) {
                 videoAcquired = 1;
                 recordWarp(ctx, &vd, passes, cmd, videoIdx, &mv, own, 0, videoFrames);
                         if (ssNow) superRecord(ctx, &ss, passes, cmd, vd.format);
                 xrGpuTimeEnd(ctx, GPU_WARP);
+                // Its glow with it, if what is shown is another part of the frame or another shape
+                redrawGlowNow = redrawGlowNow || (ctx->ambiReady && ctx->videoShown && glowStale(ctx));
                 LOGI("picture drawn again on a still frame (grade %s, sharpen %d, %d eyes)", ctx->gradeOn ? "on" : "off",
                      ctx->sharpenMode, ctx->drawnEyes);
             }
@@ -4152,7 +4258,7 @@ fail:;
         vd.count = 0;
         memset(vd.images, 0, sizeof(vd.images));
         memset(vd.views, 0, sizeof(vd.views));
-        vd.width = vd.height = vd.picW = 0;
+        vd.width = vd.height = vd.picW = vd.picH = 0;
         vd.draws = 0;
         g_core.vd = vd;
         if (passes) g_core.passes = passes;

@@ -110,15 +110,20 @@ int xrDepthChangeModel(XrCtx* ctx, int source);
 int xrDepthModelSource(XrCtx* ctx);
 // The picture one eye sees from a decoded frame this size: half the frame
 // for a full size pair (ctx->sbsFull: 3840x1080 side by side is 1920x1080),
-// else the frame (a half size pair is stretched back to the frame's shape)
+// else the frame (a half size pair is stretched back to the frame's shape).
+// Native (lane picture-160): with the 3D off a pair is the whole frame
 void xrDepthPictureSize(XrCtx* ctx, int frameW, int frameH, int* w, int* h);
+// The same with the 3D on, whether it is or not: the shape the screen's saved Size is kept for, so the 3D's
+// switch never changes config.ini
+void xrDepthPairShape(XrCtx* ctx, int frameW, int frameH, int* w, int* h);
 // How far the convergence track moves the left eye's half sideways, as a
 // fraction of its width (the right eye's the other way): 0 at 0.5, up to
 // SBS_SHIFT_MAX at either end, positive (behind the screen) above 0.5
 float xrDepthSbsShift(float convergence);
 // Where a point on the picture (u, v, 0..1 from the top left) is on the PC's
 // desktop, as a fraction of it: with a host-rendered pair the desktop holds
-// both eyes, and the pointer goes to the left (or top) eye's half. Native
+// both eyes, and the pointer goes to the left (or top) eye's half (with the
+// 3D off the whole desktop is shown, and it goes where it points). Native
 // (PLAN 4b.6): through the zoom first (the part of the picture shown), so the
 // zoom is inside the half
 void xrDepthPointerUv(XrCtx* ctx, float* u, float* v);
