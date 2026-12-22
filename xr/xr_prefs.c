@@ -438,6 +438,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     // PLAN 5.4: the motion reset, percent of luma to a fraction; 0 off
     ctx->depthMotion = (float)s->motion_reset / 100.0f;
     ctx->depthSteady = s->steady_depth;
+    ctx->ipdAware = s->ipd_aware;   // native (lane sbs-ipd)
     // PLAN 5.6: upstream's depth scale (depthLocal = vrDepthScale / 100) and
     // the overall shape's gain
     ctx->depthGlobal = (float)s->depth_global / 100.0f;

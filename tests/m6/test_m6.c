@@ -37,6 +37,11 @@
 //             layout kept for the app, never written into them; what the
 //             headset changes meanwhile, through a reconnect and a new context
 //             (the flat window), and what of it is kept; the next app
+//   ipd       [3d] ipd_aware: off, the picture's numbers are the track's
+//             whatever the IPD; on, the separation follows the IPD and the
+//             far end is held at it, the PC's pair's shift too, the tracks
+//             and the settings untouched, and a still picture is drawn again
+//             when the screen's size moves them
 // GPLv3.
 #define _GNU_SOURCE
 #include <math.h>
@@ -1208,6 +1213,72 @@ static void testTag(void) {
     m6_ctx_free(ctx);
 }
 
+// ---- ipd (lane sbs-ipd) -----------------------------------------------------------------------
+
+static void readyToWarp(XrCtx* ctx, uint64_t* fid) {
+    waitReady(ctx, fid);
+    for (int i = 0; i < 40 && ctx->drawnEyes != 2; i++) {
+        frames(ctx, 1, fid, 0);
+        usleep(5000);
+    }
+    CHECK(ctx->drawnEyes == 2);
+}
+
+static void testIpd(void) {
+    Settings s;
+    settings_defaults(&s);
+    CHECK(s.ipd_aware == 0);
+    s.separation = COG_SEP_STEPS;
+    s.convergence = 100;
+    uint64_t fid = 0;
+    XrCtx* ctx = m6_ctx(&g, &FAKE, assets, &s);
+    readyToWarp(ctx, &fid);
+    // Off: exactly the track's, in the largest room and with any IPD there
+    ctx->screenWidth = 22.0f;
+    ctx->ipd.from = ctx->ipd.to = 0.056f;
+    ctx->warpRedraw = 0;
+    frames(ctx, 1, &fid, 0);
+    float sep = ctx->separationCurrent, disp = lastDraw.eye[0].dispTexels;
+    CHECK(sep == separationOf(COG_SEP_STEPS));
+    CHECK(lastDraw.eye[0].disparity == sep && lastDraw.eye[1].disparity == -sep);
+    CHECK(ctx->warpRedraw == 0 && ctx->ipdSeparation == 0.0f && ctx->ipdShift == 0.0f);
+
+    // On: held at the IPD there, scaled by it on a small screen
+    settings_from_text(&s, "[3d]\nipd_aware = true\n", NULL);
+    CHECK(s.ipd_aware == 1);
+    ctx->ipdAware = 1;
+    frames(ctx, 1, &fid, 0);
+    CHECK(ctx->warpRedraw == 1);
+    CHECK_NEAR(2.0 * lastDraw.eye[0].disparity * ctx->screenWidth, 0.056, 1e-5);
+    CHECK_NEAR(lastDraw.eye[0].dispTexels / disp, lastDraw.eye[0].disparity / sep, 1e-4);
+    ctx->warpRedraw = 0;
+    frames(ctx, 1, &fid, 0);
+    CHECK(ctx->warpRedraw == 0);
+    ctx->screenWidth = 0.8f;
+    frames(ctx, 1, &fid, 0);
+    CHECK(ctx->warpRedraw == 1);
+    CHECK_NEAR(lastDraw.eye[0].disparity, sep * 56.0 / 63.0, 1e-6);
+    // Zoomed in the picture is that much wider
+    ctx->zoomPct = 400;
+    ctx->zoomX = ctx->zoomY = 50;
+    frames(ctx, 1, &fid, 0);
+    CHECK_NEAR(2.0 * lastDraw.eye[0].disparity * 0.8 * 4.0, 0.056, 1e-5);
+    ctx->zoomPct = 100;
+    // The track and the settings keep what was set
+    CHECK(ctx->separationCurrent == sep && s.separation == COG_SEP_STEPS && s.convergence == 100);
+
+    // The PC's pair: the track's shift, held the same way
+    xrDepthSetSource(ctx, STEREO_SOURCE_SBS);
+    ctx->screenWidth = 22.0f;
+    frames(ctx, 1, &fid, 0);
+    CHECK_NEAR(2.0 * lastDraw.eye[0].shift * 22.0, 0.056, 1e-5);
+    CHECK(lastDraw.eye[1].shift == -lastDraw.eye[0].shift);
+    ctx->ipdAware = 0;
+    frames(ctx, 1, &fid, 0);
+    CHECK(lastDraw.eye[0].shift == xrDepthSbsShift(1.0f));
+    m6_ctx_free(ctx);
+}
+
 // ---- budget --------------------------------------------------------------------------------
 
 #define FAKE_ROOM ((XrSwapchain)(uintptr_t)0x7001)
@@ -1414,6 +1485,7 @@ int main(int argc, char** argv) {
     if (all || !strcmp(group, "budget")) testBudget();
     if (all || !strcmp(group, "sbs")) testSbs();
     if (all || !strcmp(group, "tag")) testTag();
+    if (all || !strcmp(group, "ipd")) testIpd();
     if (all || !strcmp(group, "params")) testParams();
     if (all || !strcmp(group, "model")) testModelRow();
     vkDeviceWaitIdle(g.vk.device);

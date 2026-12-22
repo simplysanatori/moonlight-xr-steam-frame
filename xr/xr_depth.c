@@ -1077,6 +1077,41 @@ static void changeModel(XrCtx* ctx) {
     resetDepthGovernor(ctx, "depth model changed");
 }
 
+// Native (lane sbs-ipd): [3d] ipd_aware. The eye distance as the headset has it now, and with it the separation
+// and the pair's shift this frame's picture is drawn with.
+static void ipdFrame(XrCtx* ctx) {
+    int64_t now = nowMono();
+    if (ctx->sessionRunning && ctx->session != XR_NULL_HANDLE && ctx->localSpace != XR_NULL_HANDLE) {
+        const XrViewStateFlags WANT = XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_POSITION_TRACKED_BIT
+                | XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_TRACKED_BIT;
+        XrViewLocateInfo li = { XR_TYPE_VIEW_LOCATE_INFO };
+        li.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+        li.displayTime = ctx->predictedDisplayTime;
+        li.space = ctx->localSpace;
+        XrViewState vs = { XR_TYPE_VIEW_STATE };
+        XrView views[2] = { { XR_TYPE_VIEW }, { XR_TYPE_VIEW } };
+        uint32_t n = 0;
+        if (XR_SUCCEEDED(xrLocateViews(ctx->session, &li, &vs, 2, &n, views)) && n >= 2) {
+            const XrVector3f* l = &views[0].pose.position;
+            const XrVector3f* r = &views[1].pose.position;
+            float dx = r->x - l->x, dy = r->y - l->y, dz = r->z - l->z;
+            if (ipdStep(&ctx->ipd, (vs.viewStateFlags & WANT) == WANT, sqrtf(dx * dx + dy * dy + dz * dz), now)) {
+                LOGEV("3d: IPD %.1f mm from the headset", ipdInUse(&ctx->ipd, now) * 1000.0f);
+            }
+        }
+    }
+    float zoom[4];
+    xrZoomRect(ctx, zoom);
+    float ipd = ipdInUse(&ctx->ipd, now), shown = ctx->screenWidth / zoom[2];
+    float separation = ipdSeparation(ctx->separationCurrent, ctx->convergence, shown, ipd);
+    float shift = ipdPairShift(xrDepthSbsShift(ctx->convergence), shown, ipd);
+    if (ctx->stereoLive && (separation != ctx->ipdSeparation || shift != ctx->ipdShift)) {
+        ctx->warpRedraw = 1;   // on a picture standing still too
+    }
+    ctx->ipdSeparation = separation;
+    ctx->ipdShift = shift;
+}
+
 void xrDepthFrame(XrCtx* ctx) {
     // What is in force this frame (upstream nativeEndFrame): the panel's
     // separation over the preference, and the debug knob over both
@@ -1085,6 +1120,9 @@ void xrDepthFrame(XrCtx* ctx) {
         separation = ctx->separationOverride;
     }
     ctx->separationCurrent = separation;
+    if (ctx->ipdAware) {
+        ipdFrame(ctx);
+    }
     if (ctx->depthModelNext > 0) {
         changeModel(ctx);
     }
@@ -1263,7 +1301,7 @@ static void recordCapture(XrCtx* ctx, XrDepth* d, const MlxrVideo* video, uint64
 static void sbsPicture(XrCtx* ctx, const MlxrVideo* video, XrDepthDraw* out) {
     int eyes = ctx->stereoLive ? 2 : 1;
     int split = ctx->stereoSource == STEREO_SOURCE_TB ? MLXR_SPLIT_TB : MLXR_SPLIT_SBS;
-    float shift = eyes == 2 ? xrDepthSbsShift(ctx->convergence) : 0.0f;
+    float shift = eyes != 2 ? 0.0f : ctx->ipdAware ? ctx->ipdShift : xrDepthSbsShift(ctx->convergence);
     out->eyes = eyes;
     for (int eye = 0; eye < eyes; eye++) {
         MlxrWarpParams* w = &out->eye[eye];
@@ -1288,7 +1326,7 @@ void xrDepthPicture(XrCtx* ctx, const MlxrVideo* video, int newFrame, uint64_t f
         return;
     }
     const float W = (float)video->width;
-    float separation = ctx->separationCurrent;
+    float separation = ctx->ipdAware ? ctx->ipdSeparation : ctx->separationCurrent;
     XrDepth* d = ctx->depth;
     VkCommandBuffer cmd = ctx->frameCmd;
     int model = ctx->stereoMode == DEPTH_MODE_MODEL;
