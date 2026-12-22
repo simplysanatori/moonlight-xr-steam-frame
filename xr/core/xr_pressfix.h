@@ -22,10 +22,17 @@
 //    between the two clicks, and stays there (its release too) until the aim
 //    leaves the circle, when it goes live (a drag). A press whose aim went
 //    further than the circle while held was a drag and starts no wait.
+//  - The circle is an angle at the viewer (MLXR_DOUBLE_CLICK_DEG), since a
+//    hand's wobble is one: a screen that is farther, smaller to look at or
+//    of more pixels gets more of them. Never under the 24 px, and no more
+//    than PRESSFIX_DOUBLE_MAX_PX of the PC's, so two clicks on neighbouring
+//    desktop icons (75 px apart at 100% scaling) stay two.
 #ifndef MLXR_XR_PRESSFIX_H
 #define MLXR_XR_PRESSFIX_H
 
 #include <stdint.h>
+
+#include "xr_math.h"
 
 #define PRESSFIX_HISTORY 32
 #define PRESSFIX_LEAD_NS 25000000LL      // before the touch of the pull
@@ -35,6 +42,9 @@
 // missed second clicks whose aim had drifted further between the clicks.
 #define PRESSFIX_DOUBLE_DEFAULT_PX 24.0f
 #define PRESSFIX_DOUBLE_DEFAULT_MS 500.0f // Windows' default double-click time
+// An assumption, no headset ray logs: a second pull lands within a degree of the first
+#define PRESSFIX_DOUBLE_DEFAULT_DEG 1.0f
+#define PRESSFIX_DOUBLE_MAX_PX 64.0f // of the PC's pixels, under the 75 px between icons
 
 typedef struct {
     int64_t t[PRESSFIX_HISTORY];
@@ -84,6 +94,20 @@ float doubleClickPxFromEnv(void);
 // MLXR_DOUBLE_CLICK_MS: the double-click time in ms, 0 turns the wait off;
 // unset, empty, negative, over 5000 or not a number is the default
 float doubleClickMsFromEnv(void);
+// MLXR_DOUBLE_CLICK_DEG: the radius as an angle, 0 for the fixed radius; unset,
+// empty, negative, over 10 or not a number is the default. A set
+// MLXR_DOUBLE_CLICK_PX is a fixed radius too: 0 then.
+float doubleClickDegFromEnv(void);
+// How many of the picture's pixels a degree at the eye covers round (u, v), the
+// screen and the eye in one frame: the more of the two axes, which differ when
+// the screen is seen at a slant. 0 when it cannot be told.
+float pressFixPxPerDeg(Vec3 eye, float u, float v, XrPosef screen, float width, float height,
+                       float radius, int curved, int videoWidth, int videoHeight);
+// The double-click radius: deg at pxPerDeg, at least basePx and at most
+// PRESSFIX_DOUBLE_MAX_PX of the PC's. zoomPart is the part of the picture's
+// width shown (1 unzoomed): zoomed in, the PC's pixels look larger. A base of
+// 0 (off) stays 0; no angle or no pxPerDeg is the base.
+float pressFixDoubleRadius(float basePx, float deg, float pxPerDeg, float zoomPart);
 // MLXR_STICK_RIGHT_CLICK: 0 gives the stick click back its old job of
 // switching the pointer on and off; anything else (or unset) makes it a right click
 int stickRightClickFromEnv(void);

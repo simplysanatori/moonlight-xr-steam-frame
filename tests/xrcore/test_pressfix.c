@@ -42,6 +42,85 @@ static void rest(Rig* r, float x, float y, int t0, int t1) {
     for (int t = t0; t <= t1; t += 11) frame(r, 0, 0, x, y, t);
 }
 
+// ---- the double-click radius as an angle ----
+
+typedef struct {
+    const char* name;
+    float dist, up, width, curve; // metres; curve 0..1 as the Screen tab has it
+    int vw, vh;
+} Setup;
+
+static const Setup SETUPS[] = {
+    { "default 3 m, 1080p", 3.0f, 0.0f, 3.0f, 0.0f, 1920, 1080 },
+    { "default 3 m, 1440p", 3.0f, 0.0f, 3.0f, 0.0f, 2560, 1440 },
+    { "default 3 m, 4K", 3.0f, 0.0f, 3.0f, 0.0f, 3840, 2160 },
+    { "far 8 m, 3 m wide, 1440p", 8.0f, 0.0f, 3.0f, 0.0f, 2560, 1440 },
+    { "near 0.9 m, 1.6 m, 1080p", 0.9f, 0.0f, 1.6f, 0.0f, 1920, 1080 },
+    { "curved 5.53 m, 8 m, 3440x1440", 5.53f, 0.0f, 8.0f, 1.0f, 3440, 1440 },
+    { "Grand Cinema, 3440x1440", 21.42f, 2.2f, 22.0f, 0.0f, 3440, 1440 },
+    { "Grand Cinema, 1440p", 21.42f, 2.2f, 22.0f, 0.0f, 2560, 1440 },
+    { "Grand Cinema, 1080p", 21.42f, 2.2f, 22.0f, 0.0f, 1920, 1080 },
+    { "Grand Cinema, 4K", 21.42f, 2.2f, 22.0f, 0.0f, 3840, 2160 },
+};
+#define SETUP_COUNT (int)(sizeof(SETUPS) / sizeof(SETUPS[0]))
+
+static float ppdAt(const Setup* s, float u, float v) {
+    XrPosef screen = { .orientation = { .w = 1.0f }, .position = { 0.0f, s->up, -s->dist } };
+    float radius = s->dist * (1.0f + 3.0f * (1.0f - s->curve)); // as updatePlacement has it
+    return pressFixPxPerDeg((Vec3){ 0.0f, 0.0f, 0.0f }, u, v, screen, s->width,
+                            s->width * (float)s->vh / (float)s->vw, radius, s->curve > 0.01f,
+                            s->vw, s->vh);
+}
+
+static void testDoubleRadius(void) {
+    for (int i = 0; i < SETUP_COUNT; i++) {
+        const Setup* s = &SETUPS[i];
+        float ppd = ppdAt(s, 0.5f, 0.5f);
+        float r = pressFixDoubleRadius(24.0f, PRESSFIX_DOUBLE_DEFAULT_DEG, ppd, 1.0f);
+        printf("  %-32s %5.1f px/deg, 24 -> %4.1f px\n", s->name, ppd, r);
+        CHECK(ppd > 0.0f && r >= 24.0f && r <= PRESSFIX_DOUBLE_MAX_PX);
+        // Neighbouring icons, 75 px apart: two clicks stay two
+        Rig rig;
+        rigInit(&rig, 1, r);
+        rest(&rig, 500.0f, 300.0f, 0, 55);
+        frame(&rig, 1, 1, 500.0f, 300.0f, 66);
+        frame(&rig, 0, 0, 500.0f, 300.0f, 120);
+        rest(&rig, 575.0f, 300.0f, 131, 186);
+        frame(&rig, 1, 1, 575.0f, 300.0f, 197);
+        CHECK_NEAR(rig.x, 575.0f, 1e-2);
+    }
+    // Head on and flat: pixels per degree at the middle, by hand
+    CHECK_NEAR(ppdAt(&SETUPS[1], 0.5f, 0.5f), 2560.0f / 3.0f * 3.0f * 0.0174533f, 0.1);
+    // Twice as far at the same width: about twice the pixels a degree
+    Setup near = SETUPS[1];
+    Setup far = near;
+    far.dist = 6.0f;
+    CHECK_NEAR(ppdAt(&far, 0.5f, 0.5f) / ppdAt(&near, 0.5f, 0.5f), 2.0f, 0.01);
+    // Flat, the picture's edge is seen at a slant and farther off: more pixels a degree
+    CHECK(ppdAt(&near, 0.95f, 0.5f) > ppdAt(&near, 0.5f, 0.5f) * 1.1f);
+    // Curved round the viewer it is the same all the way across
+    CHECK_NEAR(ppdAt(&SETUPS[5], 0.95f, 0.5f), ppdAt(&SETUPS[5], 0.5f, 0.5f), 0.2);
+    // Off stays off, no angle and no screen are the base, and zoomed the cap is the PC's
+    CHECK(pressFixDoubleRadius(0.0f, 1.0f, 100.0f, 1.0f) == 0.0f);
+    CHECK(pressFixDoubleRadius(24.0f, 0.0f, 100.0f, 1.0f) == 24.0f);
+    CHECK(pressFixDoubleRadius(24.0f, 1.0f, 0.0f, 1.0f) == 24.0f);
+    CHECK(pressFixDoubleRadius(24.0f, 1.0f, 500.0f, 1.0f) == PRESSFIX_DOUBLE_MAX_PX);
+    CHECK(pressFixDoubleRadius(24.0f, 1.0f, 500.0f, 0.5f) == 2.0f * PRESSFIX_DOUBLE_MAX_PX);
+    CHECK(pressFixPxPerDeg((Vec3){ 0 }, 0.5f, 0.5f, (XrPosef){ .orientation = { .w = 1.0f } },
+                           0.0f, 0.0f, 1.0f, 0, 1920, 1080) == 0.0f);
+    unsetenv("MLXR_DOUBLE_CLICK_PX");
+    unsetenv("MLXR_DOUBLE_CLICK_DEG");
+    CHECK(doubleClickDegFromEnv() == PRESSFIX_DOUBLE_DEFAULT_DEG);
+    setenv("MLXR_DOUBLE_CLICK_DEG", "0", 1);
+    CHECK(doubleClickDegFromEnv() == 0.0f);
+    setenv("MLXR_DOUBLE_CLICK_DEG", "1.5", 1);
+    CHECK(doubleClickDegFromEnv() == 1.5f);
+    setenv("MLXR_DOUBLE_CLICK_PX", "24", 1);
+    CHECK(doubleClickDegFromEnv() == 0.0f);
+    unsetenv("MLXR_DOUBLE_CLICK_PX");
+    unsetenv("MLXR_DOUBLE_CLICK_DEG");
+}
+
 static void testPassThrough(void) {
     Rig r;
     rigInit(&r, 1, 24.0f);
@@ -573,6 +652,7 @@ static void testClickSteadiness(void) {
 
 int main(void) {
     testPassThrough();
+    testDoubleRadius();
     testPressStabilised();
     testClickStaysAClick();
     testNoTouchAndSlowPull();

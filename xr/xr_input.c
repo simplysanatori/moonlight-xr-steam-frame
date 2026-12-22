@@ -699,9 +699,10 @@ int initXrInput(XrCtx* ctx) {
     LOGEV("hand lock: three pinches on one hand, the third within %ld ms of the first, the "
           "third held back from the host", TRIPLE_PINCH_WINDOW_NS / 1000000L);
     // Native (lane double-click): the click switches as this run has them
-    LOGI("pointer clicks: MLXR_DOUBLE_CLICK_PX=%.0f MLXR_DOUBLE_CLICK_MS=%lld "
-         "MLXR_PRESS_STABILISE=%d MLXR_CLICK_HOLD_PX=%.0f",
-         ctx->pressCfg.doublePx, (long long)(ctx->pressCfg.doubleNs / 1000000LL),
+    LOGI("pointer clicks: MLXR_DOUBLE_CLICK_PX=%.0f MLXR_DOUBLE_CLICK_DEG=%.1f "
+         "MLXR_DOUBLE_CLICK_MS=%lld MLXR_PRESS_STABILISE=%d MLXR_CLICK_HOLD_PX=%.0f",
+         ctx->pressCfg.doublePx, ctx->doubleClickDeg,
+         (long long)(ctx->pressCfg.doubleNs / 1000000LL),
          ctx->pressCfg.stabilise, ctx->clickHoldPx);
     rayDebugStart(ctx);
     return 1;
@@ -5326,13 +5327,22 @@ static void sendPointer(XrCtx* ctx, InputFrame* f, int hit) {
         PressFixCfg pressCfg = ctx->pressCfg;
         float holdPx = ctx->clickHoldPx;
         lightgunClickConfig(&ctx->lightgun, &pressCfg, &holdPx);
+        // The double-click circle as wide to look at on every screen (xr_pressfix.h)
+        if (ctx->doubleClickDeg > 0.0f && f->headValid) {
+            float rect[4];
+            xrZoomRect(ctx, rect);
+            Vec3 eye = { f->headPose.position.x, f->headPose.position.y, f->headPose.position.z };
+            float ppd = pressFixPxPerDeg(eye, u, v, f->screenPose, ctx->screenWidth, f->height,
+                                         f->radius, f->curved, ctx->videoWidth, ctx->videoHeight);
+            pressCfg.doublePx = pressFixDoubleRadius(pressCfg.doublePx, ctx->doubleClickDeg, ppd, rect[2]);
+        }
         clickHoldStep(&ctx->clickHold, touching && !ctx->triggerSwallowed[h], u, v,
                       ctx->videoWidth, ctx->videoHeight, holdPx, f->now, &u, &v);
         // Native (lane pointer-clicks): the point a press is sent at is the aim
         // from before the pull jolted it; live again the moment the aim leaves
         // 3 px, so drags are not held. Native (lane double-click): after a
         // click the cursor waits on its point while the aim stays within
-        // MLXR_DOUBLE_CLICK_PX (24) and Windows' double-click time runs
+        // MLXR_DOUBLE_CLICK_DEG at the viewer (at least 24 px) and Windows' double-click time runs
         // (MLXR_DOUBLE_CLICK_MS, 500, press to press), so a second click
         // lands on it with no motion sent in between; leaving the circle
         // ends the wait at once
