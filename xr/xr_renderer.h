@@ -413,6 +413,11 @@ typedef struct XrCtx {
     // Lite), and what the clock strip over the cog shows beside the time: the headset battery
     // (present, percent, charging; a machine with none shows nothing) and the slow connection badge
     int statsStyle;
+    // Native (lane streaming-160): the lower bitrate offer, which takes the exit prompt's sheet while it is up
+    int lowerKbps;         // offered, 0 none
+    int lowerAnswered;
+    int lowerHeld;         // mlxr_lower_press's
+    MlxrHudCum statsVideo; // native (lane streaming-160): the stream's video, for the graphs (valid 0 none)
     int batteryPresent;
     int batteryPercent;
     int batteryCharging;
@@ -1845,6 +1850,9 @@ void setStereoLive(XrCtx* ctx, int on, const char* from);
 void setRayOn(XrCtx* ctx, int on, const char* from);
 int panelUp(XrCtx* ctx);
 XrPosef exitPromptPose(XrCtx* ctx, float* outWidth, float* outHeight);
+XrPosef lowerOfferPose(XrCtx* ctx, float* outWidth, float* outHeight);
+struct Settings;
+int xrLowerOfferStep(XrCtx* ctx, const struct Settings* s, int kbps, const float* in); // native (lane streaming-160)
 XrPosef stereoPickPose(XrCtx* ctx, float* outWidth, float* outHeight);
 // A row of the 3D button's menu: Off, or the 3D from that source, stored as the 3D tab's row stores it
 void stereoPickApply(XrCtx* ctx, int row, float* out);

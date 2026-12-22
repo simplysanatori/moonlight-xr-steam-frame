@@ -27,6 +27,7 @@
 #include "../audio/click.h"
 #include "../stream/frame_slot.h"
 #include "../stream/hw_video.h"
+#include "../stream/lower_rate.h"
 #include "../stream/pacer.h"
 #include "../video/vk_import.h"
 #include "mlxr_log.h"
@@ -139,6 +140,7 @@ static int g_running;          // a frame loop is up to take requests
 static int g_releaseAsked;     // xr_app_release_video waiting
 static unsigned g_releaseSerial, g_releaseDone;
 static atomic_int g_streaming;
+static atomic_int g_lowerOffer; // native (lane streaming-160): xr_app_offer_lower_bitrate
 static char g_notices[4][160];
 static int g_noticeCount;
 
@@ -151,6 +153,7 @@ void xr_app_notice(const char* text) {
 }
 
 void xr_app_set_streaming(int on) { atomic_store(&g_streaming, on); }
+void xr_app_offer_lower_bitrate(int kbps) { atomic_store(&g_lowerOffer, kbps > 0 ? kbps : 0); }
 
 // Native (lane wave2-bind-wire): the host app's name for the bindings, taken
 // up by the frame loop when the serial moves
@@ -2399,7 +2402,12 @@ static void dispatchInput(Host* h, XrUiEvents* ev) {
         ctx->hostActKind = XR_HOSTACT_NONE;
         ctx->hostActText[0] = '\0';
     }
-    if ((int)in[IN_EXIT] == EXIT_SLOT_DISCONNECT) {
+    int lower = xrLowerOfferStep(ctx, h->cfg->settings, atomic_load(&g_lowerOffer), in);
+    if (lower >= 0) {
+        if (lower > 0) ev->lowerChoice = lower;
+        // Native (lane streaming-160): the sheet's buttons were the offer's, not the exit prompt's
+    }
+    else if ((int)in[IN_EXIT] == EXIT_SLOT_DISCONNECT) {
         ev->disconnectConfirmed = 1;
     }
     else if ((int)in[IN_EXIT] == EXIT_SLOT_FLAT) {
@@ -2717,6 +2725,11 @@ static void perfRow(Host* h, int64_t now, uint64_t videoFrames) {
                     : settings_bitrate_kbps(s) > 0 ? settings_bitrate_kbps(s)
                                                    : settings_default_bitrate_kbps(r.width, r.height, r.streamFps);
     r.codec = s->codec;
+    if (have) { // native (lane streaming-160): what was negotiated
+        r.streamCodec = cum.codec;
+        r.tenBit = cum.tenBit;
+        r.hdr = cum.hdr;
+    }
     r.displayHz = xrGetDisplayRate(ctx);
     r.stereo = ctx->stereoMode != DEPTH_MODE_OFF && ctx->stereoLive;
     r.environment = s->environment;
@@ -2886,6 +2899,7 @@ static void updateTexts(Host* h, int64_t now, uint64_t frames, uint64_t videoFra
     xrMetricsSample(ctx, &h->comp);
     // Native (lane wave3-hud): the HUD and Lite styles, while a stream gives figures
     // (lane stats-view: the graphs are drawn from the sampler's figures, not from lines)
+    ctx->statsVideo = h->hudPrev; // native (lane streaming-160): the Graphs style's Video figure
     if (ctx->statsStyle == STATS_STYLE_GRAPHS || (ctx->statsStyle != STATS_STYLE_FULL && h->fig.valid)) {
         if (ctx->statsStyle == STATS_STYLE_GRAPHS) {
             h->statsText[0] = '\0';
@@ -2913,9 +2927,12 @@ static void updateTexts(Host* h, int64_t now, uint64_t frames, uint64_t videoFra
     // Native (1.3.3 final): the headset's temperatures under the display's line
     char heat[HEAT_TEXT_CAP];
     heatStatsLine(&h->heatNow, heat, sizeof(heat));
-    int n = snprintf(h->statsText, sizeof(h->statsText), "Display %.0f Hz, %.0f fps\n%s%sVideo %dx%d, %.0f fps\n",
+    // Native (lane streaming-160): the codec, 10-bit and HDR, while a stream says
+    char video[32] = "";
+    if (h->hudPrev.valid) mlxr_stats_video_words(&h->hudPrev, ", ", video, sizeof(video));
+    int n = snprintf(h->statsText, sizeof(h->statsText), "Display %.0f Hz, %.0f fps\n%s%sVideo %dx%d, %.0f fps%s%s\n",
                      xrGetDisplayRate(ctx), (frames - lastFrames) / secs, heat, heat[0] ? "\n" : "",
-                     ctx->videoWidth, ctx->videoHeight, (videoFrames - lastVideo) / secs);
+                     ctx->videoWidth, ctx->videoHeight, (videoFrames - lastVideo) / secs, video[0] ? ", " : "", video);
     lastFrames = frames;
     lastVideo = videoFrames;
     // The app's line, one clause a line
@@ -3881,7 +3898,8 @@ int xr_app_run(const XrAppConfig* cfg) {
             ctx->atlasAcquiredNow = atlasAcquired; // native (lane beam-order)
             xrBuildLayers(ctx, &fin, &fout);
         }
-        xrSplashLayers(ctx, &fout, nowNs()); // Native (lane wave6-splash): the logo until the first frame, while it reconnects
+        // (not over the lower bitrate offer: lane streaming-160)
+        if (!ctx->lowerKbps) xrSplashLayers(ctx, &fout, nowNs()); // Native (lane wave6-splash): the logo until the first frame, while it reconnects
         xrSettleLayers(ctx, &fout); // native (lane hover-line)
         // Native (lane fif-sync): the passthrough backdrop's clears, when xrBuildLayers made or
         // recoloured it, went up in submissions of their own (backdropClear)

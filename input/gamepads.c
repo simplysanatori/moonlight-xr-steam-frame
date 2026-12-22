@@ -980,6 +980,15 @@ void gpLiveState(Gamepads* g, PadLive* out) {
     out->present = gpPhysicalActive(g);
 }
 
+int gpButtonsHeld(Gamepads* g) {
+    int held = 0;
+    pthread_mutex_lock(&g->lock);
+    for (int i = 0; i < GP_MAX; i++)
+        if (g->slot[i].used) held |= g->slot[i].cur.buttonFlags;
+    pthread_mutex_unlock(&g->lock);
+    return held;
+}
+
 // ---- the one instance -------------------------------------------------------
 
 static Gamepads gGlobal;
@@ -1082,6 +1091,8 @@ void gamepadsLiveState(PadLive* out) {
         out->style = PADSTYLE_GENERIC;
     }
 }
+
+int gamepadsButtonsHeld(void) { return gGlobal.ready ? gpButtonsHeld(&gGlobal) : 0; }
 
 int gamepadsWantsTick(void) { return gGlobal.ready && gpWantsTick(&gGlobal); }
 

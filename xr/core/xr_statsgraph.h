@@ -36,6 +36,9 @@ typedef struct StatsGraph {
     StatsLane lane[STATS_LANES];
     // the plain figures, each SYS_NONE when it was not read
     float fps, low1Fps, missed, latencyMs, mbps, watts, gpuMhz;
+    // Native (lane streaming-160): the Video figure's name and value, "" name none; the bitrate was lowered
+    char videoName[8], video[16];
+    int lowered;
 } StatsGraph;
 
 // Whether a figure was read: SYS_NONE, any other negative and a NaN were not

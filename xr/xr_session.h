@@ -18,6 +18,7 @@ typedef struct XrUiEvents {
     int listKind, listA, listB; // a press on the launcher's list (UI_HIT_*, 0 none)
     int focused;                // the session has input focus
     int pictureShown;           // native: the stream's picture is on the screen
+    int lowerChoice;            // native (lane streaming-160): the lower bitrate offer's answer, MLXR_LOWER_*, once
 } XrUiEvents;
 
 // What the app shows in the picture's place while no stream is up
@@ -143,6 +144,9 @@ void xr_core_shutdown(void);
 int xr_app_fdm_layer_off(int* byEnvironment);
 // Any thread: a line on the toast
 void xr_app_notice(const char* text);
+// Native (lane streaming-160): puts up the lower bitrate offer (Try / Close) at kbps, 0 takes it down. Any thread.
+// The answer comes back in XrUiEvents.lowerChoice; the caller times it out.
+void xr_app_offer_lower_bitrate(int kbps);
 // Any thread but the frame loop: the picture is gone (the stream stopped);
 // blocks until the frame loop has let go of every decoded frame and import,
 // after which the decoder may be closed. Returns at once when no session runs.

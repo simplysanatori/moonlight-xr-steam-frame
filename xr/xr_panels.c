@@ -64,6 +64,7 @@ typedef enum { JOB_PANEL, JOB_CLOCK, JOB_REPORT, JOB_TOAST, JOB_OVERLAY, JOB_PC_
 typedef struct {
     SysHistory history;   // not filled in for the strip alone
     FrameRing frames;
+    MlxrHudCum video;     // native (lane streaming-160): the stream's codec and depth
 } GraphData;
 
 // Everything a panel is drawn from, by value: the worker never reads the
@@ -474,6 +475,9 @@ static int jobDraw(XrPanels* p, PanelJob* j, UiCanvas* cv, UiHits* hits) {
         }
         // Native (lane stats-view)
         statsGraphBuild(&p->graph, &j->graph->history, &j->graph->frames, &p->memTop);
+        mlxr_stats_video_figure(&j->graph->video, p->graph.videoName, sizeof(p->graph.videoName), p->graph.video,
+                                sizeof(p->graph.video)); // native (lane streaming-160)
+        p->graph.lowered = j->graph->video.valid && j->graph->video.lowered;
         j->outW = cv->w;
         j->outH = ui_draw_stats_graphs(cv, p->font, &p->graph);
         j->outStrip = p->graph.frames > 0;
@@ -799,6 +803,7 @@ static void buildView(XrCtx* ctx, const Settings* live, UiView* v) {
     v->env_selected = -1;
     v->exit_question = ctx->launcher != LAUNCHER_NONE ? ui_str(UIS_NATIVE_EXIT_APP) : NULL;
     v->exit_disconnect = exitPromptHasDisconnect(ctx);
+    v->lower_mbps = (ctx->lowerKbps + 500) / 1000;   // native (lane streaming-160)
     v->hint_kind = ctx->hintKind;   // native (1.3.3): the hand lock hint; (1.3.4) the passthrough sheets
     v->pt_hides = (xrPassthroughHidesModels(ctx) ? UI_PT_HIDES_CONTROLLERS : 0u)
                 | (xrPassthroughHidesGlow(ctx) ? UI_PT_HIDES_GLOW : 0u);   // native (1.3.4)
@@ -948,7 +953,7 @@ static void updateExit(XrCtx* ctx, XrPanels* p, const UiView* base) {
     if (!ctx->exitConfirmOpen && ctx->panelFades[FADE_EXIT].level <= 0.0f) {
         return;
     }
-    int zone[2] = { ctx->exitHoverZone, ctx->launcher != LAUNCHER_NONE };
+    int zone[3] = { ctx->exitHoverZone, ctx->launcher != LAUNCHER_NONE, ctx->lowerKbps };
     if (!keyChanged(p, UI_PANEL_EXIT, zone, sizeof(zone))) {
         return;
     }
@@ -1664,6 +1669,7 @@ static void updateGraphs(XrCtx* ctx, XrPanels* p, int64_t now) {
     j.graph->frames = ctx->frameRing;
     if (whole) {
         j.graph->history = ctx->sysHistory;
+        j.graph->video = ctx->statsVideo;
         p->graphsNs = now;
     }
     p->stripNs = now;

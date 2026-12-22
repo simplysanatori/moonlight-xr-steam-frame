@@ -12,6 +12,10 @@
 #include "xr_keyboard.h"
 #include "xr_depth.h"
 #include "../video/vk_import.h"
+#include "../input/gamepads.h"          // native (lane streaming-160): the lower bitrate offer
+#include "../stream/lower_rate.h"
+#include "mlxr_log.h"
+#include <Limelight.h>
 
 // Whether the panels hang against the stand in screen rather than the
 // picture, which they do whenever a room is up. The picker, the settings
@@ -628,6 +632,23 @@ XrPosef exitPromptPose(XrCtx* ctx, float* outWidth, float* outHeight) {
                          outWidth, outHeight);
 }
 
+// Native (lane streaming-160): the lower bitrate offer is the prompt's sheet over the middle of the picture, where
+// it is seen: nobody pressed anything to bring it up
+XrPosef lowerOfferPose(XrCtx* ctx, float* outWidth, float* outHeight) {
+    float width = furnitureWidth(ctx) * HINT_WIDTH_FRAC;
+    float height = width * (float)EXIT_TEX_H / (float)EXIT_TEX_W;
+    *outWidth = width;
+    *outHeight = height;
+    Vec3 local = { 0.0f, 0.0f, 0.06f };
+    local = curvePanelLocal(ctx, local, width);
+    XrPosef pose = furniturePose(ctx);
+    Vec3 offset = quatRotate(pose.orientation, local);
+    pose.position.x += offset.x;
+    pose.position.y += offset.y;
+    pose.position.z += offset.z;
+    return pose;
+}
+
 XrPosef stereoPickPose(XrCtx* ctx, float* outWidth, float* outHeight) {
     return overBarButton(ctx, BAR_SLOT_STEREO, STEREO_PICK_WIDTH_FRAC,
                          (float)STEREO_PICK_TEX_H / (float)STEREO_PICK_TEX_W, outWidth, outHeight);
@@ -760,6 +781,7 @@ int exitPromptZoneFor(float u, float v, int withDisconnect) {
 int exitPromptHasDisconnect(const XrCtx* ctx) {
     // Native (lane flatvr-140): 2 adds Switch to Flat, in a run that can show the flat window
     if (ctx->launcher != LAUNCHER_NONE) return 0;
+    if (ctx->lowerKbps) return 0; // native (lane streaming-160): the offer's two buttons are Exit / Cancel's places
     return ctx->flatAvailable ? 2 : 1;
 }
 
@@ -2026,4 +2048,48 @@ void xrSetPicture(XrCtx* ctx, const int* units) {
           ctx->pictureUnits[PICTURE_BRIGHTNESS], ctx->pictureUnits[PICTURE_CONTRAST],
           ctx->pictureUnits[PICTURE_GAMMA], ctx->pictureUnits[PICTURE_SATURATION],
           ctx->gradeOn ? "on" : "off");
+}
+
+// Native (lane streaming-160): the lower bitrate offer, which the app puts up after a failed reconnect. It is the exit
+// prompt's sheet with Try and Close where Exit and Cancel are, kept up until answered or withdrawn. Run after the
+// input pass: the ray's presses come through the prompt's own, A and B (the controllers', a gamepad's) are read
+// here. kbps is the offer (0 none). Returns -1 when the sheet is not the offer's, else the answer given this frame
+// (MLXR_LOWER_*, MLXR_LOWER_WAIT none), and then its buttons do not reach the exit prompt's handling.
+int xrLowerOfferStep(XrCtx* ctx, const Settings* s, int kbps, const float* in) {
+    int held = gamepadsButtonsHeld(); // a gamepad's, though no stream takes them now
+    int a = ctx->padRead[HAND_RIGHT].lower || (held & (s->flip_face_buttons ? B_FLAG : A_FLAG)) != 0;
+    int b = ctx->padRead[HAND_RIGHT].upper || (held & (s->flip_face_buttons ? A_FLAG : B_FLAG)) != 0;
+    if (kbps != ctx->lowerKbps) {
+        ctx->lowerKbps = kbps;
+        ctx->lowerAnswered = 0;
+        ctx->lowerHeld = MLXR_LOWER_HELD_ALL;
+        ctx->exitConfirmOpen = kbps != 0;
+        ctx->exitHoverZone = EXIT_ZONE_NONE;
+        if (kbps) {
+            // Nothing else may take the ray first
+            ctx->cogOpen = ctx->pickerOpen = ctx->hostOpen = ctx->stereoPickOpen = 0;
+            ctx->hintOpen = ctx->kofiOpen = 0;
+            ctx->cogDragSlider = -1;
+            ctx->grabMode = GRAB_NONE;
+            ctx->exitPose = lowerOfferPose(ctx, &ctx->exitW, &ctx->exitH);
+            MLOG_I("lower bitrate offer up: %d kbps", kbps);
+        }
+        return MLXR_LOWER_WAIT;
+    }
+    if (!kbps) return -1;
+    MlxrLowerChoice choice = mlxr_lower_press(&ctx->lowerHeld, a, b);
+    if ((int)in[IN_EXIT] == EXIT_SLOT_QUIT) choice = MLXR_LOWER_TRY;
+    else if (!ctx->exitConfirmOpen && ctx->exitHoverZone == EXIT_ZONE_CANCEL) choice = MLXR_LOWER_CLOSE;
+    int answer = MLXR_LOWER_WAIT;
+    if (!ctx->lowerAnswered && choice != MLXR_LOWER_WAIT) {
+        ctx->lowerAnswered = 1;
+        answer = choice;
+        MLOG_I("lower bitrate offer: %s", choice == MLXR_LOWER_TRY ? "Try" : "Close");
+    }
+    // It came up unasked, after a frozen picture: the ray is there for the first press
+    ctx->pointerAwake = 1;
+    ctx->stillFor = 0.0f;
+    // A press off the sheet, or anything else that put the prompt away, does not answer it
+    ctx->exitConfirmOpen = !ctx->lowerAnswered;
+    return answer;
 }
