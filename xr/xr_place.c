@@ -223,8 +223,8 @@ void xrPictureShapeChanged(XrCtx* ctx, int pictureWidth, int pictureHeight) {
 
 // ---- the picture as shown (native, lane picture-160) -------------------------------------------------------
 // The screen's Size is kept for one shape, the picture with its 3D on (ctx->baseWidth x baseHeight, 0 when that is
-// the shape shown). What is shown can have another for a while, a pair whole with the 3D off, and is held at 8 m in
-// that one; widthKept has, for each width in force, the width it stands for at the kept shape, so going back
+// the shape shown). What is shown can have another, a pair whole with the 3D off or a picture cropped, and is held
+// at 8 m in that one; widthKept has, for each width in force, the width it stands for at the kept shape, so going back
 // gives the screen there was and config.ini never sees the other. A width changed by hand meanwhile matches
 // nothing kept, and counts as what it is.
 
@@ -271,27 +271,50 @@ float xrScreenWidthFor(XrCtx* ctx, int slot, float size) {
     return shown;
 }
 
-// The picture a frame of fw x fh is shown as: the shape kept, the one shown
-static void shapeOf(XrCtx* ctx, int fw, int fh, int base[2], int pic[2]) {
-    xrDepthPairShape(ctx, fw, fh, &base[0], &base[1]);
-    xrDepthPictureSize(ctx, fw, fh, &pic[0], &pic[1]);
+typedef struct PictureShape {
+    int base[2];     // the shape kept
+    int full[2];     // the picture as drawn
+    int px[4];       // what the crop leaves of it, x, y, w, h: the picture shown
+} PictureShape;
+
+// The picture a frame of fw x fh is shown as
+static void shapeOf(XrCtx* ctx, int fw, int fh, PictureShape* s) {
+    xrDepthPairShape(ctx, fw, fh, &s->base[0], &s->base[1]);
+    xrDepthPictureSize(ctx, fw, fh, &s->full[0], &s->full[1]);
+    pictureCropPx(s->full[0], s->full[1], ctx->cropPct, s->px);
+}
+
+static int shapeSame(const XrCtx* ctx, const PictureShape* s) {
+    int base[2], full[2];
+    xrPictureBase(ctx, &base[0], &base[1]);
+    xrPictureFull(ctx, &full[0], &full[1]);
+    return s->px[2] == ctx->videoWidth && s->px[3] == ctx->videoHeight && s->px[0] == ctx->cropX && s->px[1] == ctx->cropY
+            && s->full[0] == full[0] && s->full[1] == full[1] && s->base[0] == base[0] && s->base[1] == base[1];
+}
+
+void xrPictureCropFrom(XrCtx* ctx, const Settings* s) {
+    ctx->cropPct[0] = s->screen_crop_left;
+    ctx->cropPct[1] = s->screen_crop_right;
+    ctx->cropPct[2] = s->screen_crop_top;
+    ctx->cropPct[3] = s->screen_crop_bottom;
 }
 
 int xrPictureShapeStale(XrCtx* ctx, int fw, int fh) {
-    int base[2], pic[2], now[2];
-    shapeOf(ctx, fw, fh, base, pic);
-    xrPictureBase(ctx, &now[0], &now[1]);
-    return pic[0] != ctx->videoWidth || pic[1] != ctx->videoHeight || base[0] != now[0] || base[1] != now[1];
+    PictureShape s;
+    shapeOf(ctx, fw, fh, &s);
+    return !shapeSame(ctx, &s);
 }
 
 int xrPictureShape(XrCtx* ctx, int fw, int fh) {
     ctx->frameWidth = fw;
     ctx->frameHeight = fh;
-    if (!xrPictureShapeStale(ctx, fw, fh)) {
+    PictureShape s;
+    shapeOf(ctx, fw, fh, &s);
+    if (shapeSame(ctx, &s)) {
         return 0;
     }
-    int base[2], pic[2], was[2], shown[2] = { ctx->videoWidth, ctx->videoHeight };
-    shapeOf(ctx, fw, fh, base, pic);
+    const int *base = s.base, *pic = &s.px[2];
+    int was[2], shown[2] = { ctx->videoWidth, ctx->videoHeight };
     // Back to the shape kept, over to the new one as any stream's change of picture, and out to the one shown
     float widths[SCREEN_SLOTS];
     for (int i = 0; i < SCREEN_SLOTS; i++) widths[i] = slotBase(ctx, i);
@@ -305,6 +328,11 @@ int xrPictureShape(XrCtx* ctx, int fw, int fh) {
     ctx->baseHeight = other ? base[1] : 0;
     ctx->videoWidth = pic[0];
     ctx->videoHeight = pic[1];
+    int cropped = pic[0] != s.full[0] || pic[1] != s.full[1];
+    ctx->picWidth = cropped ? s.full[0] : 0;
+    ctx->picHeight = cropped ? s.full[1] : 0;
+    ctx->cropX = s.px[0];
+    ctx->cropY = s.px[1];
     memset(ctx->widthKept, 0, sizeof(ctx->widthKept));
     for (int i = 0; i < SCREEN_SLOTS && other; i++) {
         float* w = slotWidth(ctx, i);
@@ -526,6 +554,7 @@ int xrLayoutFrame(XrCtx* ctx, Settings* s, int64_t now) {
     ctx->followLeashDeg = s->follow_leash_deg;
     ctx->angularLockOn = s->angular_lock;
     ctx->perAppOn = s->per_app;
+    xrPictureCropFrom(ctx, s);
     locateHead(ctx);
     int save = identityFrame(ctx, s);
     // Native (PLAN 4b.6): a zoom step the bindings took, into the settings before the layout is compared

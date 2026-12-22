@@ -1479,6 +1479,61 @@ static void testModelRow(void) {
     m6_ctx_free(ctx);
 }
 
+// ---- the crop (native, lane picture-160) --------------------------------------------------
+
+static void ramp(float u, float v, float out[3]) {
+    out[0] = 0.1f + 0.8f * u;
+    out[1] = 0.1f + 0.8f * v;
+    out[2] = 0.5f;
+}
+
+// The picture's image is drawn whole whatever the crop, and the crop's part of it (what the quad's imageRect, the
+// panel's uvRect and the supersample's srcRect show) is the PC's picture inside the crop and the zoom, in the pair's
+// halves too; the pointer goes to the same place of the frame
+static void testCrop(void) {
+    XrCtx* ctx = newCtx(0, 0);
+    M5Video was = videos[0], v;
+    m5_video(&g, ctx, &v, VW, VH, ramp);
+    videos[0] = v;
+    uint8_t* px = malloc((size_t)VW * 2 * VH * 4);
+    static const int CROP[4] = { 10, 20, 25, 5 };
+    for (int pair = 0; pair < 2; pair++) {
+        if (pair) {
+            ctx->stereoMode = DEPTH_MODE_SBS;
+            ctx->stereoSource = STEREO_SOURCE_SBS;
+            ctx->stereoLive = 1;
+        }
+        for (int zoom = 100; zoom <= 200; zoom += 50) {
+            memcpy(ctx->cropPct, CROP, sizeof(CROP));
+            ctx->zoomPct = zoom;
+            ctx->zoomX = 80;
+            ctx->zoomY = 30;
+            uint64_t fid = 0;
+            frames(ctx, 1, &fid, 0);
+            m6_idle(&g, ctx);
+            CHECK(ctx->drawnEyes == 1 + pair);
+            xrPictureShape(ctx, VW, VH);
+            CHECK(ctx->videoWidth == 448 && ctx->videoHeight == 252 && ctx->cropX == 64 && ctx->cropY == 90);
+            m5_readback(&g, target.img.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VW * 2, VH, px);
+            float worst = 0.0f;
+            for (int i = 0; i < 9; i++) {
+                float u = 0.1f + 0.4f * (i % 3), t = 0.1f + 0.4f * (i / 3);
+                const uint8_t* p = px + ((size_t)(ctx->cropY + (int)(t * ctx->videoHeight)) * VW * 2
+                                         + ctx->cropX + (int)(u * ctx->videoWidth)) * 4;
+                xrDepthPointerUv(ctx, &u, &t);
+                worst = fmaxf(worst, fabsf(p[0] / 255.0f - (0.1f + 0.8f * u)));
+                worst = fmaxf(worst, fabsf(p[1] / 255.0f - (0.1f + 0.8f * t)));
+            }
+            printf("crop: pair %d, zoom %d: worst %.4f\n", pair, zoom, worst);
+            CHECK(worst < 0.02f);
+        }
+    }
+    free(px);
+    m5_video_free(ctx, &videos[0]);
+    videos[0] = was;
+    m6_ctx_free(ctx);
+}
+
 int main(int argc, char** argv) {
     const char* group = argc > 1 ? argv[1] : "all";
     if (m6_gpu_init(&g, 0) != 0) {
@@ -1508,6 +1563,7 @@ int main(int argc, char** argv) {
     if (all || !strcmp(group, "ipd")) testIpd();
     if (all || !strcmp(group, "params")) testParams();
     if (all || !strcmp(group, "model")) testModelRow();
+    if (all || !strcmp(group, "crop")) testCrop();
     vkDeviceWaitIdle(g.vk.device);
     for (int i = 0; i < VIDEOS; i++) m5_video_free(&tmp, &videos[i]);
     m5_image_free(&tmp, &target);

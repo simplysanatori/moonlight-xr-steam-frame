@@ -308,7 +308,7 @@ void finishAmbiBarDetect(XrCtx* ctx) {
 // narrowed to the content inside the letterbox bars where the detector runs
 static void glowPartNow(const XrCtx* ctx, float shown[4]) {
     float zoom[4];
-    xrZoomRect(ctx, zoom);
+    xrPicturePart(ctx, zoom);   // native (lane picture-160): and the crop
     // Native (lane picture-160): a pair as it was drawn, the whole frame with the 3D off
     videoShownRect(pairShownSource(ctx->stereoMode, ctx->stereoSource, ctx->drawnEyes), zoom, shown);
 }

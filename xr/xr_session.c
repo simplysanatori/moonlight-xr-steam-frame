@@ -1082,6 +1082,7 @@ static uint64_t curveStateKey(XrCtx* ctx, const XrCurve* cv, XrPosef picturePose
     uint64_t sp = (uint64_t)(uintptr_t)space;
     MIX(sp);
     MIX(ctx->screenWidth); MIX(ctx->screenRadius); MIX(ctx->videoWidth); MIX(ctx->videoHeight);
+    MIX(ctx->cropX); MIX(ctx->cropY);
     MIX(ctx->drawnEyes); MIX(eyeSwap); MIX(ctx->sharpenMode); MIX(cv->w); MIX(cv->pics);
     MIX(ctx->roomInPicture); MIX(ctx->modelsInPicture); MIX(ctx->passthroughInPicture); MIX(ctx->passthrough);
     MIX(ctx->roomReady); MIX(ctx->roomBuiltStyle); MIX(ctx->bgDim); MIX(ctx->roomLightOn);
@@ -1247,10 +1248,7 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
         // (the double wide image needed SEAM_INSET_TEXELS at each side).
         int half = ctx->drawnEyes == 2 && cv->pics > 1 ? sbsEyeHalf(e, eyeSwap) : 0;
         src[e] = cv->pic[half].view;
-        pp.uvRect[e][0] = 0.0f;
-        pp.uvRect[e][1] = 0.0f;
-        pp.uvRect[e][2] = cv->w > 0 ? (float)ctx->videoWidth / (float)cv->w : 1.0f;
-        pp.uvRect[e][3] = 1.0f;
+        xrPictureCrop(ctx, pp.uvRect[e]);   // native (lane picture-160): all of it with no crop
         // Native (lane eye-swapchains): each view its own swapchain's image
         xrProjectionEye(&cv->eyes[e], &views[e], cv->swapchain[e], cv->eyeW, cv->eyeH);
     }
@@ -1747,7 +1745,7 @@ static void superRecord(XrCtx* ctx, XrSuper* ss, MlxrPasses* passes, VkCommandBu
     MlxrSupersampleParams sp;
     memset(&sp, 0, sizeof(sp));
     sp.src = ss->pic.pic[0].view;
-    sp.srcRect[2] = sp.srcRect[3] = 1.0f;
+    xrPictureCrop(ctx, sp.srcRect);   // native (lane picture-160): all of it with no crop
     // Normal and Quality, upstream's two levels
     sp.taps = ctx->supersampleMode >= 2 ? 4 : 2;
     mlxr_pass_supersample(passes, cmd, &t, &sp);
@@ -2408,7 +2406,8 @@ static void dispatchInput(Host* h, XrUiEvents* ev) {
     }
     if (streaming) {
         if (in[IN_HIT] != 0.0f && hk->pointer) {
-            int w = ctx->videoWidth, hgt = ctx->videoHeight;
+            int w, hgt;
+            xrPictureFull(ctx, &w, &hgt);   // native (lane picture-160): the PC's picture, before the crop
             // Native (PLAN 4.3): on a host-rendered pair, onto the left eye's half
             float pu = in[IN_U], pv = in[IN_V];
             xrDepthPointerUv(ctx, &pu, &pv);
@@ -2683,8 +2682,7 @@ static void statsTick(Host* h, int64_t now) {
         sysSummaryReset(&h->summary);
         h->summaryOn = 1;
         h->summaryNs = 0;
-        h->summaryW = ctx->videoWidth;
-        h->summaryH = ctx->videoHeight;
+        xrPictureFull(ctx, &h->summaryW, &h->summaryH);
         h->summaryRate = h->cfg->fps;
         h->summary3d = MLXR_PERF_3D_OFF;
     }
@@ -2696,8 +2694,7 @@ static void statsTick(Host* h, int64_t now) {
         if (h->summaryNs == 0) {
             h->summaryNs = now;
         }
-        h->summaryW = ctx->videoWidth;
-        h->summaryH = ctx->videoHeight;
+        xrPictureFull(ctx, &h->summaryW, &h->summaryH);
         h->summary3d = source3d(h);
     }
     SysSample s;
@@ -2797,8 +2794,7 @@ static void perfRow(Host* h, int64_t now, uint64_t videoFrames) {
     MlxrPerfRow r;
     memset(&r, 0, sizeof(r));
     r.tSec = (double)(now - h->perfStartNs) / 1e9;
-    r.width = ctx->videoWidth;
-    r.height = ctx->videoHeight;
+    xrPictureFull(ctx, &r.width, &r.height);
     r.streamFps = h->cfg->fps;
     // Native (lane wave4b-abr): the bitrate the stream started with (a path's own setting may have replaced the launcher's)
     r.bitrateKbps = fig.setKbps > 0 ? fig.setKbps

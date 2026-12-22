@@ -1860,6 +1860,50 @@ static void testTheZoom(void) {
     rectNear(r, 0.125, 0.25, 0.25, 0.5);
 }
 
+// Native (lane picture-160): the picture's crop, and the zoom inside it
+static void testTheCrop(void) {
+    static const int none[4] = { 0, 0, 0, 0 }, film[4] = { 0, 0, 12, 12 }, most[4] = { 25, 25, 25, 25 },
+                     past[4] = { -5, 90, 0, 0 };
+    int px[4];
+    pictureCropPx(3440, 1440, none, px);
+    CHECK(px[0] == 0 && px[1] == 0 && px[2] == 3440 && px[3] == 1440);
+    pictureCropPx(1920, 1080, film, px);
+    CHECK(px[0] == 0 && px[1] == 130 && px[2] == 1920 && px[3] == 820);
+    pictureCropPx(1920, 1080, most, px);
+    CHECK(px[0] == 480 && px[1] == 270 && px[2] == 960 && px[3] == 540);
+    pictureCropPx(1920, 1080, past, px);
+    CHECK(px[0] == 0 && px[2] == 1440);
+    pictureCropPx(1, 1, most, px);
+    CHECK(px[2] == 1 && px[3] == 1);
+    // no crop leaves the zoom's own rect, to the bit
+    float whole[4] = { 0.0f, 0.0f, 1.0f, 1.0f }, zoom[4], part[4], draw[4];
+    zoomRect(175, 31, 77, zoom);
+    pictureCropZoom(whole, zoom, part);
+    pictureCropDraw(whole, zoom, draw);
+    CHECK(memcmp(part, zoom, sizeof(part)) == 0 && memcmp(draw, zoom, sizeof(draw)) == 0);
+    // drawn through draw, the crop's part of the image shows exactly part, and draw never leaves the picture
+    static const float crops[][4] = { { 0.0f, 0.12f, 1.0f, 0.76f }, { 0.25f, 0.25f, 0.5f, 0.5f }, { 0.1f, 0.0f, 0.65f, 0.8f } };
+    static const int pcts[] = { 100, 125, 300, 400 };
+    for (int c = 0; c < 3; c++) {
+        for (int z = 0; z < 4; z++) {
+            for (int at = 0; at <= 100; at += 25) {
+                zoomRect(pcts[z], at, 100 - at, zoom);
+                pictureCropZoom(crops[c], zoom, part);
+                pictureCropDraw(crops[c], zoom, draw);
+                for (int i = 0; i < 2; i++) {
+                    CHECK(draw[i] >= -1e-6f && draw[i] + draw[i + 2] <= 1.0f + 1e-6f);
+                    CHECK(part[i] >= crops[c][i] - 1e-6f
+                          && part[i] + part[i + 2] <= crops[c][i] + crops[c][i + 2] + 1e-6f);
+                    for (int q = 0; q <= 2; q++) {
+                        float image = crops[c][i] + 0.5f * q * crops[c][i + 2];
+                        CHECK_NEAR(draw[i] + image * draw[i + 2], part[i] + 0.5f * q * part[i + 2], 1e-6);
+                    }
+                }
+            }
+        }
+    }
+}
+
 // Native (lane aspect-ratio): how wide a picture of each shape is at the size of a 16:9 one of the same height
 static void testTheAspectWidth(void) {
     CHECK(layoutAspectWidthScale(2560, 1440) == 1.0f);   // exactly: a 16:9 stream changes nothing
@@ -1893,6 +1937,7 @@ static void testTheAspectWidth(void) {
 }
 
 int main(void) {
+    testTheCrop();
     testTheAspectWidth();
     testTheSurroundings();
     testThePresets();

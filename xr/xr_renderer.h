@@ -459,6 +459,10 @@ typedef struct XrCtx {
     // shown, at[1] kept (0 none) (xr_place.c, xrPictureShape)
     int frameWidth, frameHeight;
     int baseWidth, baseHeight;
+    // The crop: percent off the left, right, top and bottom, and where that leaves the picture: videoWidth x
+    // videoHeight of a picWidth x picHeight one, from cropX, cropY (picWidth 0 with no crop)
+    int cropPct[4];
+    int picWidth, picHeight, cropX, cropY;
     struct { float at[2]; } widthKept[SCREEN_SLOTS];
 
     // Stereo test path. When stereoMode is not OFF the swapchain is double
@@ -1773,6 +1777,13 @@ void redrawGlow(XrCtx* ctx, const struct MlxrVideo* video);
 // screen uv (0..1) onto the picture's uv through it
 void xrZoomRect(const XrCtx* ctx, float rect[4]);
 void xrZoomPointer(const XrCtx* ctx, float* u, float* v);
+// Native (lane picture-160): the crop's part of the picture, in its uv, and the picture's size before the crop
+// (videoWidth x videoHeight is what is left); the part on the screen, through the zoom inside the crop; and the
+// rect the whole picture is drawn through for that (pictureCropDraw)
+void xrPictureCrop(const XrCtx* ctx, float rect[4]);
+void xrPictureFull(const XrCtx* ctx, int* w, int* h);
+void xrPicturePart(const XrCtx* ctx, float rect[4]);
+void xrPictureDraw(const XrCtx* ctx, float rect[4]);
 
 // xr_model.c: the controller models
 void updateControllerModels(XrCtx* ctx);

@@ -1087,9 +1087,117 @@ static void pairSwitch(void) {
     scene_free(s);
 }
 
+static const XrCompositionLayerQuad* pictureQuad(Scene* s) {
+    for (uint32_t i = 0; i < s->out.count; i++) {
+        const XrCompositionLayerQuad* q = (const XrCompositionLayerQuad*)s->out.order[i];
+        if (q->type == XR_TYPE_COMPOSITION_LAYER_QUAD && q->subImage.swapchain == s->ctx->swapchain) return q;
+    }
+    return NULL;
+}
+
+// Native (lane picture-160): [screen] crop_*, taken from the settings as they change: the quad reads the part left
+// and has its shape at the same height, the pointer and the zoom are inside it, on the uncropped PC picture, no
+// layer comes with it, and the saved screen stays
+static void crop(void) {
+    Scene* s = scene_new();
+    XrCtx* c = s->ctx;
+    Settings* st = &s->settings;
+    float out[IN_SLOTS];
+    freshOut(out);
+    cogApplyCell(c, COG_TAB_SCREEN, COG_SCREEN_ROW_PRESET, LAYOUT_PRESET_CINEMA, out);
+    xrPictureShape(c, 2560, 1440);
+    float width = c->screenWidth, height = width * 9.0f / 16.0f;
+    scene_frame(s, NULL);
+    uint32_t layers = s->out.count;
+    const XrCompositionLayerQuad* q = pictureQuad(s);
+    CHECK(q != NULL && q->subImage.imageRect.offset.x == 0 && q->subImage.imageRect.extent.width == 2560
+          && q->layerFlags == 0);
+    Settings before = *st;
+    settings_screen_picture(&before, 2560, 1440);
+    xrSettingsFromCtx(c, &before);
+    // a letterboxed film's bars off: 12 % top and bottom
+    static const struct { int l, r, t, b, x, y, w, h; } CROPS[] = {
+        { 0, 0, 12, 12, 0, 173, 2560, 1094 },
+        { 25, 25, 0, 0, 640, 0, 1280, 1440 },
+        { 10, 0, 0, 20, 256, 0, 2304, 1152 },
+        { 25, 25, 25, 25, 640, 360, 1280, 720 },
+    };
+    for (int i = 0; i < 4; i++) {
+        st->screen_crop_left = CROPS[i].l;
+        st->screen_crop_right = CROPS[i].r;
+        st->screen_crop_top = CROPS[i].t;
+        st->screen_crop_bottom = CROPS[i].b;
+        xrLayoutFrame(c, st, 1000000000LL + i);
+        CHECK(xrPictureShapeStale(c, 2560, 1440) && xrPictureShape(c, 2560, 1440));
+        CHECK(c->videoWidth == CROPS[i].w && c->videoHeight == CROPS[i].h);
+        CHECK_NEAR(c->screenWidth * (float)CROPS[i].h / (float)CROPS[i].w, height, 2e-3);
+        scene_frame(s, NULL);
+        q = pictureQuad(s);
+        CHECK(s->out.count == layers && q != NULL);
+        if (q == NULL) continue;
+        CHECK(q->subImage.imageRect.offset.x == CROPS[i].x && q->subImage.imageRect.offset.y == CROPS[i].y);
+        CHECK(q->subImage.imageRect.extent.width == CROPS[i].w && q->subImage.imageRect.extent.height == CROPS[i].h);
+        CHECK_NEAR(q->size.width, c->screenWidth, 1e-5);
+        CHECK_NEAR(q->size.height, height, 2e-3);
+        // the corners of the screen are the corners of the part left, on the PC's own picture
+        float u = 0.0f, v = 0.0f;
+        xrDepthPointerUv(c, &u, &v);
+        CHECK_NEAR(u, CROPS[i].x / 2560.0, 1e-6);
+        CHECK_NEAR(v, CROPS[i].y / 1440.0, 1e-6);
+        u = v = 1.0f;
+        xrDepthPointerUv(c, &u, &v);
+        CHECK_NEAR(u, (CROPS[i].x + CROPS[i].w) / 2560.0, 1e-6);
+        CHECK_NEAR(v, (CROPS[i].y + CROPS[i].h) / 1440.0, 1e-6);
+        // 200 % about the middle of what is left
+        c->zoomPct = 200;
+        u = v = 0.0f;
+        xrDepthPointerUv(c, &u, &v);
+        CHECK_NEAR(u, (CROPS[i].x + 0.25 * CROPS[i].w) / 2560.0, 1e-6);
+        CHECK_NEAR(v, (CROPS[i].y + 0.25 * CROPS[i].h) / 1440.0, 1e-6);
+        c->zoomPct = 100;
+        int fw, fh;
+        xrPictureFull(c, &fw, &fh);
+        CHECK(fw == 2560 && fh == 1440);
+        Settings now = before;
+        int bw, bh;
+        xrPictureBase(c, &bw, &bh);
+        settings_screen_picture_now(&now, bw, bh);
+        xrSettingsFromCtx(c, &now);
+        CHECK(settings_equal(&now, &before));
+    }
+    // A pair: each eye's half has its own edges cut, and whole, the frame has
+    c->stereoMode = DEPTH_MODE_SBS;
+    c->stereoSource = STEREO_SOURCE_SBS;
+    c->sbsFull = c->stereoLive = 1;
+    c->drawnEyes = 2;
+    xrPictureShape(c, 3840, 1080);
+    CHECK(c->videoWidth == 960 && c->videoHeight == 540 && c->cropX == 480 && c->picWidth == 1920);
+    float u = 0.0f, v = 0.0f;
+    xrDepthPointerUv(c, &u, &v);
+    CHECK_NEAR(u, 0.125, 1e-6);
+    CHECK_NEAR(v, 0.25, 1e-6);
+    c->stereoLive = 0;
+    c->drawnEyes = 1;
+    xrPictureShape(c, 3840, 1080);
+    CHECK(c->videoWidth == 1920 && c->videoHeight == 540 && c->cropX == 960 && c->picWidth == 3840);
+    u = v = 0.0f;
+    xrDepthPointerUv(c, &u, &v);
+    CHECK_NEAR(u, 0.25, 1e-6);
+    CHECK_NEAR(v, 0.25, 1e-6);
+    // off again: as it was
+    c->stereoMode = DEPTH_MODE_OFF;
+    st->screen_crop_left = st->screen_crop_right = st->screen_crop_top = st->screen_crop_bottom = 0;
+    xrLayoutFrame(c, st, 2000000000LL);
+    xrPictureShape(c, 2560, 1440);
+    CHECK(c->picWidth == 0 && c->cropX == 0 && c->cropY == 0 && c->baseWidth == 0);
+    CHECK_NEAR(c->screenWidth, width, 1e-3);
+    scene_free(s);
+}
+
 int main(void) {
     rowsAreCells();
     pairSwitch();
+    crop();
     aspectKeepsHeight();
     wideHeldAt8m();
     roomFitNotSaved();

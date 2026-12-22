@@ -464,6 +464,18 @@ void videoShownRect(int source, const float* zoom, float out[4]);
 // the shown part itself.
 void videoGlowRect(const float shown[4], const float crop[4], float out[4]);
 
+// ---- the picture's crop (native, lane picture-160) ----------------------------------------
+// A share cut off each edge of the picture (one eye's half with a pair), in whole percent, 0 to PICTURE_CROP_MAX,
+// left, right, top, bottom. What is left fills the screen, which takes its shape, and the zoom is inside it.
+#define PICTURE_CROP_MAX 25
+// What is left of a w x h picture, in whole pixels: x, y, w, h
+void pictureCropPx(int w, int h, const int pct[4], int px[4]);
+// The part of the picture on the screen, through the zoom's rect inside the crop's, both x0, y0, w, h in uv
+void pictureCropZoom(const float crop[4], const float zoom[4], float part[4]);
+// The rect to draw the whole picture through, so that the crop's part of what is drawn is that part: the drawing
+// stays the picture's size, and the crop is only where it is read from
+void pictureCropDraw(const float crop[4], const float zoom[4], float draw[4]);
+
 // How much of a room's screen the picture hangs at, in whole percent: inside
 // the size row's lane where the room may be resized, and all of it where not
 int roomScreenClamp(int percent, int resizable);

@@ -687,14 +687,17 @@ static void addVideoLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layer
         XrSwapchainSubImage subImage;
         subImage.swapchain = ctx->swapchain;
         int half = viewCount == 2 ? sbsEyeHalf(eye, view->eyeSwap) : eye;
-        int x = view->stereo ? half * ctx->videoWidth : 0;
+        // Native (lane picture-160): the crop's part of the picture
+        int fullW, fullH;
+        xrPictureFull(ctx, &fullW, &fullH);
+        int x = (view->stereo ? half * fullW : 0) + ctx->cropX;
         int w = ctx->videoWidth;
         if (view->stereo && ctx->seamInset && w > 2 * SEAM_INSET_TEXELS) {
             x += SEAM_INSET_TEXELS;
             w -= 2 * SEAM_INSET_TEXELS;
         }
         subImage.imageRect.offset.x = x;
-        subImage.imageRect.offset.y = 0;
+        subImage.imageRect.offset.y = ctx->cropY;
         subImage.imageRect.extent.width = w;
         subImage.imageRect.extent.height = ctx->videoHeight;
         subImage.imageArrayIndex = 0;

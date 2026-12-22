@@ -1108,7 +1108,7 @@ static void ipdFrame(XrCtx* ctx) {
         }
     }
     float zoom[4];
-    xrZoomRect(ctx, zoom);
+    xrPicturePart(ctx, zoom);
     float ipd = ipdInUse(&ctx->ipd, now), shown = ctx->screenWidth / zoom[2];
     float separation = ipdSeparation(ctx->separationCurrent, ctx->convergence, shown, ipd);
     float shift = ipdPairShift(xrDepthSbsShift(ctx->convergence), shown, ipd);
@@ -1506,7 +1506,7 @@ void xrDepthRecordWarpEyes(XrCtx* ctx, VkCommandBuffer cmd, const MlxrTarget eye
         // Native (PLAN 4b.6): the part of the picture shown, the same for both eyes and
         // inside the eye's half when there is one
         float zoom[4];
-        xrZoomRect(ctx, zoom);
+        xrPictureDraw(ctx, zoom);
         w.zoomX = zoom[0];
         w.zoomY = zoom[1];
         w.zoomSize = zoom[2];
