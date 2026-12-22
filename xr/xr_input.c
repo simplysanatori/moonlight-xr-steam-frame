@@ -3200,6 +3200,8 @@ static void updatePointerWake(XrCtx* ctx, InputFrame* f) {
 // The panel that is up and takes every ray, by its hover, and where it stands: HOVER_NONE for none.
 // (The keyboard is not one: the picture stays reachable round it.)
 static int modalPanel(XrCtx* ctx, XrPosef* pose, float* w, float* h) {
+    memset(pose, 0, sizeof(*pose));
+    *w = *h = 0.0f;
     if (ctx->pickerOpen) {
         *pose = pickerPose(ctx, w, h);
         return HOVER_PICKER;

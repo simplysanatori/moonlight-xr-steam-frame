@@ -561,7 +561,8 @@ static void jobLand(XrCtx* ctx, XrPanels* p, const PanelJob* j, const UiHits* hi
 }
 
 // The worker: newest job of each slot, the panels the ray is on first
-static const int JOB_ORDER[] = { UI_PANEL_COG, UI_PANEL_KEYBOARD, UI_PANEL_EXIT, UI_PANEL_TOAST,
+static const int JOB_ORDER[] = { UI_PANEL_COG, UI_PANEL_KEYBOARD, UI_PANEL_EXIT,
+                                 UI_PANEL_STEREO_PICK, UI_PANEL_TOAST,
                                  UI_PANEL_PC_LIST, UI_PANEL_APP_LIST, UI_PANEL_REPORT, UI_PANEL_PICKER,
                                  UI_PANEL_CLOCK };
 
