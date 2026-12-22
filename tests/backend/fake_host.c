@@ -63,6 +63,8 @@ void fake_host_clipboard(fake_host *h, char *out, int cap)
     pthread_mutex_unlock(&h->mu);
 }
 
+void fake_host_set_current_game(fake_host *h, int id) { pthread_mutex_lock(&h->mu); h->current_game = id; pthread_mutex_unlock(&h->mu); }
+
 static int listen_local(uint16_t *port)
 {
     int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
@@ -283,8 +285,8 @@ static char *handle(fake_host *h, const char *cmd, const char *q, bool https, X5
         char inner[2048];
         snprintf(inner, sizeof inner,
                  "<App><IsHdrSupported>1</IsHdrSupported><AppTitle>Steam Big Picture</AppTitle><ID>1093255277</ID></App>"
-                 "<App><IsHdrSupported>0</IsHdrSupported><AppTitle>Desktop</AppTitle><ID>881448767</ID></App>"
-                 "%s%s%s",
+                 "%s%s%s%s",
+                 h->o.no_desktop ? "" : "<App><IsHdrSupported>0</IsHdrSupported><AppTitle>Desktop</AppTitle><ID>881448767</ID></App>",
                  h->o.app_title_extra ? "<App><AppTitle>" : "", h->o.app_title_extra ? h->o.app_title_extra : "",
                  h->o.app_title_extra ? "</AppTitle><ID>-1234567</ID></App>" : "");
         r = xml_reply(200, NULL, inner);
@@ -299,10 +301,15 @@ static char *handle(fake_host *h, const char *cmd, const char *q, bool https, X5
             r = xml_reply(400, "missing launch parameters", NULL);
         } else if (resume && !h->current_game) {
             r = xml_reply(400, "no game to resume", NULL);
+        } else if (!resume && h->o.refuse_launch) {
+            r = xml_reply(503, "Failed to initialize video capture/encoding", NULL);
         } else {
             snprintf(h->last_launch, sizeof h->last_launch, "%s", q);
             if (!resume) h->current_game = atoi(appid);
-            r = xml_reply(200, NULL, "<gamesession>1</gamesession><sessionUrl0>rtspenc://127.0.0.1:48010</sessionUrl0>");
+            char inner[256];
+            snprintf(inner, sizeof inner, "<gamesession>1</gamesession><sessionUrl0>%s</sessionUrl0>",
+                     h->o.rtsp_url ? h->o.rtsp_url : "rtspenc://127.0.0.1:48010");
+            r = xml_reply(200, NULL, inner);
         }
     } else if (!strcmp(cmd, "cancel")) {
         if (!h->o.cancel_is_noop) h->current_game = 0;

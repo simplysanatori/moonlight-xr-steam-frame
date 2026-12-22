@@ -3,6 +3,8 @@
 //   moonlight-xr                                     the PC list, then the app list, in the headset
 //   moonlight-xr --host NAME|ADDR [--app NAME|ID]    straight into that app (Desktop by default)
 //                [--mode WxHxFPS] [--bitrate KBPS] [--h264|--hevc] [--wake] [--sw-decode] [--seconds N]
+//   moonlight-xr --stream-test --host NAME|ADDR [--mode WxHxFPS] [--headset-rate HZ] [--network ...] [--sw-decode]
+//                                                    finds good video settings, no headset session (stream_test_run.h)
 //   moonlight-xr --file clip.mp4 [--seconds N] [--sw-decode]   local test video, no host
 //
 // Hand-off from the flat launcher (launcher/, a patched moonlight-qt) adds:
@@ -97,6 +99,7 @@
 #include "../xr/xr_session.h"
 #include "../xr/xr_stream_prefs.h"
 #include "flat_spike.h"
+#include "stream_test_run.h"
 #include "../ui/flatvr_mode.h"
 #include "../ui/flat_ui.h"
 #include "launcher.h"
@@ -226,6 +229,9 @@ static struct {
     // stdin, which then stays open)
     int flatVr, modeStdin;
     int startOnce; // -1 none, 0 VR, 1 flat
+    // Native (lane streamtest-160): --stream-test, --stream-test-close ID (its clean-up alone, the launcher's, kept
+    // out of the usage text) and the headset's refresh rate, which a run with no headset session cannot ask for
+    int streamTest, streamTestClose, headsetHz;
 } g_args;
 
 // Native (lane flatvr-140): VR and the flat window
@@ -2757,6 +2763,49 @@ static void cpuCoresPresenter(int flat) {
     applyCpuCores(flat ? "for Flat" : "for VR");
 }
 
+// ---- Native (lane streamtest-160): --stream-test (app/stream_test_run.h) ----
+
+static StreamTestWhy streamTestConnect(StreamTestLink* link) {
+    Net* n = &g_net;
+    mlxr_error err = { 0 };
+    if (!n->haveId) {
+        mlxr_set_log(backendLog, NULL);
+        n->dir = mlxr_config_dir(&err);
+        if (!n->dir || mlxr_identity_load_or_create(n->dir, &n->id, NULL, &err) != MLXR_OK) {
+            MLOG_E("identity: %s", err.msg);
+            return STREAM_TEST_NO_HOST;
+        }
+        n->haveId = 1;
+        mlxr_hosts_load(n->dir, &n->hosts, &err);
+    }
+    int pc = -1;
+    for (size_t i = 0; i < n->hosts.n && i < LAUNCH_MAX_PCS && pc < 0; i++) {
+        mlxr_host_record* r = &n->hosts.v[i];
+        if (!strcasecmp(g_args.host, r->name) || !strcasecmp(g_args.host, r->uuid) || !strcmp(g_args.host, r->address)) pc = (int)i;
+    }
+    if (pc < 0 || !hasCert(n, pc)) return STREAM_TEST_NO_HOST;
+    link->server = connectChosen(n, pc, NULL);
+    if (!link->server) return STREAM_TEST_UNREACHABLE;
+    link->comp = n->comp[pc];
+    snprintf(link->address, sizeof(link->address), "%s", n->address[pc]);
+    return STREAM_TEST_OK;
+}
+
+static void streamTestPrepare(void) {
+    openLog();
+    startCpuCores(g_settings.cpu_all_cores);
+}
+
+static int streamTest(void) {
+    int w = 0, h = 0, fps = 0;
+    if (g_args.mode && mlxr_parse_mode(g_args.mode, &w, &h, &fps) == MLXR_OK) {
+        settings_set_resolution_size(&g_settings, w, h);   // this run's copy: the file stays as it is
+        if (g_settings.resolution == SETTINGS_RESOLUTION_CUSTOM) g_settings.aspect = settings_aspect_nearest(w, h);
+    }
+    StreamTestSetup s = { &g_settings, g_args.headsetHz, g_args.swDecode, streamTestConnect, streamTestPrepare };
+    return g_args.streamTestClose ? stream_test_close(&s, g_args.streamTestClose) : stream_test_run(&s);
+}
+
 int main(int argc, char** argv) {
     // Native (lane flatfix2): the flat launcher's wrapper set SteamDeck=0 for its own SDL and passes Steam's value
     // here; it goes back before anything reads it (the flat window sets 0 only while its SDL starts)
@@ -2792,6 +2841,9 @@ int main(int argc, char** argv) {
         }
         else if (!strcmp(argv[i], "--spike-vr") && i + 1 < argc) g_args.spikeVr = atof(argv[++i]);
         else if (!strcmp(argv[i], "--spike-resize")) g_args.spikeResize = 1;
+        else if (!strcmp(argv[i], "--stream-test")) g_args.streamTest = 1;
+        else if (!strcmp(argv[i], "--stream-test-close") && i + 1 < argc) g_args.streamTestClose = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--headset-rate") && i + 1 < argc) g_args.headsetHz = mlxr_fps_clamp(atoi(argv[++i]), MLXR_FPS_CAP);
         else if (!strcmp(argv[i], "--packet-size") && i + 1 < argc) g_args.packetSize = atoi(argv[++i]);
         // Native (lane artemis-settings): the flat launcher's Artemis-style settings
         else if (!strcmp(argv[i], "--virtual-display")) g_args.virtualDisplay = 1;
@@ -2867,13 +2919,18 @@ int main(int argc, char** argv) {
                     "                  [--no-rumble] [--deadzone PCT] [--no-mouse-nav-buttons] [--clipboard-sync]\n"
                     "                  [--fps match]\n"
                     "                  [--network auto|home|adapter|usb]\n"
+                    "       %s --stream-test --host NAME|ADDR [--mode WxHxFPS] [--headset-rate HZ] [--network ...] [--sw-decode]\n"
                     "       %s --file VIDEO [--sw-decode] [--seconds N]\n",
-                    argv[0], argv[0], argv[0]);
+                    argv[0], argv[0], argv[0], argv[0]);
             return EXIT_USAGE;
         }
     }
     if (g_args.app && !g_args.host) {
         fprintf(stderr, "MLXR_ERROR: --app needs --host\n");
+        return EXIT_USAGE;
+    }
+    if ((g_args.streamTest || g_args.streamTestClose) && (!g_args.host || g_args.file)) {
+        fprintf(stderr, "MLXR_ERROR: --stream-test needs --host (and no --file)\n");
         return EXIT_USAGE;
     }
     if (g_args.exitToCaller && (!g_args.host || g_args.file)) {
@@ -2884,6 +2941,9 @@ int main(int argc, char** argv) {
     SettingsLoadInfo info = { 0 };
     int lr = settings_load(&g_settings, NULL, &info);
     xrStreamPrefsSetRfiIdrMs(g_settings.rfi_idr_ms); // Native (lane wave1-burst): the stream session reads it at its start
+    // Native (lane streamtest-160): before the crash marker (a killed test is no crash to offer a report for) and
+    // before any thread, since it forks
+    if (g_args.streamTest || g_args.streamTestClose) return streamTest();
     // Native (lane sentry-reports): a run that did not end cleanly becomes a crash report (offered in the headset
     // once VR is up, or by the flat launcher when that run never reached VR), then this run's marker and the
     // fatal-signal handler (report/crash.h). Nothing is sent without a press.

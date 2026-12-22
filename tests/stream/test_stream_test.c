@@ -159,6 +159,9 @@ static void testJudge(void) {
     r = one(90, 0, 0, -1, -1, 0);
     mlxr_st_judge(&r, 1);
     CHECK(r.verdict == MLXR_ST_FAILED);
+    r.m.packetLoss = 3;   // packets came and not one whole frame
+    mlxr_st_judge(&r, 1);
+    CHECK(r.verdict == MLXR_ST_NETWORK);
     // the decoder behind, and too slow a frame; a frame longer than its turn alone is not (it works on several)
     r = one(90, 90, 70, 9, 5, 79000);
     mlxr_st_judge(&r, 1);

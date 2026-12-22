@@ -80,15 +80,17 @@ static int decoderBad(const MlxrStMode* asked, const MlxrStMeasure* m, double pe
 }
 
 int mlxr_st_clearly_bad(const MlxrStMode* asked, const MlxrStMeasure* m) {
-    if (m->ms < 2000 || m->frames < MLXR_ST_MIN_FRAMES) return 0;
-    if (m->frameLoss > 5 || m->packetLoss > 8 || m->rttMs > 200) return 1;
+    if (m->ms < 2000) return 0;
+    if (m->packetLoss > 8 || m->rttMs > 200) return 1;
+    if (m->frames < MLXR_ST_MIN_FRAMES) return 0;
+    if (m->frameLoss > 5) return 1;
     return m->decodedFps < m->receivedFps * .75 || decoderBad(asked, m, 2.5);
 }
 
 void mlxr_st_judge(MlxrStResult* r, int connected) {
     const MlxrStMeasure* m = &r->m;
     r->bitrateProven = r->rateProven = 0;
-    if (!connected || (m->frames == 0 && m->frameLoss <= 0)) {
+    if (!connected || (m->frames == 0 && !networkBad(m))) {   // no whole frame, but packets lost: the network's
         r->verdict = MLXR_ST_FAILED;
         return;
     }
