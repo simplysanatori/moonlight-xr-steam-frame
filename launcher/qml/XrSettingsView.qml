@@ -1980,6 +1980,14 @@ Flickable {
             }
         }
 
+        VrChoice {
+            key: "vr.pad_trackpad"
+            title: qsTr("Gamepad trackpad")
+            tip: qsTr("With Mouse, a gamepad's touchpad works like a laptop's trackpad on the PC.")
+            values: ["gamepad", "mouse"]
+            names: [qsTr("Gamepad"), qsTr("Mouse")]
+        }
+
         PrefRow {
             objectName: "padArbitrationRow"
             title: qsTr("When a gamepad is connected")
