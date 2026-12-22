@@ -682,6 +682,22 @@ static void testParams(void) {
     }
     m6_ctx_free(ctx);
 
+    // Steady depth: off by default, on from config.ini, and a change reaches the engine
+    settings_defaults(&s);
+    CHECK(s.steady_depth == 0);
+    settings_from_text(&s, "[3d]\nsteady_depth = true\n", NULL);
+    CHECK(s.steady_depth == 1);
+    ctx = m6_ctx(&g, &FAKE, assets, &s);
+    fid = 0;
+    waitReady(ctx, &fid);
+    CHECK(fakeLive != NULL && fakeLive->params.steady == 1);
+    if (fakeLive != NULL) {
+        ctx->depthSteady = 0;
+        frames(ctx, 1, &fid, 0);
+        CHECK(fakeLive->params.steady == 0);
+    }
+    m6_ctx_free(ctx);
+
     // 5.6 Depth scale: 100 and 100, the map as made
     settings_defaults(&s);
     CHECK(s.depth_scale == DEPTH_SCALE_DEFAULT && s.depth_global == DEPTH_SCALE_DEFAULT && DEPTH_SCALE_DEFAULT == 100);

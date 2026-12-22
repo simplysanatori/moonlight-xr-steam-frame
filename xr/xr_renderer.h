@@ -487,6 +487,8 @@ typedef struct XrCtx {
     // Native (lane wave5-depth, PLAN 5.4): [3d] motion_reset as a luma change
     // 0..1 that starts a depth texel's average again; 0 off
     float depthMotion;
+    // [3d] steady_depth: depthStableBlend in place of the plain average; 0 off
+    int depthSteady;
     // Native (lane wave5-depth, PLAN 5.6): [3d] depth_global and depth_scale
     // as the engine's remap gains (upstream depthGlobal, depthLocal); 1 is
     // the map as made

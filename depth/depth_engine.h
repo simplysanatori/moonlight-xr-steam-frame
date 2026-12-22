@@ -48,6 +48,7 @@ typedef struct MlxrDepthParams {
     // Native (lane wave5-depth, PLAN 5.4): the guide luma change (0..1) at a
     // texel that starts its average again there (depthMotionReset); 0 off
     float motion;
+    int steady;           // depthStableBlend instead of the plain average (needs tauMs); 0 off
 } MlxrDepthParams;
 
 void mlxr_depth_params_default(MlxrDepthParams* p);

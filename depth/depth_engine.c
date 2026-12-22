@@ -54,6 +54,7 @@ void mlxr_depth_params_default(MlxrDepthParams* p) {
     p->local = 1.0f;
     p->convergence = 0.5f;
     p->motion = 0.0f;
+    p->steady = 0;
 }
 
 // ---- normalisation: nativeUploadDepth's CPU half ----
@@ -120,7 +121,7 @@ static void normForget(MlxrDepthNorm* n) {
 }
 
 // depthTauMap: the per texel average over real time, ahead of the range
-static const float* tauMap(MlxrDepthNorm* n, int tauMs, const float* out, int count,
+static const float* tauMap(MlxrDepthNorm* n, int tauMs, int steady, const float* out, int count,
                            int64_t now) {
     if (tauMs <= 0) {
         n->tauValid = 0;
@@ -129,7 +130,12 @@ static const float* tauMap(MlxrDepthNorm* n, int tauMs, const float* out, int co
     int seed = !n->tauValid;
     float alpha = seed ? 1.0f
                        : depthTauAlpha((float)(now - n->tauNs) / 1e9f, (float)tauMs / 1000.0f);
-    depthTauBlend(n->tau, out, count, alpha, seed);
+    // The range is the last map's: it steps after the average
+    if (steady && !seed && n->range.valid) {
+        depthStableBlend(n->tau, out, count, alpha, depthRangeScale(&n->range));
+    } else {
+        depthTauBlend(n->tau, out, count, alpha, seed);
+    }
     n->tauValid = 1;
     n->tauNs = now;
     return n->tau;
@@ -149,7 +155,7 @@ void mlxr_depth_norm_run(MlxrDepthNorm* n, const MlxrDepthParams* p, const float
     // last map the average starts again, so a moving edge leaves no ghost of
     // its old depth behind; elsewhere it averages on as before
     int averaging = n->tauValid && p->tauMs > 0;
-    const float* src = tauMap(n, p->tauMs, raw, count, now);
+    const float* src = tauMap(n, p->tauMs, p->steady, raw, count, now);
     n->motionResets = 0;
     if (p->motion > 0.0f) {
         depthGuideLuma(guide, n->luma, count);

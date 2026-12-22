@@ -165,6 +165,22 @@ void depthTauBlend(float* avg, const float* v, int count, float alpha, int seed)
     }
 }
 
+void depthStableBlend(float* avg, const float* v, int count, float alpha, float scale) {
+    const float least = alpha * 0.32f;
+    for (int i = 0; i < count; i++) {
+        float x = v[i], a = avg[i];
+        if (!isfinite(x)) {
+            continue;
+        }
+        if (!isfinite(a)) {
+            avg[i] = x;
+            continue;
+        }
+        float movement = fminf(1.0f, fabsf(x - a) * scale * 12.0f);
+        avg[i] = a + (least + (1.0f - least) * movement * movement) * (x - a);
+    }
+}
+
 void depthGuideLuma(const float* rgb, float* luma, int count) {
     for (int i = 0; i < count; i++) {
         const float* c = rgb + (size_t)i * 3;

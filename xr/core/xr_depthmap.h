@@ -62,6 +62,13 @@ float depthTauAlpha(float dtSec, float tauSec);
 // takes the next value that is, so one NaN out of the model cannot stay.
 void depthTauBlend(float* avg, const float* v, int count, float alpha, int seed);
 
+// Moonlight XR v0.5's steadier average, for flicker on still surfaces. A change
+// that is small against the scene's range (scale is one over its span,
+// depthRangeScale) takes only about a third of the usual step, and one of a
+// twelfth of the range or more goes straight through, so an edge that moves
+// leaves no longer a trail than before.
+void depthStableBlend(float* avg, const float* v, int count, float alpha, float scale);
+
 // Native (lane wave5-depth, PLAN 5.4): motion-aware averaging. The per texel
 // average trails a moving edge by its time constant plus the map's age, a
 // ghost of the old depth where the picture has moved on. Where the guide's

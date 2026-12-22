@@ -431,6 +431,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     depthEdgeParams(s->edge_sharpness, &ctx->upsampleSigmaR, &ctx->depthSharp);
     // PLAN 5.4: the motion reset, percent of luma to a fraction; 0 off
     ctx->depthMotion = (float)s->motion_reset / 100.0f;
+    ctx->depthSteady = s->steady_depth;
     // PLAN 5.6: upstream's depth scale (depthLocal = vrDepthScale / 100) and
     // the overall shape's gain
     ctx->depthGlobal = (float)s->depth_global / 100.0f;

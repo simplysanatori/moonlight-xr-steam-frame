@@ -3,7 +3,7 @@
 // stability, ncnn's GPU path against its CPU path and fp16 arithmetic against
 // fp32, the normalisation, and the threaded engine's hand-off and rate.
 // GPLv3.
-//   test_depth [group]   groups: spec order stable gpu arith norm motion scale engine stop hang
+//   test_depth [group]   groups: spec order stable gpu arith norm motion steady scale engine stop hang
 #define _GNU_SOURCE
 #include <math.h>
 #include <stdio.h>
@@ -395,6 +395,37 @@ static void groupNorm(void) {
     mlxr_depth_norm_free(nm);
 }
 
+// [3d] steady_depth through the whole step: the page's wobble is held down
+// more than the plain average holds it, and an object that moves is not
+static void groupSteady(void) {
+    printf("steady\n");
+    const int w = 64, h = 16, n = w * h;
+    float* raw = malloc(sizeof(float) * n);
+    float* guide = calloc((size_t)n * 3, sizeof(float));
+    float still[2], moved[2];
+    for (int pass = 0; pass < 2; pass++) {
+        MlxrDepthParams p;
+        mlxr_depth_params_default(&p);
+        CHECK(p.steady == 0, "off by default");
+        p.steady = pass;
+        MlxrDepthNorm* nm = mlxr_depth_norm_create(w, h);
+        for (int i = 0; i < n; i++) raw[i] = i % w >= 10 && i % w < 20 ? 60.0f : 20.0f;
+        mlxr_depth_norm_run(nm, &p, raw, guide, 0, 1000000000LL, NULL, NULL);
+        for (int i = 0; i < n; i++) raw[i] = i % w >= 30 && i % w < 40 ? 60.0f : 20.4f;
+        mlxr_depth_norm_run(nm, &p, raw, guide, 0, 1050000000LL, NULL, NULL);
+        const float* avg = mlxr_depth_norm_average(nm);
+        still[pass] = avg[8 * w + 50] - 20.0f;
+        moved[pass] = avg[8 * w + 35];
+        mlxr_depth_norm_free(nm);
+    }
+    printf("  page wobble %.3f -> %.3f of 0.4, moved object %.2f -> %.2f of 60\n", still[0], still[1], moved[0],
+           moved[1]);
+    CHECK(still[1] > 0.0f && still[1] < 0.5f * still[0], "the wobble is held down: %.3f from %.3f", still[1], still[0]);
+    CHECK(moved[1] >= moved[0], "the moved object lags no more: %.2f from %.2f", moved[1], moved[0]);
+    free(raw);
+    free(guide);
+}
+
 // Native (lane wave5-depth, PLAN 5.4): an edge in the guide moves between two
 // maps. With the motion reset the average starts again where the picture
 // changed and keeps its history where it did not; without it every texel
@@ -737,7 +768,7 @@ int main(int argc, char** argv) {
     const char* only = argc > 1 ? argv[1] : NULL;
     struct { const char* name; void (*fn)(void); } groups[] = {
         { "spec", groupSpec }, { "order", groupOrder }, { "stable", groupStable },
-        { "gpu", groupGpu }, { "arith", groupArith }, { "norm", groupNorm }, { "motion", groupMotion },
+        { "gpu", groupGpu }, { "arith", groupArith }, { "norm", groupNorm }, { "motion", groupMotion }, { "steady", groupSteady },
         { "scale", groupScale },
         { "engine", groupEngine }, { "stop", groupStop }, { "hang", groupHang },
     };

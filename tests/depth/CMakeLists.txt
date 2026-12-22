@@ -8,7 +8,7 @@ mlxr_link_depth(test_depth)
 # No fence time limit (ncnn-fence-timeout.patch): a software Vulkan device
 # (lavapipe, under qemu on the desktop) can take longer than the 2 s default
 # for a submission
-foreach(group spec order stable gpu arith norm motion scale engine stop)
+foreach(group spec order stable gpu arith norm motion steady scale engine stop)
   add_test(NAME depth_${group} COMMAND test_depth ${group})
   set_tests_properties(depth_${group} PROPERTIES LABELS depth TIMEOUT 300
                        ENVIRONMENT MLXR_NCNN_FENCE_TIMEOUT_MS=0)
