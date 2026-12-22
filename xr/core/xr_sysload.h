@@ -44,6 +44,9 @@ typedef struct SysHistory {
     int next;                  // where the next one goes
 } SysHistory;
 
+// Every figure SYS_NONE, atNs 0 (a zeroed sample would read as real noughts)
+void sysSampleNone(SysSample* s);
+
 void sysHistoryAdd(SysHistory* h, const SysSample* s);
 // The sample ago places back, 0 the newest; NULL past the oldest
 const SysSample* sysHistoryAt(const SysHistory* h, int ago);
@@ -68,10 +71,14 @@ typedef struct FrameFigures {
     int missed;                // display periods with no new frame of ours
 } FrameFigures;
 
-// Over the newest n frames (all of them when n is 0 or more than there are)
+// Over the newest n frames (all of them when n is 0 or more than there are). With no frames the times
+// and low1Fps are SYS_NONE. Sorts a copy of them: for once a redraw of the graphs, not once a frame.
 void frameRingFigures(const FrameRing* r, int n, FrameFigures* out);
 
 // ---- a whole stream, for the log's summary and the benchmark
+
+// The stream's frame times counted in 0.05 ms steps, the last step 100 ms and more
+#define SYS_HIST_STEPS 2001
 
 typedef struct SysSummary {
     int samples;
@@ -83,10 +90,24 @@ typedef struct SysSummary {
     float fpsAvg, fpsMin;
     uint64_t frames, missed;
     float worstMs;
+    float gpuMhzAvg;
+    // how many samples had each figure, and the last sample's time
+    int cpuN, gpuN, wattsN, fpsN, mhzN;
+    int64_t lastNs;
+    uint32_t hist[SYS_HIST_STEPS];
 } SysSummary;
 
 void sysSummaryReset(SysSummary* s);
 void sysSummaryAdd(SysSummary* s, const SysSample* one);
 void sysSummaryFrame(SysSummary* s, float ms, float targetMs);
+// The frame rate of the slowest 1 % of the stream's frames, SYS_NONE with none
+float sysSummaryLow1Fps(const SysSummary* s);
+// "perf summary: 12:30, 3440x1440 at 144, 3D off, 142.1 fps, ...": what was not read is left out.
+// secs is the stream's length; mode3d "off", "depth", "sbs" or "top-bottom".
+void sysSummaryLine(const SysSummary* s, double secs, int width, int height, int rate, const char* mode3d,
+                    char* buf, size_t cap);
+
+// The once-a-5-s log line's words: the newest sample and those frames' figures
+void sysLoadLine(const SysSample* s, const FrameFigures* f, char* buf, size_t cap);
 
 #endif
