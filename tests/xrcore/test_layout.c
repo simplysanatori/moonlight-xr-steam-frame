@@ -588,7 +588,7 @@ static void testThePresetAccent(void) {
 // bands apart and every cell drawn inside its own band, clear of the reset
 // button where there is one and with a gap between neighbouring thumbs
 static void testTheRowsFit(void) {
-    static const int COUNTS[COG_TAB_COUNT] = { 11, 8, 19, 11, 13, 5, 0 };
+    static const int COUNTS[COG_TAB_COUNT] = { 11, 8, 20, 11, 13, 5, 0 };
     static const int RESET[COG_TAB_COUNT] = { 1, 1, 1, 1, 0, 0, 0 };
     for (int tab = 0; tab < COG_TAB_COUNT; tab++) {
         CHECK(cogTabRowCount(tab) == COUNTS[tab]);
@@ -630,7 +630,8 @@ static void testTheRowsFit(void) {
         { COG_TAB_PICTURE, 12, COG_OPTION_TEN_BIT, 2 },   // native (lane hdr10)
         { COG_TAB_PICTURE, 13, COG_OPTION_HDR, 2 },
         { COG_TAB_PICTURE, 17, COG_OPTION_HOTSPOT, 2 },   // native (lane flatfix2)
-        { COG_TAB_PICTURE, 18, COG_OPTION_CPU_CORES, 2 },
+        { COG_TAB_PICTURE, 18, COG_OPTION_SPLIT, 4 },   // native (lane screens-160)
+        { COG_TAB_PICTURE, 19, COG_OPTION_CPU_CORES, 2 },
         { COG_TAB_CONTROLS, 0, COG_OPTION_GAMEPAD, 2 },
         { COG_TAB_CONTROLS, 1, COG_OPTION_MOUSE_MODE, 2 },
         { COG_TAB_CONTROLS, 2, COG_OPTION_CONTROLLERS, 3 },
@@ -677,7 +678,7 @@ static void testTheRowsFit(void) {
     CHECK(COG_PICTURE_ROW_FOVEATED == 6 && COG_PICTURE_ROW_FLAT_WINDOW == 11 && COG_PICTURE_ROW_TEN_BIT == 12
           && COG_PICTURE_ROW_HDR == 13 && COG_PICTURE_ROW_HDR_WHITE == 14 && COG_PICTURE_ROW_HDR_BLACK == 15
           && COG_PICTURE_ROW_HDR_SATURATION == 16 && COG_PICTURE_ROW_HOTSPOT == 17
-          && COG_PICTURE_ROW_CPU_CORES == 18 && COG_PICTURE_ROW_COUNT == 19);
+          && COG_PICTURE_ROW_SPLIT == 18 && COG_PICTURE_ROW_CPU_CORES == 19 && COG_PICTURE_ROW_COUNT == 20);
     CHECK(COG_ROW3D_SWITCH == 0 && COG_ROW3D_SOURCE == 1 && COG_ROW3D_MODEL == 2 && COG_ROW3D_PRESET == 3
           && COG_ROW3D_SEPARATION == 4 && COG_ROW3D_CONVERGENCE == 5 && COG_ROW3D_EDGE == 6 && COG_ROW3D_BALANCE == 10);
     CHECK(COG_CONTROLS_ROW_SCROLL == 7 && COG_CONTROLS_ROW_MOUSE_SWITCH == 8 && COG_CONTROLS_ROW_PC_KEYS == 9 && COG_CONTROLS_ROW_HEAD_AIM == 10
@@ -725,6 +726,7 @@ static void testWhichRowsAreLive(void) {
         s.cpuAllAlready = 1;
         for (int row = 0; row < COG_PICTURE_ROW_COUNT; row++) {
             CHECK(cogRowWhy(&s, COG_TAB_PICTURE, row) == (row == COG_PICTURE_ROW_CPU_CORES ? COG_DEAD_HIDDEN
+                                                          : row == COG_PICTURE_ROW_SPLIT && room ? COG_DEAD_NOT_IN_ROOM   // (lane screens-160)
                                                           : row >= COG_PICTURE_ROW_HDR_WHITE && row <= COG_PICTURE_ROW_HDR_SATURATION ? COG_DEAD_GREYED
                                                                                                   : COG_LIVE));
         }
@@ -738,6 +740,25 @@ static void testWhichRowsAreLive(void) {
         CHECK(cogResetLive(&s, COG_TAB_PICTURE));
         s.cpuAllAlready = 0;
         CHECK(cogRowWhy(&s, COG_TAB_PICTURE, COG_PICTURE_ROW_CPU_CORES) == COG_LIVE);
+    }
+    // Native (lane screens-160): what keeps the split away, the room first, and what it keeps away itself, only while
+    // it shows
+    s = VOID_;
+    s.zoomed = 1;
+    CHECK(cogRowWhy(&s, COG_TAB_PICTURE, COG_PICTURE_ROW_SPLIT) == COG_DEAD_BY_ZOOM);
+    s.threeDOn = 1;
+    CHECK(cogRowWhy(&s, COG_TAB_PICTURE, COG_PICTURE_ROW_SPLIT) == COG_DEAD_BY_3D);
+    s.headFollow = 1;
+    CHECK(cogRowWhy(&s, COG_TAB_PICTURE, COG_PICTURE_ROW_SPLIT) == COG_DEAD_BY_HEAD);
+    s.headFollow = 0;
+    s.headLocked = 1;
+    CHECK(cogRowWhy(&s, COG_TAB_PICTURE, COG_PICTURE_ROW_SPLIT) == COG_DEAD_BY_HEAD);
+    s.split = 1;
+    CHECK(cogRowWhy(&s, COG_TAB_SCREEN, COG_SCREEN_ROW_PRESET) == COG_LIVE);
+    s = VOID_;
+    s.split = 1;
+    for (int row = 0; row < COG_SCREEN_ROW_COUNT; row++) {
+        CHECK(cogRowWhy(&s, COG_TAB_SCREEN, row) == (row == COG_SCREEN_ROW_PRESET || row == COG_SLIDER_CURVE ? COG_DEAD_BY_SPLIT : COG_LIVE));
     }
     // A room: Size and Remember per app where the room can be sized, the
     // second alone where it cannot; the Room tab whole; head aim not

@@ -222,7 +222,13 @@ int scene_render(Scene* s, int w, int h, float hfovDeg, const char* path) {
                     // the hook's image
                 }
                 else if (q->subImage.swapchain == SCENE_VIDEO_SWAPCHAIN) {
-                    videoTexel(u, v, texel);
+                    // Native (lane screens-160): the layer's own part of the picture's image
+                    const XrRect2Di* r = &q->subImage.imageRect;
+                    int whole = ctx->picWidth > 0 ? ctx->picWidth : ctx->videoWidth;
+                    int tall = ctx->picHeight > 0 ? ctx->picHeight : ctx->videoHeight;
+                    int part = r->extent.width != whole || r->extent.height != tall;
+                    videoTexel(part ? (r->offset.x + u * r->extent.width) / whole : u,
+                               part ? (r->offset.y + v * r->extent.height) / tall : v, texel);
                 }
                 else {
                     atlasTexel(ctx, &q->subImage.imageRect, u, v, texel);

@@ -52,7 +52,7 @@ typedef struct {
     XrCompositionLayerProjection room;
     XrCompositionLayerProjectionView roomViews[ROOM_EYES];
     XrCompositionLayerQuad glow;
-    XrCompositionLayerQuad video[2];
+    XrCompositionLayerQuad video[SPLIT_MAX];   // an eye each, or (native, lane screens-160) a split's screens
     XrCompositionLayerQuad launcher;
     XrCompositionLayerQuad overlay;   // the stats, in front or on the wrist
     XrCompositionLayerQuad handle;
@@ -659,6 +659,34 @@ static void addModelLayer(XrCtx* ctx, const FrameView* view, FrameLayers* layers
     pushLayer(ctx, layers, models);
 }
 
+// Native (lane screens-160): a split's screens, back to front, each a quad on its own columns of the picture the
+// swapchain has anyway (after the crop), or of the supersampled one. Every one every frame, so the count holds.
+static void addSplitLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layers, const XrFrameIn* in) {
+    int count = splitCount(ctx->split.live);
+    int own = in->picture != XR_NULL_HANDLE && in->pictureW > 0;
+    for (int k = 0; k < count; k++) {
+        int i = ctx->split.order[k], x, w;
+        splitRegion(ctx->split.live, i, ctx->videoWidth, &x, &w);
+        int y = ctx->cropY, h = ctx->videoHeight;
+        if (own) {
+            // The same cuts on the smaller image, so two screens share an edge there too
+            int to = (int)(((int64_t)(x + w) * in->pictureW + ctx->videoWidth / 2) / ctx->videoWidth);
+            x = (int)(((int64_t)x * in->pictureW + ctx->videoWidth / 2) / ctx->videoWidth);
+            w = to - x;
+            y = 0;
+            h = in->pictureH;
+        }
+        else {
+            x += ctx->cropX;
+        }
+        SplitPlace at;
+        xrSplitPlace(ctx, i, &at);
+        quadLayerRect(&layers->video[k], NULL, 0, own ? in->picture : ctx->swapchain, x, y, w, h, view->space, at.pose,
+                      at.width, at.height);
+        pushLayer(ctx, layers, &layers->video[k]);
+    }
+}
+
 // The picture, one layer per eye. With the 3D off the left half alone,
 // flat, to both eyes. On a curve the host's
 // projection layer stands in for upstream's cylinder. Native (lane
@@ -668,7 +696,10 @@ static void addModelLayer(XrCtx* ctx, const FrameView* view, FrameLayers* layers
 // that shows one-eye quads; the Frame never takes it.
 static void addVideoLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layers,
                            const XrFrameIn* in) {
-    (void)view;
+    if (ctx->split.live) {
+        addSplitLayers(ctx, view, layers, in);
+        return;
+    }
     // Native: also flat in 3D (SteamVR shows no quad seen by one eye only)
     if (xrPictureProjected(ctx)) {
         if (in->curved != NULL) {
@@ -1221,7 +1252,7 @@ static void addPickerRings(XrCtx* ctx, const FrameView* view, FrameLayers* layer
 static void addEyeCalLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layers, int up) {
     XrPosef pic = view->screenPose;
     if (up && ctx->cogDrawnCal > 0) {
-        float capW = COG_WIDTH_FRAC * ctx->screenWidth;
+        float capW = COG_WIDTH_FRAC * xrScreenFrameWidth(ctx);
         float w = ctx->cogW < capW ? ctx->cogW : capW;
         Vec3 ahead = { 0.0f, 0.0f, 0.01f };
         ahead = curvePanelLocal(ctx, ahead, w);   // native (owner's request): in front of a curve
@@ -1601,7 +1632,7 @@ static void stepPanelFades(XrCtx* ctx, int64_t now) {
 void xrPictureView(XrCtx* ctx, XrPosef* pose, float* width, float* height, XrSpace* space) {
     *pose = ctx->screenPose;
     *width = ctx->screenWidth;
-    *height = ctx->screenWidth * (float)ctx->videoHeight / (float)ctx->videoWidth;
+    *height = xrScreenHeight(ctx);
     *space = (ctx->headLockedPref && roomEffective(ctx) <= 0) ? ctx->viewSpace : ctx->localSpace;
 }
 
@@ -1616,6 +1647,11 @@ void xrBuildLayers(XrCtx* ctx, const XrFrameIn* in, XrFrameOut* out) {
     view.aspect = (float)ctx->videoHeight / (float)ctx->videoWidth;
     view.stereo = ctx->stereoMode != DEPTH_MODE_OFF;
     int roomStyle = roomEffective(ctx);
+    // Native (lane screens-160): a room or the head lock that came up since the input pass (xrSplitStep) has the
+    // single screen, not the split's
+    if (ctx->split.live && (roomStyle > 0 || in->headLocked || ctx->launcher != LAUNCHER_NONE)) {
+        xrSplitHold(ctx);
+    }
     view.roomOn = roomStyle > 0;
     view.headLocked = in->headLocked;
     view.eyeSwap = in->eyeSwap;
@@ -1631,7 +1667,7 @@ void xrBuildLayers(XrCtx* ctx, const XrFrameIn* in, XrFrameOut* out) {
     }
     view.screenPose = ctx->screenPose;
     view.screenWidth = ctx->screenWidth;
-    view.screenHeight = view.screenWidth * view.aspect;
+    view.screenHeight = xrScreenHeight(ctx);
     view.screenCurved = view.curve > 0.01f && ctx->cylinderSupported;
     view.bar = barFrame(ctx);
     logBarPlacement(ctx, &view.bar);
@@ -1802,7 +1838,7 @@ static struct {
 
 static int settleKind(const void* layer) {
     const FrameLayers* l = &frameLayers;
-    if (layer == &l->video[0] || layer == &l->video[1] || layer == &l->glow || layer == &l->launcher) {
+    if (layer == &l->video[0] || layer == &l->video[1] || layer == &l->video[2] || layer == &l->glow || layer == &l->launcher) {
         return SETTLE_BASE;
     }
     return layer == &l->beam ? SETTLE_BEAM : SETTLE_QUAD;
@@ -1908,7 +1944,7 @@ int xrPictureCurved(XrCtx* ctx) {
 }
 
 int xrPictureProjected(XrCtx* ctx) {
-    if (!ctx->cylinderSupported || ctx->launcher != LAUNCHER_NONE) {
+    if (!ctx->cylinderSupported || ctx->launcher != LAUNCHER_NONE || ctx->split.live) {
         return 0;
     }
     return ctx->stereoMode != DEPTH_MODE_OFF || xrPictureCurved(ctx);

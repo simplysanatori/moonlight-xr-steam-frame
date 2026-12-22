@@ -97,7 +97,8 @@ int initAmbilight(XrCtx* ctx) {
 // room the switch is the room's own, and the app wide one everywhere else.
 void ambiEffective(XrCtx* ctx, int* on, float* level) {
     // Native (1.3.4): none in passthrough until its sheet's I Understand
-    int enabled = roomGlowOn(ctx, roomEffective(ctx)) && !xrPassthroughHidesGlow(ctx);
+    // Native (lane screens-160): nor round a split's screens, which would take a glow each
+    int enabled = roomGlowOn(ctx, roomEffective(ctx)) && !xrPassthroughHidesGlow(ctx) && !ctx->split.live;
     float value = ctx->ambiIntensity;
     if (ctx->ambiOverride >= 0) {
         enabled = ctx->ambiOverride > 0;

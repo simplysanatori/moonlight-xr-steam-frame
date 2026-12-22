@@ -81,6 +81,15 @@
     X(ROW_HOTSPOT, "native_row_hotspot", "Pause Wireless Adapter hotspot") \
     /* native (lane vrrate): the Screen tab's Match rate in VR row */ \
     X(ROW_VR_RATE, "native_row_vr_rate", "Match rate in VR") \
+    /* native (lane screens-160): the Picture tab's Split screen row and why it, or a row it stands in for, is greyed (PROPOSED text) */ \
+    X(ROW_SPLIT, "native_row_split", "Split screen") \
+    X(SPLIT_TWO, "native_split_two", "Two") \
+    X(SPLIT_THREE, "native_split_three", "Three") \
+    X(SPLIT_WIDE, "native_split_wide", "Wide centre") \
+    X(NOT_WITH_3D, "native_not_with_3d", "not with 3D on") \
+    X(NOT_WITH_HEAD_LOCK, "native_not_with_head_lock", "not with Head locked") \
+    X(NOT_ZOOMED, "native_not_zoomed", "not while zoomed in") \
+    X(NOT_WITH_SPLIT, "native_not_with_split", "not with Split screen") \
     /* native (lane hdr10): the Picture tab's 10-bit video and HDR rows and HDR's own three (PROPOSED text) */ \
     X(ROW_TEN_BIT, "native_row_ten_bit", "10-bit video") \
     X(ROW_HDR, "native_row_hdr", "HDR") \

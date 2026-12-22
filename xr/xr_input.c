@@ -1094,6 +1094,9 @@ void resetKeyboardPlacement(XrCtx* ctx) {
 }
 
 int updatePlacement(XrCtx* ctx, float distance, float quadWidth, float curvature) {
+    if (ctx->split.live) {
+        return 0;   // native (lane screens-160): the split's screens stand where they are
+    }
     int sliderMoved = ctx->sliderSeen
             && (fabsf(distance - ctx->lastDistance) > 1e-4f
                 || fabsf(quadWidth - ctx->lastQuadWidth) > 1e-4f);
@@ -1134,6 +1137,13 @@ void recentreScreen(XrCtx* ctx) {
         resetKeyboardPlacement(ctx);
         return;
     }
+    if (ctx->split.live) {
+        // Native (lane screens-160): the arrangement comes round as one
+        xrSplitRecentre(ctx, 0.0f);
+        resetKeyboardPlacement(ctx);
+        LOGEV("recentred: the split's screens turned to straight ahead");
+        return;
+    }
     int inRoom = ctx->roomHoldingScreen;
     XrPosef* pose = inRoom ? &ctx->savedScreenPose : &ctx->screenPose;
     XrPosef was = *pose;
@@ -1164,7 +1174,15 @@ void recentreScreen(XrCtx* ctx) {
 // Handed back only when a grab ends, so preferences are written once per move
 // rather than every frame of it
 static void writeInputPose(XrCtx* ctx, float* out) {
-    if (!ctx->poseDirty) {
+    // Native (lane screens-160): a split's screen goes to the split's own keys (xrSplitSave), and what the single
+    // screen behind it still had to write goes out as ever
+    if (xrSplitMoved(ctx)) {
+        if (!ctx->split.singleDirty) {
+            return;
+        }
+        ctx->split.singleDirty = 0;
+    }
+    else if (!ctx->poseDirty) {
         return;
     }
     ctx->poseDirty = 0;
@@ -1177,8 +1195,8 @@ void xrScreenPoseOut(const XrCtx* ctx, float* pose) {
     // behind the room (applyRoomPlacement), never the wall's fit. A corner let go in a room sets the room's share
     // of its screen, which goes to its own preference; before this the wall's place and width went into
     // config.ini as the user's own and came back after the room (1.3.2 did the same).
-    int room = ctx->roomHoldingScreen;
-    const XrPosef* at = room ? &ctx->savedScreenPose : &ctx->screenPose;
+    int room = ctx->roomHoldingScreen, split = ctx->split.live;   // native (lane screens-160): the one behind it
+    const XrPosef* at = room ? &ctx->savedScreenPose : split ? &ctx->split.pose : &ctx->screenPose;
     pose[0] = at->position.x;
     pose[1] = at->position.y;
     pose[2] = at->position.z;
@@ -1187,8 +1205,8 @@ void xrScreenPoseOut(const XrCtx* ctx, float* pose) {
     pose[5] = at->orientation.z;
     pose[6] = at->orientation.w;
     // native (lane aspect-ratio): the Size, as config.ini keeps it
-    pose[7] = xrScreenSize(ctx, room ? SCREEN_SLOT_SAVED : SCREEN_SLOT_SHOWN);
-    pose[8] = room ? ctx->savedScreenRadius : ctx->screenRadius;
+    pose[7] = split ? ctx->split.size : xrScreenSize(ctx, room ? SCREEN_SLOT_SAVED : SCREEN_SLOT_SHOWN);
+    pose[8] = room ? ctx->savedScreenRadius : split ? ctx->split.radius : ctx->screenRadius;
     pose[9] = ctx->panelCurve;
 }
 
@@ -2044,6 +2062,7 @@ typedef struct {
     int onStats[SRC_COUNT];   // native: the ray is on the stats window
     int keysUp;   // native (lane deck-160): the PC Keys sheet is on the wrist for the right ray to land on
     int corners[SRC_COUNT];
+    int on[SRC_COUNT];        // native (lane screens-160): the split's screen the hit is on, 0 with none up
     int moved;
     // The same per hand, for each controller's own clock
     int handMoved[HAND_COUNT];
@@ -2394,6 +2413,122 @@ static int kbBarHit(XrCtx* ctx, float u, float v) {
     return v > 1.0f && v < 1.0f + reach / ctx->kbH && fabsf(u - 0.5f) < barU;
 }
 
+// Native (lane screens-160): what of a split screen's bar the point is on, u and v on the bar's own frame
+static int splitRow(XrCtx* ctx, const BarFrame* bar, float u, float v) {
+    int unused;
+    int hover = hoverTest(u, v, bar->width, bar->height, 0.0f, &unused);
+    return furnitureHover(ctx, hover == HOVER_SCREEN ? HOVER_HALO : hover, u, v, bar);   // beside a narrow screen
+}
+
+// Native (lane screens-160): the same over a split's screens. A picture takes the ray first, the front one where
+// two overlap. Off all of them each screen has its own bar and corners, the screen the pointer came from first, so
+// a neighbour's zone never takes the row from under the ray, and then that screen's margin. u and v are on the
+// screen the hit is on (f->on), and the bar's on its own frame.
+static void splitHover(XrCtx* ctx, InputFrame* f, int h) {
+    int count = splitCount(ctx->split.live), last = ctx->split.pointed;
+    float side = f->cornerSide / xrScreenFrameWidth(ctx);
+    float u, v;
+    // The row that is up is drawn over the pictures and its ends can lie on the next screen: it keeps its ground
+    if (onFurniture(ctx->hoverKind) && barRowCanShow(ctx)
+            && screenProject(f->aimPoses[h], f->bar.pose, f->bar.width, f->bar.height, 0.0f, 0, &u, &v)) {
+        int hover = splitRow(ctx, &f->bar, u, v);
+        if (onFurniture(hover)) {
+            f->hovers[h] = hover;
+            f->on[h] = xrSplitSelected(ctx);
+            f->hitU[h] = u;
+            f->hitV[h] = v;
+            return;
+        }
+    }
+    int hit = xrSplitHit(ctx, f->aimPoses[h], &u, &v);
+    for (int k = -1; k < count; k++) {
+        int i = hit >= 0 ? hit : k < 0 ? last : ctx->split.order[count - 1 - k];
+        if (hit < 0 && k >= 0 && i == last) {
+            continue;
+        }
+        SplitPlace at;
+        int back = 0, corner = 0;
+        xrSplitPlace(ctx, i, &at);
+        if (!screenProjectTwoSided(f->aimPoses[h], at.pose, at.width, at.height, 0.0f, 0, &u, &v, &back)) {
+            continue;
+        }
+        BarFrame bar;
+        memset(&bar, 0, sizeof(bar));
+        bar.pose = at.pose;
+        bar.height = at.height;
+        bar.width = fmaxf(at.width, at.height * 16.0f / 9.0f);
+        int hover = hoverTest(u, v, at.width, at.height, side * bar.width, &corner);
+        float bu = 0.5f + (u - 0.5f) * at.width / bar.width;
+        if (hover != HOVER_SCREEN && hover != HOVER_CORNER) {
+            // The row is as wide as a 16:9 screen's, which a narrow one is not
+            hover = splitRow(ctx, &bar, bu, v);
+            hover = back && hover != HOVER_BAR ? HOVER_NONE : hover;
+        }
+        else if (back) {
+            hover = HOVER_NONE;
+        }
+        if (hover == HOVER_NONE || (hover == HOVER_HALO && f->hovers[h] == HOVER_HALO)) {
+            continue;
+        }
+        f->hovers[h] = hover;
+        f->corners[h] = corner;
+        f->on[h] = i;
+        f->hitU[h] = onFurniture(hover) ? bu : u;
+        f->hitV[h] = v;
+        if (hover != HOVER_HALO) {
+            return;
+        }
+    }
+}
+
+// Native (lane screens-160): the screen the pointer is on, once a source has it. Its bar and its corners make it the
+// selected one, which is the one they are drawn on and the one they move.
+static void splitPoint(XrCtx* ctx, InputFrame* f, int h, int hover) {
+    if (!ctx->split.live || h < 0 || ctx->grabMode != GRAB_NONE || ctx->cogDragSlider >= 0) {
+        return;
+    }
+    int handle = hover == HOVER_CORNER || onFurniture(hover);
+    if (hover != HOVER_SCREEN && !handle) {
+        return;
+    }
+    ctx->split.pointed = f->on[h];
+    if (!handle || panelUp(ctx) || f->on[h] == xrSplitSelected(ctx)) {
+        return;
+    }
+    xrSplitSelect(ctx, f->on[h]);
+    f->screenPose = ctx->screenPose;
+    f->height = xrScreenHeight(ctx);
+    f->cornerSide = cornerSide(ctx);
+    f->bar = barFrame(ctx);
+}
+
+// The screen a source's hit is on, as drawn, and the hit as a point of the whole picture: the picture itself with
+// no split up
+static SplitPlace hitPlace(XrCtx* ctx, const InputFrame* f, int h) {
+    SplitPlace at = { f->screenPose, ctx->screenWidth, f->height };
+    if (ctx->split.live) {
+        xrSplitPlace(ctx, f->on[h], &at);
+    }
+    return at;
+}
+
+static float wholeU(XrCtx* ctx, const InputFrame* f, int h) {
+    if (!ctx->split.live) {
+        return f->hitU[h];
+    }
+    // A corner's zone runs past the screen's edge, and the next screen's pixels are not this one's
+    float u = f->hitU[h] < 0.0f ? 0.0f : f->hitU[h] > 1.0f ? 1.0f : f->hitU[h];
+    return splitU(ctx->split.live, f->on[h], ctx->videoWidth, u);
+}
+
+static Vec3 wholePoint(XrCtx* ctx, const InputFrame* f, int h, float u, float v) {
+    SplitPlace at = hitPlace(ctx, f, h);
+    if (ctx->split.live) {
+        u = splitLocalU(ctx->split.live, f->on[h], ctx->videoWidth, u);
+    }
+    return screenPoint(u, v, at.pose, at.width, at.height, f->radius, f->curved);
+}
+
 // Where a source's ray lands: the keyboard, the picture and its furniture, or
 // in a room the picture and the stand in
 static void hoverSource(XrCtx* ctx, InputFrame* f, int h) {
@@ -2431,6 +2566,9 @@ static void hoverSource(XrCtx* ctx, InputFrame* f, int h) {
         f->hovers[h] = HOVER_KBBAR;
         f->hitU[h] = kbU;
         f->hitV[h] = kbV;
+    }
+    else if (ctx->split.live) {
+        splitHover(ctx, f, h);
     }
     else if (!f->roomOn) {
         int screenBack = 0;
@@ -2479,7 +2617,7 @@ int xrHoverAt(XrCtx* ctx, XrPosef aim, float* outU, float* outV, int* outCorner)
     InputFrame f;
     memset(&f, 0, sizeof(f));
     f.roomOn = roomEffective(ctx) > 0;
-    f.height = ctx->screenWidth * (float)ctx->videoHeight / (float)ctx->videoWidth;
+    f.height = xrScreenHeight(ctx);
     f.curved = !f.roomOn && effectiveCurvature(ctx) > 0.01f && ctx->cylinderSupported;
     f.radius = ctx->screenRadius;
     f.cornerSide = cornerSide(ctx);
@@ -2489,6 +2627,7 @@ int xrHoverAt(XrCtx* ctx, XrPosef aim, float* outU, float* outV, int* outCorner)
     f.aimValid[HAND_RIGHT] = 1;
     statsPlace(ctx);
     hoverSource(ctx, &f, HAND_RIGHT);
+    splitPoint(ctx, &f, HAND_RIGHT, f.hovers[HAND_RIGHT]);   // native (lane screens-160)
     if (outU) *outU = f.hitU[HAND_RIGHT];
     if (outV) *outV = f.hitV[HAND_RIGHT];
     if (outCorner) *outCorner = f.corners[HAND_RIGHT];
@@ -2516,7 +2655,7 @@ int xrGrabStepSticks(XrCtx* ctx, XrPosef aim, int trigger, int grip, XrVector2f 
     InputFrame f;
     memset(&f, 0, sizeof(f));
     f.roomOn = roomEffective(ctx) > 0;
-    f.height = ctx->screenWidth * (float)ctx->videoHeight / (float)ctx->videoWidth;
+    f.height = xrScreenHeight(ctx);
     f.curved = !f.roomOn && effectiveCurvature(ctx) > 0.01f && ctx->cylinderSupported;
     f.radius = ctx->screenRadius;
     f.cornerSide = cornerSide(ctx);
@@ -2527,6 +2666,7 @@ int xrGrabStepSticks(XrCtx* ctx, XrPosef aim, int trigger, int grip, XrVector2f 
     statsPlace(ctx);
     hoverSource(ctx, &f, HAND_RIGHT);
     int hover = f.hovers[HAND_RIGHT];
+    splitPoint(ctx, &f, HAND_RIGHT, hover);   // native (lane screens-160)
     ctx->statsOver = f.onStats[HAND_RIGHT];
 
     ctx->triggerEdge[HAND_RIGHT] = trigger && !ctx->triggerDown[HAND_RIGHT];
@@ -4028,6 +4168,9 @@ static void updateCogPanel(XrCtx* ctx, InputFrame* f) {
             f->out[IN_SETTING] = (float)SETTING_RESET_PICTURE;
             f->out[IN_SETTING_VALUE] = 0.0f;
         }
+        else if (onReset && ctx->triggerEdge[h] && ctx->split.live) {
+            xrSplitReset(ctx);   // native (lane screens-160): the arrangement as it starts
+        }
         else if (onReset && ctx->triggerEdge[h]) {
             // Hands the curve back to the preference and drops the
             // placement, which is all it takes: updatePlacement reseeds
@@ -4839,6 +4982,11 @@ static void grabBeamWatch(XrCtx* ctx, const InputFrame* f) {
 static void beamToFurniture(XrCtx* ctx, InputFrame* f) {
     Vec3 end = furniturePoint(ctx, f->hover, f->hitU[f->hand], f->hitV[f->hand],
                               f->screenPose, f->height, f->radius, f->curved, &f->bar);
+    if (ctx->split.live && (f->hover == HOVER_HALO || f->hover == HOVER_SCREEN || f->hover == HOVER_CORNER)) {
+        // Native (lane screens-160): on the plane of the screen it is beside
+        SplitPlace at = hitPlace(ctx, f, f->hand);
+        end = screenPoint(f->hitU[f->hand], f->hitV[f->hand], at.pose, at.width, at.height, 0.0f, 0);
+    }
     beamFrom(ctx, f, f->hand, BEAM_BY_FURNITURE);
     ctx->beamEnd.x = end.x;
     ctx->beamEnd.y = end.y;
@@ -4982,8 +5130,13 @@ static void bindRecentre(XrCtx* ctx) {
     // The head's heading off its right hand side, which the frame keeps
     // (straight ahead with the screen locked to the head)
     float yaw = atan2f(-ctx->headRight.z, ctx->headRight.x);
-    XrPosef* pose = ctx->roomHoldingScreen ? &ctx->savedScreenPose : &ctx->screenPose;
-    *pose = poseRecentredTo(*pose, yaw);
+    if (ctx->split.live) {
+        xrSplitRecentre(ctx, yaw);   // native (lane screens-160)
+    }
+    else {
+        XrPosef* pose = ctx->roomHoldingScreen ? &ctx->savedScreenPose : &ctx->screenPose;
+        *pose = poseRecentredTo(*pose, yaw);
+    }
     LOGEV("recentred from a binding, to the head's heading %.1f deg",
           yaw * 180.0f / (float)M_PI);
 }
@@ -5524,7 +5677,9 @@ static void mouseSource(XrCtx* ctx, InputFrame* f) {
             // A button of the PC's held: the cursor keeps to the picture's edge, and nothing beside it
             // is hovered on the way
             float pu, pv;
-            if (screenProject(f->aimPoses[SRC_MOUSE], f->screenPose, ctx->screenWidth, f->height, f->radius,
+            f->on[SRC_MOUSE] = ctx->split.pointed;   // native (lane screens-160): the screen it was on last
+            SplitPlace at = hitPlace(ctx, f, SRC_MOUSE);
+            if (screenProject(f->aimPoses[SRC_MOUSE], at.pose, at.width, at.height, f->radius,
                               f->curved, &pu, &pv)) {
                 *u = pu < 0.0f ? 0.0f : (pu > 1.0f ? 1.0f : pu);
                 *v = pv < 0.0f ? 0.0f : (pv > 1.0f ? 1.0f : pv);
@@ -5543,12 +5698,15 @@ static void mouseSource(XrCtx* ctx, InputFrame* f) {
     // looks, which is where the free pointer starts
     if (xrMouseRingFrame(ctx) >= 0 && !m->points) {
         float u = 0.5f, v = 0.5f;
+        int on = ctx->split.live && f->headValid ? xrSplitHit(ctx, f->headPose, &u, &v) : -1;
+        f->on[SRC_MOUSE] = on >= 0 ? on : ctx->split.pointed;   // native (lane screens-160)
+        SplitPlace at = hitPlace(ctx, f, SRC_MOUSE);
         if (f->headValid) {
-            screenProject(f->headPose, f->screenPose, ctx->screenWidth, f->height, f->radius, f->curved, &u, &v);
+            screenProject(f->headPose, at.pose, at.width, at.height, f->radius, f->curved, &u, &v);
         }
         u = u >= 0.0f && u <= 1.0f ? u : 0.5f;
         v = v >= 0.0f && v <= 1.0f ? v : 0.5f;
-        Vec3 p = screenPoint(u, v, f->screenPose, ctx->screenWidth, f->height, f->radius, f->curved);
+        Vec3 p = screenPoint(u, v, at.pose, at.width, at.height, f->radius, f->curved);
         m->ringAt = (XrVector3f){ p.x, p.y, p.z };
     }
 }
@@ -5556,11 +5714,11 @@ static void mouseSource(XrCtx* ctx, InputFrame* f) {
 // The free mouse's point on the picture to the PC, as it is: a mouse neither trembles nor jolts its aim
 // with a press, so neither the smoothing nor Click steadiness is for it
 static void mouseSend(XrCtx* ctx, InputFrame* f) {
-    float u = f->hitU[SRC_MOUSE], v = f->hitV[SRC_MOUSE];
+    float u = wholeU(ctx, f, SRC_MOUSE), v = f->hitV[SRC_MOUSE];
     ctx->lastHand = SRC_MOUSE;   // a hand that points next starts its filters afresh
     ctx->lastHitNs = f->now;
-    xrPointerToHost(ctx, SRC_MOUSE, u, v, f->out);
-    Vec3 end = screenPoint(u, v, f->screenPose, ctx->screenWidth, f->height, f->radius, f->curved);
+    xrPointerToHost(ctx, SRC_MOUSE + f->on[SRC_MOUSE] * SRC_COUNT, u, v, f->out);
+    Vec3 end = wholePoint(ctx, f, SRC_MOUSE, u, v);
     beamFrom(ctx, f, SRC_MOUSE, BEAM_BY_SCREEN);
     ctx->beamEnd = (XrVector3f){ end.x, end.y, end.z };
     ctx->beamVisible = f->headValid;
@@ -5613,7 +5771,8 @@ static void sendPointer(XrCtx* ctx, InputFrame* f, int hit) {
     }
     // Filtering across a gap or a change of hands would slide the cursor
     // in from wherever it used to be
-    if (f->hand != ctx->lastHand || f->now - ctx->lastHitNs > POINTER_RESET_NS) {
+    // (Native, lane screens-160: and so would the way from one of a split's screens to the next)
+    if (f->hand != ctx->lastHand || f->now - ctx->lastHitNs > POINTER_RESET_NS || f->on[f->hand] != ctx->split.sentOn) {
         ctx->filterU.valid = 0;
         ctx->filterV.valid = 0;
         ctx->ptrRawValid = 0;
@@ -5622,15 +5781,17 @@ static void sendPointer(XrCtx* ctx, InputFrame* f, int hit) {
     }
     ctx->lastHand = f->hand;
     ctx->lastHitNs = f->now;
+    ctx->split.sentOn = f->on[f->hand];
 
-    float u = euroFilter(&ctx->filterU, f->hitU[f->hand], f->dt, ctx->pointerMinCutoff,
+    float atU = wholeU(ctx, f, f->hand);
+    float u = euroFilter(&ctx->filterU, atU, f->dt, ctx->pointerMinCutoff,
                          ctx->pointerBeta);
     float v = euroFilter(&ctx->filterV, f->hitV[f->hand], f->dt, ctx->pointerMinCutoff,
                          ctx->pointerBeta);
     // Native (lane av-latency): the smoothing's lag behind a moving hand, in
     // stream pixels and as time (distance over speed), for the log
     {
-        float rx = f->hitU[f->hand] * (float)ctx->videoWidth;
+        float rx = atU * (float)ctx->videoWidth;
         float ry = f->hitV[f->hand] * (float)ctx->videoHeight;
         if (ctx->ptrRawValid && f->dt > 0.0f) {
             float speed = hypotf(rx - ctx->ptrRawX, ry - ctx->ptrRawY) / f->dt;
@@ -5667,8 +5828,16 @@ static void sendPointer(XrCtx* ctx, InputFrame* f, int hit) {
             float rect[4];
             xrZoomRect(ctx, rect);
             Vec3 eye = { f->headPose.position.x, f->headPose.position.y, f->headPose.position.z };
-            float ppd = pressFixPxPerDeg(eye, u, v, f->screenPose, ctx->screenWidth, f->height,
-                                         f->radius, f->curved, ctx->videoWidth, ctx->videoHeight);
+            SplitPlace at = hitPlace(ctx, f, h);
+            float su = u;
+            int wide = ctx->videoWidth;
+            if (ctx->split.live) {
+                int x;
+                su = splitLocalU(ctx->split.live, f->on[h], ctx->videoWidth, u);
+                splitRegion(ctx->split.live, f->on[h], ctx->videoWidth, &x, &wide);
+            }
+            float ppd = pressFixPxPerDeg(eye, su, v, at.pose, at.width, at.height,
+                                         f->radius, f->curved, wide, ctx->videoHeight);
             pressCfg.doublePx = pressFixDoubleRadius(pressCfg.doublePx, ctx->doubleClickDeg, ppd, rect[2]);
         }
         clickHoldStep(&ctx->clickHold, touching && !ctx->triggerSwallowed[h], u, v,
@@ -5689,12 +5858,11 @@ static void sendPointer(XrCtx* ctx, InputFrame* f, int hit) {
     // is up and its click plays; the dot goes on following the head
     float hostU = u, hostV = v;
     xrDwellMenuHostPoint(ctx, f->now, &hostU, &hostV);
-    xrPointerToHost(ctx, f->hand, hostU, hostV, f->out);
+    xrPointerToHost(ctx, f->hand + f->on[f->hand] * SRC_COUNT, hostU, hostV, f->out);
 
     // The ray is only drawn when it lands on something, which is what
     // makes a laser readable rather than a light show
-    Vec3 endPoint = screenPoint(u, v, f->screenPose, ctx->screenWidth, f->height, f->radius,
-                                f->curved);
+    Vec3 endPoint = wholePoint(ctx, f, f->hand, u, v);
     beamFrom(ctx, f, f->hand, BEAM_BY_SCREEN);
     ctx->beamEnd.x = endPoint.x;
     ctx->beamEnd.y = endPoint.y;
@@ -5926,7 +6094,7 @@ static void updateAudioYaw(XrCtx* ctx, int headLocked) {
     if (XR_SUCCEEDED(xrLocateSpace(ctx->viewSpace, ctx->localSpace,
                                    ctx->predictedDisplayTime, &head))
             && (head.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT) != 0) {
-        ctx->audioYaw = yawBetween(head.pose.orientation, ctx->screenPose.orientation);
+        ctx->audioYaw = yawBetween(head.pose.orientation, xrSplitFacing(ctx));   // the screen, or a split's middle
     }
 }
 
@@ -6673,7 +6841,7 @@ static void beginPointerFrame(XrCtx* ctx, InputFrame* f, float* out, int headLoc
     // and flattens it whatever the preference and the panel say.
     f->roomOn = roomEffective(ctx) > 0;
     f->xform.toHead = headLocked && !f->roomOn;
-    f->height = ctx->screenWidth * (float)ctx->videoHeight / (float)ctx->videoWidth;
+    f->height = xrScreenHeight(ctx);
     f->curved = !f->roomOn && effectiveCurvature(ctx) > 0.01f && ctx->cylinderSupported;
     f->radius = ctx->screenRadius;
     f->cornerSide = cornerSide(ctx);
@@ -6838,12 +7006,11 @@ static void updateDwell(XrCtx* ctx, InputFrame* f) {
     // where its clicks land.
     XrVector3f at = { 0.0f, 0.0f, 0.0f };
     if (hover == HOVER_SCREEN) {
-        Vec3 p = screenPoint(f->hitU[SRC_GAZE], f->hitV[SRC_GAZE], f->screenPose, ctx->screenWidth, f->height,
-                             f->radius, f->curved);
+        Vec3 p = wholePoint(ctx, f, SRC_GAZE, wholeU(ctx, f, SRC_GAZE), f->hitV[SRC_GAZE]);
         at = (XrVector3f){ p.x, p.y, p.z };
     }
     int what = xrDwellMenuStep(ctx, valid, !held && f->aimValid[SRC_GAZE], x, y, f->now, hover == HOVER_SCREEN,
-                               f->hitU[SRC_GAZE], f->hitV[SRC_GAZE], at);
+                               wholeU(ctx, f, SRC_GAZE), f->hitV[SRC_GAZE], at);
     if (what == DWELL_CLICK) {
         if (hover == HOVER_SCREEN) {
             ctx->dwellHostUntil = f->now + DWELL_PRESS_NS;
@@ -6994,6 +7161,7 @@ static void pointerPass(XrCtx* ctx, InputFrame* f) {
     mouseSource(ctx, f);   // native (lane laser-mouse)
     updatePointerWake(ctx, f);
     pickPointingSource(ctx, f);
+    splitPoint(ctx, f, f->hand, f->hover);   // native (lane screens-160)
     rayRowEnd(ctx, f);
     updateDwell(ctx, f);
 }
@@ -7273,7 +7441,7 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
     applyGrab(ctx, f.aimPoses, f.aimValid, f.grab, f.hand, f.hover, ctx->hoverCorner,
               offPicture, f.height, f.curved, sticks);
     f.screenPose = ctx->screenPose;
-    f.height = ctx->screenWidth * (float)ctx->videoHeight / (float)ctx->videoWidth;
+    f.height = xrScreenHeight(ctx);
     f.radius = ctx->screenRadius;
     f.bar = barFrame(ctx);
 
@@ -7399,6 +7567,7 @@ void xrSetScreenPose(XrCtx* ctx, const float* p) {
         LOGW("stored screen placement out of range, ignoring it");
         return;
     }
+    int split = xrSplitHold(ctx);   // native (lane screens-160): this is the single screen's
     // Anything below zero means the panel never set a curve, and anything else
     // out of range is not worth trusting either
     ctx->panelCurve = (p[9] >= 0.0f && p[9] <= 1.0f) ? p[9] : -1.0f;
@@ -7419,6 +7588,7 @@ void xrSetScreenPose(XrCtx* ctx, const float* p) {
     ctx->sliderSeen = 0;
     LOGI("restored screen placement %.2f %.2f %.2f, %.2f m wide",
          p[0], p[1], p[2], ctx->screenWidth);
+    xrSplitRelease(ctx, split);
 }
 
 // Whether this session may show the hand lock hint: hands on, and the hint not

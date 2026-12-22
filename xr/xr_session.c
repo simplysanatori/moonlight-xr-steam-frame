@@ -437,7 +437,9 @@ static int videoSwapchain(XrCtx* ctx, Video* vd, int fw, int fh, int* reshaped) 
     int pw, ph, ew, eh;
     xrDepthPictureSize(ctx, fw, fh, &pw, &ph);
     xrDepthPairShape(ctx, fw, fh, &ew, &eh);
-    int w = xrDepthChainWidth(ctx, ew), h = eh;
+    // Native (lane screens-160): a split's screens are quads on this one, so it stays one picture wide under
+    // SteamVR's 3458 where it can: the 3D has its own images (chainWhole)
+    int w = ctx->split.chainWhole ? ew : xrDepthChainWidth(ctx, ew), h = eh;
     if (ctx->stereoMode == DEPTH_MODE_SBS) {
         w = w > fw ? w : fw;
         h = h > fh ? h : fh;
@@ -1673,7 +1675,22 @@ static int superWanted(XrCtx* ctx, const Video* vd, XrSuper* ss, int curvedNow) 
         return 0;
     }
     float covered = 2.0f * atanf(0.5f * pw / d) * (float)ctx->recommendedEyeWidth / fov;
-    float ratio = (float)ctx->videoWidth / covered;
+    float ratio = (float)xrScreenPictureWidth(ctx) / covered;
+    // Native (lane screens-160): one image for all of a split's screens, sharp enough for the largest one
+    for (int i = 0; ctx->split.live && i < splitCount(ctx->split.live); i++) {
+        SplitPlace at;
+        int x, w;
+        xrSplitPlace(ctx, i, &at);
+        splitRegion(ctx->split.live, i, ctx->videoWidth, &x, &w);
+        ex = at.pose.position.x - views[0].pose.position.x;
+        ey = at.pose.position.y - views[0].pose.position.y;
+        ez = at.pose.position.z - views[0].pose.position.z;
+        d = sqrtf(ex * ex + ey * ey + ez * ez);
+        if (d >= 0.05f) {
+            covered = 2.0f * atanf(0.5f * at.width / d) * (float)ctx->recommendedEyeWidth / fov;
+            ratio = fminf(ratio, (float)w / covered);
+        }
+    }
     ss->ratio = ratio;
     if (ratio < SUPER_MIN_RATIO) {
         return 0;
@@ -2531,6 +2548,9 @@ static void dispatchInput(Host* h, XrUiEvents* ev) {
         xrPoseToSettings(&in[IN_POSE], xrCurveSetting(ctx), s);
         xrBringBackToSettings(ctx, s); // the bar's Bring here: the placement it goes back to
         saveSettings(h, "screen placement");
+    }
+    if (xrSplitSave(ctx, s)) {
+        saveSettings(h, "split screen placement");   // native (lane screens-160)
     }
     int pick = (int)in[IN_PICKER_PICK];
     if (pick >= 0 && pick < ctx->pickerCells) {
@@ -3738,6 +3758,9 @@ int xr_app_run(const XrAppConfig* cfg) {
         // and, natively, the flat picture in 3D: SteamVR shows no quad layer
         // seen by one eye only, so both eyes' halves go up in this projection
         // layer instead of upstream's two quads
+        // Native (lane screens-160): the split comes up or goes here alone, once everything it hangs on is known
+        xrSplitStep(ctx);
+        ctx->split.chainWhole = ctx->split.want != SPLIT_OFF && ctx->cylinderSupported && !curve.failed;
         int curvedNow = xrPictureProjected(ctx) && !curve.failed;
         // M5: or supersampled, through an image of its own and the
         // supersample pass into a swapchain the size it shows at

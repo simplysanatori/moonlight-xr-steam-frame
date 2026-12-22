@@ -602,6 +602,7 @@ static const CogRow DISPLAY_ROWS[COG_PICTURE_ROW_COUNT] = {
     [COG_PICTURE_ROW_HDR_BLACK] = TRACK(COG_HDR_BLACK_UNIT_MAX - COG_HDR_BLACK_UNIT_MIN),
     [COG_PICTURE_ROW_HDR_SATURATION] = TRACK(COG_HDR_SAT_UNIT_MAX - COG_HDR_SAT_UNIT_MIN),
     [COG_PICTURE_ROW_HOTSPOT] = OPTION(COG_OPTION_HOTSPOT, COG_HOTSPOT_CELLS),   // native (lane flatfix2)
+    [COG_PICTURE_ROW_SPLIT] = OPTION(COG_OPTION_SPLIT, COG_SPLIT_CELLS),   // native (lane screens-160)
     [COG_PICTURE_ROW_CPU_CORES] = OPTION(COG_OPTION_CPU_CORES, COG_CPU_CORES_CELLS),
 };
 
@@ -662,7 +663,7 @@ static const CogTab TABS[COG_TAB_COUNT] = {
     [COG_TAB_ROOM] = { ROOM_ROWS, COG_ROOM_ROW_COUNT, COG_ROOM_ROW_V0, COG_ROOM_ROW_STEP, COG_ROOM_ROW_HALF,
                        COG_ROOM_CELL_HALF, 0.07f, 1 },
     [COG_TAB_PICTURE] = { DISPLAY_ROWS, COG_PICTURE_ROW_COUNT, COG_PICTURE_ROW_V0, COG_PICTURE_ROW_STEP,
-                          COG_PICTURE_ROW_HALF, COG_PICTURE_CELL_HALF, 0.040f, 1 },   // expanded panel: nineteen rows
+                          COG_PICTURE_ROW_HALF, COG_PICTURE_CELL_HALF, 0.038f, 1 },   // expanded panel: twenty rows
     [COG_TAB_3D] = { DEPTH_ROWS, COG_ROW3D_COUNT, COG_3D_ROW_V0, COG_3D_ROW_STEP, COG_3D_ROW_HALF, COG_3D_CELL_HALF,
                      0.06f, 1 },
     [COG_TAB_CONTROLS] = { CONTROLS_ROWS, COG_CONTROLS_ROW_COUNT, COG_CONTROLS_ROW_V0, COG_CONTROLS_ROW_STEP,
@@ -737,6 +738,11 @@ int cogSeatOfCell(int sides, int cell) {
     return cell == COG_SEAT_CELL_LEFT ? 1 : cell == COG_SEAT_CELL_RIGHT ? 2 : 0;
 }
 
+int cogSplitWhy(const CogState* state) {
+    return state->inRoom ? COG_DEAD_NOT_IN_ROOM : state->headLocked || state->headFollow ? COG_DEAD_BY_HEAD
+            : state->threeDOn ? COG_DEAD_BY_3D : state->zoomed ? COG_DEAD_BY_ZOOM : COG_LIVE;
+}
+
 int cogRowWhy(const CogState* state, int tab, int row) {
     if (cogRowOf(tab, row) == NULL) {
         return COG_DEAD_NO_ROW;
@@ -750,6 +756,10 @@ int cogRowWhy(const CogState* state, int tab, int row) {
             return row == COG_SCREEN_ROW_PER_APP || row == COG_SCREEN_ROW_VR_RATE
                     || (row == COG_SLIDER_SIZE && state->roomResizable) ? COG_LIVE : COG_DEAD_BY_ROOM;
         }
+        // Native (lane screens-160): the split's screens are flat, and the presets place the single screen
+        if (state->split && cogSplitWhy(state) == COG_LIVE && (row == COG_SLIDER_CURVE || row == COG_SCREEN_ROW_PRESET)) {
+            return COG_DEAD_BY_SPLIT;
+        }
         return row == COG_SLIDER_CURVE && !state->curveOk ? COG_DEAD_NO_CURVE : COG_LIVE;
     }
     if (tab == COG_TAB_PICTURE) {
@@ -757,6 +767,7 @@ int cogRowWhy(const CogState* state, int tab, int row) {
         if (row == COG_PICTURE_ROW_CPU_CORES && state->cpuAllAlready) return COG_DEAD_HIDDEN;
         // Native (lane hdr10): HDR is 10-bit too (10-bit video greyed, On); HDR brightness only with HDR
         if (row == COG_PICTURE_ROW_TEN_BIT && state->hdrOn) return COG_DEAD_GREYED;
+        if (row == COG_PICTURE_ROW_SPLIT) return cogSplitWhy(state);   // native (lane screens-160)
         if (row >= COG_PICTURE_ROW_HDR_WHITE && row <= COG_PICTURE_ROW_HDR_SATURATION && !state->hdrOn) return COG_DEAD_GREYED;
         return COG_LIVE;
     }

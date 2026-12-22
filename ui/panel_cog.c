@@ -155,6 +155,9 @@ static void dead_row(Dc* dc, int tab, int row, const char* name, int why) {
     float y = row_y(dc, tab, row);
     UiStr reason = why == COG_DEAD_HEAD_LOCK ? UIS_NEEDS_HEAD_LOCK : why == COG_DEAD_NOT_IN_ROOM ? UIS_NOT_IN_ROOM
                  : why == COG_DEAD_ONLY_IN_ROOM ? UIS_ONLY_IN_ROOM : why == COG_DEAD_BY_GUN ? UIS_SET_BY_GUN
+                 // native (lane screens-160)
+                 : why == COG_DEAD_BY_3D ? UIS_NOT_WITH_3D : why == COG_DEAD_BY_HEAD ? UIS_NOT_WITH_HEAD_LOCK
+                 : why == COG_DEAD_BY_ZOOM ? UIS_NOT_ZOOMED : why == COG_DEAD_BY_SPLIT ? UIS_NOT_WITH_SPLIT
                  : UIS_SET_BY_ROOM;
     label(dc, name, y, 0);
     greyed_reason(dc, y, ui_str(reason));
@@ -232,6 +235,7 @@ static const UiStr OPT_STEADY[] = { UIS_OFF, UIS_NORMAL, UIS_STEADY };
 static const UiStr OPT_NOTICES[] = { UIS_NOTICE_CELL_ALL, UIS_NOTICE_CELL_IMPORTANT, UIS_OFF };
 static const UiStr OPT_MOUSE_MODE[] = { UIS_MOUSE_ABSOLUTE, UIS_MOUSE_RELATIVE };
 static const UiStr OPT_START_IN[] = { UIS_START_LAST_USED, UIS_START_VR, UIS_START_FLAT };
+static const UiStr OPT_SPLIT[] = { UIS_OFF, UIS_SPLIT_TWO, UIS_SPLIT_THREE, UIS_SPLIT_WIDE };   // native (lane screens-160)
 static const struct {
     UiStr name;
     const UiStr* cells;
@@ -263,6 +267,7 @@ static const struct {
     [COG_OPTION_STATS_POS] = { UIS_ROW_STATS_POS, OPT_STATS_POS },   // native (lane stats-view)
     [COG_OPTION_PC_KEYS_POS] = { UIS_ROW_PC_KEYS_POS, OPT_PC_KEYS_POS },   // native (lane deck-160)
     [COG_OPTION_VR_RATE] = { UIS_ROW_VR_RATE, OPT_OFF_ON },   // native (lane vrrate)
+    [COG_OPTION_SPLIT] = { UIS_ROW_SPLIT, OPT_SPLIT },   // native (lane screens-160)
 };
 
 static const char* row_name(int tab, int row) {
@@ -522,6 +527,10 @@ static void tab_picture(Dc* dc) {
         }
         if (why == COG_DEAD_GREYED) {
             greyed_option_row(dc, COG_TAB_PICTURE, row);   // native (lane hdr10)
+            continue;
+        }
+        if (why != COG_LIVE) {
+            dead_row(dc, COG_TAB_PICTURE, row, row_name(COG_TAB_PICTURE, row), why);   // native (lane screens-160)
             continue;
         }
         if (cogRowOption(COG_TAB_PICTURE, row) >= 0) {

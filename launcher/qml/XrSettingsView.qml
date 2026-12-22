@@ -481,6 +481,13 @@ Flickable {
         return MlxrPrefs.vr["display.head_locked"] === true ? 1 : (MlxrPrefs.vr["display.head_follow"] === true ? 2 : 0)
     }
     readonly property var rayNames: [qsTr("Off"), qsTr("Dot"), qsTr("Ray")]
+    // Native (lane screens-160): what keeps [screen] split from showing, of what this page sets (the cog's row says the rest)
+    function splitReason() {
+        var room = ["home_theater", "grand_cinema", "synthwave"].indexOf(MlxrPrefs.vr["vr.environment"]) >= 0
+        if (room) return qsTr("Environment is a room")
+        if (headLockIndex() !== 0) return qsTr("Head locked is on")
+        return MlxrPrefs.renderMode === 1 ? qsTr("3D is on") : ""
+    }
     function rayIndex() {
         return MlxrPrefs.vr["vr.show_ray"] === true ? 2 : (MlxrPrefs.vr["vr.pointer_dot"] === true ? 1 : 0)
     }
@@ -1579,6 +1586,16 @@ Flickable {
                     }
                 })
             }
+        }
+
+        // Native (lane screens-160): the cog's Picture tab has the same row
+        VrChoice {
+            key: "screen.split"
+            title: qsTr("Split screen")
+            tip: qsTr("Shows the picture as separate screens you can place on their own; Wide centre is the middle half with a quarter on each side.")
+            reason: settingsPage.splitReason()
+            values: ["off", "two", "three", "wide-centre"]
+            names: [qsTr("Off"), qsTr("Two"), qsTr("Three"), qsTr("Wide centre")]
         }
 
         PrefRow {

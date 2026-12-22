@@ -33,12 +33,15 @@ XrPosef furniturePose(XrCtx* ctx) {
 }
 
 float furnitureWidth(XrCtx* ctx) {
-    return furnitureOnStandIn(ctx) ? STAND_IN_WIDTH_M : ctx->screenWidth;
+    return furnitureOnStandIn(ctx) ? STAND_IN_WIDTH_M : xrScreenFrameWidth(ctx);
 }
 
 // The same shape as the picture, so the furniture keeps the proportions it has
 // outside a room at the same size
 float furnitureHeight(XrCtx* ctx) {
+    if (ctx->split.live) {
+        return xrScreenHeight(ctx);   // native (lane screens-160)
+    }
     return furnitureWidth(ctx) * (float)ctx->videoHeight / (float)ctx->videoWidth;
 }
 
@@ -55,6 +58,12 @@ BarFrame barFrame(XrCtx* ctx) {
     BarFrame frame;
     memset(&frame, 0, sizeof(frame));
     frame.pose = ctx->screenPose;
+    if (ctx->split.live) {
+        // Native (lane screens-160): under the selected screen, the size it has under a 16:9 one
+        frame.width = xrScreenFrameWidth(ctx);
+        frame.height = xrScreenHeight(ctx);
+        return frame;
+    }
     frame.curved = effectiveCurvature(ctx) > 0.01f && ctx->cylinderSupported;
     frame.radius = ctx->screenRadius;
     float fit = frame.curved ? cylinderFit(ctx->screenWidth, ctx->screenRadius) : 1.0f;
@@ -130,7 +139,7 @@ float cornerSide(XrCtx* ctx) {
         XrVector3f p = ctx->screenPose.position;
         return roomCornerSide(sqrtf(p.x * p.x + p.y * p.y + p.z * p.z));
     }
-    return CORNER_FRAC * ctx->screenWidth;
+    return CORNER_FRAC * xrScreenFrameWidth(ctx);
 }
 
 // The curve in force. The panel takes over from the preference the moment it
@@ -139,7 +148,8 @@ float effectiveCurvature(XrCtx* ctx) {
     // Native: the launcher's list is a flat quad (its art cannot be sampled
     // for the curved pass), so the picture's place is flat while it is up;
     // the stored curve is xrCurveSetting's
-    if (ctx->launcher != LAUNCHER_NONE) {
+    // Native (lane screens-160): and a split's screens are flat, each a quad of its own
+    if (ctx->launcher != LAUNCHER_NONE || ctx->split.live) {
         return 0.0f;
     }
     return xrCurveSetting(ctx);
@@ -170,10 +180,20 @@ static CogState cogStateOf(XrCtx* ctx) {
         .gun = ctx->lightgun.active,
         .cpuAllAlready = ctx->cpuAllAlready,   // native (1.4.0)
         .hdrOn = ctx->hdrOn,   // native (lane hdr10)
+        // native (lane screens-160)
+        .headFollow = ctx->followOn,
+        .threeDOn = ctx->stereoMode != DEPTH_MODE_OFF && ctx->stereoLive,
+        .zoomed = ctx->zoomPct > 100,
+        .split = ctx->split.want != SPLIT_OFF,
         .seatRows = roomSeatRows(style),   // native (lane seat-rows)
         .seatSides = roomSeatSides(style),   // native (lane sofa-seat)
     };
     return state;
+}
+
+int xrSplitWhy(XrCtx* ctx) {
+    CogState state = cogStateOf(ctx);
+    return cogSplitWhy(&state);
 }
 
 // Whether the Screen tab's Size row is the room's own: the share of the room's
@@ -409,7 +429,7 @@ int statsDrawn(XrCtx* ctx) {
 // Native (owner's request): its size, and a moved one's at the multiple its
 // stick resize left it
 void statsSize(XrCtx* ctx) {
-    float metresPerPx = ctx->screenWidth * 0.30f / 384.0f;
+    float metresPerPx = xrScreenFrameWidth(ctx) * 0.30f / 384.0f;
     if (ctx->statsMoved && ctx->statsScale > 0.0f) {
         metresPerPx *= ctx->statsScale;
     }
@@ -421,7 +441,7 @@ void statsPlace(XrCtx* ctx) {
     if (!statsShown(ctx)) {
         return;
     }
-    float screenH = ctx->screenWidth * (float)ctx->videoHeight / (float)ctx->videoWidth;
+    float screenH = xrScreenHeight(ctx);
     statsSize(ctx);
     if (ctx->statsMoved) {
         Vec3 shift = { 0.0f, -(ctx->statsH - ctx->statsMovedH) * 0.5f, 0.0f };
@@ -1224,6 +1244,7 @@ int cogOptionValue(XrCtx* ctx, int option, int headLocked) {
     if (option == COG_OPTION_CPU_CORES) return ctx->cpuAllCores ? 1 : 0;   // native (1.4.0)
     if (option == COG_OPTION_HOTSPOT) return ctx->hotspotOff ? 1 : 0;   // native (lane flatfix2)
     if (option == COG_OPTION_VR_RATE) return ctx->vrRateRestart ? 1 : 0;   // native (lane vrrate)
+    if (option == COG_OPTION_SPLIT) return ctx->split.want;   // native (lane screens-160)
     if (option == COG_OPTION_TEN_BIT) return ctx->tenBitOn || ctx->hdrOn ? 1 : 0;   // native (lane hdr10)
     if (option == COG_OPTION_HDR) return ctx->hdrOn ? 1 : 0;
     return -1;
@@ -1286,6 +1307,12 @@ int cogApplyOption(XrCtx* ctx, int option, int cell) {
         ctx->hotspotOff = cell != 0;
         LOGEV("adapter hotspot off while streaming %s from the panel", cell != 0 ? "on" : "off");
         return SETTING_HOTSPOT;
+    }
+    if (option == COG_OPTION_SPLIT) {
+        // Native (lane screens-160): up or away at the end of this frame's input (xrSplitStep)
+        ctx->split.want = cell > SPLIT_OFF && cell < SPLIT_MODES ? cell : SPLIT_OFF;
+        LOGEV("split screen %s from the panel", splitName(ctx->split.want));
+        return SETTING_SPLIT;
     }
     if (option == COG_OPTION_VR_RATE) {
         // Native (lane vrrate): read by the worker (app/main.c) at the next switch to VR

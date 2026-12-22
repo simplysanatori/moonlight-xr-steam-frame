@@ -63,6 +63,7 @@
 #include "xr_radial.h"
 #include "xr_eyecal.h"
 #include "xr_ipd.h"   // native (lane sbs-ipd)
+#include "xr_split.h"   // native (lane screens-160)
 #include "auxbutton.h"
 #include "xr_clickhold.h"
 #include "xr_pressfix.h"
@@ -393,6 +394,23 @@ struct XrCurve;     // xr_session.c: the curved picture's projection layer
 // Native (lane picture-160): the widths the screen keeps: in force, waiting behind a room, the one Bring here goes
 // back to, and the angular lock's
 enum { SCREEN_SLOT_SHOWN, SCREEN_SLOT_SAVED, SCREEN_SLOT_BACK, SCREEN_SLOT_LOCK, SCREEN_SLOTS };
+
+// Native (lane screens-160): [screen] split. live is the mode showing now, SPLIT_OFF for the single screen, whose
+// placement waits here meanwhile: the selected screen of the split has the context's own (xr_split.c)
+typedef struct XrSplit {
+    int want;                       // the setting
+    int live;
+    int chainWhole;                 // the video chain may be one picture wide with a stereo mode (xr_session.c)
+    SplitLayout layout[SPLIT_MODES];
+    int order[SPLIT_MAX];           // back to front, as drawn and hit
+    int pointed;                    // the screen the pointer was on last
+    int sentOn;                     // and the one the PC's cursor was last sent on
+    int own;                        // a bit per mode: the user has moved its screens
+    int dirty;                      // a bit per mode: not written to config.ini yet
+    int singleDirty;                // the single screen's place was not when the split came up
+    XrPosef pose;
+    float width, radius, size, kept[2];
+} XrSplit;
 
 typedef struct XrCtx {
     XrInstance instance;
@@ -937,6 +955,7 @@ typedef struct XrCtx {
     // Native (lane hdr10): [stream] ten_bit, hdr, hdr_white, hdr_black and hdr_saturation as the Picture tab's rows have
     // them
     int tenBitOn, hdrOn, hdrWhite, hdrBlack, hdrSaturation;
+    XrSplit split;    // native (lane screens-160): [screen] split and the single screen behind it (xr_split.c)
     int hotspotOff;   // native (lane flatfix2): [network] hotspot_off as the Picture tab's row has it
     // Native (1.3.4): whether Foveated rendering was on as this stream's settings were first read, once
     // known (foveatedStartKnown), so a change back to it says nothing about the next stream

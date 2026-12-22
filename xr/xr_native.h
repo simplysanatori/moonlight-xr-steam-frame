@@ -88,8 +88,38 @@
 #define SETTING_STATS_POS 78
 // Native (lane deck-160): the Controls tab's PC Keys position row, its cell (PC_KEYS_), [vr] pc_keys_position
 #define SETTING_PC_KEYS_POS 79
+// Native (lane screens-160): the Picture tab's Split screen row, its cell (SPLIT_), [screen] split
+#define SETTING_SPLIT 80
 // Not upstream's: the knob's name for xr_display.c's log lines
 #define PROP_REFRESH "the refresh knob"
+
+// ---- [screen] split (xr_split.c; native, lane screens-160) ----
+// The screen in force: the single one, or the split's selected one. How many of the picture's columns it shows, its
+// height, and the width the furniture is sized by (a 16:9 screen's of its height, where it is narrower)
+int xrScreenPictureWidth(const XrCtx* ctx);
+float xrScreenHeight(const XrCtx* ctx);
+float xrScreenFrameWidth(const XrCtx* ctx);
+// Once a frame, after the input and before the picture is drawn: the split up where it can be, and the single screen back
+// where it cannot. xrSplitWhy: what keeps it off, a COG_DEAD_ value, COG_LIVE for nothing.
+void xrSplitStep(XrCtx* ctx);
+int xrSplitWhy(XrCtx* ctx);
+const char* splitName(int mode);
+// The single screen back in the context for as long as something works on it, and the split over it again
+int xrSplitHold(XrCtx* ctx);
+void xrSplitRelease(XrCtx* ctx, int mode);
+// The i-th screen as drawn; the one a ray (in the screens' space) lands on, front one first, -1 for none
+void xrSplitPlace(const XrCtx* ctx, int i, SplitPlace* place);
+int xrSplitHit(const XrCtx* ctx, XrPosef aim, float* u, float* v);
+int xrSplitSelected(const XrCtx* ctx);
+void xrSplitSelect(XrCtx* ctx, int i);
+void xrSplitRecentre(XrCtx* ctx, float yaw);
+void xrSplitReset(XrCtx* ctx);
+// The way the picture faces, the middle of a split
+XrQuaternionf xrSplitFacing(const XrCtx* ctx);
+// 1 with a split up: the placement that was to be saved is the arrangement's
+int xrSplitMoved(XrCtx* ctx);
+void xrSplitFromSettings(XrCtx* ctx, const Settings* s);
+int xrSplitSave(XrCtx* ctx, Settings* s);
 
 // The curve the panel or the preference asks for (xr_ui.c): what is stored,
 // whether or not the launcher's flat list has the picture's place now
