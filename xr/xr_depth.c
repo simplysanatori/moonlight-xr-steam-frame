@@ -205,10 +205,11 @@ static void depthParamsOf(const XrCtx* ctx, MlxrDepthParams* p) {
     p->local = ctx->depthLocal;
     p->convergence = ctx->convergence;
     p->motion = ctx->depthMotion;
+    p->steady = ctx->depthSteady;
 }
 
 static int depthParamsSame(const MlxrDepthParams* a, const MlxrDepthParams* b) {
-    return a->tauMs == b->tauMs && a->rangeTauMs == b->rangeTauMs && a->cutLevel == b->cutLevel
+    return a->tauMs == b->tauMs && a->steady == b->steady && a->rangeTauMs == b->rangeTauMs && a->cutLevel == b->cutLevel
             && fabsf(a->global - b->global) <= 1e-4f && fabsf(a->local - b->local) <= 1e-4f
             && fabsf(a->convergence - b->convergence) <= 1e-4f && fabsf(a->motion - b->motion) <= 1e-4f;
 }

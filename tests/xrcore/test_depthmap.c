@@ -843,6 +843,23 @@ static void testMotionReset(void) {
     CHECK(memcmp(before, avg, sizeof(avg)) == 0);
 }
 
+// Moonlight XR v0.5's own cases, then what they are for: small wobble held
+// down, a clear step through at once
+static void testStableBlend(void) {
+    float prev[] = {0.2f, 0.3f, 0.5f, NAN};
+    float now[] = {0.21f, 0.8f, NAN, 1.0f};
+    depthStableBlend(prev, now, 4, 0.8f, 1.0f);
+    CHECK(prev[0] > 0.2f && prev[0] < 0.205f);
+    CHECK_NEAR(prev[1], 0.8f, 1e-5);
+    CHECK_NEAR(prev[2], 0.5f, 1e-5);
+    CHECK_NEAR(prev[3], 1.0f, 1e-5);
+    // The same wobble in a model's own units, its range 40 wide
+    float a = 20.0f, b = 20.0f, up = 20.4f;
+    depthStableBlend(&a, &up, 1, 0.8f, 1.0f / 40.0f);
+    depthTauBlend(&b, &up, 1, 0.8f, 0);
+    CHECK(a > 20.0f && (a - 20.0f) < 0.5f * (b - 20.0f));
+}
+
 int main(void) {
     testRobustRange();
     testLowPass();
@@ -863,5 +880,6 @@ int main(void) {
     testResetsInPipeline();
     testEdgeParams();
     testMotionReset();
+    testStableBlend();
     return checksDone("xr_depthmap");
 }
