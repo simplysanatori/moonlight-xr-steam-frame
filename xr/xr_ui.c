@@ -353,7 +353,17 @@ void kbPlace(XrCtx* ctx) {
 // Native (owner's request): the stats window. Shown when the setting is on and
 // its lines have been drawn.
 int statsShown(XrCtx* ctx) {
-    return ctx->overlayVisible && ctx->overlayHasContent && ctx->overlayW > 0 && ctx->overlayH > 0;
+    return ctx->statsPosition != STATS_POS_WRIST && ctx->overlayVisible && ctx->overlayHasContent && ctx->overlayW > 0 && ctx->overlayH > 0;
+}
+
+// Native (lane stats-view)
+int statsWristShown(XrCtx* ctx) {
+    return ctx->statsPosition == STATS_POS_WRIST && ctx->statsWrist.shown && ctx->overlayVisible
+            && ctx->overlayHasContent && ctx->overlayW > 0 && ctx->overlayH > 0;
+}
+
+int statsDrawn(XrCtx* ctx) {
+    return ctx->overlayVisible && (ctx->statsPosition != STATS_POS_WRIST || ctx->statsWrist.nearly);
 }
 
 // Native (owner's request): where the stats window is now, and its size. A
@@ -1121,6 +1131,7 @@ int cogOptionValue(XrCtx* ctx, int option, int headLocked) {
         // Off, then the window's styles
         return ctx->overlayVisible ? 1 + ctx->statsStyle : 0;
     }
+    if (option == COG_OPTION_STATS_POS) return ctx->statsPosition;   // native (lane stats-view)
     if (option == COG_OPTION_MOUSE_MODE) {
         return ctx->mouseMode == MOUSE_MODE_RELATIVE ? 1 : 0;
     }
@@ -1153,8 +1164,18 @@ int cogApplyOption(XrCtx* ctx, int option, int cell) {
         if (cell > 0) {
             ctx->statsStyle = STATS_STYLE_FULL + cell - 1;
         }
-        LOGEV("stats %s from the panel", cell == 0 ? "off" : cell == 1 ? "full" : cell == 2 ? "compact" : "minimal");
+        LOGEV("stats %s from the panel", cell == 0 ? "off" : cell == 1 ? "full" : cell == 2 ? "compact"
+              : cell == 3 ? "minimal" : "graphs");
         return SETTING_STATS;
+    }
+    if (option == COG_OPTION_STATS_POS) {
+        // Native (lane stats-view): a window held as it goes to the wrist is let go
+        ctx->statsPosition = cell == 1 ? STATS_POS_WRIST : STATS_POS_FRONT;
+        if (ctx->grabMode == GRAB_STATSMOVE) {
+            ctx->grabMode = GRAB_NONE;
+        }
+        LOGEV("stats position: %s from the panel", cell == 1 ? "on wrist" : "in front");
+        return SETTING_STATS_POS;
     }
     if (option == COG_OPTION_START_IN || option == COG_OPTION_FLAT_WINDOW) {
         // Native (lane flatvr-140): flatvr.ini, from the next stream (app/main.c writes it)

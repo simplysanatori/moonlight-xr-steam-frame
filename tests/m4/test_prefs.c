@@ -321,6 +321,7 @@ static void storeSettings(void) {
         { SETTING_SHARPEN, 0, &s.sharpening, 0 },
         { SETTING_SUPERSAMPLE, 1, &s.supersampling, 1 },
         { SETTING_STATS, 1, &s.stats, 1 },
+        { SETTING_STATS_POS, 1, &s.stats_position, 1 },
         { SETTING_AMBILIGHT, 0, &s.glow, 0 },
         { SETTING_ROOM_LIGHT, 0, &s.screen_light, 0 },
         { SETTING_HEAD_LOCK, 1, &s.head_locked, 1 },

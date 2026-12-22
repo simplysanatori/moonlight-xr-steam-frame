@@ -36,6 +36,7 @@ UiRectPx xrAtlasRect(int slot) {
         [ATLAS_DWELL_MENU_A - UI_PANEL_COUNT] = { 1888, 2808, DWELL_MENU_PX, 4 * DWELL_MENU_PX },
         [ATLAS_DWELL_MENU_B - UI_PANEL_COUNT] = { 1536, 2064, 3 * DWELL_MENU_PX, DWELL_MENU_PX },
         [ATLAS_DWELL_MENU_C - UI_PANEL_COUNT] = { 1024, 3744, 4 * DWELL_MENU_PX, 2 * DWELL_MENU_PX },
+        [ATLAS_STATS_STRIP - UI_PANEL_COUNT] = { 1120, 2552 + UI_STATS_STRIP_Y, ATLAS_OVERLAY_W, UI_STATS_STRIP_H },
     };
     if (slot >= 0 && slot < UI_PANEL_COUNT) {
         return ui_atlas_rect((UiPanelId)slot);
@@ -100,6 +101,11 @@ void xrAtlasWaitCopies(XrCtx* ctx) {
     if (a != NULL && a->stage != NULL) {
         xrGpuWaitFor(ctx, a->copySerial);
     }
+}
+
+int xrAtlasCopying(XrCtx* ctx) {
+    XrUiAtlas* a = ctx->atlas;
+    return a != NULL && a->stage != NULL && a->copySerial > ctx->gpuDone;
 }
 
 XrSwapchain xrAtlasSwapchain(XrCtx* ctx) {
@@ -269,13 +275,16 @@ int xrAtlasRecord(XrCtx* ctx, VkCommandBuffer cmd, int* acquired) {
     VkImage image = a->images[i].image;
     VkBufferImageCopy regions[ATLAS_SLOTS];
     uint32_t n = 0;
+    int overlay = 0;
     for (int s = 0; s < ATLAS_SLOTS; s++) {
         if (a->imageVersion[i][s] == a->version[s]) {
             continue;
         }
         UiRectPx r = xrAtlasRect(s);
         a->imageVersion[i][s] = a->version[s];
-        if (r.w <= 0 || r.h <= 0) {
+        overlay |= s == ATLAS_OVERLAY;
+        // Native (lane stats-view): the strip is inside the overlay, whose copy just took it along
+        if (r.w <= 0 || r.h <= 0 || (s == ATLAS_STATS_STRIP && overlay)) {
             continue;
         }
         VkBufferImageCopy* c = &regions[n++];

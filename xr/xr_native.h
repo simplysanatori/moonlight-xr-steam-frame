@@ -83,6 +83,8 @@
 #define SETTING_HOTSPOT 75
 // Native (lane vrrate): the Screen tab's Match rate in VR row, its cell (0 Off, 1 On), [display] vr_rate_restart
 #define SETTING_VR_RATE 76
+// Native (lane stats-view): the Picture tab's Stats position row, its cell (STATS_POS_), [display] stats_position
+#define SETTING_STATS_POS 77
 // Not upstream's: the knob's name for xr_display.c's log lines
 #define PROP_REFRESH "the refresh knob"
 
@@ -324,6 +326,10 @@ enum {
     ATLAS_DWELL_MENU_A,
     ATLAS_DWELL_MENU_B,
     ATLAS_DWELL_MENU_C,
+    // Native (lane stats-view): the frame graph of the Graphs stats, a strip INSIDE the overlay's slot, so it
+    // is redrawn and uploaded on its own and the one quad shows both. After the overlay in this list: landing
+    // together, the strip goes over it.
+    ATLAS_STATS_STRIP,
     ATLAS_SLOTS
 };
 #define DWELL_ART_PX 64
@@ -351,6 +357,8 @@ void xrAtlasTouch(XrCtx* ctx, int slot);
 // Native (1.3.4): the wait xrAtlasTouch makes (the GPU's last copy out of the staging buffer, which with
 // two frames in flight may still be running; with one it is over), on its own. Frame loop only.
 void xrAtlasWaitCopies(XrCtx* ctx);
+// Native (lane stats-view): whether the GPU may still be reading a copy, so a touch now would wait for it
+int xrAtlasCopying(XrCtx* ctx);
 XrSwapchain xrAtlasSwapchain(XrCtx* ctx);
 // Created with the session (format R8G8B8A8_SRGB, upstream's SRGB8_ALPHA8:
 // the panels' bytes go in as they are and the compositor decodes them)

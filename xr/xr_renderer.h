@@ -43,6 +43,7 @@
 #include "xr_pinch.h"
 #include "xr_notice.h"
 #include "xr_hud.h"
+#include "xr_statswrist.h"
 #include "xr_sysload.h"
 #include "xr_glow.h"
 #include "xr_grade.h"
@@ -423,6 +424,12 @@ typedef struct XrCtx {
     XrPosef statsMovedPose;
     float statsMovedH;
     int statsOver;   // the pointing ray is on the window (grip takes it)
+    // Native (lane stats-view): [display] stats_position and stats_wrist_side (STATS_POS_, STATS_WRIST_), and
+    // the window on the left controller (xrStatsWristFrame), in the local space whatever the screen is locked to
+    int statsPosition;
+    int statsWristSide;
+    StatsWrist statsWrist;
+    int overlayStrip;   // the atlas holds the graphs, with their frame graph in ATLAS_STATS_STRIP
 
     // 0 off, 1 normal, 2 quality: sharpening (native: the warp pass's own
     // sharpen, SteamVR has no layer settings) and supersampling (stored only)
@@ -1761,6 +1768,12 @@ void kbBarGeometry(XrCtx* ctx, float* outWidth, float* outHeight, float* outDrop
 // Native: whether the stats window is up, and its pose and size now (statsPose,
 // statsW, statsH): the corner of the picture until a grip has moved it
 int statsShown(XrCtx* ctx);
+// Native (lane stats-view): the window on the left wrist, which nothing hovers or grabs. xrStatsWristFrame
+// (once a frame, after the input's sync and the head's pose) says where it is; statsWristShown whether it is up;
+// statsDrawn whether its drawing is worth keeping current: always in front, on the wrist as it nears the eyes.
+void xrStatsWristFrame(XrCtx* ctx, int64_t now);
+int statsWristShown(XrCtx* ctx);
+int statsDrawn(XrCtx* ctx);
 // Native (owner's request): on a curved picture the pinned stats window stands
 // at most this far round the cylinder from the picture's middle, radians (60
 // degrees): a corner further round folds back beside the viewer.

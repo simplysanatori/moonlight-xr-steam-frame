@@ -370,11 +370,12 @@ static void test_cog_rows_present(void) {
         for (int x = 0; x < COG_TAB_COUNT; x++) CHECK(ui_hits_find(&hits, UI_HIT_TAB, x, -1) >= 0);
         free(g.base);
     }
-    CHECK(cogRowCells(COG_TAB_PICTURE, COG_PICTURE_ROW_STATS) == 4);
+    CHECK(cogRowCells(COG_TAB_PICTURE, COG_PICTURE_ROW_STATS) == 5);
+    CHECK(cogRowCells(COG_TAB_PICTURE, COG_PICTURE_ROW_STATS_POS) == 2);
     CHECK(cogRowCells(COG_TAB_PICTURE, COG_PICTURE_ROW_FOVEATED) == 2);
     CHECK(strcmp(ui_str(UIS_ROW_FOVEATED), "Foveated rendering") == 0);
     CHECK(strcmp(ui_str(UIS_STATS_FULL), "Full") == 0 && strcmp(ui_str(UIS_STATS_COMPACT), "Compact") == 0
-          && strcmp(ui_str(UIS_STATS_MINIMAL), "Minimal") == 0);
+          && strcmp(ui_str(UIS_STATS_MINIMAL), "Minimal") == 0 && strcmp(ui_str(UIS_STATS_GRAPHS), "Graphs") == 0);
     CHECK(strcmp(ui_str(UIS_ROW_BACKGROUND), "Background dim") == 0 && strcmp(ui_str(UIS_ROW_ROOM_BRIGHTNESS), "Room brightness") == 0);
     CHECK(strcmp(ui_str(UIS_REPORT_TITLE), "Report a Problem") == 0 && strcmp(ui_str(UIS_HOST_TITLE), "PC Keys") == 0);
     {
@@ -676,11 +677,13 @@ static void test_stats_row(void) {
     v.cog_tab = COG_TAB_PICTURE;
     Guarded g;
     for (int on = 0; on < 2; on++) {
-        for (int style = 0; style < 3; style++) {
+        for (int style = 0; style < 4; style++) {
             s.stats = on;
             s.stats_style = style;
+            s.stats_position = style & 1;
             draw(UI_PANEL_COG, &v, 1.0f, &g);
             CHECK(ringed_cell(&g, COG_PICTURE_ROW_STATS) == (on ? 1 + style : 0));
+            CHECK(ringed_cell(&g, COG_PICTURE_ROW_STATS_POS) == (style & 1));
             free(g.base);
         }
     }

@@ -28,7 +28,9 @@
 //   hint, Ko-fi        once, when first wanted
 //   report sheet       UI_PANEL_REPORT from the native report form
 //   toast              UI_PANEL_TOAST per notice
-//   stats              ATLAS_OVERLAY, the session's stats lines
+//   stats              ATLAS_OVERLAY, the session's stats lines or the graphs, which
+//                      come whole once a second, and between those their frame graph
+//                      alone, ATLAS_STATS_STRIP inside it (updateGraphs)
 //   splash             ATLAS_SPLASH, the logo and its line (xr_splash.c)
 //   launcher lists     UI_PANEL_PC_LIST / UI_PANEL_APP_LIST, with the hover
 // GPLv3.
@@ -53,7 +55,15 @@
 
 // ---- a panel drawing, as the worker gets it ------------------------------------------
 
-typedef enum { JOB_PANEL, JOB_CLOCK, JOB_REPORT, JOB_TOAST, JOB_OVERLAY, JOB_PC_LIST, JOB_APP_LIST, JOB_SPLASH } JobKind;
+typedef enum { JOB_PANEL, JOB_CLOCK, JOB_REPORT, JOB_TOAST, JOB_OVERLAY, JOB_PC_LIST, JOB_APP_LIST, JOB_SPLASH,
+               JOB_GRAPHS, JOB_GRAPH_STRIP } JobKind;
+
+// Native (lane stats-view): what the graphs are drawn from, copied for the job. The working out (a sort of the
+// frame times among it) is the worker's too.
+typedef struct {
+    SysHistory history;   // not filled in for the strip alone
+    FrameRing frames;
+} GraphData;
 
 // Everything a panel is drawn from, by value: the worker never reads the
 // context. view.settings and view.stereo_reason are pointed at this job's own
@@ -66,6 +76,9 @@ typedef struct {
     char stereoReason[96];
     char text[1024];  // clock line, toast line, stats lines (native: room for a long stats line)
     int outW, outH;   // native: what the stats window drew (pixels of its slot), for the quad
+    int wrist;        // native (lane stats-view): the lines are for the wrist, in larger type
+    int outStrip;     // the graphs drew their frame graph, so the strip has a place
+    GraphData* graph; // owned by the job
     char more[256];   // the toast's quieter line
     char note[2048];  // report form (native 1.4.0: room for a 500-character suggestion)
     int focus, hover, canSend;
@@ -134,6 +147,11 @@ typedef struct XrPanels {
     SlotWork slots[ATLAS_SLOTS];
     int64_t drawNs;
     int draws;
+    // Native (lane stats-view): when the graphs were last drawn whole and their strip (0 to draw at once), and
+    // the drawing thread's: the GPU memory's scale, and what the graphs are worked out into
+    int64_t graphsNs, stripNs;
+    float memTop;
+    StatsGraph graph;
     int64_t waitNs;   // from asking to the drawing landing in the atlas, worst of the window
 } XrPanels;
 
@@ -184,6 +202,8 @@ static void jobFree(PanelJob* j) {
     free(j->pcs);
     free(j->apps);
     free(j->body);
+    free(j->graph);
+    j->graph = NULL;
     j->pcs = NULL;
     j->apps = NULL;
     j->body = NULL;
@@ -363,11 +383,13 @@ static int overlayWrap(UiFont* font, float size, float maxW, const char* text, O
 static void overlayDraw(UiCanvas* cv, UiFont* font, PanelJob* j) {
     static OverlayLine lines[OVERLAY_MAX_LINES];
     float maxW = (float)cv->w - 2.0f * OVERLAY_PAD;
-    float size = 17.0f;
+    // Native (lane stats-view): on the wrist the window is a sixth the size or so, so its type starts larger,
+    // and one line may wrap
+    float size = j->wrist ? 26.0f : 17.0f;
     int n = 0;
     // Native (lane wave3-hud): a text of one line (the Lite stats) keeps to one line: the type steps down to fit
     // it, to 12 px, instead of the line wrapping
-    if (strchr(j->text, '\n') == NULL) {
+    if (strchr(j->text, '\n') == NULL && !j->wrist) {
         while (size > 12.0f && ui_text_width(font, UI_WEIGHT_REGULAR, size, j->text, (int)strlen(j->text)) > maxW) {
             size -= 1.0f;
         }
@@ -437,16 +459,29 @@ static int jobDraw(XrPanels* p, PanelJob* j, UiCanvas* cv, UiHits* hits) {
     }
     case JOB_TOAST: ui_draw_toast(cv, j->text, j->more, j->more[0] == '/' || j->more[0] == '~'); break;
     case JOB_SPLASH: xrSplashDraw(cv, j->text, j->splashAlpha); break;
-    case JOB_OVERLAY: {
+    case JOB_OVERLAY:
+    case JOB_GRAPHS: {
         if (p->font == NULL) {
             p->font = ui_font_default();
             if (p->font == NULL) {
                 return 0;
             }
         }
-        overlayDraw(cv, p->font, j);
+        if (j->kind == JOB_OVERLAY) {
+            overlayDraw(cv, p->font, j);
+            break;
+        }
+        // Native (lane stats-view)
+        statsGraphBuild(&p->graph, &j->graph->history, &j->graph->frames, &p->memTop);
+        j->outW = cv->w;
+        j->outH = ui_draw_stats_graphs(cv, p->font, &p->graph);
+        j->outStrip = p->graph.frames > 0;
         break;
     }
+    case JOB_GRAPH_STRIP:
+        statsGraphFrames(&p->graph, &j->graph->frames);
+        ui_draw_stats_strip(cv, &p->graph);
+        break;
     case JOB_PC_LIST: {
         UiPcList l;
         memset(&l, 0, sizeof(l));
@@ -508,6 +543,8 @@ static void jobLand(XrCtx* ctx, XrPanels* p, const PanelJob* j, const UiHits* hi
         ctx->splashUi.artReady = 1;
         break;
     case JOB_OVERLAY:
+    case JOB_GRAPHS:
+        ctx->overlayStrip = j->outStrip;   // native (lane stats-view)
         ctx->overlayW = j->outW;
         ctx->overlayH = j->outH;
         ctx->overlayHasContent = 1;
@@ -603,13 +640,16 @@ static void collect(XrCtx* ctx, XrPanels* p) {
     // staging buffer (up to xrGpuWaitFor's limit). That wait is made here, before the lock, so the panel
     // worker is not held behind it (the keyboard's drawings came late); the touches below then find it done.
     // Nothing else submits between the two (frame loop only). With one frame in flight it returns at once.
-    int any = 0;
+    // Native (lane stats-view): the stats, which come up to four times a second all through a game, never make
+    // the frame wait: with nothing else to land they are left for a frame that finds the copies done.
+    int any = 0, stats = 0;
     pthread_mutex_lock(&p->lock);
     for (int s = 0; s < ATLAS_SLOTS; s++) {
-        any |= p->slots[s].hasDone;
+        int* kind = s == ATLAS_OVERLAY || s == ATLAS_STATS_STRIP ? &stats : &any;
+        *kind |= p->slots[s].hasDone;
     }
     pthread_mutex_unlock(&p->lock);
-    if (!any) {
+    if (!any && (!stats || xrAtlasCopying(ctx))) {
         return;
     }
     int64_t now = nowNs();   // before the wait, as before: the log's panel wait does not count the GPU's copy
@@ -621,6 +661,9 @@ static void collect(XrCtx* ctx, XrPanels* p) {
             continue;
         }
         sw->hasDone = 0;
+        if (s == ATLAS_STATS_STRIP && !ctx->overlayStrip) {
+            continue;   // native (lane stats-view): another style is up by now
+        }
         UiRectPx r = xrAtlasRect(s);
         for (int y = 0; y < sw->h; y++) {
             memcpy(atlas + ((size_t)(r.y + y) * UI_ATLAS_W + (size_t)r.x) * 4, sw->done + (size_t)y * sw->w * 4,
@@ -1576,17 +1619,56 @@ void xrPanelsSplash(XrCtx* ctx, const char* line, unsigned key, int step, int al
 
 // The stats strip: a dark sheet with the session's lines (upstream's overlay
 // was Java's PerfOverlay text drawn into a bitmap)
-static void updateOverlay(XrCtx* ctx, XrPanels* p, const char* statsText) {
-    if (!ctx->overlayVisible || statsText == NULL) {
+//
+// Native (lane stats-view): the Graphs style. All of it once a second, its frame graph alone every quarter
+// second between. Drawn only while it is seen, or about to be (statsDrawn).
+#define GRAPHS_NS 1000000000LL
+#define GRAPH_STRIP_NS 250000000LL
+
+static void updateGraphs(XrCtx* ctx, XrPanels* p, int64_t now) {
+    // The key says the slot holds the graphs, so the text styles draw again after them and they after those
+    static const char KEY[] = "\x01graphs";
+    int whole = keyChanged(p, ATLAS_OVERLAY, KEY, (int)sizeof(KEY)) || now - p->graphsNs >= GRAPHS_NS
+            || now < p->graphsNs;
+    if (!whole && (now - p->stripNs < GRAPH_STRIP_NS || !ctx->overlayStrip)) {
         return;
     }
-    if (!keyChanged(p, ATLAS_OVERLAY, statsText, (int)strlen(statsText) + 1)) {
+    PanelJob j;
+    memset(&j, 0, sizeof(j));
+    j.kind = whole ? JOB_GRAPHS : JOB_GRAPH_STRIP;
+    j.slot = whole ? ATLAS_OVERLAY : ATLAS_STATS_STRIP;
+    j.graph = malloc(sizeof(GraphData));
+    if (j.graph == NULL) {
+        return;
+    }
+    j.graph->frames = ctx->frameRing;
+    if (whole) {
+        j.graph->history = ctx->sysHistory;
+        p->graphsNs = now;
+    }
+    p->stripNs = now;
+    submit(ctx, p, &j);
+}
+
+static void updateOverlay(XrCtx* ctx, XrPanels* p, const char* statsText, int64_t now) {
+    if (statsText == NULL || !statsDrawn(ctx)) {
+        return;
+    }
+    if (ctx->statsStyle == STATS_STYLE_GRAPHS) {
+        updateGraphs(ctx, p, now);
+        return;
+    }
+    char key[1600];
+    int wrist = ctx->statsPosition == STATS_POS_WRIST;
+    int len = snprintf(key, sizeof(key), "%d%s", wrist, statsText);
+    if (!keyChanged(p, ATLAS_OVERLAY, key, len < (int)sizeof(key) ? len + 1 : (int)sizeof(key))) {
         return;
     }
     PanelJob j;
     memset(&j, 0, sizeof(j));
     j.kind = JOB_OVERLAY;
     j.slot = ATLAS_OVERLAY;
+    j.wrist = wrist;
     snprintf(j.text, sizeof(j.text), "%s", statsText);
     submit(ctx, p, &j);
 }
@@ -1717,7 +1799,6 @@ void xrPanelsUpdate(XrCtx* ctx, const Settings* live, const XrLauncherView* laun
     if (p == NULL || xrAtlasPixels(ctx) == NULL) {
         return;
     }
-    (void)now;
     // What the worker finished since the last frame goes up first
     collect(ctx, p);
     UiView base;
@@ -1734,6 +1815,6 @@ void xrPanelsUpdate(XrCtx* ctx, const Settings* live, const XrLauncherView* laun
     updateCards(ctx, p, &base);
     updateReport(ctx, p);
     xrPanelsReportPoll(ctx);
-    updateOverlay(ctx, p, statsText);
+    updateOverlay(ctx, p, statsText, now);
     updateLauncher(ctx, p, launcher);
 }

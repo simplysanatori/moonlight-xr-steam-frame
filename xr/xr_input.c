@@ -6473,6 +6473,26 @@ static void updateDwell(XrCtx* ctx, InputFrame* f) {
     }
 }
 
+// Native (lane stats-view): the stats on the left controller. Its aim pose as the runtime gives it for this
+// frame, not the ray's smoothed one, as the controller's model is drawn (xr_model.c), so the window does not
+// swim against the hand. A bare hand has none.
+void xrStatsWristFrame(XrCtx* ctx, int64_t now) {
+    StatsWrist* w = &ctx->statsWrist;
+    if (ctx->statsPosition != STATS_POS_WRIST || !ctx->overlayVisible || !ctx->headPoseValid) {
+        if (w->hold.have) {
+            statsWristReset(w);
+        }
+        return;
+    }
+    XrSpaceLocation loc = { XR_TYPE_SPACE_LOCATION };
+    XrSpace space = ctx->aimSpaces[HAND_LEFT];
+    int live = ctx->profileKind[HAND_LEFT] == PROFILE_CONTROLLER && space != XR_NULL_HANDLE
+            && actionPoseActive(ctx, ctx->aimAction, HAND_LEFT)
+            && XR_SUCCEEDED(locateSpace(ctx, space, ctx->localSpace, ctx->predictedDisplayTime, &loc))
+            && controllerPoseLive(1, (unsigned)loc.locationFlags);
+    statsWristStep(w, live, loc.pose, ctx->headPose.position, ctx->statsWristSide, now);
+}
+
 static void pointerPass(XrCtx* ctx, InputFrame* f) {
     statsPlace(ctx);
     readSources(ctx, f);

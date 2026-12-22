@@ -86,6 +86,11 @@
     X(STATS_FULL, "native_stats_full", "Full") \
     X(STATS_COMPACT, "native_stats_compact", "Compact") \
     X(STATS_MINIMAL, "native_stats_minimal", "Minimal") \
+    /* native (lane stats-view): the Stats row's graphs and the Stats position row (PROPOSED text) */ \
+    X(STATS_GRAPHS, "native_stats_graphs", "Graphs") \
+    X(ROW_STATS_POS, "native_row_stats_position", "Stats position") \
+    X(STATS_FRONT, "native_stats_front", "In front") \
+    X(STATS_WRIST, "native_stats_wrist", "On wrist") \
     X(STEADY, "vr_panel_steady", "Steady") \
     X(NOTICE_CELL_ALL, "vr_panel_notices_all", "All") \
     X(NOTICE_CELL_IMPORTANT, "vr_panel_notices_important", "Important") \

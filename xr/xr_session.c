@@ -2877,8 +2877,12 @@ static void updateTexts(Host* h, int64_t now, uint64_t frames, uint64_t videoFra
     metricsEnsure(h);
     xrMetricsSample(ctx, &h->comp);
     // Native (lane wave3-hud): the HUD and Lite styles, while a stream gives figures
-    if (ctx->statsStyle != STATS_STYLE_FULL && h->fig.valid) {
-        if (ctx->statsStyle == STATS_STYLE_LITE) {
+    // (lane stats-view: the graphs are drawn from the sampler's figures, not from lines)
+    if (ctx->statsStyle == STATS_STYLE_GRAPHS || (ctx->statsStyle != STATS_STYLE_FULL && h->fig.valid)) {
+        if (ctx->statsStyle == STATS_STYLE_GRAPHS) {
+            h->statsText[0] = '\0';
+        }
+        else if (ctx->statsStyle == STATS_STYLE_LITE) {
             mlxr_hud_lite(&h->fig, ctx->slowConn, h->statsText, sizeof(h->statsText));
         }
         else {
@@ -3541,6 +3545,7 @@ int xr_app_run(const XrAppConfig* cfg) {
         // ---- the panels' art, from what config.ini and the context say now
         xrSettingsFromCtx(ctx, &host.live);
         host.live.head_locked = cfg->settings->head_locked;
+        xrStatsWristFrame(ctx, now);   // native (lane stats-view)
         updateTexts(&host, now, frames, videoFrames);
         xrPanelsUpdate(ctx, &host.live, &lv, host.statsText, host.clockText, now);
         if (ctx->launcher != LAUNCHER_NONE || ctx->videoShown) ctx->everRendered = 1;

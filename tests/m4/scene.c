@@ -73,6 +73,40 @@ void scene_ray_to(Scene* s, Vec3 hand, Vec3 target) {
     c->headPos = (XrVector3f){ 0, 0, 0 };
 }
 
+static float wave(float t, float mid, float swing, float every) {
+    return mid + swing * sinf(t * 6.2831853f / every) + swing * 0.3f * sinf(t * 17.0f / every);
+}
+
+void scene_fake_load(XrCtx* c, int hz) {
+    memset(&c->sysHistory, 0, sizeof(c->sysHistory));
+    memset(&c->frameRing, 0, sizeof(c->frameRing));
+    for (int i = 0; i < 125; i++) {
+        SysSample s;
+        sysSampleNone(&s);
+        float t = (float)i;
+        s.atNs = (int64_t)(i + 1) * 1000000000LL;
+        s.cpuPct = wave(t, 38, 9, 31);
+        s.gpuPct = wave(t, 84, 8, 47);
+        s.gpuMemMb = 1480 + 2.2f * t;
+        s.cpuC = 58 + t * 0.06f;
+        s.gpuC = 55 + t * 0.09f;
+        s.gpuMhz = 680;
+        s.watts = wave(t, 13.5f, 1, 20);
+        s.fps = (float)hz - 1;
+        s.displayHz = (float)hz;
+        s.latencyMs = 21.4f;
+        s.mbps = 148;
+        s.lossPct = 0;
+        sysHistoryAdd(&c->sysHistory, &s);
+    }
+    float ms = 1000.0f / (float)hz;
+    c->frameRing.targetMs = ms;
+    for (int i = 0; i < 1000; i++) {
+        float j = ms + 0.25f * sinf((float)i * 1.7f);
+        frameRingAdd(&c->frameRing, i % 230 == 200 ? 2.0f * ms : i == 760 ? 5.0f * ms : j);
+    }
+}
+
 void scene_press_option(XrCtx* c, int option, int cell, float* out) {
     int tab = -1, row = -1;
     if (cogOptionRow(option, &tab, &row)) {

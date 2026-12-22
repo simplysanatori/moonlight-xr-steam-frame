@@ -219,7 +219,8 @@ static void chrome(Dc* dc, int tab) {
 // native row with other cells says so in xr_shared.h beside its cells' count.
 static const UiStr OPT_OFF_ON[] = { UIS_OFF, UIS_ON };
 static const UiStr OPT_OFF_NORMAL_QUALITY[] = { UIS_OFF, UIS_NORMAL, UIS_QUALITY };
-static const UiStr OPT_STATS[] = { UIS_OFF, UIS_STATS_FULL, UIS_STATS_COMPACT, UIS_STATS_MINIMAL };
+static const UiStr OPT_STATS[] = { UIS_OFF, UIS_STATS_FULL, UIS_STATS_COMPACT, UIS_STATS_MINIMAL, UIS_STATS_GRAPHS };
+static const UiStr OPT_STATS_POS[] = { UIS_STATS_FRONT, UIS_STATS_WRIST };   // native (lane stats-view)
 static const UiStr OPT_HEAD_LOCK[] = { UIS_OFF, UIS_ON, UIS_FOLLOW };
 static const UiStr OPT_MODE[] = { UIS_POINTER, UIS_GAMEPAD };
 static const UiStr OPT_MODEL[] = { UIS_OFF, UIS_MODEL_FRAME, UIS_MODEL_GUN };
@@ -255,6 +256,7 @@ static const struct {
     [COG_OPTION_TEN_BIT] = { UIS_ROW_TEN_BIT, OPT_OFF_ON },   // native (lane hdr10)
     [COG_OPTION_HOTSPOT] = { UIS_ROW_HOTSPOT, OPT_OFF_ON },   // native (lane flatfix2)
     [COG_OPTION_HDR] = { UIS_ROW_HDR, OPT_OFF_ON },
+    [COG_OPTION_STATS_POS] = { UIS_ROW_STATS_POS, OPT_STATS_POS },   // native (lane stats-view)
     [COG_OPTION_VR_RATE] = { UIS_ROW_VR_RATE, OPT_OFF_ON },   // native (lane vrrate)
 };
 

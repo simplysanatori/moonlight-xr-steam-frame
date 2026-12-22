@@ -1499,6 +1499,22 @@ static void test_stats_style(void) {
     SessionToggles t;
     session_from_settings(&s, &t);
     CHECK(settings_option_cell(&s, &t, COG_OPTION_STATS) == 1 + s.stats_style && s.stats_style == 1);
+    // native (lane stats-view): the graphs, where the stats go and the side of the wrist. 1.5.0 has no "graphs":
+    // it counts it bad, as "nonsense" above, and keeps Full; the two new keys it does not know it passes over
+    settings_defaults(&s);
+    CHECK(s.stats_position == 0 && s.stats_wrist_side == 0);
+    settings_from_text(&s, "[display]\nstats = graphs\nstats_position = wrist\nstats_wrist_side = inside\n", &info);
+    CHECK(info.bad == 0 && info.unknown == 0);
+    CHECK(s.stats == 1 && s.stats_style == 3 && s.stats_position == 1 && s.stats_wrist_side == 1);
+    CHECK(settings_option_cell(&s, &t, COG_OPTION_STATS) == 4 && settings_option_cell(&s, &t, COG_OPTION_STATS_POS) == 1);
+    text = settings_to_text(&s);
+    settings_defaults(&back);
+    settings_from_text(&back, text, NULL);
+    CHECK(back.stats_style == 3 && back.stats_position == 1 && back.stats_wrist_side == 1);
+    CHECK(strstr(text, "\nstats_style = graphs\n") != NULL && strstr(text, "\nstats_position = wrist\n") != NULL);
+    free(text);
+    settings_from_text(&s, "[display]\nstats_position = belt\n", &info);
+    CHECK(info.bad == 1 && s.stats_position == 1);
 }
 
 // The Head locked row's third cell, the leash, the per app switch and the

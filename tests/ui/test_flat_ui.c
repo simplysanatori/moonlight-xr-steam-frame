@@ -262,6 +262,7 @@ static void testMenuSubPages(void) {
     CHECK(flatui_stats_choice(0, STATS_STYLE_LITE) == 0 && flatui_stats_choice(1, STATS_STYLE_FULL) == 1);
     CHECK(flatui_stats_choice(1, STATS_STYLE_HUD) == 2 && flatui_stats_choice(1, STATS_STYLE_LITE) == 3);
     CHECK(flatui_stats_choice(1, 9) == 1);
+    CHECK(flatui_stats_choice(1, STATS_STYLE_GRAPHS) == 1);   // the headset's alone: Full here
     CHECK(flatui_stats_step(3, 1) == 0 && flatui_stats_step(0, -1) == 3 && flatui_stats_step(1, 1) == 2);
     int on = 1, style = STATS_STYLE_HUD;
     flatui_stats_set(0, &on, &style);

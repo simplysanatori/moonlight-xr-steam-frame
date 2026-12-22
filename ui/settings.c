@@ -116,7 +116,9 @@ static const char* const KBLAYOUT_NAMES[] = { "compact", "full" };
 static const char* const COGTAB_NAMES[] = { "screen", "display", "3d", "picture", "accessibility", "about" };
 _Static_assert(sizeof(COGTAB_NAMES) / sizeof(COGTAB_NAMES[0]) == COG_FILE_TABS, "the file's tab names (xr_layout.h cogTabToFile)");
 static const char* const KEYMAP_NAMES[] = { "qwerty", "azerty", "qwertz" };
-static const char* const STATS_STYLE_NAMES[] = { "full", "hud", "lite" };
+static const char* const STATS_STYLE_NAMES[] = { "full", "hud", "lite", "graphs" };
+static const char* const STATS_POS_NAMES[] = { "front", "wrist" };   // native (lane stats-view)
+static const char* const STATS_WRIST_NAMES[] = { "back", "inside" };
 // [ui] language: auto, then ui_strings.h's languages in their order (English first)
 #define LANG_NAME(ident, code, name, script) code,
 static const char* const LANGUAGE_NAMES[] = { "auto", "en", UI_I18N_LANGS(LANG_NAME) };
@@ -274,7 +276,9 @@ static const SettingDesc TABLE[] = {
     DB("display", "picture_filter", picture_filter, 1, "native: sharper small text on the curved or 3D picture (MLXR_PICTURE_FILTER)"),
     DB("display", "chroma_from_luma", chroma_from_luma, 1, "native: sharper coloured text, colour fitted to the luma (MLXR_CHROMA_FROM_LUMA)"),
     DB("display", "stats", stats, 0, "Picture tab: show performance stats (true, false, or hud / lite to switch them on in the Compact / Minimal style)"),
-    DE("display", "stats_style", stats_style, STATS_STYLE_NAMES, 0, "native: what the stats show: full (every line the session writes), hud (latency, network, decode and rate in a few lines) or lite (speed, latency, decode, loss and fps on one line); with stats on, a perf-<stamp>.csv next to vrtiming.log gets a row every 5 s"),
+    DE("display", "stats_style", stats_style, STATS_STYLE_NAMES, 0, "native: what the stats show: full (every line the session writes), hud (latency, network, decode and rate in a few lines), lite (speed, latency, decode, loss and fps on one line) or graphs (the frame time, GPU, CPU, GPU memory and heat as lines); with stats on, a perf-<stamp>.csv next to vrtiming.log gets a row every 5 s"),
+    DE("display", "stats_position", stats_position, STATS_POS_NAMES, 0, "native: Picture tab Stats position: front (the corner of the picture, or where a grip left it) or wrist (on the left controller, up while it faces you)"),
+    DE("display", "stats_wrist_side", stats_wrist_side, STATS_WRIST_NAMES, 0, "native: with stats_position = wrist, the side of the wrist: back (as a watch) or inside (the palm side)"),
     DB("display", "glow", glow, 0, "Room tab: glow (checkbox_vr_ambilight; native default off, the owner's choice, upstream on)"),
     DI("display", "glow_level", glow_level, 0, 100, GLOW_LEVEL_DEFAULT, "Room tab: glow level, percent in 5 percent steps (seekbar_vr_ambilight_level)"),
     DI("display", "glow_spread", glow_spread, GLOW_SPREAD_MIN, GLOW_SPREAD_MAX, GLOW_SPREAD_DEFAULT, "native: Room tab Glow spread, how far the glow reaches, percent of its most (about half the screen's longer side)"),
@@ -752,10 +756,10 @@ static int apply_value(Settings* s, const SettingDesc* d, const char* v, Setting
         return 1;
     }
     int x = 0;
-    if (d->type == SET_BOOL && strcmp(d->key, "stats") == 0 && (streq_ci(v, "hud") || streq_ci(v, "lite") || streq_ci(v, "full"))) {
+    if (d->type == SET_BOOL && strcmp(d->key, "stats") == 0 && (streq_ci(v, "hud") || streq_ci(v, "lite") || streq_ci(v, "full") || streq_ci(v, "graphs"))) {
         // native: `stats = hud` is stats on, in the HUD style
         s->stats = 1;
-        s->stats_style = streq_ci(v, "hud") ? 1 : streq_ci(v, "lite") ? 2 : 0;
+        s->stats_style = streq_ci(v, "hud") ? 1 : streq_ci(v, "lite") ? 2 : streq_ci(v, "graphs") ? 3 : 0;
         return 1;
     }
     if (d->type == SET_BOOL) {
@@ -1595,6 +1599,7 @@ int settings_option_cell(const Settings* s, const SessionToggles* t, int option)
     case COG_OPTION_SHARPEN: return clamp_int(s->sharpening, 0, 2);
     case COG_OPTION_SUPERSAMPLE: return clamp_int(s->supersampling, 0, 2);
     case COG_OPTION_STATS: return s->stats ? 1 + clamp_int(s->stats_style, 0, COG_STATS_CELLS - 2) : 0;
+    case COG_OPTION_STATS_POS: return clamp_int(s->stats_position, 0, COG_STATS_POS_CELLS - 1);   // native (lane stats-view)
     case COG_OPTION_MOUSE_MODE: return s->mouse_mode == MOUSE_MODE_RELATIVE;
     case COG_OPTION_HEAD_LOCK: return settings_head_lock_cell(s);
     case COG_OPTION_HEAD_AIM: return t->head_aim;

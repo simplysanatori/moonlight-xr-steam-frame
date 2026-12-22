@@ -324,7 +324,10 @@ static void applyLanguageOnce(const Settings* s) {
 void xrApplySettings(XrCtx* ctx, const Settings* s) {
     applyLanguageOnce(s);
     ctx->overlayVisible = s->stats;
-    ctx->statsStyle = s->stats_style >= STATS_STYLE_FULL && s->stats_style <= STATS_STYLE_LITE ? s->stats_style : STATS_STYLE_FULL;
+    ctx->statsStyle = s->stats_style >= STATS_STYLE_FULL && s->stats_style <= STATS_STYLE_GRAPHS ? s->stats_style : STATS_STYLE_FULL;
+    // Native (lane stats-view)
+    ctx->statsPosition = s->stats_position == STATS_POS_WRIST ? STATS_POS_WRIST : STATS_POS_FRONT;
+    ctx->statsWristSide = s->stats_wrist_side == STATS_WRIST_INSIDE ? STATS_WRIST_INSIDE : STATS_WRIST_BACK;
     ctx->sharpenMode = s->sharpening;
     ctx->supersampleMode = s->supersampling;
     ctx->pictureFilter = s->picture_filter;
@@ -465,6 +468,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
 void xrSettingsFromCtx(XrCtx* ctx, Settings* s) {
     s->stats = ctx->overlayVisible;
     s->stats_style = ctx->statsStyle;
+    s->stats_position = ctx->statsPosition;   // native (lane stats-view)
     s->sharpening = ctx->sharpenMode;
     s->supersampling = ctx->supersampleMode;
     s->picture_filter = ctx->pictureFilter;
@@ -569,6 +573,7 @@ int xrStoreSetting(XrCtx* ctx, Settings* s, int setting, int value) {
         s->stats = value != 0;
         if (value > 0) s->stats_style = STATS_STYLE_FULL + value - 1;
         break;
+    case SETTING_STATS_POS: s->stats_position = value == STATS_POS_WRIST; break;   // native (lane stats-view)
     case SETTING_AMBILIGHT: s->glow = value != 0; break;
     case SETTING_ROOM_LIGHT: s->screen_light = value != 0; break;
     case SETTING_HEAD_LOCK:
