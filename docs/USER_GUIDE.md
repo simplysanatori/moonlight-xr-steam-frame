@@ -793,6 +793,17 @@ Turn it on:
 3. If the depth looks inside out, the PC's pair has the right eye first: set `[debug] eye_swap = true` in `config.ini`.
 4. **Convergence** moves the two halves apart or together. 50 is the pair as the PC drew it.
 
+**For one app only.** Put a tag in the app's name on the PC (Sunshine or Apollo) and its streams start in 3D by themselves:
+
+| Tag | What the PC sends |
+| --- | --- |
+| `[SBS]` | Side by side, full-size |
+| `[HSBS]` | Side by side, half-size |
+| `[TAB]` | Top-bottom, full-size |
+| `[HTAB]` | Top-bottom, half-size |
+
+For example `Trine 5 [HSBS]`. Your own 3D source isn't changed. If the app or its PC has a stream profile, the profile's 3D source is used instead of the tag.
+
 With the 3D switched off, you see the left eye's half on its own, as a flat picture.
 
 **Half-size or full-size.** A half-size pair squeezes both eyes into one normal frame, so each eye has half the width (SBS) or half the height (Top-bottom). The headset stretches each half back to 16:9. This is what most 3D films and ReShade use, and it needs no change on the PC. A full-size pair puts two whole pictures side by side, for example 3840x1080 for two 1920x1080 eyes. It is sharper, but the stream is twice as large. Turn on `[3d] sbs_full` (Full-size SBS on the Settings page) for it. The screen still shows a 16:9 picture. A full-size pair has the same shape as a Super Ultrawide (32:9) picture, and only the 3D source says which it is: with SBS and Full-size SBS on, a 32:9 stream is always shown as a pair, and a notice says so when it starts. For a 2D Super Ultrawide picture, set 3D source to Depth.
@@ -1246,6 +1257,7 @@ A crash waits in `~/.local/state/moonlight-xr` until you answer the offer, for 7
 | `[vr] depth_source` | `zipdepth` (ZipDepth Full), `zipdepth-light` (ZipDepth Light), `off` | `zipdepth` (1.4.0's `zipdepth-int8` reads as `zipdepth-light`; `midas` is gone and a file that still says it gets `zipdepth`) |
 | `[3d] stereo_source` | `depth`, `sbs`, `top-bottom` | `depth`. The 3D tab's 3D source row (Depth model, SBS, Top-bottom). See [SBS 3D](#sbs-3d). |
 | `[3d] sbs_full` | `true`, `false` | `false`. The PC's pair has a full-size picture per eye (3840x1080 side by side, 1920x2160 top-bottom). |
+| `[3d] ipd_aware` | `true`, `false` | `false`. The 3D's strength follows the IPD you set on the headset, and far things are never drawn further apart than your eyes. |
 | `[vr] hand_tracking` | `true`, `false` | `false`. See [Hand tracking](#hand-tracking). |
 | `[vr] gaze` | `true`, `false` | `false`. Needs eye tracking from SteamVR; see [Accessibility](#accessibility). |
 | `[vr] pointer` | `true`, `false` | `true`. `false` turns the controllers' pointer off, so only the switch to gamepad mode is read. |
