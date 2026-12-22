@@ -1902,7 +1902,7 @@ Flickable {
         VrSlider {
             key: "vr.pad_trigger_left"
             title: qsTr("Left trigger threshold")
-            tip: qsTr("How far the left trigger is pulled before it counts.")
+            tip: qsTr("How far the left trigger is pulled before it counts; under 13% changes nothing.")
             from: 0
             to: 90
             stepSize: 5
@@ -1912,7 +1912,7 @@ Flickable {
         VrSlider {
             key: "vr.pad_trigger_right"
             title: qsTr("Right trigger threshold")
-            tip: qsTr("How far the right trigger is pulled before it counts.")
+            tip: qsTr("How far the right trigger is pulled before it counts; under 13% changes nothing.")
             from: 0
             to: 90
             stepSize: 5

@@ -275,6 +275,8 @@ The Frame's video is 8-bit SDR and the stream never goes above the headset's rat
 | App to open on start (General) | the apps of your PCs | Shown with On start set to An app. |
 | Check for updates (General) | on, off | on. See [Updates](#updates). |
 | Controls card on the next stream (General) | on, off | off. Brings back the [first-run card](#the-first-run-card). |
+| Back up settings (General) | Press | Saves this page's settings, the headset's `config.ini`, your bindings and your stream profiles to one file in Documents. Pairing keys and PCs aren't in it, so pair again on a new Frame. |
+| Restore settings (General) | A backup in Documents | Saves your current settings to Documents first. It can't run during a stream. |
 | Disconnect when the headset is off (General) | Never, 15 s, 30 s, 1 min, 2 min, 5 min (press to step) | 1 min. See [Ending a stream](#ending-a-stream). |
 | Disconnect when idle (General) | Never, 10 min, 30 min, 60 min, 120 min (press to step) | Never. |
 | Quick resume (UI) | on, off | off. Selecting a running app resumes it at once. |
@@ -291,11 +293,16 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | Virtual surround (Audio) | on, off | off. Works with Stereo as well as 5.1 and 7.1: stereo becomes two speakers in front of the screen, so turning your head moves the sound. | `[stream] virtual_surround` |
 | Lightgun mode, Lightgun reload, Lightgun recoil (Gamepad) | Automatic, On, Off; on, off | Automatic, off, on. Reload and recoil are greyed with Lightgun mode Off. | `[vr] lightgun`, `lightgun_reload`, `lightgun_recoil` |
 | Gyro from the headset, When the gyro is sent (Gamepad) | Off, Controller, Head; Always, While the thumb touches the right stick | Off, Always. The second is greyed with the gyro Off. | `[vr] pad_gyro`, `pad_gyro_ratchet` |
+| Left stick dead zone, Right stick dead zone (Gamepad) | Same as above, 0 to 30 % | Same as above, which is Adjust analog stick dead zone. | `[vr] pad_deadzone_left`, `pad_deadzone_right` |
+| Left trigger threshold, Right trigger threshold (Gamepad) | 0 to 90 % | 0 %. A trigger always starts at 13 %, so a lower value changes nothing. | `[vr] pad_trigger_left`, `pad_trigger_right` |
+| Left stick response, Right stick response (Gamepad) | Linear, Precise, Fast | Linear | `[vr] pad_curve_left`, `pad_curve_right` |
+| Gyro as mouse, Gyro mouse speed (Gamepad) | Off, On, While the left trigger is held; 10 to 400 % | Off, 100 %. See [Gyro as mouse](#gyro-as-mouse). The speed is greyed with it Off. | `[vr] gyro_mouse`, `gyro_mouse_speed` |
 | Gamepad mode shortcut (Gamepad) | Left View and left grip, Click both thumbsticks, Both triggers and both grips | Left View and left grip | `[vr] gamepad_toggle` |
 | Grips in gamepad mode (Gamepad) | Bumpers (LB, RB), Nothing, Stick clicks (LS, RS) | Bumpers | `[vr] pad_grip` |
 | Rumble on the headset controllers (Gamepad) | Stronger motor in both hands, Low motor left, high motor right | Stronger motor in both hands. Greyed with Enable rumble off. | `[vr] rumble_mix` |
 | Rumble strength on the headset controllers (Gamepad) | 0 to 100 % | 100 %. Greyed with Enable rumble off. | `[vr] rumble_intensity` |
-| Headset keyboard size (Input) | Compact, Full (tenkeyless) | Compact | `[vr] keyboard_layout` |
+| Left rumble strength, Right rumble strength (Gamepad) | 0 to 100 % | 100 %. On top of the row above. Greyed with Enable rumble off. | `[vr] pad_rumble_left`, `pad_rumble_right` |
+| Headset keyboard size (Input) | Compact, Full (tenkeyless) | Compact. You can type with both controllers at once on either. | `[vr] keyboard_layout` |
 | Hold to lock Shift, Ctrl, Alt or Win (Input) | 200 to 1500 ms | 500 ms, on both keyboards | `[vr] keyboard_hold_ms` |
 | Controllers as a mouse (Input) | on, off | on | `[vr] pointer` |
 | Ray (Input) | Off, Dot, Ray | Ray. Dot shows only where the ray lands; the cog's Ray row. | `[vr] show_ray`, `pointer_dot` |
@@ -303,6 +310,7 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | Click steadiness (Input) | Off, Normal, Steady | Normal | `[vr] click_steadiness` |
 | Click sound (Input) | on, off | on | `[vr] click_sound` |
 | Scroll speed (Input) | 50 to 300 % (press to step) | 100 %. The thumbstick's scroll in pointer mode. | `[vr] scroll_speed` |
+| Mouse speed (Input) | 25 to 400 % | 100 %. Greyed unless Mouse mode is Relative. | `[vr] mouse_speed` |
 | Mouse switching (Input) | on, off | on. Holding a mouse's middle button 3 s switches it to the free pointer; see [A mouse in the headset](#a-mouse-in-the-headset). | `[vr] mouse_switching` |
 | Show controllers (Input) | Off, Frame, Gun, Your own model (press to step) | Off. See [Controllers](#controllers). | `[vr] controller_model` |
 | Head aim, Aim sensitivity, Aim dead zone (Input) | on, off; 1 to 30 px/°; 0 to 20 °/s | off, 8, 2 | `[vr] head_aim`, `head_aim_sensitivity`, `head_aim_deadzone` |
@@ -314,6 +322,8 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | Room detail (UI) | Low, Standard, High, Ultra | Standard | `[vr] env_res` |
 | Screen light, Glow, Glow level, Glow spread (UI) | on, off; 0 to 100 %; 10 to 100 % | on, off, 50 %, 50 %. Glow level and Glow spread are greyed with the glow off. | `[display] screen_light`, `glow`, `glow_level`, `glow_spread` |
 | Screen distance, Screen size, Screen curve (UI) | 20 to 800 cm; 80 to 800 cm wide; 0 to 100 % | 300 cm, 300 cm, 0 % | `[screen] distance_cm`, `width_cm`, `curve` |
+| Crop left, Crop right, Crop top, Crop bottom (UI) | 0 to 25 % | 0 %. The screen takes the shape of what's left. | `[screen] crop_left`, `crop_right`, `crop_top`, `crop_bottom` |
+| Edge fade (UI) | 0 to 100 % | 0 %, off | `[screen] edge_fade` |
 | (none) | 0 to 800 cm; WIDTHxHEIGHT | Written by the headset. `width_cm` is the picture's real width, which older versions read too. `size_cm` (and `back_size_cm`, and `size_cm` in each app's layout) keeps the Size beside it, for the picture `size_shape` names. If `width_cm` no longer agrees with it, because an older version saved the file or you changed the width, the width wins. The Size is held so the picture is never wider than 8 m or narrower than 80 cm, what `width_cm` holds, so every start shows the same screen. | `[screen] size_cm`, `back_size_cm`, `size_shape` |
 | Zoom (UI) | 100 to 400 % (press to step) | 100 %. The zoom a stream starts at. | `[display] zoom` |
 | Remember per app (UI) | on, off | on. An app without its own place starts from the rows above. | `[screen] per_app` |
@@ -642,6 +652,14 @@ The gyro is in degrees per second about the controller's own axes, the way a Dua
 
 **On the PC**, this needs a host that emulates a DualShock 4 for a PlayStation pad: Apollo (or Sunshine) with ViGEmBus installed and the gamepad type left on Automatic (or set to DS4). Steam Input only sees native gyro from that DualShock 4, so on a host that always makes an Xbox 360 pad the gyro cannot arrive.
 
+### Gyro as mouse
+
+In gamepad mode, **Gyro as mouse** on the launcher's Settings page (`gyro_mouse` in `config.ini`) moves the PC's mouse when you turn the right controller. While the left trigger is held limits it to aiming. The game has to take a mouse and a gamepad at the same time.
+
+- It starts once you've let go of every button, trigger and stick.
+- With When the gyro is sent on While the thumb touches the right stick, lift the thumb to turn the controller back without moving the mouse.
+- Gyro from the headset sends nothing while this is on.
+
 ### Head-look (experimental)
 
 `head_look = true` in `config.ini` (or **Head turns the game's camera (first-person games)** on the launcher's Settings page, under Input settings) makes your head the mouse for first-person games, the way a game's look control works: turn your head right and the PC's mouse moves right, look up and it moves up. It is meant for games streamed in side by side 3D in a room, where the screen stays put and you look around inside the game. It only works in pointer mode, and only with the screen locked to your head (**Head locked**) or with a room up; a screen placed in the world without a room is left alone. The speed is `head_look_px_deg` (pixels a degree, 1 to 30, default 8; the launcher's **Head camera speed** row steps through it), and the dead zone is Head aim's (`head_aim_deadzone`, degrees a second: a slower drift sends nothing). It is 3DoF: only turning counts, not leaning. The ray keeps working on top: while head-look is on, moving the ray nudges the cursor by how far its point moves instead of placing it.
@@ -651,6 +669,8 @@ To turn back without turning the game, hold a **grip** (either one, as long as i
 ### Relative mouse
 
 `mouse_mode = relative` in `config.ini` (or **Mouse mode** on the cog's Controls tab, or on the launcher's Settings page under Input settings) sends how far the pointer moves on the picture instead of where it is, the way a real mouse does. Use it for games that capture the mouse and ignore its position: first-person games, and games whose cursor jumps or sticks to an edge with the default. Moving the ray across the picture moves the PC's mouse by the same number of stream pixels; the dot still shows where the ray lands, but the game's own cursor (if it draws one) goes its own way. Taking the ray off the picture and back somewhere else does not throw the mouse. `absolute` (the default) puts the PC's cursor where the ray lands, Moonlight's remote desktop mouse, which is what desktops and menus want. Head aim and head-look already move the mouse this way while they are on.
+
+**Mouse speed** (`mouse_speed`) sets how far the mouse goes for the same movement of the ray.
 
 ### Pointing with your head
 
