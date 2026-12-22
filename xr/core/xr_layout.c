@@ -539,6 +539,7 @@ static const CogRow ROOM_ROWS[COG_ROOM_ROW_COUNT] = {
     [COG_ROOM_ROW_BRIGHTNESS] = TRACK((ROOM_BRIGHTNESS_MAX - ROOM_BRIGHTNESS_MIN) / 5),
     [COG_ROOM_ROW_LIGHT] = OPTION(COG_OPTION_ROOM_LIGHT, COG_ROOM_LIGHT_CELLS),
     [COG_ROOM_ROW_LIGHT_LEVEL] = TRACK((ROOM_LIGHT_MAX - ROOM_LIGHT_MIN) / 5),
+    [COG_ROOM_ROW_SEAT] = OPTION(COG_OPTION_SEAT, COG_SEAT_CELLS),
 };
 
 // The picture's in whole units, the ones each value is kept in and its readout
@@ -705,6 +706,8 @@ int cogRowWhy(const CogState* state, int tab, int row) {
         return COG_LIVE;
     }
     if (tab == COG_TAB_ROOM) {
+        // Native (lane seat-rows): a choice of rows only where the room has one
+        if (row == COG_ROOM_ROW_SEAT && state->inRoom) return state->seatRows > 1 ? COG_LIVE : COG_DEAD_GREYED;
         return row >= COG_ROOM_ROW_BRIGHTNESS && !state->inRoom ? COG_DEAD_ONLY_IN_ROOM : COG_LIVE;
     }
     if (tab == COG_TAB_3D) {

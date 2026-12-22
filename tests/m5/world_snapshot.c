@@ -191,6 +191,28 @@ static uint8_t* grab(void) {
     return px;
 }
 
+// Native (lane seat-rows): the room alone from the seat, the head turned by yaw then pitch (radians), as a PPM
+static void looking(XrCtx* ctx, const char* dir, const char* name, float yaw, float pitch) {
+    Vec3 up = { 0, 1, 0 }, right = { 1, 0, 0 };
+    XrView was[2] = { views[0], views[1] };
+    for (int e = 0; e < 2; e++) {
+        views[e].pose.orientation = quatMul(axisAngleQuat(up, yaw), axisAngleQuat(right, pitch));
+    }
+    m5_frame(&g, ctx, roomBody, NULL);
+    uint8_t* px = grab();
+    char path[512];
+    snprintf(path, sizeof(path), "%s/%s.ppm", dir, name);
+    FILE* f = fopen(path, "wb");
+    if (f != NULL) {
+        fprintf(f, "P6\n%d %d\n255\n", W, H);
+        for (int i = 0; i < W * H; i++) fwrite(px + (size_t)i * 4, 1, 3, f);
+        fclose(f);
+    }
+    free(px);
+    views[0] = was[0];
+    views[1] = was[1];
+}
+
 static void frameWith(Scene* s, const XrCompositionLayerProjection* curved) {
     XrCtx* ctx = s->ctx;
     s->live = s->settings;
@@ -420,6 +442,38 @@ int main(int argc, char** argv) {
         ctx->cogOpen = 0;
         ctx->panelFades[FADE_COG].level = 0.0f;
         ctx->beamVisible = 0;
+    }
+    // Native (lane seat-rows): run by hand as mlxr-world-snapshot OUTDIR seats: every row of every room
+    // with seats, the picture from it, then the room back, down, to the sides and up
+    for (int st = ROOM_STYLE_FIRST; argc > 2 && st <= ROOM_STYLE_LAST; st++) {
+        for (int row = 1; row <= roomSeatRows(st); row++) {
+            xrSetEnvironment(ctx, roomCellForStyle(st));
+            ctx->passthrough = 0;
+            ctx->roomSeat[st] = row;
+            for (int f = 0; f < 30 && !(ctx->roomBuiltStyle == st && xrRoomResident(ctx) == st); f++) {
+                m5_frame(&g, ctx, NULL, NULL);
+                xrRoomWaitLoader(ctx);
+            }
+            glowNow(ctx);
+            ctx->beamVisible = 0;
+            ctx->modelsShowing = 0;
+            frameWith(s, NULL);
+            m5_frame(&g, ctx, roomBody, NULL);
+            free(im.room);
+            im.room = grab();
+            char name[64];
+            snprintf(name, sizeof(name), "seat_%s_row%d", names[st], row);
+            shot(s, dir, name, NULL);
+            static const struct { const char* what; float yaw, pitch; } LOOK[] = {
+                { "back", 3.14159f, 0.0f }, { "down", 0.0f, -1.0f }, { "left", 1.5708f, -0.15f },
+                { "right", -1.5708f, -0.15f }, { "backdown", 3.14159f, -0.7f }, { "up", 0.0f, 0.8f },
+            };
+            for (size_t i = 0; i < sizeof(LOOK) / sizeof(LOOK[0]); i++) {
+                snprintf(name, sizeof(name), "seat_%s_row%d_%s", names[st], row, LOOK[i].what);
+                looking(ctx, dir, name, LOOK[i].yaw, LOOK[i].pitch);
+            }
+            ctx->roomSeat[st] = 0;
+        }
     }
     // The picker with every cell live, from the theater
     ctx->pickerOpen = 1;

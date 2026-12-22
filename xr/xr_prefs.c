@@ -362,6 +362,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
         ctx->roomGlow[style] = r->glow;
         ctx->roomLightLevel[style] = r->light;
         ctx->roomScreen[style] = r->screen;
+        ctx->roomSeat[style] = r->seat;
     }
     ctx->headLockedPref = s->head_locked;
     // Native (lane layout): Follow, its leash, the angular-size lock and the per app switch
@@ -499,6 +500,7 @@ void xrSettingsFromCtx(XrCtx* ctx, Settings* s) {
         r->glow = ctx->roomGlow[style];
         r->light = ctx->roomLightLevel[style];
         r->screen = ctx->roomScreen[style];
+        r->seat = ctx->roomSeat[style];
     }
     s->pointer_sleep = ctx->pointerSleepOn;
     s->controller_model = controllerModelKind(ctx->modelOn, ctx->modelKind);
@@ -676,7 +678,8 @@ int xrStoreSetting(XrCtx* ctx, Settings* s, int setting, int value) {
     case SETTING_ROOM_BRIGHTNESS:
     case SETTING_ROOM_GLOW:
     case SETTING_ROOM_LIGHT_LEVEL:
-    case SETTING_ROOM_SCREEN: {
+    case SETTING_ROOM_SCREEN:
+    case SETTING_ROOM_SEAT: {
         // A room's own value, stored under the room showing (upstream
         // IN_SETTING_ROOM, which the input pass fills from the same)
         int style = ctx != NULL ? roomEffective(ctx) : 0;
@@ -687,6 +690,7 @@ int xrStoreSetting(XrCtx* ctx, Settings* s, int setting, int value) {
         if (setting == SETTING_ROOM_BRIGHTNESS) r->brightness = value;
         else if (setting == SETTING_ROOM_GLOW) r->glow = value != 0;
         else if (setting == SETTING_ROOM_LIGHT_LEVEL) r->light = value;
+        else if (setting == SETTING_ROOM_SEAT) r->seat = ctx->roomSeat[style];   // native: not the cell pressed
         else r->screen = value;
         break;
     }

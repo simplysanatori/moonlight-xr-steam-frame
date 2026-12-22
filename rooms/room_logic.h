@@ -173,6 +173,17 @@ void roomWriteVertex(const RoomParams* p, float* verts, int index, Vec3 pos, con
 // viewer. (upstream buildModelRoomVertices without the ctx)
 float roomBuildVertices(const RoomParams* p, float scale, const float* src, int count, float* verts);
 
+// Native (lane seat-rows): the rows of seats a style's room has in its mesh, 1
+// being the front one; 0 for a room with none
+int roomSeatRows(int style);
+// The row in force for a stored choice: 0 (and anything below) is the room's own
+// seat, a row past the back one is the back one
+int roomSeatRow(int style, int stored);
+// How far that seat's eyes are from the room's own, in the room's space: the
+// room and its picture are drawn this much the other way, the viewer stays where
+// they are. All zero for the room's own seat.
+Vec3 roomSeatOffset(int style, float scale, int stored);
+
 // The pure core of applyRoomPlacement: where the picture hangs and how wide,
 // for an aspect (height / width of the picture, 0 for unknown), the room's
 // size row (percent as roomScreenPercentOf returns it) and the room scale

@@ -590,7 +590,11 @@ static void test_cog_rows_present(void) {
         v.cog_tab = COG_TAB_ROOM;
         draw(UI_PANEL_COG, &v, 1.0f, &g);
         check_hits_inside("room");
-        for (int i = 0; i < hits.count; i++) CHECK(hits.hit[i].enabled);
+        // native (lane seat-rows): all but the seat row, live only in a room with rows to choose
+        for (int i = 0; i < hits.count; i++) {
+            int seat = hits.hit[i].kind == UI_HIT_CELL && hits.hit[i].a == COG_ROOM_ROW_SEAT;
+            CHECK(hits.hit[i].enabled == (!seat || ROOMS[n].env == ENV_ID_GRAND_CINEMA));
+        }
         free(g.base);
         v.cog_tab = COG_TAB_SCREEN;
         draw(UI_PANEL_COG, &v, 1.0f, &g);

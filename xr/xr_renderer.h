@@ -603,6 +603,7 @@ typedef struct XrCtx {
     int roomGlow[ROOM_STYLE_LAST + 1];
     int roomLightLevel[ROOM_STYLE_LAST + 1];
     int roomScreen[ROOM_STYLE_LAST + 1];
+    int roomSeat[ROOM_STYLE_LAST + 1]; // native (lane seat-rows): 0 the room's own, else the row from the front
     // Everything the room is drawn with (xr_room.c). Native: the resident
     // room is rooms/room_gpu's MlxrRoom, loaded off the frame loop
     // (struct XrRoomLoader), in place of the GL buffers and textures.
@@ -645,6 +646,7 @@ typedef struct XrCtx {
     int passthroughInPicture;
     int roomPlacedStyle;
     float roomPlacedWidth;
+    int roomPlacedSeat;
     int maxEyeWidth;
     int maxEyeHeight;
     int envResTier;

@@ -181,7 +181,8 @@ static void roomGroup(void) {
     // stored under the room showing
     xrSetEnvironment(c, ENV_CELL_HOME_THEATER);
     c->cogTab = COG_TAB_ROOM;
-    for (int row = 0; row < COG_ROOM_ROW_COUNT; row++) CHECK(cogRowLive(c, COG_TAB_ROOM, row));
+    // (the seat row only where the room has more than one row of seats)
+    for (int row = 0; row < COG_ROOM_ROW_COUNT; row++) CHECK(cogRowLive(c, COG_TAB_ROOM, row) == (row != COG_ROOM_ROW_SEAT));
     CHECK(cogRowLive(c, COG_TAB_SCREEN, COG_SLIDER_SIZE) && !cogRowLive(c, COG_TAB_SCREEN, COG_SLIDER_DISTANCE));
     CHECK(cogRowLive(c, COG_TAB_SCREEN, COG_SCREEN_ROW_PER_APP) && !cogRowLive(c, COG_TAB_SCREEN, COG_SCREEN_ROW_LOCK));
     xrSetEnvironment(c, ENV_CELL_GRAND_CINEMA);
@@ -213,6 +214,77 @@ static void roomGroup(void) {
     xrSettingsFromCtx(d, &again);
     CHECK(again.room[0].brightness == b && again.room[0].screen == 60);
     free(d);
+
+    // Native (lane seat-rows): the Grand Cinema's two rows
+    {
+        float aspect = 9.0f / 16.0f;
+        xrSetEnvironment(c, ENV_CELL_GRAND_CINEMA);
+        int st = ROOM_STYLE_GRAND_CINEMA;
+        // The room's own seat is where it has always been, to the bit
+        c->roomSeat[st] = 0;
+        applyRoomPlacement(c, st, aspect, 0);
+        RoomPlacement was = roomPlacement(st, 1.0f, aspect, roomScreenPercent(c, st));
+        Vec3 own = { c->screenPose.position.x, c->screenPose.position.y, c->screenPose.position.z };
+        float width = c->screenWidth;
+        CHECK(own.x == was.x && own.y == was.y && own.z == was.z && width == was.width);
+        CHECK(cogCellInForce(c, COG_TAB_ROOM, COG_ROOM_ROW_SEAT) == COG_SEAT_CELL_BACK);
+        // Front: the picture stays in its place in the room, the panels at the viewer
+        XrPosef menu = furniturePose(c);
+        float out2[IN_SLOTS];
+        memset(out2, 0, sizeof(out2));
+        c->kbMoved = 1;
+        cogApplyCell(c, COG_TAB_ROOM, COG_ROOM_ROW_SEAT, COG_SEAT_CELL_FRONT, out2);
+        CHECK((int)out2[IN_SETTING] == SETTING_ROOM_SEAT && c->roomSeat[st] == 1);
+        applyRoomPlacement(c, st, aspect, 0);
+        Vec3 sit = roomSeatOffset(st, 1.0f, 1);
+        CHECK_NEAR(c->screenPose.position.x + sit.x, own.x, 1e-5);
+        CHECK_NEAR(c->screenPose.position.y + sit.y, own.y, 1e-5);
+        CHECK_NEAR(c->screenPose.position.z + sit.z, own.z, 1e-5);
+        CHECK(sit.z < 0.0f && c->screenPose.position.z > own.z && c->screenWidth == width && c->kbMoved == 0);
+        XrPosef after = furniturePose(c);
+        CHECK(memcmp(&menu, &after, sizeof(menu)) == 0);
+        CHECK(cogCellInForce(c, COG_TAB_ROOM, COG_ROOM_ROW_SEAT) == COG_SEAT_CELL_FRONT);
+        // The store takes the room's row, not the cell pressed, and it comes back from config.ini
+        CHECK(xrStoreSetting(c, &s->settings, SETTING_ROOM_SEAT, COG_SEAT_CELL_FRONT) == 1);
+        CHECK(s->settings.room[1].seat == 1 && s->settings.room[0].seat == 0 && s->settings.room[2].seat == 0);
+        const char* ini = "test_m5_seat.ini";
+        Settings read;
+        CHECK(settings_save(&s->settings, ini) == 0);
+        CHECK(settings_load(&read, ini, NULL) == 0 && read.room[1].seat == 1 && read.room[0].seat == 0);
+        remove(ini);
+        XrCtx* d = calloc(1, sizeof(XrCtx));
+        xrCtxDefaults(d, 1920, 1080, 60);
+        CHECK(d->roomSeat[st] == 0);
+        xrApplySettings(d, &read);
+        Settings kept = read;
+        kept.room[1].seat = 0;
+        xrSettingsFromCtx(d, &kept);
+        CHECK(d->roomSeat[st] == 1 && kept.room[1].seat == 1);
+        free(d);
+        // Past the back row is the back row
+        c->roomSeat[st] = 9;
+        applyRoomPlacement(c, st, aspect, 0);
+        CHECK(c->screenPose.position.y == own.y && c->screenPose.position.z == own.z);
+        CHECK(cogCellInForce(c, COG_TAB_ROOM, COG_ROOM_ROW_SEAT) == COG_SEAT_CELL_BACK);
+        // Back again, to the bit; a room with one row takes any number as its own seat
+        cogApplyCell(c, COG_TAB_ROOM, COG_ROOM_ROW_SEAT, COG_SEAT_CELL_BACK, out2);
+        CHECK(c->roomSeat[st] == 0);
+        applyRoomPlacement(c, st, aspect, 0);
+        CHECK(c->screenPose.position.y == own.y && c->screenPose.position.z == own.z);
+        xrSetEnvironment(c, ENV_CELL_HOME_THEATER);
+        c->roomSeat[ROOM_STYLE_THEATER] = 2;
+        applyRoomPlacement(c, ROOM_STYLE_THEATER, aspect, 0);
+        RoomPlacement small = roomPlacement(ROOM_STYLE_THEATER, 1.0f, aspect, roomScreenPercent(c, ROOM_STYLE_THEATER));
+        CHECK(c->screenPose.position.y == small.y && c->screenPose.position.z == small.z);
+        CHECK(!cogRowLive(c, COG_TAB_ROOM, COG_ROOM_ROW_SEAT) && cogCellInForce(c, COG_TAB_ROOM, COG_ROOM_ROW_SEAT) == -1);
+        c->roomSeat[ROOM_STYLE_THEATER] = 0;
+        // ui/settings.c's row counts are the rooms' own
+        for (int style = ROOM_STYLE_FIRST; style <= ROOM_STYLE_LAST; style++) {
+            static const int ENV[] = { 0, ENV_ID_HOME_THEATER, ENV_ID_GRAND_CINEMA, ENV_ID_SYNTHWAVE };
+            CHECK(settings_room_seat_rows(ENV[style]) == roomSeatRows(style));
+        }
+        xrSetEnvironment(c, ENV_CELL_VOID);
+    }
 
     // Every row of the Picture tab is live (lane hdr10: HDR's three tracks only with HDR on)
     for (int row = 0; row < cogTabRowCount(COG_TAB_PICTURE); row++) {

@@ -268,6 +268,7 @@ void roomLevelsFromTable(XrCtx* ctx) {
         ctx->roomGlow[style] = m->glow != 0;
         ctx->roomLightLevel[style] = ROOM_LIGHT_DEFAULT;
         ctx->roomScreen[style] = (int)roundf(m->screenFraction * 100.0f);
+        ctx->roomSeat[style] = 0;
     }
 }
 
@@ -317,7 +318,10 @@ void applyRoomPlacement(XrCtx* ctx, int style, float aspect, int reseeded) {
     // window or keyboard the user moved back by it, rather than leaving it
     // hanging where the old screen was (out of Home Theater, the stats window
     // stayed at the room's spot, in the face, with the screen 8 m off)
-    int screenMoves = roomOn ? (!ctx->roomHoldingScreen || style != ctx->roomPlacedStyle)
+    // Native (lane seat-rows): another seat moves the picture the same way
+    // (MLXR_ROOM can name a style that is no room)
+    int seat = bakedRoomStyle(style) ? roomSeatRow(style, ctx->roomSeat[style]) : 0;
+    int screenMoves = roomOn ? (!ctx->roomHoldingScreen || style != ctx->roomPlacedStyle || seat != ctx->roomPlacedSeat)
                              : ctx->roomHoldingScreen;
     if (roomOn && !ctx->roomHoldingScreen) {
         ctx->savedScreenPose = ctx->screenPose;
@@ -403,15 +407,22 @@ void applyRoomPlacement(XrCtx* ctx, int style, float aspect, int reseeded) {
     ctx->screenPose.position.x = p.screenAt.x;
     ctx->screenPose.position.y = mount;
     ctx->screenPose.position.z = p.screenZ + p.screenProud;
+    // Native (lane seat-rows): the picture stays where it is in the room, so it
+    // moves against the viewer as the room does
+    Vec3 sit = roomSeatOffset(style, roomScale(ctx, style), seat);
+    ctx->screenPose.position.x -= sit.x;
+    ctx->screenPose.position.y -= sit.y;
+    ctx->screenPose.position.z -= sit.z;
     ctx->screenWidth = width;
     // Once per room and picture shape rather than every frame, and once for a
     // resize, when it lets go, rather than for every step of it
-    if (style != ctx->roomPlacedStyle
+    if (style != ctx->roomPlacedStyle || seat != ctx->roomPlacedSeat
             || (fabsf(width - ctx->roomPlacedWidth) > 0.001f && !roomSizeDragging(ctx))) {
         ctx->roomPlacedStyle = style;
         ctx->roomPlacedWidth = width;
-        LOGEV("room %d hangs the picture %.2f by %.2f m, centre y %.2f z %.2f",
-              style, width, height, mount, ctx->screenPose.position.z);
+        ctx->roomPlacedSeat = seat;
+        LOGEV("room %d hangs the picture %.2f by %.2f m, centre y %.2f z %.2f, seat row %d",
+              style, width, height, ctx->screenPose.position.y, ctx->screenPose.position.z, seat);
     }
     // After the picture is hung, so a keyboard that is up is put by it
     if (screenMoves) {
@@ -688,10 +699,21 @@ void xrRoomRecord(XrCtx* ctx, VkCommandBuffer cmd, const XrEyeTargets* target, c
     rp.depth = target->depthView;
     rp.depthFormat = VK_FORMAT_D32_SFLOAT;
     float viewProj[ROOM_EYES][16];
+    // Native (lane seat-rows): the room's own, from the seat: the eyes moved there in the room's
+    // space. viewProj stays the viewer's, which the occluder (the picture's) is drawn with.
+    float seatProj[ROOM_EYES][16];
+    Vec3 sit = built > 0 ? roomSeatOffset(built, roomScale(ctx, built), ctx->roomSeat[built]) : (Vec3){ 0.0f, 0.0f, 0.0f };
+    // The far plane was worked out from the room's own seat
+    float farZ = ctx->roomFarZ + sqrtf(vecDot(sit, sit));
     for (int eye = 0; eye < ROOM_EYES; eye++) {
         // Near enough to walk into a wall without it clipping, far enough to
         // hold whatever this room reaches to
-        roomEyeViewProj(viewProj[eye], views[eye].fov, views[eye].pose, ctx->roomFarZ);
+        XrPosef seated = views[eye].pose;
+        seated.position.x += sit.x;
+        seated.position.y += sit.y;
+        seated.position.z += sit.z;
+        roomEyeViewProj(viewProj[eye], views[eye].fov, views[eye].pose, farZ);
+        roomEyeViewProj(seatProj[eye], views[eye].fov, seated, farZ);
     }
     // Native (lane gpu-144): the picture's opaque middle into the depth first, from the room's own
     // projection so the two depths compare
@@ -741,7 +763,7 @@ void xrRoomRecord(XrCtx* ctx, VkCommandBuffer cmd, const XrEyeTargets* target, c
             t.rect.extent.width = (uint32_t)(target->eyeW * ROOM_EYES);
             rp.eyes = ROOM_EYES;
             for (int e = 0; e < ROOM_EYES; e++) {
-                memcpy(rp.viewProj[e], viewProj[e], sizeof(viewProj[e]));
+                memcpy(rp.viewProj[e], seatProj[e], sizeof(seatProj[e]));
                 rp.eyeRect[e].offset.x = target->x[e];
                 rp.eyeRect[e].offset.y = 0;
                 rp.eyeRect[e].extent = (VkExtent2D){ (uint32_t)target->eyeW, (uint32_t)target->eyeH };
@@ -756,7 +778,7 @@ void xrRoomRecord(XrCtx* ctx, VkCommandBuffer cmd, const XrEyeTargets* target, c
                              VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
             }
             rp.eyes = 1;
-            memcpy(rp.viewProj[0], viewProj[eye], sizeof(viewProj[eye]));
+            memcpy(rp.viewProj[0], seatProj[eye], sizeof(seatProj[eye]));
             rp.eyeRect[0] = t.rect;
             if (rp.occluder != NULL) {
                 memcpy(occ.mvp[0], occ.mvp[eye], sizeof(occ.mvp[0])); // eye 1 after eye 0: 0 is spent

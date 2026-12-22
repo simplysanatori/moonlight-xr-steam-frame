@@ -248,7 +248,7 @@
 // nothing. Every frame. As many as COG_OPTION_COUNT below, which the native
 // side checks when it builds.
 #define IN_MARKS    (IN_CLICK + 1)
-#define MARK_VALUES 24
+#define MARK_VALUES 25
 // 1 while the settings panel is up, fading out included, so Java keeps the
 // clock line over it up to the minute
 #define IN_COG_OPEN (IN_MARKS + MARK_VALUES)
@@ -658,7 +658,7 @@
 
 // Room tab rows, in the order they are drawn: what is around the picture. The
 // first four everywhere (the reset button covers Background dim, Glow level
-// and Glow spread); the last three only in a room, greyed outside one. Glow is
+// and Glow spread); the rest only in a room, greyed outside one. Glow is
 // the room's own switch in a room and one for the void and passthrough; the
 // brightness and the light's level are the room's own, the screen light's
 // switch every room's.
@@ -669,11 +669,18 @@
 #define COG_ROOM_ROW_BRIGHTNESS 4
 #define COG_ROOM_ROW_LIGHT 5
 #define COG_ROOM_ROW_LIGHT_LEVEL 6
-#define COG_ROOM_ROW_COUNT 7
-#define COG_ROOM_ROW_V0 0.185f
-#define COG_ROOM_ROW_STEP 0.108f
-#define COG_ROOM_ROW_HALF 0.050f
-#define COG_ROOM_CELL_HALF 0.036f
+// Native (lane seat-rows): where in the room you sit, live in a room with more
+// than one row of seats, greyed elsewhere
+#define COG_ROOM_ROW_SEAT 7
+#define COG_ROOM_ROW_COUNT 8
+#define COG_ROOM_ROW_V0 0.170f
+#define COG_ROOM_ROW_STEP 0.095f
+#define COG_ROOM_ROW_HALF 0.047f
+#define COG_ROOM_CELL_HALF 0.034f
+// The seat row's cells
+#define COG_SEAT_CELLS 2
+#define COG_SEAT_CELL_FRONT 0
+#define COG_SEAT_CELL_BACK 1
 // The value beside a track: where it sits on the panel, as fractions of it,
 // and how wide it is, in the panel's texels
 #define COG_READOUT_TEX_W 96
@@ -872,7 +879,8 @@
 #define COG_OPTION_HOTSPOT 22
 // Native (lane vrrate): Match rate in VR (Off, On), [display] vr_rate_restart, from the next switch to VR
 #define COG_OPTION_VR_RATE 23
-#define COG_OPTION_COUNT   24
+#define COG_OPTION_SEAT    24   // native (lane seat-rows)
+#define COG_OPTION_COUNT   25
 #define COG_SHARPEN_CELLS 3
 #define COG_SUPERSAMPLE_CELLS 3
 // Off, then the stats window's styles: Full, Compact, Minimal (stats_style full, hud, lite)

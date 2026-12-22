@@ -270,7 +270,8 @@ static int alive(const World* w, int tab, int row) {
     int room = inRoom(w);
     switch (tab) {
     case COG_TAB_SCREEN: return !room || row == 8 || row == 10 || (row == 5 && w->resizable);   // 10: lane vrrate
-    case COG_TAB_ROOM: return room || row < 4;
+    // native (lane seat-rows): the seat row's choice is the Grand Cinema's
+    case COG_TAB_ROOM: return row == COG_ROOM_ROW_SEAT ? w->cell == ENV_CELL_GRAND_CINEMA : room || row < 4;
     case COG_TAB_3D: return row == 1 || (w->stereo && (w->source == STEREO_SOURCE_DEPTH || row == 0 || row == 5));
     case COG_TAB_CONTROLS:
         return row >= 9 ? w->headLocked && !room : !(w->gun && (row == 4 || row == 5));
@@ -291,6 +292,9 @@ static void cellMakes(const World* w, int tab, int row, int cell, Settings* s, T
             s->screen_width_cm = layoutPresetOf(cell).widthCm;
         }
         break;   // Bring here: dead ahead at the start already
+    case COG_TAB_ROOM * 100 + COG_ROOM_ROW_SEAT:   // native (lane seat-rows)
+        if (r >= 0) s->room[r].seat = cell == COG_SEAT_CELL_FRONT;
+        break;
     case COG_TAB_SCREEN * 100 + 7: s->head_locked = cell == 1; s->head_follow = cell == 2; break;
     case COG_TAB_SCREEN * 100 + 8:
         if (cell == 2) t->forgot = 1;

@@ -218,6 +218,7 @@ static void chrome(Dc* dc, int tab) {
 // The options' names and their cells', in COG_OPTION_ order. Off, On first; a
 // native row with other cells says so in xr_shared.h beside its cells' count.
 static const UiStr OPT_OFF_ON[] = { UIS_OFF, UIS_ON };
+static const UiStr OPT_SEAT[] = { UIS_SEAT_FRONT, UIS_SEAT_BACK };   // native (lane seat-rows)
 static const UiStr OPT_OFF_NORMAL_QUALITY[] = { UIS_OFF, UIS_NORMAL, UIS_QUALITY };
 static const UiStr OPT_STATS[] = { UIS_OFF, UIS_STATS_FULL, UIS_STATS_COMPACT, UIS_STATS_MINIMAL };
 static const UiStr OPT_HEAD_LOCK[] = { UIS_OFF, UIS_ON, UIS_FOLLOW };
@@ -245,6 +246,7 @@ static const struct {
     [COG_OPTION_CLICK_SOUND] = { UIS_ROW_CLICK_SOUND, OPT_OFF_ON },
     [COG_OPTION_AMBILIGHT] = { UIS_ROW_GLOW, OPT_OFF_ON },
     [COG_OPTION_ROOM_LIGHT] = { UIS_ROW_SCREEN_LIGHT, OPT_OFF_ON },
+    [COG_OPTION_SEAT] = { UIS_ROW_SEAT, OPT_SEAT },   // native (lane seat-rows)
     [COG_OPTION_NOTICES] = { UIS_ROW_NOTICES, OPT_NOTICES },
     [COG_OPTION_FOVEATED] = { UIS_ROW_FOVEATED, OPT_OFF_ON },
     [COG_OPTION_MOUSE_MODE] = { UIS_ROW_MOUSE_MODE, OPT_MOUSE_MODE },
@@ -263,7 +265,7 @@ static const char* row_name(int tab, int row) {
         UIS_ROW_CURVE, UIS_ROW_SIZE, UIS_ROW_PRESET, UIS_ROW_HEAD_LOCKED, UIS_ROW_PER_APP, UIS_ROW_ANGULAR_LOCK,
         UIS_ROW_VR_RATE };
     static const UiStr ROOM[COG_ROOM_ROW_COUNT] = { UIS_ROW_BACKGROUND, UIS_ROW_GLOW, UIS_ROW_GLOW_LEVEL,
-        UIS_ROW_GLOW_SPREAD, UIS_ROW_ROOM_BRIGHTNESS, UIS_ROW_SCREEN_LIGHT, UIS_ROW_LIGHT_LEVEL };
+        UIS_ROW_GLOW_SPREAD, UIS_ROW_ROOM_BRIGHTNESS, UIS_ROW_SCREEN_LIGHT, UIS_ROW_LIGHT_LEVEL, UIS_ROW_SEAT };
     static const UiStr PICTURE[PICTURE_VALUES] = { UIS_ROW_BRIGHTNESS, UIS_ROW_CONTRAST, UIS_ROW_GAMMA, UIS_ROW_SATURATION };
     static const UiStr CONTROLS[COG_CONTROLS_ROW_COUNT] = {
         [COG_CONTROLS_ROW_SCROLL] = UIS_ROW_SCROLL_SPEED,
@@ -373,6 +375,10 @@ static void tab_room(Dc* dc) {
     for (int row = 0; row < COG_ROOM_ROW_COUNT; row++) {
         const char* name = row_name(COG_TAB_ROOM, row);
         int why = row_why(v, COG_TAB_ROOM, row);
+        if (why == COG_DEAD_GREYED) {   // native (lane seat-rows)
+            greyed_option_row(dc, COG_TAB_ROOM, row);
+            continue;
+        }
         if (why != COG_LIVE) {
             dead_row(dc, COG_TAB_ROOM, row, name, why);
             continue;

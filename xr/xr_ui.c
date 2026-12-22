@@ -138,6 +138,7 @@ static CogState cogStateOf(XrCtx* ctx) {
         .gun = ctx->lightgun.active,
         .cpuAllAlready = ctx->cpuAllAlready,   // native (1.4.0)
         .hdrOn = ctx->hdrOn,   // native (lane hdr10)
+        .seatRows = roomSeatRows(style),   // native (lane seat-rows)
     };
     return state;
 }
@@ -1103,6 +1104,11 @@ int cogOptionValue(XrCtx* ctx, int option, int headLocked) {
     if (option == COG_OPTION_ROOM_LIGHT) {
         return ctx->roomLightOn ? 1 : 0;
     }
+    if (option == COG_OPTION_SEAT) {   // native (lane seat-rows): none in force where there is no choice
+        int style = roomFaceStyle(ctx);
+        if (roomSeatRows(style) < 2) return -1;
+        return roomSeatRow(style, ctx->roomSeat[style]) == 1 ? COG_SEAT_CELL_FRONT : COG_SEAT_CELL_BACK;
+    }
     if (option == COG_OPTION_NOTICES) {
         return ctx->notices.level;
     }
@@ -1270,6 +1276,14 @@ int cogApplyOption(XrCtx* ctx, int option, int cell) {
         ctx->roomLightOn = cell != 0;
         LOGEV("room light %s from the panel", ctx->roomLightOn ? "on" : "off");
         return SETTING_ROOM_LIGHT;
+    }
+    if (option == COG_OPTION_SEAT) {   // native (lane seat-rows)
+        int style = roomFaceStyle(ctx);
+        if (roomSeatRows(style) < 2) return -1;
+        // Back is the room's own seat, stored as that
+        ctx->roomSeat[style] = cell == COG_SEAT_CELL_FRONT ? 1 : 0;
+        LOGEV("room %d seat row %d from the panel", style, ctx->roomSeat[style]);
+        return SETTING_ROOM_SEAT;
     }
     if (option == COG_OPTION_NOTICES) {
         // Native: takes effect for the next notice, and takes down one that

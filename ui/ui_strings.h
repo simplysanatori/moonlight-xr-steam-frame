@@ -35,6 +35,9 @@
     X(ROW_GLOW, "vr_panel_glow", "Glow") \
     X(ROW_SCREEN_LIGHT, "vr_panel_screen_light", "Screen light") \
     X(ROW_LIGHT_LEVEL, "vr_panel_light_level", "Light level") \
+    X(ROW_SEAT, "native_row_seat", "Seat") \
+    X(SEAT_FRONT, "native_seat_front", "Front") \
+    X(SEAT_BACK, "native_seat_back", "Back") \
     X(OFF, "vr_panel_off", "Off") \
     X(ON, "vr_panel_on", "On") \
     X(FIXED_SIZE, "vr_panel_fixed_size", "This room's screen is a fixed size") \

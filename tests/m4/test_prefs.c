@@ -1221,7 +1221,7 @@ static void optionCells(void) {
             CHECK(cogOptionRow(option, &tab, &row) && cogRowOption(tab, row) == option);
             int live = cogRowLive(c, tab, row);
             CHECK(ui_cog_row_live(v, tab, row) == live);
-            CHECK(live || option == COG_OPTION_HEAD_AIM || (round == 3 ? option == COG_OPTION_HEAD_LOCK : option == COG_OPTION_ROOM_LIGHT));
+            CHECK(live || option == COG_OPTION_HEAD_AIM || option == COG_OPTION_SEAT || (round == 3 ? option == COG_OPTION_HEAD_LOCK : option == COG_OPTION_ROOM_LIGHT));
             if (!live) continue;
             int drawn = ui_cog_option_cell(v, option);
             int logic = cogOptionValue(c, option, s->settings.head_locked);

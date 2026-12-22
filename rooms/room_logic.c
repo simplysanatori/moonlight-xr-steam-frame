@@ -189,6 +189,42 @@ RoomParams roomParams(int style, float scale) {
     return p;
 }
 
+// Native (lane seat-rows): the seat rows measured off the meshes, front first, as
+// the eyes' place from the room's own seat in the model's units. Grand Cinema has
+// two rows of recliners, 5 m and a 1.4 m tier apart, and its own seat is in the
+// back one. Home Theater has one sofa. Synthwave has no seats.
+#define ROOM_SEAT_ROWS_MAX 2
+static const struct {
+    int rows;
+    Vec3 row[ROOM_SEAT_ROWS_MAX];
+} ROOM_SEATS[] = {
+    {1, {{0.0f, 0.0f, 0.0f}}},
+    {2, {{0.0f, -1.4f, -5.0f}, {0.0f, 0.0f, 0.0f}}},
+    {0, {{0.0f, 0.0f, 0.0f}}},
+};
+_Static_assert(sizeof(ROOM_SEATS) / sizeof(ROOM_SEATS[0]) == ROOM_STYLE_LAST - ROOM_STYLE_FIRST + 1,
+               "a room style with no seats row");
+
+int roomSeatRows(int style) {
+    return bakedRoomStyle(style) ? ROOM_SEATS[style - ROOM_STYLE_FIRST].rows : 0;
+}
+
+int roomSeatRow(int style, int stored) {
+    int rows = roomSeatRows(style);
+    return stored <= 0 || rows == 0 ? 0 : (stored > rows ? rows : stored);
+}
+
+Vec3 roomSeatOffset(int style, float scale, int stored) {
+    Vec3 none = {0.0f, 0.0f, 0.0f};
+    int row = roomSeatRow(style, stored);
+    if (row == 0) {
+        return none;
+    }
+    Vec3 at = ROOM_SEATS[style - ROOM_STYLE_FIRST].row[row - 1];
+    Vec3 out = {at.x * scale, at.y * scale, at.z * scale};
+    return out;
+}
+
 int roomResizable(int style) {
     return bakedRoomStyle(style) && roomModel(style)->resizable;
 }
