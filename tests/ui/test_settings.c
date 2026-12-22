@@ -2125,19 +2125,19 @@ static void test_foveated(void) {
 }
 
 // Native (lane laser-mouse): Mouse switching, on unless somebody turned it off; missing or unreadable is on
-// Native (lane steam-controller): only what Controller Utils tracks points unless the file says gyro
+// Native (lane steam-controller): off unless the file says tracked or gyro
 static void test_steam_controller(void) {
     Settings s;
     SettingsLoadInfo info;
     settings_defaults(&s);
-    CHECK(s.steam_controller_pointer == SC_POINTER_TRACKED);
+    CHECK(s.steam_controller_pointer == SC_POINTER_OFF);
     settings_from_text(&s, "[vr]\nsteam_controller_pointer = gyro\n", &info);
     CHECK(s.steam_controller_pointer == SC_POINTER_GYRO && info.bad == 0 && info.unknown == 0);
-    settings_from_text(&s, "[vr]\nsteam_controller_pointer = off\n", &info);
-    CHECK(s.steam_controller_pointer == SC_POINTER_OFF && info.bad == 0);
+    settings_from_text(&s, "[vr]\nsteam_controller_pointer = tracked\n", &info);
+    CHECK(s.steam_controller_pointer == SC_POINTER_TRACKED && info.bad == 0);
     settings_defaults(&s);
     settings_from_text(&s, "[vr]\nsteam_controller_pointer = laser\n", &info);
-    CHECK(s.steam_controller_pointer == SC_POINTER_TRACKED && info.bad == 1);
+    CHECK(s.steam_controller_pointer == SC_POINTER_OFF && info.bad == 1);
 }
 
 static void test_mouse_switching(void) {

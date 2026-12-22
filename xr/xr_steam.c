@@ -22,7 +22,7 @@ static const char* srcName(int src) {
 }
 
 void xrSteamSetting(XrCtx* ctx, int setting) {
-    if (setting < 0 || setting >= SC_POINTER_COUNT) setting = SC_POINTER_TRACKED;
+    if (setting < 0 || setting >= SC_POINTER_COUNT) setting = SC_POINTER_OFF;
     ctx->steam.setting = setting;
 }
 
