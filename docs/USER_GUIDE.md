@@ -895,12 +895,11 @@ Everything the PC had down is let go when the mode ends, when the stream goes ou
 | Move one finger | Moves the pointer |
 | Tap | Left click |
 | Tap with two fingers | Right click |
-| Tap with three fingers | Middle click |
 | Move two fingers | Scrolls, up, down and sideways |
 | Tap, then hold a finger down and move | Drags |
 | Press the pad in | Left click, or right click with two fingers on it |
 
-A DualSense and a DualShock 4 only feel two fingers, so there's no middle click on them. On a Steam Controller the right pad is the mouse and the left pad stays the gamepad's. Each of its pads feels one finger, so it has no right click, middle click or two-finger scrolling, and it needs a system new enough to report its pads (SDL 3.4.10 or newer).
+On a Steam Controller the right pad is the mouse and the left pad stays the gamepad's. Each of its pads feels one finger, so it has no right click or scrolling, and it needs a system new enough to report its pads (SDL 3.4.10 or newer).
 
 ### Frame controllers and a gamepad together
 
