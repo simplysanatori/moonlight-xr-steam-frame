@@ -47,6 +47,7 @@ typedef enum {
     UI_PANEL_HOST,         // the Host sheet: quick actions, macros, Send keys (see UiView.host_*)
     UI_PANEL_FIRSTRUN,     // the first-run controls card (UiView.settings gamepad_toggle, pad.style)
     UI_PANEL_PADCARD,      // the gamepad card: a schematic of the pad in use, lit from UiView.pad
+    UI_PANEL_STEREO_PICK,  // the 3D button's menu: the 3D sources and Off (UI_HIT_CELL, a = COG_ROW3D_SOURCE)
     UI_PANEL_COUNT
 } UiPanelId;
 

@@ -282,10 +282,9 @@ static void check(void) {
         gridShown = 1;
         picture("grid-between-tiles");
     }
-    // the row is not drawn while the keyboard is up, though it still takes the ray
-    if (b != NULL && hot == NULL && !c->kbOpen) say(T_PLACE, 1.0f);
+    if (b != NULL && hot == NULL) say(T_PLACE, 1.0f);
     static int lastHover, lastButton;
-    int button = b != NULL && !c->kbOpen;
+    int button = b != NULL;
     if (button && !lastButton) goes[lastHover < HOVERS ? lastHover : 0][0]++;
     if (!button && lastButton) goes[c->hoverKind < HOVERS ? c->hoverKind : 0][1]++;
     lastHover = c->hoverKind;
@@ -569,6 +568,9 @@ int main(void) {
                             TRAVEL[t] / 2 + 1, 3);
                     }
                     ray(picturePoint(0.3f, 0.1f), TRAVEL[t], 6);
+                    // the bar's row under it, which is not drawn now
+                    for (int k = 0; k < BUTTON_N; k += 3) ray(buttonPoint(BUTTONS[k].slot), TRAVEL[t], 6);
+                    ray(picturePoint(0.3f, 0.1f), TRAVEL[t], 6);
                     c->kbOpen = 0;
                     c->pickerOpen = 1;
                     ray(picturePoint(0.35f, 0.4f), TRAVEL[t], 6);
@@ -610,6 +612,7 @@ int main(void) {
            mixFrames, mixIn, mixOut, mixPrefix, mixWorst);
     art();
     CHECK(trouble[T_THROUGH].frames == 0);
+    CHECK(trouble[T_FLIP].frames == 0);
     CHECK(trouble[T_OFF].frames == 0);
     CHECK(trouble[T_BEHIND].frames == 0);
     CHECK(trouble[T_EYE].frames == 0);

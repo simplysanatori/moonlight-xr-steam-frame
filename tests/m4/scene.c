@@ -43,6 +43,8 @@ void scene_free(Scene* s) {
 void scene_reset(Scene* s) {
     XrCtx* c = s->ctx;
     c->cogOpen = c->kbOpen = c->exitConfirmOpen = c->pickerOpen = c->reportOpen = c->hintOpen = c->kofiOpen = c->hostOpen = 0;
+    c->stereoPickOpen = c->stereoHold.on = 0;
+    c->stereoPickRow = -1;
     c->hostConfirm = -1;
     c->hostHoverZone = XR_HOST_ZONE_NONE;
     c->hostPage = XR_HOST_PAGE_MAIN;

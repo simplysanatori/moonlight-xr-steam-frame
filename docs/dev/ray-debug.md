@@ -45,6 +45,12 @@ The bug: a controller's pointer ray snaps vertical, or glitches, for about a sec
 
 The replay scene is world locked, with the picture 2.4 m wide and 2.5 m ahead. A recording made with a different placement replays its poses correctly, but its hovers will differ.
 
+## The pointer hopping to the other hand (lane input-170)
+
+With both hands up the pointer went to the other hand and back within 10 frames: 7 times in the sweep of `tests/m4/test_beamline.c`, every one with the settings or the exit prompt open. `pickHand` wasn't the cause. Each panel had a loop of its own that took the first source on it, left hand before right, and while no ray was on the panel the free beam went by what lay behind it. So the left hand's ray crossing a panel took the pointer, and gave it back on leaving. The left hand resting on a panel also held back the right hand's presses there.
+
+`pickPointingSource` now asks `pickHand` about the open panel instead of what is behind it, and a panel takes the ray of the hand that was picked and no other (`panelTakes`). A trigger pulled while its ray is on something takes the pointer in that same frame, even from a hand that is awake and on something itself. The sweep has none now and fails on one. Presses with both hands on a panel are in `tests/m4/test_grabpath.c`.
+
 ## The white streak on the keyboard (lane beam-streak)
 
 The bug: with the keyboard up, a large white streak, like a reflected ray, crossed the middle of the view for a frame, most often while the ray went back and forth over the keys. The owner's recording of 2026-10-31 has one such frame. In it the dot sits where the ray hits the keyboard, but the streak does not reach the dot: it runs from the bottom of the view to the top, wide at the bottom, as a 1 cm beam quad looks only when it passes within a few centimetres of the eye. The input code builds the beam's start and its end from the same aim pose, so the end being right means the start was too. The frame before it had the ring round the Compact key, and the glitch frame is the first without it, the dot having moved into the gap beside the key.

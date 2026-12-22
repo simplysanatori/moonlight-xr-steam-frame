@@ -45,6 +45,31 @@ void panel_exit(Dc* dc) {
     }
 }
 
+// The 3D button's menu: the 3D tab's sources in its words and its cells' look, and Off, with the one
+// in force ringed
+void panel_stereo_pick(Dc* dc) {
+    static const UiStr NAMES[STEREO_PICK_ROWS] = {
+        [STEREO_SOURCE_DEPTH] = UIS_ROW_DEPTH_MODEL, [STEREO_SOURCE_SBS] = UIS_SOURCE_SBS,
+        [STEREO_SOURCE_TB] = UIS_SOURCE_TB, [STEREO_PICK_OFF] = UIS_OFF,
+    };
+    dc_sheet(dc, 32.0f, 0xF0141416u);
+    int mark = dc->v->session.stereo_on ? dc->v->stereo_source : STEREO_PICK_OFF;
+    for (int i = 0; i < STEREO_PICK_ROWS; i++) {
+        float top = STEREO_PICK_PAD + (float)(i * STEREO_PICK_ROW_H);
+        float x0 = STEREO_PICK_PAD + 4.0f, x1 = dc->nw - x0, y0 = top + 4.0f, y1 = top + STEREO_PICK_ROW_H - 4.0f;
+        int hot = dc_hover(dc, UI_HIT_CELL, COG_ROW3D_SOURCE, i);
+        dc_fill_rrect(dc, x0, y0, x1, y1, 16.0f, hot ? 0x40FFFFFFu : 0x28FFFFFFu);
+        dc_stroke_rrect(dc, x0, y0, x1, y1, 16.0f, hot ? 2.5f : 2.0f, hot ? 0xB0FFFFFFu : 0x50FFFFFFu);
+        if (i == mark) {
+            dc_stroke_rrect(dc, x0 + 1.5f, y0 + 1.5f, x1 - 1.5f, y1 - 1.5f, 16.0f, 3.0f, 0xFFFFFFFFu);
+        }
+        dc_text_fit_center(dc, UI_WEIGHT_REGULAR, 26.0f, dc->nw * 0.5f, (y0 + y1) * 0.5f, x1 - x0 - 24.0f,
+                           0xFFFFFFFFu, ui_str(NAMES[i]));
+        dc_hit(dc, UI_HIT_CELL, COG_ROW3D_SOURCE, i, STEREO_PICK_PAD, top, dc->nw - STEREO_PICK_PAD,
+               top + STEREO_PICK_ROW_H, 1);
+    }
+}
+
 // Wraps text to width (native px), shrinking the size from size to min until
 // lines * size * 1.3 fits room. Returns the size; *n lines in lines[].
 static float fit_lines(Dc* dc, const char* text, float width, float room, float size, float min,

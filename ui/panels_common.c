@@ -46,6 +46,7 @@ void ui_panel_native_size(UiPanelId id, int* w, int* h) {
         { XR_HOST_TEX_W, XR_HOST_TEX_H }, // host sheet
         { FIRSTRUN_TEX_W, FIRSTRUN_TEX_H }, // first-run card
         { PADCARD_TEX_W, PADCARD_TEX_H },   // pad card
+        { STEREO_PICK_TEX_W, STEREO_PICK_TEX_H }, // the 3D button's menu
     };
     if ((unsigned)id >= UI_PANEL_COUNT) {
         *w = *h = 0;
@@ -58,7 +59,7 @@ void ui_panel_native_size(UiPanelId id, int* w, int* h) {
 const char* ui_panel_name(UiPanelId id) {
     static const char* const N[UI_PANEL_COUNT] = { "cog", "picker", "keyboard", "bar",
         "button_atlas", "exit", "hint", "kofi", "report", "toast", "clock", "pc_list", "app_list", "host",
-        "firstrun", "padcard" };
+        "firstrun", "padcard", "stereo_pick" };
     return (unsigned)id < UI_PANEL_COUNT ? N[id] : "?";
 }
 
@@ -85,6 +86,7 @@ UiRectPx ui_atlas_rect(UiPanelId id) {
         [UI_PANEL_PADCARD] = { 1120, 2952, PADCARD_TEX_W, PADCARD_TEX_H },
         [UI_PANEL_TOAST] = { 0, 3064, TOAST_TEX_W, TOAST_TEX_H },
         [UI_PANEL_FIRSTRUN] = { 0, 3224, FIRSTRUN_TEX_W, FIRSTRUN_TEX_H },
+        [UI_PANEL_STEREO_PICK] = { 1680, 3784, STEREO_PICK_TEX_W, STEREO_PICK_TEX_H },
     };
     UiRectPx none = { 0, 0, 0, 0 };
     return (unsigned)id < UI_PANEL_COUNT ? R[id] : none;
@@ -400,6 +402,7 @@ void ui_draw_panel(UiPanelId id, UiCanvas* cv, const UiView* v, UiHits* hits) {
     case UI_PANEL_BAR: panel_bar(&dc); break;
     case UI_PANEL_BUTTON_ATLAS: panel_button_atlas(&dc); break;
     case UI_PANEL_EXIT: panel_exit(&dc); break;
+    case UI_PANEL_STEREO_PICK: panel_stereo_pick(&dc); break;
     case UI_PANEL_HINT: panel_hint(&dc); break;
     case UI_PANEL_KOFI: panel_kofi(&dc); break;
     case UI_PANEL_HOST: panel_host(&dc); break;

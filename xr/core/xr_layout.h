@@ -44,6 +44,8 @@
 #define HOVER_HOST      23
 // Native (lane bar-glare): the bar's Bring here button
 #define HOVER_HEREBUTTON 24
+// Native: the menu the 3D button opens when it is held
+#define HOVER_STEREOPICK 25
 // How far past each edge that reaches, as a fraction of the screen
 #define HALO_FRAC 0.5f
 
@@ -179,6 +181,8 @@ int buttonCellOrigin(int cell, int* outX, int* outY);
 // The 3D button's face: its off face, or the on face for the 3D source in
 // force (STEREO_SOURCE_*: Depth shows 3D, SBS and Top-bottom their own)
 int barStereoCell(int source, int on);
+// The 3D button's menu: its row at a height v of it (a STEREO_SOURCE_* or STEREO_PICK_OFF), -1 on its edge
+int stereoPickRowAt(float u, float v);
 
 // Writes one face, BUTTON_TEX square RGBA rows running top down the way a
 // Bitmap does, into its cell of a copy of the whole texture kept in upload
