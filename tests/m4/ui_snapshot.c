@@ -245,6 +245,21 @@ int main(int argc, char** argv) {
     scene_ray_to(s, hand(), panelPoint(c->exitPose, c->exitW, c->exitH, 0.26f, 0.80f));
     shot(s, "11b-exit-stream-flat", NULL);
     c->flatAvailable = 0;
+    // Native (lane input-170): the 3D button's menu, the depth model in force and Side by side under the ray
+    scene_reset(s);
+    int readyWas = c->stereoButtonReady;
+    c->stereoButtonReady = 1;
+    int stereoWas = c->stereoLive, sourceWas = c->stereoSource;
+    c->stereoLive = 1;
+    c->stereoSource = STEREO_SOURCE_DEPTH;
+    c->stereoPickOpen = 1;
+    c->stereoPickRow = STEREO_SOURCE_SBS;
+    c->stereoPickPose = stereoPickPose(c, &c->stereoPickW, &c->stereoPickH);
+    scene_ray_to(s, hand(), panelPoint(c->stereoPickPose, c->stereoPickW, c->stereoPickH, 0.75f, 0.375f));
+    shot(s, "11c-3d-menu", NULL);
+    c->stereoLive = stereoWas;
+    c->stereoSource = sourceWas;
+    c->stereoButtonReady = readyWas;
 
     scene_reset(s);
     c->pickerOpen = 1;

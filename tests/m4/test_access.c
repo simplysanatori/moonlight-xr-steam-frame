@@ -66,9 +66,9 @@ static int fakePoseActive(XrCtx* ctx, XrAction action, int hand) {
     return action == ctx->gazeAction && g_eyesTracked;
 }
 
+static float g_pinch;   // the right hand's, in the 3D button's part alone
 static float fakeFloat(XrCtx* ctx, XrAction action, int hand) {
-    (void)ctx; (void)action; (void)hand;
-    return 0.0f;
+    return hand == HAND_RIGHT && action != XR_NULL_HANDLE && action == ctx->handPinchAction ? g_pinch : 0.0f;
 }
 
 static int fakeBool(XrCtx* ctx, XrAction action, int hand) {
@@ -1129,6 +1129,123 @@ static void eyesSteady(Scene* s) {
     CHECK(accessDwellToleranceDeg(POINTER_SOURCE_GAZE) > accessDwellToleranceDeg(POINTER_SOURCE_HEAD));
 }
 
+// ---- the bar's 3D button ------------------------------------------------------------------------------
+static void wholeFrames(XrCtx* c, int n) {
+    float out[IN_SLOTS];
+    for (int i = 0; i < n; i++) {
+        g_now += FRAME_NS;
+        c->predictedDisplayTime = (XrTime)g_now;
+        xrAssistFrame(c, g_now);
+        xrPointerFrameStep(c, g_now, 0, out);
+        if (out[IN_SETTING] >= 0.0f) {
+            g_lastSetting = (int)out[IN_SETTING];
+            g_lastValue = (int)out[IN_SETTING_VALUE];
+        }
+    }
+}
+
+static Vec3 stereoAt(XrCtx* c) {
+    BarFrame b = barFrame(c);
+    Vec3 at;
+    float side;
+    barSlotPlacement(BAR_SLOT_STEREO, b.width, b.height, &at, &side);
+    Vec3 r = quatRotate(b.pose.orientation, at);
+    return (Vec3){ b.pose.position.x + r.x, b.pose.position.y + r.y, b.pose.position.z + r.z };
+}
+
+static Vec3 pickAt(XrCtx* c, int row) {
+    float v = (STEREO_PICK_PAD + (row + 0.5f) * STEREO_PICK_ROW_H) / STEREO_PICK_TEX_H;
+    Vec3 local = { 0.0f, (0.5f - v) * c->stereoPickH, 0.0f };
+    Vec3 r = quatRotate(c->stereoPickPose.orientation, local);
+    XrVector3f p = c->stereoPickPose.position;
+    return (Vec3){ p.x + r.x, p.y + r.y, p.z + r.z };
+}
+
+// Pointed at with the head and with the eyes: a dwell and the headset button's click turn the 3D on or
+// off, the button or a pinch held opens the menu, and a dwell picks from it. A blink ends no press.
+static void stereoButton(Scene* s) {
+    XrCtx* c = s->ctx;
+    const int hold = (int)(STEREO_HOLD_NS / FRAME_NS) + 4;
+    setUp(s, 0);
+    c->cogOpen = 0;
+    c->pointerOn = 1;
+    c->stereoButtonReady = 1;
+    c->stereoMode = c->depthModeSet = DEPTH_MODE_MODEL;
+    c->stereoSource = STEREO_SOURCE_DEPTH;
+    c->stereoLive = 0;
+    c->assistDwellStyle = 0;
+    xrSetPointerSource(c, POINTER_SOURCE_HEAD, 600);
+    c->dwellHostUntil = c->dwellUiUntil = 0;
+    g_head = stereoAt(c);
+    wholeFrames(c, 20);
+    CHECK(c->hoverKind == HOVER_STEREOBUTTON && !c->stereoLive);
+    wholeFrames(c, 80);
+    CHECK(c->stereoLive && !c->stereoPickOpen);   // the dwell, once
+    wholeFrames(c, 200);
+    CHECK(c->stereoLive && !c->stereoPickOpen);
+    xrSetPointerSource(c, POINTER_SOURCE_HEAD, 0);
+    xrAssistAction(c, ASSIST_LEFT, g_now);
+    wholeFrames(c, 20);
+    CHECK(!c->stereoLive && !c->stereoPickOpen);
+    xrAssistAction(c, ASSIST_DRAG_DOWN, g_now);   // the button held
+    wholeFrames(c, hold);
+    CHECK(!c->stereoLive && c->stereoPickOpen);
+    xrAssistAction(c, ASSIST_DRAG_UP, g_now);
+    wholeFrames(c, 10);
+    CHECK(c->stereoPickOpen);
+    xrSetPointerSource(c, POINTER_SOURCE_HEAD, 600);
+    g_head = pickAt(c, STEREO_SOURCE_TB);
+    wholeFrames(c, 20);
+    CHECK(c->hoverKind == HOVER_STEREOPICK && c->stereoPickRow == STEREO_SOURCE_TB);
+    g_lastSetting = -1;
+    wholeFrames(c, 80);
+    CHECK(!c->stereoPickOpen && c->stereoLive && c->stereoSource == STEREO_SOURCE_TB);
+    CHECK(g_lastSetting == SETTING_STEREO_SOURCE && g_lastValue == STEREO_SOURCE_TB);
+
+    // the eyes, a pinch clicking for them
+    setUp(s, 1);
+    c->cogOpen = 0;
+    c->pointerOn = 1;
+    g_eyesTracked = 1;
+    c->gazeEnabled = 1;
+    c->handPinchAction = (XrAction)FAKE(0x602);
+    c->profileKind[HAND_RIGHT] = PROFILE_HANDS;
+    c->extHandClick = c->onExtHands[HAND_RIGHT] = 1;
+    g_head = (Vec3){ 0.0f, 0.0f, -1.0f };
+    g_eyes = stereoAt(c);
+    wholeFrames(c, 60);
+    CHECK(c->hoverKind == HOVER_STEREOBUTTON && c->stereoLive);
+    g_pinch = 1.0f;
+    wholeFrames(c, 8);
+    CHECK(c->stereoLive && c->stereoHold.on && c->stereoHold.src == SRC_GAZE);
+    g_eyesTracked = 0;
+    wholeFrames(c, 4);
+    CHECK(c->stereoLive && c->stereoHold.on);
+    g_eyesTracked = 1;
+    wholeFrames(c, 4);
+    g_pinch = 0.0f;
+    wholeFrames(c, 3);
+    CHECK(!c->stereoLive && !c->stereoPickOpen);
+    g_pinch = 1.0f;
+    wholeFrames(c, hold);
+    CHECK(!c->stereoLive && c->stereoPickOpen);
+    g_pinch = 0.0f;
+    wholeFrames(c, 5);
+    g_eyes = pickAt(c, STEREO_SOURCE_DEPTH);
+    wholeFrames(c, 30);
+    g_pinch = 1.0f;
+    wholeFrames(c, 3);
+    g_pinch = 0.0f;
+    wholeFrames(c, 3);
+    CHECK(!c->stereoPickOpen && c->stereoLive && c->stereoSource == STEREO_SOURCE_DEPTH);
+    c->handPinchAction = XR_NULL_HANDLE;
+    c->profileKind[HAND_RIGHT] = PROFILE_NONE;
+    c->extHandClick = c->onExtHands[HAND_RIGHT] = 0;
+    c->stereoButtonReady = 0;
+    c->stereoMode = c->depthModeSet = DEPTH_MODE_OFF;
+    c->stereoLive = 0;
+}
+
 int main(void) {
     Scene* s = scene_new();
     presses(s);
@@ -1145,6 +1262,7 @@ int main(void) {
     radialDrag(s);
     pointerBack(s);
     eyesSteady(s);
+    stereoButton(s);
     scene_free(s);
     return checksDone("m4_access");
 }

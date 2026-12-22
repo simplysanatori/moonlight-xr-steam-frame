@@ -51,6 +51,18 @@ int main(void) {
     printf("settings panel, stats, toast, ray: %u layers (+1 passthrough)\n", s->out.count);
     CHECK(s->out.count + 1 <= 16);
     c->cogOpen = 0;
+    // Native: the 3D button's menu: itself, its button and nothing more, and nothing once it is closed
+    c->stereoButtonReady = 1;
+    c->stereoPickOpen = 1;
+    c->stereoPickPose = stereoPickPose(c, &c->stereoPickW, &c->stereoPickH);
+    scene_frame(s, "stats");
+    uint32_t withPick = s->out.count;
+    printf("3D menu, stats, toast, ray: %u layers (+1 passthrough)\n", withPick);
+    CHECK(withPick + 1 <= 16);
+    c->stereoPickOpen = 0;
+    scene_frame(s, "stats");
+    CHECK(s->out.count + 2 == withPick);
+    c->stereoButtonReady = 0;
     c->kbOpen = 1;
     c->kbPose = kbPanelPose(c, &c->kbW, &c->kbH);
     c->kbHoverKey = 3;

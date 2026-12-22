@@ -908,6 +908,22 @@ static void test_other_panels_hits(void) {
     }
     free(g.base);
 
+    // the 3D button's menu: a row for each source and Off, each hit the row the input reads there
+    draw(UI_PANEL_STEREO_PICK, &v, 1.0f, &g);
+    check_hits_inside("3D menu");
+    CHECK(hits.count == STEREO_PICK_ROWS);
+    for (int i = 0; i < STEREO_PICK_ROWS; i++) {
+        int k = ui_hits_find(&hits, UI_HIT_CELL, COG_ROW3D_SOURCE, i);
+        CHECK(k >= 0);
+        if (k >= 0) {
+            const UiHit* t = &hits.hit[k];
+            CHECK(stereoPickRowAt((t->u0 + t->u1) * 0.5f, t->v0 + 0.002f) == i);
+            CHECK(stereoPickRowAt((t->u0 + t->u1) * 0.5f, t->v1 - 0.002f) == i);
+        }
+    }
+    CHECK(stereoPickRowAt(0.5f, 0.01f) == -1 && stereoPickRowAt(0.5f, 0.99f) == -1 && stereoPickRowAt(0.01f, 0.5f) == -1);
+    free(g.base);
+
     // exit prompt / hint / kofi: the zones xr_layout has, and the buttons' hits match them
     draw(UI_PANEL_EXIT, &v, 1.0f, &g);
     check_hits_inside("exit");

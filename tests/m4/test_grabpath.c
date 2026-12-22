@@ -671,6 +671,190 @@ static void twoHandsOnPanel(Scene* s) {
     }
 }
 
+// ---- the 3D button: a click and a hold ----
+#define HOLD_FRAMES ((int)(STEREO_HOLD_NS / FRAME_NS))
+
+static Vec3 pickRow(XrCtx* c, int row) {
+    float v = (STEREO_PICK_PAD + (row + 0.5f) * STEREO_PICK_ROW_H) / STEREO_PICK_TEX_H;
+    Vec3 local = { 0.0f, (0.5f - v) * c->stereoPickH, 0.0f };
+    Vec3 r = quatRotate(c->stereoPickPose.orientation, local);
+    XrVector3f p = c->stereoPickPose.position;
+    return (Vec3){ p.x + r.x, p.y + r.y, p.z + r.z };
+}
+
+// The keyboard and the panels away, the 3D on or off from a source, the right hand on its button
+static void onStereo(Scene* s, int live, int source) {
+    XrCtx* c = s->ctx;
+    trigger(0);
+    setUp(s, 3.6f, 3.0f, 0.0f);
+    c->stereoSource = source;
+    c->depthModeSet = DEPTH_MODE_MODEL;
+    c->stereoMode = source == STEREO_SOURCE_DEPTH ? DEPTH_MODE_MODEL : DEPTH_MODE_SBS;
+    c->stereoButtonReady = 1;
+    c->stereoLive = live;
+    hand[1].pose = aimAt(RIGHT, slotPoint(c, BAR_SLOT_STEREO));
+    steps(s, 60);
+    CHECK(c->hoverKind == HOVER_STEREOBUTTON && c->stereoLive == live && !c->stereoPickOpen);
+}
+
+static void openPick(Scene* s) {
+    trigger(1);
+    steps(s, HOLD_FRAMES + 3);
+    CHECK(s->ctx->stereoPickOpen);
+    trigger(0);
+    steps(s, 5);
+    CHECK(s->ctx->stereoPickOpen);   // the hold's end picks nothing
+}
+
+static int pickDrawn(Scene* s) {
+    UiRectPx r = xrAtlasRect(UI_PANEL_STEREO_PICK);
+    int n = 0;
+    for (uint32_t i = 0; i < s->out.count; i++) {
+        const XrCompositionLayerQuad* q = (const XrCompositionLayerQuad*)s->out.order[i];
+        n += q->type == XR_TYPE_COMPOSITION_LAYER_QUAD && q->subImage.imageRect.offset.x == r.x
+                && q->subImage.imageRect.offset.y == r.y;
+    }
+    return n;
+}
+
+static void stereoButton(Scene* s) {
+    XrCtx* c = s->ctx;
+    int readyWas = c->stereoButtonReady, modeWas = c->stereoMode, setWas = c->depthModeSet;
+    // a click turns it on and off as the trigger comes up, not before, and it is no click for the PC
+    onStereo(s, 0, STEREO_SOURCE_DEPTH);
+    for (int on = 1; on >= 0; on--) {
+        trigger(1);
+        steps(s, HOLD_FRAMES / 2);
+        CHECK(c->stereoLive == !on);
+        trigger(0);
+        step(s);
+        CHECK(c->stereoLive == on && !c->stereoPickOpen && out[IN_SETTING] < 0.0f && out[IN_BUTTONS] == 0.0f);
+        steps(s, 5);
+        CHECK(c->stereoLive == on);
+    }
+    // the pull jerking the ray off the button is still the click
+    trigger(1);
+    steps(s, 5);
+    hand[1].pose = aimAt(RIGHT, picturePoint(c, 0.5f, 0.5f));
+    for (int i = 0; i < 20; i++) {
+        step(s);
+        CHECK(out[IN_BUTTONS] == 0.0f);
+    }
+    trigger(0);
+    steps(s, 2);
+    CHECK(c->stereoLive);
+    // carried off and held it is neither, and back on the button it is the hold again
+    onStereo(s, 0, STEREO_SOURCE_DEPTH);
+    trigger(1);
+    steps(s, 5);
+    hand[1].pose = aimAt(RIGHT, picturePoint(c, 0.5f, 0.5f));
+    steps(s, HOLD_FRAMES + 10);
+    CHECK(!c->stereoPickOpen);
+    trigger(0);
+    steps(s, 5);
+    CHECK(!c->stereoLive && !c->stereoPickOpen);
+    hand[1].pose = aimAt(RIGHT, slotPoint(c, BAR_SLOT_STEREO));
+    steps(s, 30);
+
+    // held, the menu opens once, over the button, which stays; nothing of it was drawn before
+    CHECK(!pickDrawn(s));
+    trigger(1);
+    steps(s, HOLD_FRAMES - 3);
+    CHECK(!c->stereoPickOpen && !pickDrawn(s));
+    steps(s, 6);
+    CHECK(c->stereoPickOpen && !c->stereoLive);
+    trigger(0);
+    steps(s, 5);
+    CHECK(c->stereoPickOpen && !c->stereoLive && pickDrawn(s) == 1 && rowDrawn(s));
+
+    // each row, from each state it can open in
+    for (int live = 0; live < 2; live++) {
+        for (int from = 0; from < STEREO_SOURCE_COUNT; from++) {
+            for (int row = 0; row < STEREO_PICK_ROWS; row++) {
+                onStereo(s, live, from);
+                openPick(s);
+                hand[1].pose = aimAt(RIGHT, pickRow(c, row));
+                steps(s, 40);
+                CHECK(c->hoverKind == HOVER_STEREOPICK && c->stereoPickRow == row && c->beamHand == 1);
+                CHECK(c->stereoLive == live && c->stereoSource == from);
+                trigger(1);
+                step(s);
+                CHECK(!c->stereoPickOpen && c->stereoLive == (row != STEREO_PICK_OFF));
+                CHECK(c->stereoSource == (row == STEREO_PICK_OFF ? from : row));
+                if (row != STEREO_PICK_OFF && row != from) {
+                    CHECK(out[IN_SETTING] == (float)SETTING_STEREO_SOURCE && out[IN_SETTING_VALUE] == (float)row);
+                }
+                else {
+                    CHECK(out[IN_SETTING] < 0.0f);
+                }
+                for (int i = 0; i < 20; i++) {   // the press is spent, held on or not
+                    step(s);
+                    CHECK(out[IN_BUTTONS] == 0.0f && c->grabMode == GRAB_NONE && out[IN_SETTING] < 0.0f);
+                }
+                trigger(0);
+                steps(s, 5);
+                CHECK(!pickDrawn(s) && c->stereoLive == (row != STEREO_PICK_OFF));
+            }
+        }
+    }
+    // a press off it closes it and does nothing else
+    onStereo(s, 1, STEREO_SOURCE_SBS);
+    openPick(s);
+    hand[1].pose = aimAt(RIGHT, picturePoint(c, 0.2f, 0.2f));
+    steps(s, 40);
+    trigger(1);
+    for (int i = 0; i < 20; i++) {
+        step(s);
+        CHECK(!c->stereoPickOpen && out[IN_BUTTONS] == 0.0f && out[IN_SETTING] < 0.0f);
+    }
+    trigger(0);
+    steps(s, 5);
+    CHECK(c->stereoLive && c->stereoSource == STEREO_SOURCE_SBS);
+
+    // what takes the bar or the pointer away in the middle of a press drops it: no click, no menu
+    for (int what = 0; what < 7; what++) {
+        onStereo(s, 0, STEREO_SOURCE_DEPTH);
+        trigger(1);
+        steps(s, 10);
+        CHECK(c->stereoHold.on);
+        switch (what) {
+            case 0: keyboardAside(c); break;
+            case 1: c->cogOpen = 1; c->cogPose = cogPanelPose(c, &c->cogW, &c->cogH); break;
+            case 2: setPadMode(c, 1, "the test"); break;
+            case 3: c->stereoLive = 1; break;            // a binding
+            case 4: c->profileKind[1] = PROFILE_HANDS; c->handsLocked = 1; break;
+            case 5: c->grabMode = GRAB_MOVE; c->grabHand = 0; break;
+            default: c->exitConfirmOpen = 1; c->exitPose = exitPromptPose(c, &c->exitW, &c->exitH); break;
+        }
+        int live = c->stereoLive;
+        steps(s, 1);
+        CHECK(!c->stereoHold.on);
+        steps(s, 3);
+        trigger(0);
+        steps(s, HOLD_FRAMES);
+        CHECK(c->stereoLive == live && !c->stereoPickOpen);
+        c->handsLocked = 0;
+        c->grabMode = GRAB_NONE;
+        setPadMode(c, 0, "the test");
+        c->padPutAway = 0;
+    }
+    // gamepad mode puts the open menu away with the rest
+    onStereo(s, 0, STEREO_SOURCE_DEPTH);
+    openPick(s);
+    setPadMode(c, 1, "the test");
+    steps(s, 2);
+    CHECK(!c->stereoPickOpen);
+    setPadMode(c, 0, "the test");
+    c->padPutAway = 0;
+    setUp(s, 3.6f, 3.0f, 0.0f);
+    c->stereoSource = STEREO_SOURCE_DEPTH;
+    c->stereoButtonReady = readyWas;
+    c->stereoMode = modeWas;
+    c->depthModeSet = setWas;
+    c->stereoLive = 0;
+    steps(s, 60);
+}
+
 // ---- the beam round a hold ----
 // (Reported once, 2026-11-25: a ray that went up and down, vertically, while the bar was held. The holds in that
 // session's log, played here, draw none; what does is a picture pulled into the face, whose bar is far below it.)
@@ -740,6 +924,7 @@ int main(void) {
     keyboardBar(s);
     barUnderKeyboard(s);
     twoHandsOnPanel(s);
+    stereoButton(s);
     beams(s);
     scene_free(s);
     return checksDone("m4 grabpath");

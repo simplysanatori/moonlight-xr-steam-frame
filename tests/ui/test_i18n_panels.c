@@ -220,6 +220,7 @@ static void build_states(void) {
     st->v.exit_disconnect = 1;
     st = add("exit-app", UI_PANEL_EXIT, &s);
     st->v.exit_question = ui_str(UIS_NATIVE_EXIT_APP);
+    add("stereo-pick", UI_PANEL_STEREO_PICK, &s);
     add("hint", UI_PANEL_HINT, &s);
     add("kofi", UI_PANEL_KOFI, &s);
     add("host", UI_PANEL_HOST, &s);

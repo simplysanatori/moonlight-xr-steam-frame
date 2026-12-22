@@ -23,6 +23,7 @@
 //   keyboard           UI_PANEL_KEYBOARD per sheet and lit modifiers; the key
 //                      under the ray is upstream's outline ring quad
 //   exit prompt        UI_PANEL_EXIT per hovered button (upstream: 3 sheets)
+//   3D button's menu   UI_PANEL_STEREO_PICK per hovered row
 //   picker             UI_PANEL_PICKER once; hover and choice are ring quads
 //   bar buttons        UI_PANEL_BUTTON_ATLAS once (every face, BTN_CELL_*)
 //   hint, Ko-fi        once, when first wanted
@@ -960,6 +961,24 @@ static void updateExit(XrCtx* ctx, XrPanels* p, const UiView* base) {
     submit(ctx, p, &j);
 }
 
+// Native: the 3D button's menu, per hovered row and what is in force
+static void updateStereoPick(XrCtx* ctx, XrPanels* p, const UiView* base) {
+    if (!ctx->stereoPickOpen && ctx->panelFades[FADE_STEREO].level <= 0.0f) {
+        return;
+    }
+    int key[3] = { ctx->stereoPickRow, ctx->stereoLive, ctx->stereoSource };
+    if (!keyChanged(p, UI_PANEL_STEREO_PICK, key, sizeof(key))) {
+        return;
+    }
+    UiView v = *base;
+    v.hover.kind = key[0] < 0 ? UI_HIT_NONE : UI_HIT_CELL;
+    v.hover.a = COG_ROW3D_SOURCE;
+    v.hover.b = key[0];
+    PanelJob j;
+    jobPanel(&j, UI_PANEL_STEREO_PICK, &v);
+    submit(ctx, p, &j);
+}
+
 // Native: the Host sheet, per hovered zone, confirmation and macro list
 static void updateHost(XrCtx* ctx, XrPanels* p, const UiView* base) {
     if (!ctx->hostOpen && ctx->panelFades[FADE_HOST].level <= 0.0f) {
@@ -1811,6 +1830,7 @@ void xrPanelsUpdate(XrCtx* ctx, const Settings* live, const XrLauncherView* laun
     updateClock(ctx, p, clockText);
     updateKeyboard(ctx, p, &base);
     updateExit(ctx, p, &base);
+    updateStereoPick(ctx, p, &base);
     updateHost(ctx, p, &base);
     updateCards(ctx, p, &base);
     updateReport(ctx, p);

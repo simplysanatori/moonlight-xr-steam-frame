@@ -1593,7 +1593,7 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         int statsGrab = !kbBar && hand >= 0 && hand < HAND_COUNT && ctx->statsOver
                 && ctx->gripEdge[hand] && statsShown(ctx) && hover != HOVER_KBPANEL
                 && !ctx->pickerOpen && !ctx->cogOpen && !ctx->exitConfirmOpen && !ctx->reportOpen
-                && !ctx->hintOpen && !ctx->kofiOpen && !ctx->hostOpen;
+                && !ctx->hintOpen && !ctx->kofiOpen && !ctx->hostOpen && !ctx->stereoPickOpen;
         int winGrab = kbBar || statsGrab;
         if (!winGrab && roomStyle > 0 && (hover != HOVER_CORNER || !roomResizable(roomStyle))) {
             return;
@@ -1959,6 +1959,9 @@ static Vec3 furniturePoint(XrCtx* ctx, int hover, float u, float v, XrPosef scre
     if (hover == HOVER_EXITPROMPT) {
         return screenPoint(u, v, ctx->exitPose, ctx->exitW, ctx->exitH, 0.0f, 0);
     }
+    if (hover == HOVER_STEREOPICK) {
+        return screenPoint(u, v, ctx->stereoPickPose, ctx->stereoPickW, ctx->stereoPickH, 0.0f, 0);
+    }
     if (hover == HOVER_REPORT) {
         return screenPoint(u, v, ctx->reportPose, ctx->reportW, ctx->reportH, 0.0f, 0);
     }
@@ -2250,6 +2253,7 @@ static void releaseInput(XrCtx* ctx, float* out) {
     ctx->dwellHostUntil = 0;
     ctx->dwellUiUntil = 0;
     xrDwellMenuReset(ctx);   // native (lane radial-dwell): nor its menu, nor a drag it holds
+    ctx->stereoHold.on = 0;   // native: a press of the 3D button nobody saw the end of
     // Nothing is being read, so last frame's answer must not stand
     ctx->aimTracked[HAND_LEFT] = 0;
     ctx->aimTracked[HAND_RIGHT] = 0;
@@ -3212,6 +3216,12 @@ static int modalPanel(XrCtx* ctx, XrPosef* pose, float* w, float* h) {
         *h = ctx->exitH;
         return HOVER_EXITPROMPT;
     }
+    if (ctx->stereoPickOpen) {
+        *pose = ctx->stereoPickPose;
+        *w = ctx->stereoPickW;
+        *h = ctx->stereoPickH;
+        return HOVER_STEREOPICK;
+    }
     if (ctx->reportOpen) {
         *pose = ctx->reportPose;
         *w = ctx->reportW;
@@ -3286,7 +3296,9 @@ static void pickPointingSource(XrCtx* ctx, InputFrame* f) {
         in->hover[h] = f->hovers[h] == HOVER_NONE ? PICK_OFF
                 : (f->hovers[h] == HOVER_HALO ? PICK_NEAR : PICK_ON);
         in->valid[h] = f->aimValid[h];
-        in->holds[h] = f->hovers[h] == HOVER_SCREEN && ctx->triggerDown[h];
+        // The hand holding the 3D button keeps the pointer too
+        in->holds[h] = (f->hovers[h] == HOVER_SCREEN && ctx->triggerDown[h])
+                || (f->hovers[h] != HOVER_NONE && ctx->stereoHold.on && ctx->stereoHold.src == h);
         if (panel != HOVER_NONE) {
             // The report sheet has the keyboard under it
             int on = canPoint(ctx, f, h)
@@ -4272,6 +4284,84 @@ static void updateHostSheet(XrCtx* ctx, InputFrame* f) {
     }
 }
 
+// Native: the 3D button's press, from the frame after it to its end. Up again before STEREO_HOLD_NS
+// it is the click that turns the 3D on or off, wherever the ray slipped to; still down on the button
+// by then it opens the menu. The bar going from under it (the keyboard, a panel, gamepad mode), the
+// 3D switched by something else, or the pointer taken from the hand by the mouse, the hands' lock or
+// a grab: the press is dropped, or the trigger reading up there would pass for the click.
+static void stepStereoHold(XrCtx* ctx, InputFrame* f) {
+    int src = ctx->stereoHold.src;
+    if (!ctx->stereoHold.on) {
+        return;
+    }
+    if (!barRowCanShow(ctx) || !ctx->stereoButtonReady || ctx->grabMode != GRAB_NONE
+            || ctx->stereoLive != ctx->stereoHold.live || ctx->padMode != ctx->stereoHold.pad
+            || ctx->handsLocked != ctx->stereoHold.locked || ctx->mouse.points != (src == SRC_MOUSE)) {
+        ctx->stereoHold.on = 0;
+        LOGI("the 3D button's press dropped");
+        return;
+    }
+    // The eyes' trigger is the hands', which goes on when they blink
+    int down = ctx->triggerDown[src]
+            || (src == SRC_GAZE && (ctx->triggerDown[HAND_LEFT] || ctx->triggerDown[HAND_RIGHT]));
+    if (!down) {
+        ctx->stereoHold.on = 0;
+        if (!ctx->stereoHold.late) {
+            setStereoLive(ctx, !ctx->stereoLive, "the bar button");
+            // The 3D tab rings its switch, but from the bar the only sign
+            // is the picture going flat, which is easy to miss
+            noticePush(&ctx->notices, ctx->stereoLive ? TOAST_3D_ON : TOAST_3D_OFF, 0);
+        }
+        return;
+    }
+    if (f->now - ctx->stereoHold.since < STEREO_HOLD_NS) {
+        return;
+    }
+    ctx->stereoHold.late = 1;
+    if (f->hand == src && f->hover == HOVER_STEREOBUTTON) {
+        ctx->stereoHold.on = 0;
+        ctx->stereoPickOpen = 1;
+        ctx->stereoPickRow = -1;
+        ctx->stereoPickPose = stereoPickPose(ctx, &ctx->stereoPickW, &ctx->stereoPickH);
+        ctx->clickPending = 1;
+        LOGI("3D menu open");
+    }
+}
+
+// The menu itself, modal like the exit prompt: a press on a row picks it, and any press closes it
+static void updateStereoPick(XrCtx* ctx, InputFrame* f) {
+    f->hover = HOVER_STEREOPICK;
+    f->hand = -1;
+    ctx->stereoPickRow = -1;
+    for (int h = 0; h < SRC_COUNT; h++) {
+        float pu, pv;
+        if (panelTakes(ctx, f, h)
+                && screenProject(f->aimPoses[h], ctx->stereoPickPose, ctx->stereoPickW, ctx->stereoPickH,
+                                 0.0f, 0, &pu, &pv)
+                && pu >= 0.0f && pu <= 1.0f && pv >= 0.0f && pv <= 1.0f) {
+            f->hand = h;
+            f->hitU[h] = pu;
+            f->hitV[h] = pv;
+            ctx->stereoPickRow = stereoPickRowAt(pu, pv);
+            break;
+        }
+    }
+    if (f->hand >= 0 && ctx->triggerEdge[f->hand]) {
+        if (ctx->stereoPickRow >= 0) {
+            ctx->clickPending = 1;
+            stereoPickApply(ctx, ctx->stereoPickRow, f->out);
+        }
+        ctx->stereoPickOpen = 0;
+        swallowTrigger(ctx, f->hand);
+    }
+    for (int h = 0; f->hand < 0 && h < SRC_COUNT; h++) {
+        if (ctx->triggerEdge[h]) {
+            ctx->stereoPickOpen = 0;
+            swallowTrigger(ctx, h);
+        }
+    }
+}
+
 // Lights whichever piece of furniture the ray is on, and acts on a press there.
 // A press on any of them, a key included, ticks.
 static void updateFurniture(XrCtx* ctx, InputFrame* f) {
@@ -4333,10 +4423,15 @@ static void updateFurniture(XrCtx* ctx, InputFrame* f) {
     else if (f->hover == HOVER_STEREOBUTTON) {
         ctx->stereoButtonHot = 1;
         if (ctx->triggerEdge[f->hand]) {
-            setStereoLive(ctx, !ctx->stereoLive, "the bar button");
-            // The 3D tab rings its switch, but from the bar the only sign
-            // is the picture going flat, which is easy to miss
-            noticePush(&ctx->notices, ctx->stereoLive ? TOAST_3D_ON : TOAST_3D_OFF, 0);
+            // A click or a hold, which its end tells (stepStereoHold)
+            ctx->stereoHold.on = 1;
+            ctx->stereoHold.src = f->hand;
+            ctx->stereoHold.late = 0;
+            ctx->stereoHold.since = f->now;
+            ctx->stereoHold.live = ctx->stereoLive;
+            ctx->stereoHold.pad = ctx->padMode;
+            ctx->stereoHold.locked = ctx->handsLocked;
+            swallowTrigger(ctx, f->hand);
         }
     }
     else if (f->hover == HOVER_RAYBUTTON) {
@@ -4425,7 +4520,7 @@ static void updateLauncher(XrCtx* ctx, InputFrame* f) {
 // dismiss it while the first is still on the screen.
 static void dismissKeyboard(XrCtx* ctx, InputFrame* f) {
     if (ctx->kbOpen && !ctx->pickerOpen && !ctx->cogOpen && !ctx->exitConfirmOpen
-            && !ctx->reportOpen && !ctx->hintOpen && !ctx->kofiOpen && !ctx->hostOpen) {
+            && !ctx->reportOpen && !ctx->hintOpen && !ctx->kofiOpen && !ctx->hostOpen && !ctx->stereoPickOpen) {
         for (int h = 0; h < SRC_COUNT; h++) {
             if (!canPoint(ctx, f, h) || !ctx->triggerEdge[h]) {
                 continue;
@@ -4504,6 +4599,7 @@ const char* xrHoverKindName(int hover) {
         [HOVER_KOFI] = "the Ko-fi sheet", [HOVER_KBBAR] = "the keyboard's bar",
         [HOVER_STATS] = "the stats window", [HOVER_HOSTBUTTON] = "the Host button",
         [HOVER_HOST] = "the Host sheet", [HOVER_HEREBUTTON] = "Bring here",
+        [HOVER_STEREOPICK] = "the 3D menu",
     };
     if (hover < 0 || hover >= (int)(sizeof(names) / sizeof(names[0])) || names[hover] == NULL) {
         return "something unnamed";
@@ -5339,7 +5435,7 @@ static void mouseSource(XrCtx* ctx, InputFrame* f) {
         int hover = f->hovers[SRC_MOUSE];
         corner = hover == HOVER_CORNER;
         int modal = ctx->pickerOpen || ctx->cogOpen || ctx->exitConfirmOpen || ctx->reportOpen
-                || ctx->hintOpen || ctx->kofiOpen || ctx->hostOpen;
+                || ctx->hintOpen || ctx->kofiOpen || ctx->hostOpen || ctx->stereoPickOpen;
         toPc = (hover == HOVER_SCREEN || (corner && *u >= 0.0f && *u <= 1.0f && *v >= 0.0f && *v <= 1.0f))
                 && !modal && ctx->grabMode == GRAB_NONE && ctx->pointerOn && ctx->launcher == LAUNCHER_NONE;
     }
@@ -6329,6 +6425,8 @@ static void padPutPanelsAway(XrCtx* ctx, float* out) {
     ctx->hintOpen = 0;   // native (1.3.3): a question put away unanswered is a Cancel
     ctx->kofiOpen = 0;
     ctx->hostOpen = 0;
+    ctx->stereoPickOpen = 0;
+    ctx->stereoHold.on = 0;
     ctx->buttonsDown = 0;
 }
 
@@ -6869,6 +6967,7 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
     ctx->statsOver = f.hand >= 0 && f.hand < SRC_COUNT && f.onStats[f.hand];
     clearHotState(ctx);
     updateHintOpening(ctx, &f);
+    stepStereoHold(ctx, &f);
     // Native (lane eye-calibration): a run lasts while the cog's panel it took the place of is open
     if (xrEyeCalUp(ctx) && !ctx->cogOpen) {
         xrEyeCalCancel(ctx, "the panel closed");
@@ -6876,7 +6975,7 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
     // Native (lane sentry-reports): a crash report from the last run, offered on the sheet once nothing else
     // is up; the keyboard stays down, since the note is optional for it
     if (ctx->reportOffer && !ctx->pickerOpen && !ctx->cogOpen && !ctx->exitConfirmOpen && !ctx->reportOpen
-            && !ctx->hintOpen && !ctx->kofiOpen && !ctx->hostOpen) {
+            && !ctx->hintOpen && !ctx->kofiOpen && !ctx->hostOpen && !ctx->stereoPickOpen) {
         ctx->reportOffer = 0;
         ctx->reportKind = REPORT_KIND_CRASH;
         openReport(ctx, &f);
@@ -6893,6 +6992,9 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
     }
     else if (ctx->exitConfirmOpen) {
         updateExitPrompt(ctx, &f);
+    }
+    else if (ctx->stereoPickOpen) {
+        updateStereoPick(ctx, &f);
     }
     else if (ctx->reportOpen) {
         updateReport(ctx, &f);
@@ -7002,6 +7104,7 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
             || f.hover == HOVER_COGPANEL || f.hover == HOVER_KBBUTTON
             || f.hover == HOVER_KBPANEL || f.hover == HOVER_KBBAR || f.hover == HOVER_EXITBUTTON
             || f.hover == HOVER_EXITPROMPT || f.hover == HOVER_STEREOBUTTON
+            || f.hover == HOVER_STEREOPICK
             || f.hover == HOVER_RAYBUTTON || f.hover == HOVER_AIMBUTTON
             || f.hover == HOVER_PADBUTTON || f.hover == HOVER_REPORT || f.hover == HOVER_KOFI
             || f.hover == HOVER_HOSTBUTTON || f.hover == HOVER_HOST || f.hover == HOVER_HEREBUTTON)

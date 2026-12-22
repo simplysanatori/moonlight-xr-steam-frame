@@ -357,6 +357,15 @@ int barStereoCell(int source, int on) {
             : source == STEREO_SOURCE_TB ? BTN_CELL_STEREO_TB : BTN_CELL_STEREO + 1;
 }
 
+int stereoPickRowAt(float u, float v) {
+    float x = u * STEREO_PICK_TEX_W, y = v * STEREO_PICK_TEX_H - STEREO_PICK_PAD;
+    if (x < STEREO_PICK_PAD || x > STEREO_PICK_TEX_W - STEREO_PICK_PAD || y < 0.0f
+            || y >= STEREO_PICK_ROWS * STEREO_PICK_ROW_H) {
+        return -1;
+    }
+    return (int)(y / STEREO_PICK_ROW_H);
+}
+
 int buttonCellPut(unsigned char* atlas, int cell, const unsigned char* face) {
     int x, y;
     if (atlas == NULL || face == NULL || !buttonCellOrigin(cell, &x, &y)) {

@@ -66,6 +66,7 @@ typedef struct {
     XrCompositionLayerQuad hostButton;
     XrCompositionLayerQuad hereButton;
     XrCompositionLayerQuad exitPrompt;
+    XrCompositionLayerQuad stereoPick;
     XrCompositionLayerQuad report;
     XrCompositionLayerQuad hint;
     XrCompositionLayerQuad kofi;
@@ -956,9 +957,10 @@ static void addBarButtonLayers(XrCtx* ctx, const FrameView* view, FrameLayers* l
                          BAR_SLOT_RAY, ctx->rayButtonHot, NULL);
     }
     if (ctx->stereoButtonReady) {
-        barButtonOrPlace(ctx, view, layers, &layers->stereoButton, view->barArea,
+        int shown = panelButton(ctx, view, layers, FADE_STEREO, ctx->stereoPickOpen, &next);
+        barButtonOrPlace(ctx, view, layers, &layers->stereoButton, shown,
                          barStereoCell(ctx->stereoSource, ctx->stereoLive), BAR_SLOT_STEREO,
-                         ctx->stereoButtonHot, NULL);
+                         ctx->stereoButtonHot || ctx->stereoPickOpen, next);
     }
     // Native (lane wave2-bind-wire): the Host sheet's, from the same strip
     // the keyboard's face comes from
@@ -983,6 +985,16 @@ static void addExitPromptLayer(XrCtx* ctx, const FrameView* view, FrameLayers* l
         atlasQuad(ctx, &layers->exitPrompt, fadeNext(ctx, layers, FADE_EXIT, 1, level),
                   UI_PANEL_EXIT, view->space, ctx->exitPose, ctx->exitW, ctx->exitH);
         pushLayer(ctx, layers, &layers->exitPrompt);
+    }
+}
+
+// Native: the 3D button's menu, the same way
+static void addStereoPickLayer(XrCtx* ctx, const FrameView* view, FrameLayers* layers) {
+    float level = ctx->panelFades[FADE_STEREO].level;
+    if (level > 0.0f) {
+        atlasQuad(ctx, &layers->stereoPick, fadeNext(ctx, layers, FADE_STEREO, 1, level),
+                  UI_PANEL_STEREO_PICK, view->space, ctx->stereoPickPose, ctx->stereoPickW, ctx->stereoPickH);
+        pushLayer(ctx, layers, &layers->stereoPick);
     }
 }
 
@@ -1518,10 +1530,10 @@ static void addToastLayer(XrCtx* ctx, FrameLayers* layers, int64_t now) {
 static void stepPanelFades(XrCtx* ctx, int64_t now) {
     static const char* const NAMES[FADE_PANELS] = {
         "settings panel", "picker", "keyboard", "exit prompt", "report sheet", "hand lock hint",
-        "Ko-fi sheet", "Host sheet"
+        "Ko-fi sheet", "Host sheet", "3D menu"
     };
     int modal = ctx->pickerOpen || ctx->cogOpen || ctx->exitConfirmOpen || ctx->reportOpen
-            || ctx->hintOpen || ctx->kofiOpen || ctx->hostOpen;
+            || ctx->hintOpen || ctx->kofiOpen || ctx->hostOpen || ctx->stereoPickOpen;
     int shown[FADE_PANELS];
     shown[FADE_COG] = ctx->cogOpen;
     shown[FADE_PICKER] = ctx->pickerOpen;
@@ -1531,6 +1543,7 @@ static void stepPanelFades(XrCtx* ctx, int64_t now) {
     shown[FADE_HINT] = ctx->hintOpen;
     shown[FADE_KOFI] = ctx->kofiOpen;
     shown[FADE_HOST] = ctx->hostOpen;
+    shown[FADE_STEREO] = ctx->stereoPickOpen;
     ctx->panelFadingOut = 0;
     for (int p = 0; p < FADE_PANELS; p++) {
         Fade* fade = &ctx->panelFades[p];
@@ -1644,6 +1657,7 @@ void xrBuildLayers(XrCtx* ctx, const XrFrameIn* in, XrFrameOut* out) {
             addHandleLayer(ctx, &view, layers);
             addBarButtonLayers(ctx, &view, layers, BAR_PASS_ALL);
             addExitPromptLayer(ctx, &view, layers);
+            addStereoPickLayer(ctx, &view, layers);
             addPickerLayers(ctx, &view, layers);
             addPickerRings(ctx, &view, layers);
             addCogLayers(ctx, &view, layers);
@@ -1666,6 +1680,7 @@ void xrBuildLayers(XrCtx* ctx, const XrFrameIn* in, XrFrameOut* out) {
             // and held aside so the cards count it
             addBarButtonLayers(ctx, &view, layers, BAR_PASS_PANEL);
             addExitPromptLayer(ctx, &view, layers);
+            addStereoPickLayer(ctx, &view, layers);
             addPickerLayers(ctx, &view, layers);
             addCogLayers(ctx, &view, layers);
             addReportLayer(ctx, &view, layers);

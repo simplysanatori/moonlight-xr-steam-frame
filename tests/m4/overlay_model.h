@@ -45,6 +45,7 @@ static const char* omArtName(int art) {
         { ATLAS_CORNER, "corner" }, { ATLAS_HANDLE, "move bar" }, { ATLAS_OVERLAY, "stats" },
         { UI_PANEL_BUTTON_ATLAS, "button" }, { UI_PANEL_COG, "settings" }, { UI_PANEL_CLOCK, "clock" },
         { UI_PANEL_KEYBOARD, "keyboard" }, { UI_PANEL_PICKER, "room grid" }, { UI_PANEL_EXIT, "exit prompt" },
+        { UI_PANEL_STEREO_PICK, "3D menu" },
         { UI_PANEL_TOAST, "toast" }, { UI_PANEL_REPORT, "report" }, { UI_PANEL_HINT, "hint" },
         { UI_PANEL_KOFI, "ko-fi" }, { UI_PANEL_HOST, "host" }, { UI_PANEL_PC_LIST, "PC list" },
         { UI_PANEL_APP_LIST, "app list" },

@@ -260,6 +260,9 @@ static inline float nativePointerTunable(const char* env, float def) {
 #define KB_KEY_LAYOUT (KB_MAX_KEYS - 1)
 
 #define EXIT_WIDTH_FRAC 0.30f
+// Native: the 3D button's menu at the prompt's scale, and how long the button is held for it
+#define STEREO_PICK_WIDTH_FRAC (EXIT_WIDTH_FRAC * STEREO_PICK_TEX_W / EXIT_TEX_W)
+#define STEREO_HOLD_NS 500000000LL
 
 // The report sheet, centred over the bottom of the picture with the keyboard
 // under it
@@ -286,7 +289,8 @@ static inline float nativePointerTunable(const char* env, float def) {
 #define FADE_HINT 5
 #define FADE_KOFI 6
 #define FADE_HOST 7
-#define FADE_PANELS 8
+#define FADE_STEREO 8
+#define FADE_PANELS 9
 #define FADE_SLOT_SPLASH FADE_PANELS
 #define FADE_SLOT_TOAST (FADE_PANELS + 1)
 #define FADE_SLOTS (FADE_PANELS + 2)
@@ -1533,6 +1537,20 @@ typedef struct XrCtx {
     XrPosef exitPose;
     float exitW, exitH;
 
+    // Native: the bar's 3D button. A click turns the 3D on or off as the trigger comes up; held for
+    // STEREO_HOLD_NS it opens a menu of the 3D sources. stereoHold is the press that has not been
+    // either yet: whose it is, since when, and what the press began with (any of it changing under
+    // the press drops it). The menu's own row under the ray is stereoPickRow, -1 for none.
+    struct {
+        int on, src, late;
+        int64_t since;
+        int live, pad, locked;
+    } stereoHold;
+    int stereoPickOpen;
+    int stereoPickRow;
+    XrPosef stereoPickPose;
+    float stereoPickW, stereoPickH;
+
     int reportReady;
     int reportOpen;
     int reportHoverZone;
@@ -1815,6 +1833,9 @@ void setStereoLive(XrCtx* ctx, int on, const char* from);
 void setRayOn(XrCtx* ctx, int on, const char* from);
 int panelUp(XrCtx* ctx);
 XrPosef exitPromptPose(XrCtx* ctx, float* outWidth, float* outHeight);
+XrPosef stereoPickPose(XrCtx* ctx, float* outWidth, float* outHeight);
+// A row of the 3D button's menu: Off, or the 3D from that source, stored as the 3D tab's row stores it
+void stereoPickApply(XrCtx* ctx, int row, float* out);
 int exitPromptZone(float u, float v);
 int exitPromptZoneFor(float u, float v, int withDisconnect);
 int exitPromptHasDisconnect(const XrCtx* ctx);

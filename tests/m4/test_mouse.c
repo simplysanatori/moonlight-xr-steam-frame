@@ -404,6 +404,61 @@ static void keyboardAndBar(Scene* s) {
     c->cogOpen = 0;
 }
 
+// The bar's 3D button: the mouse's click turns the 3D on, its left button held opens the menu, a row is
+// clicked, and the dashboard coming up in the middle of the press drops it
+static void stereoButton(Scene* s) {
+    XrCtx* c = s->ctx;
+    setUp(s);
+    toFree(c);
+    c->stereoButtonReady = 1;
+    c->stereoMode = c->depthModeSet = DEPTH_MODE_MODEL;
+    c->stereoSource = STEREO_SOURCE_DEPTH;
+    c->stereoLive = 0;
+    BarFrame b = barFrame(c);
+    Vec3 at;
+    float side;
+    barSlotPlacement(BAR_SLOT_STEREO, b.width, b.height, &at, &side);
+    Vec3 r = quatRotate(b.pose.orientation, at);
+    Vec3 button = { b.pose.position.x + r.x, b.pose.position.y + r.y, b.pose.position.z + r.z };
+    const int hold = (int)(STEREO_HOLD_NS / FRAME_NS) + 3;
+    aim(c, button);
+    CHECK(c->hoverKind == HOVER_STEREOBUTTON);
+    key(c, BTN_LEFT, 1);
+    frames(c, 5);
+    CHECK(!c->stereoLive);
+    key(c, BTN_LEFT, 0);
+    CHECK(c->stereoLive && !c->stereoPickOpen && pcEvents == 0);
+    key(c, BTN_LEFT, 1);
+    frames(c, hold);
+    CHECK(c->stereoPickOpen && c->stereoLive);
+    key(c, BTN_LEFT, 0);
+    CHECK(c->stereoPickOpen);
+    aim(c, onPanel(c->stereoPickPose, c->stereoPickW, c->stereoPickH, 0.5f,
+                   (STEREO_PICK_PAD + 1.5f * STEREO_PICK_ROW_H) / STEREO_PICK_TEX_H));
+    CHECK(c->hoverKind == HOVER_STEREOPICK && c->stereoPickRow == STEREO_SOURCE_SBS);
+    g_lastSetting = -1;
+    key(c, BTN_LEFT, 1);
+    key(c, BTN_LEFT, 0);
+    CHECK(!c->stereoPickOpen && c->stereoLive && c->stereoSource == STEREO_SOURCE_SBS && pcEvents == 0);
+    CHECK(g_lastSetting == SETTING_STEREO_SOURCE && g_lastValue == STEREO_SOURCE_SBS);
+    // the dashboard up in the middle of it: the pointer is not read, and the press is gone with it
+    aim(c, button);
+    key(c, BTN_LEFT, 1);
+    frames(c, 5);
+    CHECK(c->stereoHold.on);
+    float out[IN_SLOTS];
+    xrUpdateInput(c, 2.5f, 2.4f, 0.0f, 0, 1, 0, 0, out);   // (no session here has the focus)
+    CHECK(!c->stereoHold.on);
+    frames(c, hold);
+    key(c, BTN_LEFT, 0);
+    frames(c, 5);
+    CHECK(c->stereoLive && !c->stereoPickOpen);
+    c->stereoButtonReady = 0;
+    c->stereoMode = c->depthModeSet = DEPTH_MODE_OFF;
+    c->stereoSource = STEREO_SOURCE_DEPTH;
+    c->stereoLive = 0;
+}
+
 // Pointer sleep as it ships, with a controller put down (and with none at all): the mouse never sleeps,
 // and the first press on anything counts
 static void asleep(Scene* s) {
@@ -615,6 +670,7 @@ int main(void) {
     picture(s);
     panel(s);
     keyboardAndBar(s);
+    stereoButton(s);
     asleep(s);
     dot(s);
     grab(s);

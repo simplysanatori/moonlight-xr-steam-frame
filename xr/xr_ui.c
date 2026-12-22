@@ -79,6 +79,8 @@ static int barSlotStays(XrCtx* ctx, int slot) {
             return ctx->exitConfirmOpen || ctx->panelFades[FADE_EXIT].level > 0.0f;
         case BAR_SLOT_HOST:
             return ctx->hostOpen || ctx->panelFades[FADE_HOST].level > 0.0f;
+        case BAR_SLOT_STEREO:
+            return ctx->stereoPickOpen || ctx->panelFades[FADE_STEREO].level > 0.0f;
         default:
             return 0;
     }
@@ -564,7 +566,7 @@ void setRayOn(XrCtx* ctx, int on, const char* from) {
 // sheet. The ray comes back for them while it is switched off.
 int panelUp(XrCtx* ctx) {
     return ctx->cogOpen || ctx->pickerOpen || ctx->kbOpen || ctx->exitConfirmOpen
-            || ctx->reportOpen || ctx->hintOpen || ctx->kofiOpen || ctx->hostOpen;
+            || ctx->reportOpen || ctx->hintOpen || ctx->kofiOpen || ctx->hostOpen || ctx->stereoPickOpen;
 }
 
 // The 3D on or off for the rest of the session, from the bar or the 3D tab.
@@ -587,14 +589,15 @@ void setStereoLive(XrCtx* ctx, int on, const char* from) {
     LOGEV("3d %s from %s", on ? "on" : "off", from);
 }
 
-// The prompt stands on the button that opened it, the way the settings panel
+// The prompt (and the 3D button's menu) stands on the button that opened it, the way the settings panel
 // stands on the cog. Frozen for as long as it is up for the same reason: the
 // screen can still be dragged behind it, and the two buttons must not move out
 // from under the ray on the way to a press.
-XrPosef exitPromptPose(XrCtx* ctx, float* outWidth, float* outHeight) {
+static XrPosef overBarButton(XrCtx* ctx, int slot, float widthFrac, float aspect, float* outWidth,
+                             float* outHeight) {
     float frameWidth = furnitureWidth(ctx);
-    float width = frameWidth * EXIT_WIDTH_FRAC;
-    float height = width * (float)EXIT_TEX_H / (float)EXIT_TEX_W;
+    float width = frameWidth * widthFrac;
+    float height = width * aspect;
     *outWidth = width;
     *outHeight = height;
 
@@ -603,7 +606,7 @@ XrPosef exitPromptPose(XrCtx* ctx, float* outWidth, float* outHeight) {
     Vec3 button;
     float side, rowW, rowH;
     furnitureFrame(ctx, &rowW, &rowH);
-    barSlotPlacement(BAR_SLOT_EXIT, rowW, rowH, &button, &side);
+    barSlotPlacement(slot, rowW, rowH, &button, &side);
 
     Vec3 local;
     local.x = button.x;
@@ -617,6 +620,31 @@ XrPosef exitPromptPose(XrCtx* ctx, float* outWidth, float* outHeight) {
     pose.position.y += offset.y;
     pose.position.z += offset.z;
     return pose;
+}
+
+XrPosef exitPromptPose(XrCtx* ctx, float* outWidth, float* outHeight) {
+    return overBarButton(ctx, BAR_SLOT_EXIT, EXIT_WIDTH_FRAC, (float)EXIT_TEX_H / (float)EXIT_TEX_W,
+                         outWidth, outHeight);
+}
+
+XrPosef stereoPickPose(XrCtx* ctx, float* outWidth, float* outHeight) {
+    return overBarButton(ctx, BAR_SLOT_STEREO, STEREO_PICK_WIDTH_FRAC,
+                         (float)STEREO_PICK_TEX_H / (float)STEREO_PICK_TEX_W, outWidth, outHeight);
+}
+
+void stereoPickApply(XrCtx* ctx, int row, float* out) {
+    if (row == STEREO_PICK_OFF) {
+        setStereoLive(ctx, 0, "the 3D button's menu");
+    }
+    else if (xrDepthSetSource(ctx, row)) {
+        out[IN_SETTING] = (float)SETTING_STEREO_SOURCE;
+        out[IN_SETTING_VALUE] = (float)row;
+    }
+    else {
+        // The source it had already
+        setStereoLive(ctx, 1, "the 3D button's menu");
+    }
+    noticePush(&ctx->notices, ctx->stereoLive ? TOAST_3D_ON : TOAST_3D_OFF, 0);
 }
 
 // The report sheet stands over the middle of the picture's bottom edge, just

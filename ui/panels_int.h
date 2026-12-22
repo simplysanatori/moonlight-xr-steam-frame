@@ -77,6 +77,7 @@ void panel_keyboard(Dc* dc);
 void panel_bar(Dc* dc);
 void panel_button_atlas(Dc* dc);
 void panel_exit(Dc* dc);
+void panel_stereo_pick(Dc* dc);
 void panel_hint(Dc* dc);
 void panel_kofi(Dc* dc);
 void panel_host(Dc* dc);

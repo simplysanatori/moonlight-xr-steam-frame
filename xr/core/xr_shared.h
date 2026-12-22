@@ -1028,6 +1028,15 @@
 #define REPORT_DURING_CHIPS 3
 #define REPORT_CHIPS_MAX 6
 
+// Native: the menu held open from the bar's 3D button: where the 3D comes from, a row for each
+// STEREO_SOURCE_* in the 3D tab's order, and Off under them
+#define STEREO_PICK_OFF STEREO_SOURCE_COUNT
+#define STEREO_PICK_ROWS (STEREO_SOURCE_COUNT + 1)
+#define STEREO_PICK_TEX_W 320
+#define STEREO_PICK_PAD 12
+#define STEREO_PICK_ROW_H 66
+#define STEREO_PICK_TEX_H (STEREO_PICK_ROWS * STEREO_PICK_ROW_H + 2 * STEREO_PICK_PAD)
+
 // The button that ends the stream and the prompt it opens. The sheet is drawn
 // in Java like the other panels, one per lit button, so hovering one is
 // another handle in the layer rather than an upload.
