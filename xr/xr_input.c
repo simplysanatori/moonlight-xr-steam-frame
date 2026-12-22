@@ -3258,6 +3258,17 @@ static int onPanelAt(const InputFrame* f, int src, XrPosef pose, float w, float 
             && u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f;
 }
 
+// How long after its last key a hand still counts as typing, for the pointer
+#define KB_TYPING_NS 1000000000LL
+// How long a key pressed waits for its turn to go to the host
+#define KB_WAIT_NS 250000000LL
+
+// Whether a source's ray is on the keyboard, and not on the report sheet over it
+static int onKeys(XrCtx* ctx, const InputFrame* f, int h) {
+    return ctx->kbOpen && f->hovers[h] == HOVER_KBPANEL
+            && !(ctx->reportOpen && onPanelAt(f, h, ctx->reportPose, ctx->reportW, ctx->reportH));
+}
+
 // Chooses the source doing the pointing, and what it is over
 static void pickPointingSource(XrCtx* ctx, InputFrame* f) {
     // The hand holding the trigger wins, so a drag is never stolen by the other
@@ -3321,6 +3332,19 @@ static void pickPointingSource(XrCtx* ctx, InputFrame* f) {
             // Hands and eyes have no rest clock of their own
             in->awake[h] = 1;
             in->pressed[h] = ctx->triggerDown[h];
+        }
+    }
+    // Native (1.6.0): with both hands typing, a press on a key is typed where
+    // it is (typeKeys) and takes no pointer from the hand that typed a moment
+    // ago, or the beam would jump from hand to hand with every key. Once that
+    // one has rested, a press brings the pointer over as anywhere else.
+    int typing = ctx->pick.has ? ctx->pick.prev : -1;
+    if (typing >= 0 && typing < HAND_COUNT && in->hover[typing] == PICK_ON && onKeys(ctx, f, typing)
+            && ctx->kbTypedNs[typing] != 0 && f->now - ctx->kbTypedNs[typing] < KB_TYPING_NS) {
+        for (int h = 0; h < in->count; h++) {
+            if (h != typing && onKeys(ctx, f, h)) {
+                in->edge[h] = in->pressed[h] = in->awake[h] = 0;
+            }
         }
     }
     if (ctx->mouse.points) {
@@ -3591,10 +3615,10 @@ static void openReport(XrCtx* ctx, InputFrame* f) {
 // frame, which is as fast as anyone presses them. Into the report sheet
 // nothing is held, since nothing there would act on Ctrl, Alt or Win and the
 // host must not be left holding one.
-static void pressKey(XrCtx* ctx, InputFrame* f, int key, int intoReport) {
+static void pressKey(XrCtx* ctx, InputFrame* f, int key, int intoReport, int h) {
     ctx->kbDiagKeys++;   // native (owner's request): for the click line
     // Native: a Full keyboard key, or the key that flips the layout
-    if (xrKeyboardPress(ctx, f->out, key, f->hand, f->now)) {
+    if (xrKeyboardPress(ctx, f->out, key, h, f->now)) {
         return;
     }
     int code = ctx->kbCodes[ctx->kbState][key];
@@ -3616,6 +3640,49 @@ static void pressKey(XrCtx* ctx, InputFrame* f, int key, int intoReport) {
     if (press.hide) {
         ctx->kbOpen = 0;
         LOGI("keyboard closed");
+    }
+}
+
+// Native (1.6.0), after Moonlight XR's typeWithHands: every source that may
+// point types with its own ray, whichever the pointer is with. The press is the
+// key's until it is let go, so a trigger held on one never clicks the PC from
+// where the other hand points. One key goes to the host a frame: a press that
+// finds the slot taken, or its hand's last key not up yet, waits for the next.
+// The eyes type only while the pointer is theirs, and then alone: either
+// hand's press is theirs as well.
+static void typeKeys(XrCtx* ctx, InputFrame* f, int intoReport) {
+    for (int h = 0; h < SRC_COUNT; h++) {
+        if (f->now - ctx->kbTypedNs[h] > KB_WAIT_NS) {
+            ctx->kbWait[h] = 0;   // something else was up in the meantime
+        }
+        ctx->kbTypes[h] = ctx->kbTypes[h] && ctx->triggerDown[h];
+        // (While something is carried the other hand presses nothing)
+        if (ctx->triggerEdge[h] && canPoint(ctx, f, h) && onKeys(ctx, f, h)
+                && (h == f->hand || (h != SRC_GAZE && f->hand != SRC_GAZE && ctx->grabMode == GRAB_NONE))) {
+            int key = kbKeyAt(ctx, f->hitU[h], f->hitV[h]);
+            if (key >= 0) {
+                ctx->kbWait[h] = key + 1;
+                ctx->kbTypes[h] = 1;
+                swallowTrigger(ctx, h);
+            }
+        }
+        if (ctx->kbTypes[h]) {
+            ctx->kbTypedNs[h] = f->now;
+        }
+    }
+    for (int h = 0; h < SRC_COUNT; h++) {
+        int key = ctx->kbWait[h] - 1;
+        if (key < 0 || xrKeyboardBusy(ctx, f->out, key, h)) {
+            continue;
+        }
+        int layout = ctx->kbLayoutShown;
+        ctx->kbWait[h] = 0;
+        ctx->clickPending = 1;
+        pressKey(ctx, f, key, intoReport, h);
+        if (!ctx->kbOpen || ctx->kbLayoutShown != layout) {
+            // The keys the others pressed are not there any more
+            memset(ctx->kbWait, 0, sizeof(ctx->kbWait));
+        }
     }
 }
 
@@ -4061,13 +4128,11 @@ static void updateReport(XrCtx* ctx, InputFrame* f) {
             int key = kbKeyAt(ctx, f->hitU[h], f->hitV[h]);
             ctx->kbHoverKey = key;
             ctx->kbKeyDown = key >= 0 && ctx->triggerDown[h];
-            if (key >= 0 && ctx->triggerEdge[h]) {
-                ctx->clickPending = 1;
-                pressKey(ctx, f, key, 1);
-                swallowTrigger(ctx, h);
-            }
             break;
         }
+    }
+    if (ctx->reportOpen) {
+        typeKeys(ctx, f, 1);
     }
 
     // Anywhere else a press does nothing, and reaches nothing behind
@@ -4365,16 +4430,14 @@ static void updateStereoPick(XrCtx* ctx, InputFrame* f) {
 }
 
 // Lights whichever piece of furniture the ray is on, and acts on a press there.
-// A press on any of them, a key included, ticks.
+// A press on any of them ticks, a key's in typeKeys.
 static void updateFurniture(XrCtx* ctx, InputFrame* f) {
     int pressed = f->hand >= 0 && ctx->triggerEdge[f->hand];
     if (pressed && (f->hover == HOVER_ENVBUTTON || f->hover == HOVER_COGBUTTON
             || f->hover == HOVER_KBBUTTON || f->hover == HOVER_EXITBUTTON
             || f->hover == HOVER_STEREOBUTTON || f->hover == HOVER_RAYBUTTON
             || f->hover == HOVER_AIMBUTTON || f->hover == HOVER_PADBUTTON
-            || f->hover == HOVER_HOSTBUTTON || f->hover == HOVER_HEREBUTTON
-            || (f->hover == HOVER_KBPANEL
-                && kbKeyAt(ctx, f->hitU[f->hand], f->hitV[f->hand]) >= 0))) {
+            || f->hover == HOVER_HOSTBUTTON || f->hover == HOVER_HEREBUTTON)) {
         ctx->clickPending = 1;
     }
     if (f->hover == HOVER_ENVBUTTON) {
@@ -4487,9 +4550,9 @@ static void updateFurniture(XrCtx* ctx, InputFrame* f) {
         int key = kbKeyAt(ctx, f->hitU[f->hand], f->hitV[f->hand]);
         ctx->kbHoverKey = key;
         ctx->kbKeyDown = key >= 0 && ctx->triggerDown[f->hand];
-        if (key >= 0 && ctx->triggerEdge[f->hand]) {
-            pressKey(ctx, f, key, 0);
-        }
+    }
+    if (ctx->kbOpen) {
+        typeKeys(ctx, f, 0);
     }
 }
 
@@ -5245,7 +5308,7 @@ static void bindPadStep(XrCtx* ctx, int startOk, int appsOnly, int64_t now, PadS
     for (int h = 0; h < HAND_COUNT; h++) {
         const XrBindAction* a = &t->single[BIND_SRC_TRIGGER(h)];
         if (analogue & XR_BIND_BIT(BIND_SRC_TRIGGER(h))) {
-            int v = padTrigger(seen[h].trigger);
+            int v = padTriggerTuned(&ctx->padTune, h, seen[h].trigger);
             int* side = (a->code & PAD_HELD_LT) ? &s->leftTrigger : &s->rightTrigger;
             if (v > *side) {
                 *side = v;
@@ -5256,7 +5319,7 @@ static void bindPadStep(XrCtx* ctx, int startOk, int appsOnly, int64_t now, PadS
             bindStickTilt(t, h, &seen[h], pad == 0 ? XR_BIND_STICK_PAD_LEFT : XR_BIND_STICK_PAD_RIGHT,
                           &x, &y);
             int px = 0, py = 0;
-            padStick(x, y, ctx->padDeadzone, &px, &py);
+            padStickTuned(&ctx->padTune, h, x, y, ctx->padDeadzone, &px, &py);
             // Two sticks on one: the one pushed further
             if (abs(px) + abs(py) > abs(sticks[pad][0]) + abs(sticks[pad][1])) {
                 sticks[pad][0] = px;
@@ -5345,8 +5408,9 @@ static int pointerButtonsWanted(XrCtx* ctx) {
 void xrPointerToHost(XrCtx* ctx, int hand, float u, float v, float* out) {
     if (pointerAsMotion(ctx->headAimActive, ctx->mouseMode)) {
         int dx, dy;
-        pointerNudge(&ctx->headAimNudge, hand, u, v, ctx->inputFrames, ctx->videoWidth,
-                     ctx->videoHeight, &dx, &dy);
+        float speed = ctx->mouseMode == MOUSE_MODE_RELATIVE ? (float)ctx->mouseSpeed / 100.0f : 1.0f;
+        pointerNudgeAt(&ctx->headAimNudge, hand, u, v, ctx->inputFrames, ctx->videoWidth,
+                       ctx->videoHeight, speed, &dx, &dy);
         out[IN_MOUSE_DX] += (float)dx;
         out[IN_MOUSE_DY] += (float)dy;
     }
@@ -5881,6 +5945,7 @@ static void updateHeadAim(XrCtx* ctx, int headLocked, float* out) {
     // Every frame up to the one shown once the recentre has landed is
     // dropped, whether or not head aim is on to see it
     int recentred = ctx->headAimRecentring;
+    ctx->spaceRecentred = recentred;   // native (1.6.0): for gyro_mouse, later in the frame
     if (recentred && ctx->predictedDisplayTime >= ctx->headAimRecentreAt) {
         ctx->headAimRecentring = 0;
     }
@@ -5979,6 +6044,23 @@ void xrSetMouseMode(XrCtx* ctx, int mode) {
     if (mode == MOUSE_MODE_RELATIVE) {
         LOGEV("mouse mode relative: the ray sends how far its point moves, not where it is");
     }
+}
+
+// Native (1.6.0): see xr_native.h
+void xrSetPadTune(XrCtx* ctx, const PadTune* tune) {
+    if (ctx == NULL) {
+        return;
+    }
+    ctx->padTune = *tune;
+    padTuneClamp(&ctx->padTune);
+}
+
+// Native (1.6.0): see xr_native.h
+void xrSetMouseSpeed(XrCtx* ctx, int percent) {
+    if (ctx == NULL) {
+        return;
+    }
+    ctx->mouseSpeed = mouseSpeedClamp(percent);
 }
 
 // Native (lane wave4-headinput, PLAN 6.5): see xr_native.h
@@ -6130,6 +6212,8 @@ static int padPlugged(XrCtx* ctx) {
     return ctx->padMode && there;
 }
 
+static void gyroMouseFrame(XrCtx* ctx, int live);
+
 // The pad as it goes to Java: at rest unless live, with anything still held
 // from before it was live kept off until let go, and the comings and goings
 // logged
@@ -6170,6 +6254,7 @@ static void settlePad(XrCtx* ctx, int plugged, int live, PadState* s, const char
     int64_t padNow = nowNs();
     xrPadBridgeFrame(plugged, s, padNow); // native: to the host (upstream: reportXrPad in Java)
     xrPadGyroFrame(ctx, plugged, live, padNow);
+    gyroMouseFrame(ctx, plugged && live);   // native (1.6.0)
 }
 
 // Nothing is read this frame, so the pad lets go of everything and the switch
@@ -6239,7 +6324,8 @@ static void updateRumble(XrCtx* ctx, int live) {
     int action[HAND_COUNT];
     float amp[HAND_COUNT];
     for (int h = 0; h < HAND_COUNT; h++) {
-        on[h] = live && ctx->padAttached && ctx->profileKind[h] == PROFILE_CONTROLLER;
+        on[h] = live && ctx->padAttached && ctx->profileKind[h] == PROFILE_CONTROLLER
+                && ctx->padTune.rumble[h] > 0;
     }
     // Native: the host's rumble arrives on moonlight-common-c's thread into
     // input/rumble (upstream: XrRenderer.setRumble's lock and handshake); the
@@ -6248,7 +6334,7 @@ static void updateRumble(XrCtx* ctx, int live) {
     rumblePoll(rumbleGlobal(), on, nowNs(), rq);
     for (int h = 0; h < HAND_COUNT; h++) {
         action[h] = rq[h].action;
-        amp[h] = rq[h].amplitude;
+        amp[h] = rq[h].amplitude * ((float)ctx->padTune.rumble[h] / 100.0f);
     }
     for (int h = 0; h < HAND_COUNT; h++) {
         if (action[h] != PAD_RUMBLE_KEEP) {
@@ -6371,8 +6457,8 @@ static void updatePad(XrCtx* ctx, float* out) {
     }
 
     PadState s;
-    padMapGrips(&seen[HAND_LEFT], &seen[HAND_RIGHT], ctx->padGrip, startOk, ctx->padDeadzone,
-                ctx->padGripMode, &s);
+    padMapTuned(&ctx->padTune, &seen[HAND_LEFT], &seen[HAND_RIGHT], ctx->padGrip, startOk,
+                ctx->padDeadzone, ctx->padGripMode, &s);
     int plugged = padPlugged(ctx);
     // Native (lane wave2-bind-wire): the bindings' keys and app commands, and
     // the pad itself from them once they are not the defaults
@@ -6966,6 +7052,12 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
     InputFrame f;
     beginPointerFrame(ctx, &f, out, headLocked, now);
     pointerPass(ctx, &f);
+    for (int h = 0; h < HAND_COUNT; h++) {
+        // Native (1.6.0): off the air its trigger reads as let go at once, though
+        // its last pose is held a moment longer
+        ctx->kbHandGone[h] = !f.aimValid[h]
+                || (ctx->aimSrc[h] == AIM_HELD && !ctx->rayRow.hand[h].active);
+    }
     ctx->statsOver = f.hand >= 0 && f.hand < SRC_COUNT && f.onStats[f.hand];
     clearHotState(ctx);
     updateHintOpening(ctx, &f);
@@ -7207,6 +7299,18 @@ void xrSetLightgun(XrCtx* ctx, int setting, int reload, int recoil) {
     refreshLightgun(ctx);
 }
 
+// Native (1.6.0): the turn goes to the PC once, so with gyro_mouse on pad_gyro sends nothing. The
+// Frame pad advertises motion only with pad_gyro on, and then only on its own slot
+static void padGyroOrMouse(XrCtx* ctx) {
+    int mouse = ctx->gyroMouseMode != GYRO_MOUSE_OFF;
+    int wins = mouse && ctx->padGyroSource != PAD_GYRO_OFF;
+    xrPadBridgeSetMotion(ctx->padGyroSource != PAD_GYRO_OFF && !mouse);
+    if (wins && !ctx->gyroMouseWins) {
+        LOGW("gyro_mouse and pad_gyro are both on: the controller's turn moves the mouse, and pad_gyro is off");
+    }
+    ctx->gyroMouseWins = wins;
+}
+
 void xrSetPadGyro(XrCtx* ctx, int source, int ratchet) {
     if (ctx == NULL) {
         return;
@@ -7217,8 +7321,7 @@ void xrSetPadGyro(XrCtx* ctx, int source, int ratchet) {
     ctx->padGyroPrevWho = -2;
     ctx->padGyroSaidHz = 0;
     ctx->padGyroSaidFallback = 0;
-    // The Frame pad advertises motion only with this on, and then only on its own slot
-    xrPadBridgeSetMotion(ctx->padGyroSource != PAD_GYRO_OFF);
+    padGyroOrMouse(ctx);
     if (ctx->padGyroSource != PAD_GYRO_OFF) {
         LOGEV("gamepad gyro from the %s, motion sent %s", sources[ctx->padGyroSource],
               ctx->padGyroRatchet == PAD_GYRO_RATCHET_STICK_TOUCH ? "while the right thumb touches the stick"
@@ -7259,6 +7362,27 @@ static int locateGyro(XrCtx* ctx, XrSpace space, int needTracked, GyroSample* ou
     return 1;
 }
 
+// The ratchet: the right thumb on the right stick. The sensor counts only where a Frame profile
+// took its binding and the right hand is on that profile now; elsewhere it is always, said each
+// time that starts. Native (1.6.0): the gyro mouse's too, to turn the hand back without it.
+static int padGyroRatchetOpen(XrCtx* ctx, const char* what) {
+    int touchAvailable = ctx->stickTouchAction != XR_NULL_HANDLE && ctx->stickTouchBound
+            && ctx->onFrame[HAND_RIGHT];
+    int touching = touchAvailable && actionBool(ctx, ctx->stickTouchAction, HAND_RIGHT);
+    int fallsBack = padGyroRatchetFallsBack(ctx->padGyroRatchet, touchAvailable);
+    if (fallsBack && !ctx->padGyroSaidFallback) {
+        LOGW("pad_gyro_ratchet = stick_touch, but the right thumbstick's touch is not read (%s): "
+             "the %s is sent always",
+             !ctx->stickTouchBound ? "the runtime did not take its binding"
+                                   : "the right hand is not on the Steam Frame controller profile", what);
+    }
+    else if (!fallsBack && ctx->padGyroSaidFallback) {
+        LOGEV("pad_gyro_ratchet = stick_touch: the right thumbstick's touch is read again");
+    }
+    ctx->padGyroSaidFallback = fallsBack;
+    return padGyroGateOpen(ctx->padGyroRatchet, touchAvailable, touching);
+}
+
 // The gyroscope and the accelerometer of the gamepad the Frame controllers make, from the right
 // controller's aim pose (the left one's when the right is not tracked) or from the head, as the
 // pad_gyro setting says. Sent only while the pad is on the host and the host asked for motion on it
@@ -7266,7 +7390,7 @@ static int locateGyro(XrCtx* ctx, XrSpace space, int needTracked, GyroSample* ou
 // A panel up, or the thumb off the stick under the ratchet, sends a still gyroscope (zeroes, which
 // the pad drops once they repeat); the accelerometer is gravity alone, turned into the device's frame.
 void xrPadGyroFrame(XrCtx* ctx, int plugged, int live, int64_t now) {
-    if (ctx->padGyroSource == PAD_GYRO_OFF || !plugged) {
+    if (ctx->padGyroSource == PAD_GYRO_OFF || ctx->gyroMouseMode != GYRO_MOUSE_OFF || !plugged) {
         ctx->padGyroPrevWho = -2;
         ctx->padGyroSaidHz = 0;
         return;
@@ -7320,24 +7444,7 @@ void xrPadGyroFrame(XrCtx* ctx, int plugged, int live, int64_t now) {
         ctx->padGyroPrevWho = -2;
     }
 
-    // The ratchet: the right thumb on the right stick. The sensor counts only where a Frame profile
-    // took its binding and the right hand is on that profile now; elsewhere it is always, said each
-    // time that starts
-    int touchAvailable = ctx->stickTouchAction != XR_NULL_HANDLE && ctx->stickTouchBound
-            && ctx->onFrame[HAND_RIGHT];
-    int touching = touchAvailable && actionBool(ctx, ctx->stickTouchAction, HAND_RIGHT);
-    int fallsBack = padGyroRatchetFallsBack(ctx->padGyroRatchet, touchAvailable);
-    if (fallsBack && !ctx->padGyroSaidFallback) {
-        LOGW("pad_gyro_ratchet = stick_touch, but the right thumbstick's touch is not read (%s): "
-             "the gyro is sent always",
-             !ctx->stickTouchBound ? "the runtime did not take its binding"
-                                   : "the right hand is not on the Steam Frame controller profile");
-    }
-    else if (!fallsBack && ctx->padGyroSaidFallback) {
-        LOGEV("pad_gyro_ratchet = stick_touch: the right thumbstick's touch is read again");
-    }
-    ctx->padGyroSaidFallback = fallsBack;
-    if (!ok || !live || !padGyroGateOpen(ctx->padGyroRatchet, touchAvailable, touching)) {
+    if (!padGyroRatchetOpen(ctx, "gyro") || !ok || !live) {
         gyro.x = gyro.y = gyro.z = 0.0f;
     }
 
@@ -7348,4 +7455,50 @@ void xrPadGyroFrame(XrCtx* ctx, int plugged, int live, int64_t now) {
         Vec3 g = padGyroGravity(s.q);
         xrPadBridgeMotion(PADOUT_MOTION_ACCEL, g.x, g.y, g.z, now);
     }
+}
+
+// Native (1.6.0): the right controller's turn as the PC's mouse. It goes out with the bindings' own
+// mouse motion (handBack), which gamepad mode has already.
+static void gyroMouseFrame(XrCtx* ctx, int live) {
+    if (ctx->gyroMouseMode == GYRO_MOUSE_OFF || !live) {
+        gyroMouseReset(&ctx->gyroMouse);
+        ctx->gyroMouseArmed = 0;
+        return;
+    }
+    int neutral = 1;
+    for (int h = 0; h < HAND_COUNT; h++) {
+        // As read as well as with a shortcut's presses held back
+        neutral = neutral && gyroMouseNeutral(&ctx->padRead[h]) && gyroMouseNeutral(&ctx->padSeen[h]);
+    }
+    GyroSample s;
+    float yaw = 0.0f, pitch = 0.0f;
+    int tracked = !ctx->spaceRecentred && ctx->profileKind[HAND_RIGHT] == PROFILE_CONTROLLER
+            && locateGyro(ctx, ctx->aimSpaces[HAND_RIGHT], 1, &s);
+    if (tracked) {
+        headAimAngles(s.q, &yaw, &pitch);
+    }
+    int dx, dy;
+    gyroMouseStep(&ctx->gyroMouse, ctx->gyroMouseMode, ctx->gyroMouseSpeed, neutral, tracked, yaw, pitch,
+                  ctx->padSeen[HAND_LEFT].trigger, padGyroRatchetOpen(ctx, "mouse"),
+                  ctx->predictedDisplayTime, &dx, &dy);
+    ctx->bindMouseDX += dx;
+    ctx->bindMouseDY += dy;
+    if (ctx->gyroMouse.armed && !ctx->gyroMouseArmed) {
+        LOGI("gyro mouse ready: the controls have been let go");
+    }
+    ctx->gyroMouseArmed = ctx->gyroMouse.armed;
+}
+
+// Native (1.6.0): see xr_native.h
+void xrSetGyroMouse(XrCtx* ctx, int mode, int speed) {
+    static const char* const when[GYRO_MOUSE_COUNT] = { "off", "on", "on while the left trigger is held" };
+    if (ctx == NULL) {
+        return;
+    }
+    ctx->gyroMouseMode = gyroMouseClamp(mode);
+    ctx->gyroMouseSpeed = gyroMouseSpeedClamp(speed);
+    if (ctx->gyroMouseMode != GYRO_MOUSE_OFF) {
+        LOGEV("gyro mouse %s, %d%%", when[ctx->gyroMouseMode], ctx->gyroMouseSpeed);
+    }
+    padGyroOrMouse(ctx);
 }

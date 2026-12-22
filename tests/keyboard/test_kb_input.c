@@ -271,7 +271,7 @@ int main(void) {
         KbFull* k = &c->kbFull;
         if (k->locked == 0) { k->locked = KBF_LSHIFT; }
         c->triggerDown[0] = 1;
-        k->held = -1;
+        k->hold[0].key = -1;
         fresh(out);
         xrKeyboardPress(c, out, ai, 0, now + 6000 * MS);
         c->kbMods = kbfDownMods(k);
@@ -289,11 +289,48 @@ int main(void) {
         } else {
             CHECK((int)out[IN_KEY] == KB_CODE_VK + 0x41 && (int)out[IN_KEY_MODS] == (KBF_LSHIFT | KBF_FLAG_UP));
         }
-        CHECK(c->kbMods == 0 && c->kbFull.locked == 0 && c->kbFull.oneshot == 0 && c->kbFull.held < 0);
+        CHECK(c->kbMods == 0 && c->kbFull.locked == 0 && c->kbFull.oneshot == 0 && kbfHeld(&c->kbFull, 0) < 0);
         c->reportOpen = 0;
         xrKeyboardSync(c, NULL);
     }
     CHECK(c->kbFull.caps == 1);                      // the host's Caps is not ours to drop
+
+    // A key under each hand: each way out lets both go, a frame each, and only then the lock
+    int bi;
+    keyOf(c, 0x42, &bi);
+    for (int way = 0; way < 4; way++) {
+        c->kbOpen = 1;
+        c->launcher = LAUNCHER_NONE;
+        xrKeyboardSync(c, NULL);
+        KbFull* k = &c->kbFull;
+        k->locked = KBF_LSHIFT;
+        c->triggerDown[0] = c->triggerDown[1] = 1;
+        fresh(out);
+        xrKeyboardPress(c, out, ai, 0, now + 7000 * MS);
+        CHECK(xrKeyboardBusy(c, out, bi, 1));        // the slot is the first hand's this frame
+        fresh(out);
+        CHECK(!xrKeyboardBusy(c, out, bi, 1));
+        xrKeyboardPress(c, out, bi, 1, now + 7007 * MS);
+        CHECK((int)out[IN_KEY] == KB_CODE_VK + 0x42 && (int)out[IN_KEY_MODS] == (KBF_LSHIFT | KBF_FLAG_DOWN));
+        int live = way != 1;
+        if (way == 0) c->kbOpen = 0;
+        if (way == 2) c->launcher = 1;
+        if (way == 3) c->reportOpen = 1;
+        fresh(out);
+        xrKeyboardFrame(c, out, now + 7100 * MS, live);
+        CHECK((int)out[IN_KEY] == KB_CODE_VK + 0x41 && ((int)out[IN_KEY_MODS] & KBF_FLAG_UP));
+        fresh(out);
+        xrKeyboardFrame(c, out, now + 7107 * MS, live);
+        CHECK((int)out[IN_KEY] == KB_CODE_VK + 0x42 && ((int)out[IN_KEY_MODS] & KBF_FLAG_UP));
+        CHECK(c->kbMods == 0 && !kbfKeysDown(k) && kbfDownMods(k) == 0);
+        fresh(out);
+        xrKeyboardFrame(c, out, now + 7114 * MS, live);
+        CHECK(out[IN_KEY] < 0.0f);
+        c->reportOpen = 0;
+        c->launcher = LAUNCHER_NONE;
+        c->triggerDown[0] = c->triggerDown[1] = 0;
+        xrKeyboardSync(c, NULL);
+    }
 
     // The report sheet takes characters: Compact while it is up, Full again after
     openKeyboard(s);

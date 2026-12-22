@@ -123,6 +123,38 @@ void padMap(const PadHand* left, const PadHand* right, const int gripDown[2], in
 void padMapGrips(const PadHand* left, const PadHand* right, const int gripDown[2], int startOk,
                  float stickDeadzone, int gripMode, PadState* out);
 
+// Native (1.6.0): each controller's own tuning, left first, by the hand it is
+// in wherever its controls are bound. After Moonlight XR's pad profile.
+#define PAD_CURVE_LINEAR  0
+// The tilt squared, for small corrections, and its mirror, which gets most of
+// the way there early; both reach full tilt where the stick does
+#define PAD_CURVE_PRECISE 1
+#define PAD_CURVE_FAST    2
+#define PAD_CURVE_COUNT   3
+// The stick's dead zone in percent, or the one both sticks have otherwise
+#define PAD_ZONE_SHARED -1
+#define PAD_ZONE_MAX 30
+#define PAD_TRIGGER_START_MAX 90
+
+typedef struct {
+    int zone[2];
+    // How far in the trigger starts to count, percent; under PAD_TRIGGER_DEADZONE that still holds
+    int trigger[2];
+    int curve[2];
+    // Percent of the host's rumble, on top of rumble_intensity
+    int rumble[2];
+} PadTune;
+
+// Nothing tuned: the pad is padMapGrips's to the last unit
+void padTuneInit(PadTune* t);
+void padTuneClamp(PadTune* t);
+// padStick and padTrigger as hand's tuning has them. deadzone is the shared one.
+void padStickTuned(const PadTune* t, int hand, float x, float y, float deadzone, int* outX, int* outY);
+int padTriggerTuned(const PadTune* t, int hand, float value);
+// padMapGrips with the sticks and triggers tuned
+void padMapTuned(const PadTune* t, const PadHand* left, const PadHand* right, const int gripDown[2],
+                 int startOk, float stickDeadzone, int gripMode, PadState* out);
+
 // Everything let go
 void padRest(PadState* s);
 int padAtRest(const PadState* s);

@@ -394,6 +394,16 @@ static void testTheNudge(void) {
     pointerNudgeReset(&n);
     pointerNudge(&n, 0, 0.70f, 0.20f, 34, 2560, 1440, &dx, &dy);
     CHECK(dx == 0 && dy == 0);
+    // mouse_speed: the bounds, and at a quarter of the speed many small steps cover a quarter of the ground
+    CHECK(mouseSpeedClamp(0) == 25 && mouseSpeedClamp(100) == 100 && mouseSpeedClamp(1000) == 400);
+    pointerNudgeReset(&n);
+    pointerNudgeAt(&n, 1, 0.0f, 0.5f, 0, 2560, 1440, 0.25f, &dx, &dy);
+    total = 0;
+    for (long i = 1; i <= 1000; i++) {
+        pointerNudgeAt(&n, 1, (float)i / 5000.0f, 0.5f, i, 2560, 1440, 0.25f, &dx, &dy);
+        total += dx;
+    }
+    CHECK(total >= 127 && total <= 129);
 }
 
 // Native (lane wave4-headinput, PLAN 4.4): which of head aim and head-look

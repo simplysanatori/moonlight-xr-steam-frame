@@ -568,51 +568,51 @@ static void testKeyboardLatching(void) {
     keyMid(&l, 0, shift, &x, &y);
     kbfPress(&k, flatui_kb_key_at(&l, 0, x, y), 0, 0, &ev);
     CHECK(ev.kind == KBF_EV_NONE);
-    kbfRelease(&k, 100000000LL, &ev);
+    kbfRelease(&k, 0, 100000000LL, &ev);
     CHECK(kbfDownMods(&k) == KBF_LSHIFT);
     CHECK(!strcmp(kbfLabelFor(0, a, kbfDownMods(&k), k.caps), "A"));
     kbfPress(&k, a, 0, 200000000LL, &ev);
     CHECK(ev.kind == KBF_EV_DOWN && ev.vk == 0x41 && (ev.mods & KBF_LSHIFT));
-    kbfRelease(&k, 300000000LL, &ev);
+    kbfRelease(&k, 0, 300000000LL, &ev);
     CHECK(ev.kind == KBF_EV_UP && kbfDownMods(&k) == 0);
     kbfPress(&k, a, 0, 400000000LL, &ev);
     CHECK(ev.kind == KBF_EV_DOWN && ev.mods == 0);
-    kbfRelease(&k, 500000000LL, &ev);
+    kbfRelease(&k, 0, 500000000LL, &ev);
     // Ctrl, Alt and Win together for one key (Ctrl+Alt+Del's way), then all down again
     kbfPress(&k, ctrl, 0, 0, &ev);
-    kbfRelease(&k, 1, &ev);
+    kbfRelease(&k, 0, 1, &ev);
     kbfPress(&k, alt, 0, 2, &ev);
-    kbfRelease(&k, 3, &ev);
+    kbfRelease(&k, 0, 3, &ev);
     kbfPress(&k, win, 0, 4, &ev);
-    kbfRelease(&k, 5, &ev);
+    kbfRelease(&k, 0, 5, &ev);
     CHECK(kbfModifierByte(kbfDownMods(&k)) == (0x02 | 0x04 | 0x08));
     kbfPress(&k, a, 0, 6, &ev);
     CHECK(ev.kind == KBF_EV_DOWN && kbfModifierByte(ev.mods) == 0x0E);
-    kbfRelease(&k, 7, &ev);
+    kbfRelease(&k, 0, 7, &ev);
     CHECK(kbfDownMods(&k) == 0);
     // A lit one tapped again: off, nothing sent with the next key
     kbfPress(&k, shift, 0, 0, &ev);
-    kbfRelease(&k, 1, &ev);
+    kbfRelease(&k, 0, 1, &ev);
     kbfPress(&k, shift, 0, 2, &ev);
-    kbfRelease(&k, 3, &ev);
+    kbfRelease(&k, 0, 3, &ev);
     CHECK(kbfDownMods(&k) == 0);
     // Held past the hold time: locked through the keys after it
     kbfPress(&k, shift, 0, 0, &ev);
-    kbfTick(&k, KBF_HOLD_NS_DEFAULT + 1, &ev);
-    kbfRelease(&k, KBF_HOLD_NS_DEFAULT + 2, &ev);
+    kbfTick(&k, 0, KBF_HOLD_NS_DEFAULT + 1, &ev);
+    kbfRelease(&k, 0, KBF_HOLD_NS_DEFAULT + 2, &ev);
     for (int i = 0; i < 2; i++) {
         kbfPress(&k, a, 0, 0, &ev);
-        kbfRelease(&k, 1, &ev);
+        kbfRelease(&k, 0, 1, &ev);
         CHECK(kbfDownMods(&k) == KBF_LSHIFT);
     }
     // Caps toggles: the key goes to the PC, and the letters' labels follow
     kbfReleaseAll(&k, &ev);
     kbfPress(&k, caps, 0, 0, &ev);
     CHECK(ev.kind == KBF_EV_DOWN && ev.vk == 0x14 && k.caps == 1);
-    kbfRelease(&k, 1, &ev);
+    kbfRelease(&k, 0, 1, &ev);
     CHECK(ev.kind == KBF_EV_UP && !strcmp(kbfLabelFor(0, a, 0, k.caps), "A"));
     kbfPress(&k, caps, 0, 2, &ev);
-    kbfRelease(&k, 3, &ev);
+    kbfRelease(&k, 0, 3, &ev);
     CHECK(k.caps == 0 && !strcmp(kbfLabelFor(0, a, 0, k.caps), "a"));
     // AZERTY's labels on the same keys (the PC's layout makes the character)
     CHECK(!strcmp(kbfLabelFor(KB_MAP_AZERTY, keyOf(KB_MAP_AZERTY, 0x51), 0, 0), "a"));

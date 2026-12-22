@@ -231,10 +231,14 @@ int kbfModifierByte(int mods) {
 
 // ---- the rules --------------------------------------------------------------
 
+static void holdClear(KbfHold* h) {
+    memset(h, 0, sizeof(*h));
+    h->key = -1;
+}
+
 void kbfInit(KbFull* k) {
     memset(k, 0, sizeof(*k));
-    k->held = -1;
-    k->hand = -1;
+    for (int s = 0; s < KB_SOURCES; s++) holdClear(&k->hold[s]);
     k->holdNs = KBF_HOLD_NS_DEFAULT;
 }
 
@@ -246,6 +250,28 @@ void kbfSetHoldMs(KbFull* k, int ms) {
 
 int kbfDownMods(const KbFull* k) { return k->oneshot | k->locked; }
 
+int kbfHeld(const KbFull* k, int src) { return src >= 0 && src < KB_SOURCES ? k->hold[src].key : -1; }
+
+// The modifier a source holds, as its bit, or 0
+static int heldMod(const KbFull* k, int src) {
+    const KbfKey* kk = kbfKey(k->hold[src].key);
+    return kk && kk->kind == KBF_MOD ? kk->modBit : 0;
+}
+
+int kbfKeysDown(const KbFull* k) {
+    for (int s = 0; s < KB_SOURCES; s++) {
+        if (k->hold[s].key >= 0 && heldMod(k, s) == 0) return 1;
+    }
+    return 0;
+}
+
+static int heldByAnother(const KbFull* k, int key, int src) {
+    for (int s = 0; s < KB_SOURCES; s++) {
+        if (s != src && k->hold[s].key == key) return 1;
+    }
+    return 0;
+}
+
 static void fill(const KbFull* k, KbfEvent* ev, int kind, const KbfKey* key) {
     ev->kind = kind;
     ev->vk = key ? key->vk : 0;
@@ -253,91 +279,140 @@ static void fill(const KbFull* k, KbfEvent* ev, int kind, const KbfKey* key) {
     ev->mods = kbfDownMods(k);
 }
 
-void kbfPress(KbFull* k, int key, int hand, int64_t now, KbfEvent* ev) {
+static void none(KbfEvent* ev) {
     ev->kind = KBF_EV_NONE;
     ev->vk = ev->ext = ev->mods = 0;
+}
+
+int kbfDropSpent(KbFull* k) {
+    int spent = 0;
+    for (int s = 0; s < KB_SOURCES; s++) {
+        spent |= k->hold[s].spent;
+        k->hold[s].spent = 0;
+    }
+    k->oneshot &= ~spent;
+    return spent != 0;
+}
+
+// The key src holds goes down with the modifiers that are: a one-shot is spent
+// on it, and one another source is holding is held for it, not tapped or locked
+static void takeMods(KbFull* k, int src) {
+    int holding = 0;
+    for (int s = 0; s < KB_SOURCES; s++) {
+        int bit = heldMod(k, s);
+        if (bit == 0) continue;
+        KbfHold* h = &k->hold[s];
+        h->chorded = 1;
+        holding |= bit;
+        if (h->longDone && h->wasState != 2) {
+            k->locked &= ~bit;
+            k->oneshot |= bit;
+        }
+    }
+    k->hold[src].spent |= k->oneshot & ~holding;
+}
+
+void kbfPress(KbFull* k, int key, int src, int64_t now, KbfEvent* ev) {
+    none(ev);
     const KbfKey* kk = kbfKey(key);
-    if (!kk || k->held >= 0) return;
+    if (!kk || src < 0 || src >= KB_SOURCES || k->hold[src].key >= 0) return;
     if (kk->kind == KBF_LAYOUT) {
         fill(k, ev, KBF_EV_LAYOUT, kk);
         return;
     }
-    k->held = key;
-    k->hand = hand;
-    k->pressNs = now;
-    k->longDone = 0;
-    k->nextRepeatNs = 0;
+    KbfHold* h = &k->hold[src];
     if (kk->kind == KBF_MOD) {
+        // Already under another hand: that one's hold has it
+        if (heldByAnother(k, key, src)) return;
         int bit = kk->modBit;
+        int spent = 0;
+        for (int s = 0; s < KB_SOURCES; s++) {
+            spent |= k->hold[s].spent & bit;
+            k->hold[s].spent &= ~bit;
+        }
+        holdClear(h);
+        h->key = key;
+        h->pressNs = now;
         if (k->locked & bit) {
-            k->wasState = 2;
-        } else if (k->oneshot & bit) {
-            k->wasState = 1;
+            h->wasState = 2;
+        } else if ((k->oneshot & bit) && !spent) {
+            h->wasState = 1;
         } else {
             // Down on the host at the tap, as Hacker's Keyboard has it
-            k->wasState = 0;
+            h->wasState = 0;
             k->oneshot |= bit;
         }
         return;
     }
+    kbfDropSpent(k);
+    holdClear(h);
+    h->key = key;
+    h->pressNs = now;
     if (kk->kind == KBF_CAPS) k->caps = !k->caps;
-    else k->nextRepeatNs = now + KBF_REPEAT_DELAY_NS;
+    else h->nextRepeatNs = now + KBF_REPEAT_DELAY_NS;
+    takeMods(k, src);
     fill(k, ev, KBF_EV_DOWN, kk);
 }
 
-void kbfRelease(KbFull* k, int64_t now, KbfEvent* ev) {
+void kbfRelease(KbFull* k, int src, int64_t now, KbfEvent* ev) {
     (void)now;
-    ev->kind = KBF_EV_NONE;
-    ev->vk = ev->ext = ev->mods = 0;
-    if (k->held < 0) return;
-    const KbfKey* kk = kbfKey(k->held);
-    k->held = -1;
-    k->hand = -1;
-    k->nextRepeatNs = 0;
+    none(ev);
+    if (kbfHeld(k, src) < 0) return;
+    KbfHold was = k->hold[src];
+    const KbfKey* kk = kbfKey(was.key);
+    holdClear(&k->hold[src]);
     if (kk->kind == KBF_MOD) {
-        // A short press on something already lit puts it out; the hold has
-        // locked it or not by now
-        if (!k->longDone && k->wasState != 0) {
+        // Held for another hand's keys, it comes up like a real one, unless it
+        // was locked before. A short press on something already lit puts it out;
+        // the hold has locked it or not by now
+        if (was.chorded ? was.wasState != 2 : !was.longDone && was.wasState != 0) {
             k->oneshot &= ~kk->modBit;
             k->locked &= ~kk->modBit;
         }
         return;
     }
-    fill(k, ev, KBF_EV_UP, kk);
+    if (!heldByAnother(k, was.key, src)) fill(k, ev, KBF_EV_UP, kk);
     // The one-shot modifiers were for this key: they come up after it
-    k->oneshot = 0;
+    k->oneshot &= ~was.spent;
 }
 
-void kbfTick(KbFull* k, int64_t now, KbfEvent* ev) {
-    ev->kind = KBF_EV_NONE;
-    ev->vk = ev->ext = ev->mods = 0;
-    if (k->held < 0) return;
-    const KbfKey* kk = kbfKey(k->held);
+void kbfAway(KbFull* k, int src, int64_t now, KbfEvent* ev) {
+    if (kbfHeld(k, src) >= 0) k->hold[src].chorded = 1;
+    kbfRelease(k, src, now, ev);
+}
+
+void kbfTick(KbFull* k, int src, int64_t now, KbfEvent* ev) {
+    none(ev);
+    if (kbfHeld(k, src) < 0) return;
+    KbfHold* h = &k->hold[src];
+    const KbfKey* kk = kbfKey(h->key);
     if (kk->kind == KBF_MOD) {
-        if (!k->longDone && now - k->pressNs >= k->holdNs) {
-            k->longDone = 1;
+        if (!h->longDone && !h->chorded && now - h->pressNs >= k->holdNs) {
+            h->longDone = 1;
             k->oneshot &= ~kk->modBit;
             k->locked |= kk->modBit;
         }
         return;
     }
-    if (kk->kind == KBF_NORMAL && k->nextRepeatNs != 0 && now >= k->nextRepeatNs) {
-        k->nextRepeatNs = now - k->nextRepeatNs > KBF_REPEAT_INTERVAL_NS
-                ? now + KBF_REPEAT_INTERVAL_NS : k->nextRepeatNs + KBF_REPEAT_INTERVAL_NS;
+    if (kk->kind == KBF_NORMAL && h->nextRepeatNs != 0 && now >= h->nextRepeatNs) {
+        h->nextRepeatNs = now - h->nextRepeatNs > KBF_REPEAT_INTERVAL_NS
+                ? now + KBF_REPEAT_INTERVAL_NS : h->nextRepeatNs + KBF_REPEAT_INTERVAL_NS;
+        takeMods(k, src);
         fill(k, ev, KBF_EV_DOWN, kk);
     }
 }
 
-void kbfReleaseAll(KbFull* k, KbfEvent* ev) {
-    ev->kind = KBF_EV_NONE;
-    ev->vk = ev->ext = ev->mods = 0;
-    if (k->held >= 0) {
-        const KbfKey* kk = kbfKey(k->held);
-        if (kk->kind == KBF_NORMAL || kk->kind == KBF_CAPS) fill(k, ev, KBF_EV_UP, kk);
+int kbfReleaseAll(KbFull* k, KbfEvent* ev) {
+    none(ev);
+    for (int s = 0; s < KB_SOURCES && ev->kind == KBF_EV_NONE; s++) {
+        int key = k->hold[s].key;
+        if (key < 0 || heldMod(k, s) != 0) continue;
+        holdClear(&k->hold[s]);
+        if (!heldByAnother(k, key, s)) fill(k, ev, KBF_EV_UP, kbfKey(key));
     }
-    k->held = -1;
-    k->hand = -1;
-    k->nextRepeatNs = 0;
+    if (kbfKeysDown(k)) return 1;
+    for (int s = 0; s < KB_SOURCES; s++) holdClear(&k->hold[s]);
     k->oneshot = 0;
     k->locked = 0;
+    return 0;
 }

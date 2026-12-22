@@ -64,13 +64,13 @@ static void press(Rig* r, int vk) {
 static void release(Rig* r) {
     KbfEvent ev;
     r->trigger = 0;
-    kbfRelease(&r->k, r->now, &ev);
+    kbfRelease(&r->k, 0, r->now, &ev);
     send(r, &ev);
 }
 static void tick(Rig* r, int64_t advanceNs) {
     KbfEvent ev;
     r->now += advanceNs;
-    kbfTick(&r->k, r->now, &ev);
+    kbfTick(&r->k, 0, r->now, &ev);
     send(r, &ev);
 }
 static void tap(Rig* r, int vk) {
@@ -98,7 +98,150 @@ static int is(const char* want) {
     return ok;
 }
 
+// The same for two hands, a frame at a time as xr_keyboard.c has them: the one-shots that went with a
+// key still down come up a frame before the next key
+static void down2(Rig* r, int src, int vk) {
+    KbfEvent ev = { KBF_EV_NONE, 0, 0, 0 };
+    if (kbfKey(key(vk))->kind != KBF_MOD && kbfDropSpent(&r->k)) send(r, &ev);
+    kbfPress(&r->k, key(vk), src, r->now, &ev);
+    send(r, &ev);
+    r->now += 40 * MS;
+}
+static void up2(Rig* r, int src) {
+    KbfEvent ev;
+    kbfRelease(&r->k, src, r->now, &ev);
+    send(r, &ev);
+    r->now += 40 * MS;
+}
+static void ticks2(Rig* r, int64_t ns) {
+    for (int64_t t = 0; t < ns; t += 11 * MS) {
+        r->now += 11 * MS;
+        for (int src = 0; src < 2; src++) {
+            KbfEvent ev;
+            kbfTick(&r->k, src, r->now, &ev);
+            send(r, &ev);
+        }
+    }
+}
+
+static void twoHands(void) {
+    Rig r;
+    // Overlapping keys: each up is its own hand's
+    rigInit(&r);
+    down2(&r, 0, 0x41);
+    down2(&r, 1, 0x42);
+    up2(&r, 0);
+    down2(&r, 0, 0x43);
+    up2(&r, 1);
+    up2(&r, 0);
+    CHECK(is("+41/0 +42/0 -41/0 +43/0 -42/0 -43/0 "));
+    CHECK(r.v.heldKey == 0 && !kbfKeysDown(&r.k));
+
+    // The same key under both: down again, up with the last
+    down2(&r, 0, 0x41);
+    down2(&r, 1, 0x41);
+    up2(&r, 0);
+    up2(&r, 1);
+    CHECK(is("+41/0 +41/0 -41/0 "));
+
+    // Each hand's repeat runs on its own clock
+    down2(&r, 0, 0x41);
+    ticks2(&r, 300 * MS);
+    down2(&r, 1, 0x42);
+    g_log[0] = '\0';
+    ticks2(&r, 200 * MS);
+    CHECK(strstr(g_log, "+41") != NULL && strstr(g_log, "+42") == NULL && strstr(g_log, "-") == NULL);
+    ticks2(&r, 300 * MS);
+    CHECK(strstr(g_log, "+42") != NULL);
+    up2(&r, 0);
+    g_log[0] = '\0';
+    ticks2(&r, 200 * MS);
+    CHECK(strstr(g_log, "+41") == NULL && strstr(g_log, "+42") != NULL);
+    up2(&r, 1);
+    g_log[0] = '\0';
+
+    // One-shot Shift, then two keys over each other: the first one's alone
+    down2(&r, 0, 0xA0);
+    up2(&r, 0);
+    down2(&r, 0, 0x48);
+    down2(&r, 1, 0x45);
+    up2(&r, 0);
+    up2(&r, 1);
+    CHECK(is("+A0/1 +48/1 -A0/0 +45/0 -48/0 -45/0 "));
+    // ... and tapped for the second one while the first is down, it stays for that
+    down2(&r, 0, 0x48);
+    down2(&r, 1, 0xA0);
+    up2(&r, 1);
+    up2(&r, 0);
+    CHECK(kbfDownMods(&r.k) == KBF_LSHIFT);
+    down2(&r, 1, 0x45);
+    up2(&r, 1);
+    CHECK(is("+48/0 +A0/1 -48/1 +45/1 -45/1 -A0/0 "));
+
+    // Shift held by one hand while the other types is held like a real one, past the lock time too
+    down2(&r, 0, 0xA0);
+    down2(&r, 1, 0x48);
+    up2(&r, 1);
+    ticks2(&r, 900 * MS);
+    down2(&r, 1, 0x45);
+    up2(&r, 1);
+    CHECK(r.k.locked == 0);
+    up2(&r, 0);
+    CHECK(is("+A0/1 +48/1 -48/1 +45/1 -45/1 -A0/0 "));
+    CHECK(kbfDownMods(&r.k) == 0);
+    // ... where the lock came first as well
+    down2(&r, 0, 0xA2);
+    ticks2(&r, 900 * MS);
+    CHECK(r.k.locked == KBF_LCTRL);
+    down2(&r, 1, 0x43);
+    up2(&r, 1);
+    up2(&r, 0);
+    CHECK(is("+A2/2 +43/2 -43/2 -A2/0 "));
+    // ... let go before the key is: the key's up goes without it
+    down2(&r, 0, 0xA2);
+    down2(&r, 1, 0x43);
+    up2(&r, 0);
+    up2(&r, 1);
+    CHECK(is("+A2/2 +43/2 -A2/0 -43/0 "));
+    // One locked before stays so
+    down2(&r, 0, 0xA2);
+    ticks2(&r, 900 * MS);
+    up2(&r, 0);
+    down2(&r, 0, 0xA2);
+    down2(&r, 1, 0x43);
+    up2(&r, 1);
+    up2(&r, 0);
+    CHECK(r.k.locked == KBF_LCTRL);
+    leaveAll(&r);
+    g_log[0] = '\0';
+
+    // A hand that goes away: its key comes up, its modifier goes out, the other's key stays down
+    KbfEvent ev;
+    down2(&r, 0, 0x41);
+    down2(&r, 1, 0x42);
+    kbfAway(&r.k, 0, r.now, &ev);
+    send(&r, &ev);
+    CHECK(is("+41/0 +42/0 -41/0 ") && kbfHeld(&r.k, 1) >= 0);
+    down2(&r, 0, 0xA0);
+    ticks2(&r, 40 * MS);
+    kbfAway(&r.k, 0, r.now, &ev);
+    send(&r, &ev);
+    CHECK(kbfDownMods(&r.k) == 0);
+    up2(&r, 1);
+    CHECK(is("+A0/1 -A0/0 -42/0 "));
+
+    // Everything let go, a key a call; and the stream ending with both down
+    down2(&r, 0, 0x41);
+    down2(&r, 1, 0x42);
+    CHECK(kbfReleaseAll(&r.k, &ev) == 1 && ev.kind == KBF_EV_UP && ev.vk == 0x41);
+    CHECK(kbfReleaseAll(&r.k, &ev) == 0 && ev.kind == KBF_EV_UP && ev.vk == 0x42);
+    g_log[0] = '\0';
+    vrkb_release_all(&r.v);
+    CHECK(is("-42/0 -41/0 ") && r.v.heldKey == 0);
+}
+
 int main(void) {
+    twoHands();
     Rig r;
 
     // A plain key: down at the press, up at the let go, with nothing else
@@ -265,7 +408,7 @@ int main(void) {
     g_log[0] = '\0';
     leaveAll(&r);
     CHECK(is("-57/10 -A3/8 -5B/0 "));
-    CHECK(kbfDownMods(&r.k) == 0 && r.k.held < 0 && r.v.held == 0 && r.v.heldKey == 0);
+    CHECK(kbfDownMods(&r.k) == 0 && kbfHeld(&r.k, 0) < 0 && r.v.held == 0 && r.v.heldKey == 0);
     // ... and the stream ending while a key is down (VrKeyboard alone)
     rigInit(&r);
     press(&r, 0x57);
@@ -287,7 +430,7 @@ int main(void) {
     int layoutKey = -1;
     for (int i = 0; i < KBF_KEY_COUNT; i++) if (kbfKey(i)->kind == KBF_LAYOUT) layoutKey = i;
     kbfPress(&r.k, layoutKey, 0, 0, &ev);
-    CHECK(ev.kind == KBF_EV_LAYOUT && r.k.held < 0);
+    CHECK(ev.kind == KBF_EV_LAYOUT && kbfHeld(&r.k, 0) < 0);
 
     // The old Compact paths are as they were (old tests cover the sequences)
     rigInit(&r);

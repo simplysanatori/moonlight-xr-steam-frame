@@ -13,10 +13,13 @@ typedef struct VrKeyboardSink {
     void (*text)(void* user, const char* utf8);
 } VrKeyboardSink;
 
+#define VRKB_UNDER 3
 typedef struct VrKeyboard {
     VrKeyboardSink sink;
     int held;   // KBF_* modifiers (xr_kbfull.h) the host has been told are down
-    int heldKey; // a Full keyboard key sent down and not yet up (its VK), or 0
+    int heldKey; // the last Full keyboard key sent down and not yet up (its VK), or 0
+    // Native (1.6.0): the keys still down from before it, since each hand holds its own
+    int under[VRKB_UNDER];
 } VrKeyboard;
 
 void vrkb_init(VrKeyboard* k, VrKeyboardSink sink);

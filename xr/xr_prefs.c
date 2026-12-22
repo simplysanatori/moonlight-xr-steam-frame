@@ -154,6 +154,7 @@ void xrCtxDefaults(XrCtx* ctx, int videoWidth, int videoHeight, int fps) {
     headAimReset(&ctx->headAim);
     pointerNudgeReset(&ctx->headAimNudge);
     ctx->headAimSaid = -1;
+    ctx->mouseSpeed = MOUSE_SPEED_DEFAULT;
     ctx->headLookPxDeg = HEAD_AIM_SENSITIVITY_DEFAULT;
     ctx->opentrackPort = OPENTRACK_PORT_DEFAULT;
     ctx->dwellFraction = -1.0f;
@@ -169,6 +170,7 @@ void xrCtxDefaults(XrCtx* ctx, int videoWidth, int videoHeight, int fps) {
     assistPlayReset(&ctx->assistPlay);
     gazeFallReset(&ctx->gazeFall);
     ctx->padDeadzone = PAD_STICK_DEADZONE_DEFAULT;
+    padTuneInit(&ctx->padTune);
     ctx->padShortcut = PAD_SHORTCUT_MENU_GRIP;
     padToggleReset(&ctx->padToggle);
     padChordReset(&ctx->padChord, 0);
@@ -393,12 +395,17 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     // default of 7 percent, the preference upstream hands down
     xrSetGamepad(ctx, s->gamepad_toggle, padDeadzonePercentFromLauncher(gamepadsGetDeadzone()));
     xrSetPadGrip(ctx, s->pad_grip);
+    // Native (1.6.0): each controller's own tuning
+    PadTune tune = { { s->pad_deadzone_left, s->pad_deadzone_right }, { s->pad_trigger_left, s->pad_trigger_right },
+                     { s->pad_curve_left, s->pad_curve_right }, { s->pad_rumble_left, s->pad_rumble_right } };
+    xrSetPadTune(ctx, &tune);
     xrSetClickSteadiness(ctx, s->click_steadiness);
     ctx->mouseSwitch = s->mouse_switching;   // native (lane laser-mouse): from the next frame
     xrSteamSetting(ctx, s->steam_controller_pointer);   // native (lane steam-controller)
     // Native (lane wave2-lightgun-gyro): the lightgun pointer policy, and the gamepad's gyro
     xrSetLightgun(ctx, s->lightgun, s->lightgun_reload, s->lightgun_recoil);
     xrSetPadGyro(ctx, s->pad_gyro, s->pad_gyro_ratchet);
+    xrSetGyroMouse(ctx, s->gyro_mouse, s->gyro_mouse_speed);   // native (1.6.0)
     // Native (lane wave4-headinput): head-look (PLAN 4.4)
     xrSetHeadLook(ctx, s->head_look, s->head_look_px_deg);
     xrSetOpentrack(ctx, s->opentrack, s->opentrack_host, s->opentrack_port); // PLAN 4.5
@@ -410,6 +417,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     // (docs/dev/accessibility.md): still keys of config.ini, so a file with them reads as before, but
     // not read here, so the app never takes the headset button or reads that path
     xrSetMouseMode(ctx, s->mouse_mode);           // native (lane headinput-finish, PLAN 4b.10)
+    xrSetMouseSpeed(ctx, s->mouse_speed);
     xrPadBridgeSetBackAsGuide(s->back_as_guide);  // native (lane headinput-finish, PLAN 4b.10)
     xrSetScrollSpeed(ctx, s->scroll_speed);
     xrPadBridgeSetFlip(s->flip_face_buttons);

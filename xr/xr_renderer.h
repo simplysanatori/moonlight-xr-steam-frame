@@ -66,6 +66,7 @@
 #include "xr_clickhold.h"
 #include "xr_pressfix.h"
 #include "xr_gamepad.h"
+#include "xr_gyromouse.h"
 #include "xr_bindrun.h"
 #include "xr_scroll.h"
 #include "xr_lightgun.h"
@@ -1090,6 +1091,7 @@ typedef struct XrCtx {
     // Native (lane headinput-finish, PLAN 4b.10): [vr] mouse_mode (MOUSE_MODE_, xr_headaim.h); relative
     // sends the ray's movement through headAimNudge
     int mouseMode;
+    int mouseSpeed;   // native (1.6.0): percent, on MOUSE_MODE_RELATIVE's motion
     // Native (lane wave4-headinput, PLAN 4.5): the head pose to opentrack (backend/opentrack.h): the
     // setting, where to (empty: the stream's PC) and the port; asked to send this stream, packets sent
     int opentrackOn;
@@ -1221,6 +1223,7 @@ typedef struct XrCtx {
     // nothing sends it to the host yet)
     int padMode;
     float padDeadzone;
+    PadTune padTune;   // native (1.6.0): each hand's own
     int padShortcut;
     // PAD_GRIP_ : what the grips are on the pad (the pad_grip setting)
     int padGripMode;
@@ -1284,6 +1287,15 @@ typedef struct XrCtx {
     // samples went out
     int padGyroSource;
     int padGyroRatchet;
+    // Native (1.6.0): the right controller's turn as the PC's mouse (xr_gyromouse.h), which has the
+    // gyro to itself: whether pad_gyro has been said to give way to it. And whether this frame is one
+    // the local space was recentred under
+    int gyroMouseMode;
+    int gyroMouseSpeed;
+    GyroMouse gyroMouse;
+    int gyroMouseWins;
+    int gyroMouseArmed;
+    int spaceRecentred;
     XrQuaternionf padGyroPrev;
     int64_t padGyroPrevNs;
     int padGyroPrevWho;
@@ -1528,6 +1540,14 @@ typedef struct XrCtx {
     int kbMap;
     int kbLayoutShown;
     KbFull kbFull;
+    // Native (1.6.0): both hands type (typeKeys, xr_input.c). By source: the key
+    // whose press waits for the key slot, plus one (0 none); its trigger went
+    // down on a key and still is, and when that last was so; and its ray has
+    // gone, so what it holds is let go
+    int kbWait[SRC_COUNT];
+    int kbTypes[SRC_COUNT];
+    int64_t kbTypedNs[SRC_COUNT];
+    int kbHandGone[SRC_COUNT];
     XrPosef kbPose;
     float kbW, kbH;
     // Native (owner's request): the keyboard once its move bar has moved it.
@@ -1630,9 +1650,8 @@ typedef struct XrCtx {
     XrHostCompose hostCompose;
     int hostActKind, hostActArg;
     char hostActText[XR_COMPOSE_MAX];
-    // Native: the Compact keyboard's locked modifiers, and the hand holding the key
+    // Native: the Compact keyboard's locked modifiers, and what each hand holds
     KbSticky kbSticky;
-    int kbStickyHand;
 
     float panelCurve;
     float prefCurvature;

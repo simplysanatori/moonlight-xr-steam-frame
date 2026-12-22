@@ -155,4 +155,16 @@ int headLookSensitivityClamp(int units);
 // or with mouse_mode relative. Out of range is absolute.
 int pointerAsMotion(int headMouseActive, int mouseMode);
 
+// Native (1.6.0): [vr] mouse_speed, percent, on what mouse_mode relative sends
+#define MOUSE_SPEED_MIN 25
+#define MOUSE_SPEED_MAX 400
+#define MOUSE_SPEED_DEFAULT 100
+
+int mouseSpeedClamp(int percent);
+
+// pointerNudge at a speed (1 is its own), taken before the part of a pixel is
+// carried, so a slow move at a low speed still arrives
+void pointerNudgeAt(PointerNudge* n, int hand, float u, float v, long frame, int width, int height,
+                    float speed, int* outDx, int* outDy);
+
 #endif

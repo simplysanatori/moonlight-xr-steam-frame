@@ -6,6 +6,8 @@
 #include "panels.h"
 #include "xr_host.h"
 
+_Static_assert(KB_SOURCES == SRC_COUNT, "a hold for each source");
+
 // The keyboard types characters into a field of ours (the report sheet's note, or the Host sheet's
 // "Send text to PC"): Compact, QWERTY, and nothing of it goes to the host as keys
 static int textEntry(XrCtx* ctx) {
@@ -71,15 +73,23 @@ static int emit(float* out, const KbfEvent* ev) {
     return 1;
 }
 
+// A key a frame, since they share the slot: what is left goes in the frames
+// after (xrKeyboardFrame)
 static void letGoOfAll(XrCtx* ctx, float* out) {
     KbFull* k = &ctx->kbFull;
     KbfEvent ev;
-    if (k->held >= 0 || k->oneshot || k->locked) {
-        if (k->held >= 0 && out != NULL && out[IN_KEY] >= 0.0f) {
-            return;   // the slot is taken this frame; the next one lets go
-        }
-        kbfReleaseAll(k, &ev);
-        emit(out, &ev);
+    int down = kbfKeysDown(k);
+    int any = down || k->oneshot || k->locked;
+    for (int h = 0; h < SRC_COUNT; h++) {
+        ctx->kbWait[h] = 0;
+        any |= kbfHeld(k, h) >= 0;
+    }
+    if (!any || (down && (out == NULL || out[IN_KEY] >= 0.0f))) {
+        return;   // with the slot taken this frame, the next one lets go
+    }
+    int more = kbfReleaseAll(k, &ev);
+    emit(out, &ev);
+    if (!more) {
         LOGI("full keyboard let go of everything");
     }
 }
@@ -139,6 +149,27 @@ static int chordPress(XrCtx* ctx, int code) {
     return 0;
 }
 
+int xrKeyboardBusy(XrCtx* ctx, const float* out, int key, int hand) {
+    if (out[IN_KEY] >= 0.0f) {
+        return 1;
+    }
+    if ((ctx->kbLayoutShown & 1) != KB_LAYOUT_FULL) {
+        return 0;
+    }
+    KbFull* k = &ctx->kbFull;
+    if (kbfHeld(k, hand) >= 0) {
+        return 1;
+    }
+    const KbfKey* kk = kbfKey(key);
+    if (kk != NULL && (kk->kind == KBF_NORMAL || kk->kind == KBF_CAPS) && kbfDropSpent(k)) {
+        // The slot goes to the host ahead of the modifiers, so they come up a
+        // frame before the key that goes without them
+        ctx->kbMods = kbfDownMods(k);
+        return 1;
+    }
+    return 0;
+}
+
 int xrKeyboardPress(XrCtx* ctx, float* out, int key, int hand, int64_t now) {
     if (key < 0 || key >= KB_MAX_KEYS) {
         return 0;
@@ -156,8 +187,10 @@ int xrKeyboardPress(XrCtx* ctx, float* out, int key, int hand, int64_t now) {
         // Native (PLAN 4b.13): a modifier pressed starts its hold clock for the
         // lock (xrKeyboardFrame), and a tap on a locked one lets it go
         if (!ctx->reportOpen) {
-            ctx->kbStickyHand = hand;
-            kbStickyPress(&ctx->kbSticky, code, now);
+            kbStickyPress(&ctx->kbSticky, hand, code, now);
+            // A modifier the other hand holds is this key's too
+            ctx->kbMods = kbStickyMods(&ctx->kbSticky, ctx->kbMods);
+            ctx->kbState = kbStickySheet(&ctx->kbSticky, ctx->kbState);
         }
         return 0;
     }
@@ -180,14 +213,22 @@ static void compactSticky(XrCtx* ctx, int64_t now, int live) {
     KbSticky* s = &ctx->kbSticky;
     if (!ctx->kbOpen || !live || ctx->reportOpen || ctx->launcher != LAUNCHER_NONE) {
         kbStickyInit(s);
-        ctx->kbStickyHand = -1;
         return;
     }
-    int hand = ctx->kbStickyHand;
-    int down = hand >= 0 && hand < SRC_COUNT && ctx->triggerDown[hand];
-    int bit = kbStickyTick(s, down, (long long)now, (long long)ctx->kbFull.holdNs);
-    if (bit != 0) {
-        LOGI("keyboard modifier 0x%02x locked", bit);
+    for (int h = 0; h < SRC_COUNT; h++) {
+        int up = 0;
+        if (ctx->kbHandGone[h]) {
+            kbStickyAway(s, h);
+        }
+        int down = ctx->triggerDown[h] && !ctx->kbHandGone[h];
+        int bit = kbStickyTick(s, h, down, (long long)now, (long long)ctx->kbFull.holdNs, &up);
+        if (bit != 0) {
+            LOGI("keyboard modifier 0x%02x locked", bit);
+        }
+        ctx->kbMods &= ~(up & ~KB_STICKY_SHIFT);
+        if ((up & KB_STICKY_SHIFT) && ctx->kbState == KB_STATE_UPPER) {
+            ctx->kbState = KB_STATE_LOWER;
+        }
     }
     ctx->kbMods = kbStickyMods(s, ctx->kbMods);
     ctx->kbState = kbStickySheet(s, ctx->kbState);
@@ -196,29 +237,39 @@ static void compactSticky(XrCtx* ctx, int64_t now, int live) {
 void xrKeyboardFrame(XrCtx* ctx, float* out, int64_t now, int live) {
     xrKeyboardSync(ctx, out);
     xrHostFrame(ctx, out, now, live);
+    KbFull* k = &ctx->kbFull;
     if ((ctx->kbLayoutShown & 1) != KB_LAYOUT_FULL) {
+        if (kbfKeysDown(k)) {
+            letGoOfAll(ctx, out);   // the second hand's key, down as the layout changed
+        }
         compactSticky(ctx, now, live);
         return;
     }
-    KbFull* k = &ctx->kbFull;
     if (!ctx->kbOpen || !live || ctx->launcher != LAUNCHER_NONE) {
         letGoOfAll(ctx, out);
         ctx->kbMods = kbfDownMods(k);
         return;
     }
     int before = kbfDownMods(k);
-    if (k->held >= 0) {
-        KbfEvent ev;
-        int hand = k->hand;
-        int stillDown = hand >= 0 && hand < SRC_COUNT && ctx->triggerDown[hand];
-        if (!stillDown) {
-            if (out == NULL || out[IN_KEY] < 0.0f) {
-                kbfRelease(k, now, &ev);
-                emit(out, &ev);
+    // What was let go first, so a hand's next press never waits on a repeat. A
+    // key without the slot this frame stays as it is for the next one.
+    for (int pass = 0; pass < 2; pass++) {
+        for (int h = 0; h < SRC_COUNT; h++) {
+            int key = kbfHeld(k, h);
+            if (key < 0 || (kbfKey(key)->kind != KBF_MOD && out != NULL && out[IN_KEY] >= 0.0f)) {
+                continue;
             }
-        }
-        else {
-            kbfTick(k, now, &ev);
+            KbfEvent ev = { KBF_EV_NONE, 0, 0, 0 };
+            int down = ctx->triggerDown[h] && ctx->kbWait[h] == 0;
+            if (pass == 0 && ctx->kbHandGone[h]) {
+                kbfAway(k, h, now, &ev);
+            }
+            else if (pass == 0 && !down) {
+                kbfRelease(k, h, now, &ev);
+            }
+            else if (pass == 1 && down && !ctx->kbHandGone[h]) {
+                kbfTick(k, h, now, &ev);
+            }
             emit(out, &ev);
         }
     }
