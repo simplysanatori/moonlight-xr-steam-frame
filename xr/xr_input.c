@@ -5408,8 +5408,9 @@ static int pointerButtonsWanted(XrCtx* ctx) {
 void xrPointerToHost(XrCtx* ctx, int hand, float u, float v, float* out) {
     if (pointerAsMotion(ctx->headAimActive, ctx->mouseMode)) {
         int dx, dy;
-        pointerNudge(&ctx->headAimNudge, hand, u, v, ctx->inputFrames, ctx->videoWidth,
-                     ctx->videoHeight, &dx, &dy);
+        float speed = ctx->mouseMode == MOUSE_MODE_RELATIVE ? (float)ctx->mouseSpeed / 100.0f : 1.0f;
+        pointerNudgeAt(&ctx->headAimNudge, hand, u, v, ctx->inputFrames, ctx->videoWidth,
+                       ctx->videoHeight, speed, &dx, &dy);
         out[IN_MOUSE_DX] += (float)dx;
         out[IN_MOUSE_DY] += (float)dy;
     }
@@ -6042,6 +6043,11 @@ void xrSetMouseMode(XrCtx* ctx, int mode) {
     if (mode == MOUSE_MODE_RELATIVE) {
         LOGEV("mouse mode relative: the ray sends how far its point moves, not where it is");
     }
+}
+
+// Native (1.6.0): see xr_native.h
+void xrSetMouseSpeed(XrCtx* ctx, int percent) {
+    ctx->mouseSpeed = mouseSpeedClamp(percent);
 }
 
 // Native (lane wave4-headinput, PLAN 6.5): see xr_native.h

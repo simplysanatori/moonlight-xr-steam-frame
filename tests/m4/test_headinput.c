@@ -496,6 +496,36 @@ static void mouseModeWired(Scene* s) {
     g_out[IN_MOUSE_DX] = 5.0f;
     xrPointerToHost(c, 1, 0.11f, 0.90f, g_out);
     CHECK((int)g_out[IN_MOUSE_DX] == 31);
+    // mouse_speed: twice as far, and at the lowest a slow move adds up rather than being lost
+    st.mouse_speed = 200;
+    xrApplySettings(c, &st);
+    CHECK(c->mouseSpeed == 200);
+    c->inputFrames++;
+    memset(g_out, 0, sizeof(g_out));
+    xrPointerToHost(c, 1, 0.12f, 0.90f, g_out);
+    CHECK((int)g_out[IN_MOUSE_DX] == 51);
+    st.mouse_speed = 25;
+    xrApplySettings(c, &st);
+    int slow = 0;
+    for (int i = 1; i <= 256; i++) {   // a quarter of a pixel a frame, a sixteenth at this speed
+        c->inputFrames++;
+        memset(g_out, 0, sizeof(g_out));
+        xrPointerToHost(c, 1, 0.12f + (float)i / 10240.0f, 0.90f, g_out);
+        slow += (int)g_out[IN_MOUSE_DX];
+    }
+    CHECK(slow >= 15 && slow <= 17);
+    // head aim moves the same pointer at its own pace while the mode is absolute
+    c->mouseMode = MOUSE_MODE_ABSOLUTE;
+    c->headAimActive = 1;
+    c->inputFrames++;
+    memset(g_out, 0, sizeof(g_out));
+    xrPointerToHost(c, 1, 0.20f, 0.90f, g_out);
+    c->inputFrames++;
+    memset(g_out, 0, sizeof(g_out));
+    xrPointerToHost(c, 1, 0.21f, 0.90f, g_out);
+    CHECK((int)g_out[IN_MOUSE_DX] >= 25 && (int)g_out[IN_MOUSE_DX] <= 26);
+    c->headAimActive = 0;
+    st.mouse_speed = 100;
     // out of range is absolute, and back to absolute puts the cursor where the ray is
     xrSetMouseMode(c, 9);
     CHECK(c->mouseMode == MOUSE_MODE_ABSOLUTE);

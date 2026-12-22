@@ -154,6 +154,7 @@ void xrCtxDefaults(XrCtx* ctx, int videoWidth, int videoHeight, int fps) {
     headAimReset(&ctx->headAim);
     pointerNudgeReset(&ctx->headAimNudge);
     ctx->headAimSaid = -1;
+    ctx->mouseSpeed = MOUSE_SPEED_DEFAULT;
     ctx->headLookPxDeg = HEAD_AIM_SENSITIVITY_DEFAULT;
     ctx->opentrackPort = OPENTRACK_PORT_DEFAULT;
     ctx->dwellFraction = -1.0f;
@@ -410,6 +411,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     // (docs/dev/accessibility.md): still keys of config.ini, so a file with them reads as before, but
     // not read here, so the app never takes the headset button or reads that path
     xrSetMouseMode(ctx, s->mouse_mode);           // native (lane headinput-finish, PLAN 4b.10)
+    xrSetMouseSpeed(ctx, s->mouse_speed);
     xrPadBridgeSetBackAsGuide(s->back_as_guide);  // native (lane headinput-finish, PLAN 4b.10)
     xrSetScrollSpeed(ctx, s->scroll_speed);
     xrPadBridgeSetFlip(s->flip_face_buttons);

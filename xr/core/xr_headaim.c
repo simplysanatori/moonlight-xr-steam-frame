@@ -146,6 +146,18 @@ void pointerNudgeReset(PointerNudge* n) {
 
 void pointerNudge(PointerNudge* n, int hand, float u, float v, long frame, int width, int height,
                   int* outDx, int* outDy) {
+    pointerNudgeAt(n, hand, u, v, frame, width, height, 1.0f, outDx, outDy);
+}
+
+int mouseSpeedClamp(int percent) {
+    if (percent < MOUSE_SPEED_MIN) {
+        return MOUSE_SPEED_MIN;
+    }
+    return percent > MOUSE_SPEED_MAX ? MOUSE_SPEED_MAX : percent;
+}
+
+void pointerNudgeAt(PointerNudge* n, int hand, float u, float v, long frame, int width, int height,
+                    float speed, int* outDx, int* outDy) {
     *outDx = 0;
     *outDy = 0;
     int fresh = !n->seeded || n->hand != hand || frame != n->frame + 1;
@@ -154,8 +166,8 @@ void pointerNudge(PointerNudge* n, int hand, float u, float v, long frame, int w
         n->carryY = 0.0f;
     }
     else {
-        n->carryX += (u - n->u) * (float)width;
-        n->carryY += (v - n->v) * (float)height;
+        n->carryX += (u - n->u) * (float)width * speed;
+        n->carryY += (v - n->v) * (float)height * speed;
         *outDx = payOut(&n->carryX);
         *outDy = payOut(&n->carryY);
     }

@@ -555,6 +555,8 @@ int xrGazeValid(const XrCtx* ctx);
 // where the ray lands) or MOUSE_MODE_RELATIVE (the ray's movement goes as mouse motion); out of range
 // is absolute
 void xrSetMouseMode(XrCtx* ctx, int mode);
+// Native (1.6.0): [vr] mouse_speed, percent of what MOUSE_MODE_RELATIVE sends (MOUSE_SPEED_MIN..MAX)
+void xrSetMouseSpeed(XrCtx* ctx, int percent);
 // The ray's smoothed point on the picture (u, v across it) from hand to the host's slots in out, as
 // the input pass hands it on: IN_HIT, IN_U and IN_V, or added to IN_MOUSE_DX and DY under head aim,
 // head-look or mouse_mode relative (xr_headaim.h pointerAsMotion). Public for the tests.
