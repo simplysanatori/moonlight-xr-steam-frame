@@ -13,6 +13,7 @@ This guide covers version 1.2.0. For install, update and uninstall, see the [REA
 - [Accessibility](#accessibility)
 - [Controllers](#controllers)
 - [Moving and sizing the screen](#moving-and-sizing-the-screen)
+- [Split screen](#split-screen)
 - [Zoom and pan](#zoom-and-pan)
 - [Rooms and passthrough](#rooms-and-passthrough)
 - [3D](#3d)
@@ -227,6 +228,7 @@ When a stream starts, the profile of the app, or else of its PC, is in force for
 | --- | --- | --- |
 | Aspect ratio | Standard (4:3), Widescreen (16:9), 16:10, Ultrawide (21:9), Super Ultrawide (32:9) | Widescreen (16:9). The shape of the picture, and the sizes Video resolution lists. A wider shape makes the screen in the headset wider at the same height; 4:3 makes it narrower. Changing it picks that shape's size nearest the height you had. |
 | Video resolution | The Aspect ratio's sizes, then Custom... | 1440p (2560x1440). Each shape lists real monitor sizes, named by their height. 4:3: 480p (640x480), 600p, 768p, 960p, 1200p, 1536p (2048x1536). 16:9: 360p, 480p, 720p, 1080p, 1440p, 4K. 16:10: 800p (1280x800), 900p, 1050p, 1200p, 1600p, 2400p (3840x2400). 21:9: 1080p (2560x1080), 1440p (3440x1440), 1600p (3840x1600), 2160p (5120x2160). 32:9: 1080p (3840x1080), 1440p (5120x1440), 2160p (7680x2160). Sizes wider than 4096 are greyed with Prefer H.264, since H.264 stops there. **Custom...** asks for any width x height and keeps the Aspect ratio it was typed under. |
+| Split screen | Off, Two, Three, Wide centre | Off. Shows the picture as separate screens in the headset. See [Split screen](#split-screen). |
 | Refresh rate | **Match headset**, 144 Hz, 120 Hz, 90 Hz, 72 Hz, 60 Hz, 30 Hz, Custom... | Match headset. It uses the rate SteamVR runs the headset's display at for this app: 90 Hz unless you changed it in SteamVR's settings. The app also measures the rate the headset really runs at once the stream is up. If SteamVR reported an old rate when the app started, or moves the rate while you stream, the stream restarts at the headset's rate (for a rate you picked, at that rate as long as the headset runs at least that fast) after a toast: "Headset at 144 Hz: restarting the stream at 144 fps". Pick 72, 90, 120 or 144 Hz here to choose the headset's rate: when the stream starts, the launcher sets that rate in SteamVR's per-app video settings for this app, and the stream runs at it. 120 and 144 Hz need the stream and your PC to keep up: the PC has to render and encode that many frames a second, and the network has to carry the higher bitrate. The stream never goes above the rate the headset runs at, 144 Hz at most. If SteamVR still runs the app at its old rate, the stream uses that rate and the toast says "Headset at 90 Hz, not 144: set 144 Hz for this app in SteamVR"; set it there (the stream follows within a few seconds) or start the app again. Custom takes values such as 59.94 and needs Apollo. |
 | Video frame pacing | Prefer lowest latency, Balanced, Prefer smoothest video | Balanced. Lowest latency shows the newest frame at once; smoothest shows every frame in turn, a frame or two later. |
 | Ultra low latency (experimental) | on, off | off. Runs the network and decoder threads at realtime priority. |
@@ -474,6 +476,7 @@ The Room tab is always there, in a room, in the void and in passthrough.
 | Notices | All, Important, Off | All. The small pop-ups that appear below the picture for about 2.5 seconds. Important leaves out "Display N Hz" and "3D on/off" and keeps mode changes (gamepad, head aim, hands) and messages such as errors. Off shows none. The flat window's Settings page has the same choice. |
 | Start streams in | Last used, VR, Flat | Last used. Where a stream opens. From the next stream. See [Flat and VR](#flat-and-vr). |
 | Flat window | Off, On | On. Off: streams stay in VR. From the next stream. |
+| Split screen | Off, Two, Three, Wide centre | Off. See [Split screen](#split-screen). |
 | Use all CPU cores | Off, On | On. SteamOS keeps apps on 5 of the Frame's 8 CPU cores; On adds the fast cores it left out (never the two slowest). Turn off if you notice stutter. Applies at once. Shown only when SteamOS has left cores out. `MLXR_CPU_AFFINITY=keep` or `all` in the environment overrides it. |
 | 10-bit video | Off, On | Off. Asks the PC for 10-bit video (HEVC Main10, or AV1 10-bit when AV1 is used): smoother gradients and less banding. Works without HDR. The PC's encoder must do 10-bit. From the next start of Moonlight XR. Greyed and On while HDR is on. |
 | HDR | Off, On | Off. Asks the PC for HDR and turns on 10-bit video; the headset's screen is SDR, so HDR is fitted to it, scene by scene. From the next start of Moonlight XR. |
@@ -735,6 +738,18 @@ The headset shows "Gamepad mode" or "Pointer mode". In gamepad mode the menus cl
 Follow is a lazy head lock. A screen fixed to the head never leaves your view, which some people find tiring or queasy; a screen fixed in the world makes you turn all the way round to find it again. Follow sits between: look around inside the leash and the screen holds still, look further and it glides after you (a slerp over 0.6 s, slow at the start and the end) and stops. It keeps its distance from you, its size and its tilt, and it waits while a menu is open, while you hold the screen, in a room and in the launcher's lists.
 
 If it makes you uneasy, make the leash larger (up to 60°) so it moves less often, or use Off or On. Sit still for the first try: a screen that moves while you turn your head is the most noticeable thing to get used to. Following is a world-locked mode, so Head aim (which needs Head locked) is off while it is.
+
+## Split screen
+
+One wide stream, such as 3440x1440 or 5120x1440, shown as separate screens you place yourself. The PC still sees one display. **Two** is a half each, **Three** a third each, **Wide centre** the middle half with a quarter on each side. The row is on the Picture tab and on the flat window's Settings page.
+
+- Point under a screen for its bar. The bar and the corners work on that screen alone, and so do the Screen tab's Distance, Height, Tilt, Rotate and Size.
+- The Screen tab's Reset puts the screens back as they start. A recentre turns them all together.
+- Each choice keeps its own places. The single screen's place is not changed, and comes back when you turn Split screen off.
+- The screens are flat, with no glow and no edge fade. Preset, Curve and Bring here are for the single screen.
+- The single screen shows while 3D is on, in a room, with Head locked on or Follow, while zoomed in, and in the flat window. The split comes back after.
+
+In `config.ini` it is `[screen] split` (`off`, `two`, `three`, `wide-centre`), and the places are `split_two`, `split_three` and `split_wide`. Delete a place's line to start it over.
 
 ## Zoom and pan
 
