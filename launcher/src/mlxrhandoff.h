@@ -44,7 +44,7 @@ struct Plan {
     // error dialog if the stream fails
     QStringList hints;
     // More environment for the VR client: MLXR_APP_UUID, the app's UUID from an Apollo host (launch by appuuid), and
-    // MLXR_3D_SOURCE_FROM=profile when the settings profile in force has a 3D source
+    // MLXR_3D_SOURCE_FROM=profile when the settings profile in force has sbs or top-bottom as its 3D source
     QMap<QString, QString> extraEnv;
     // For the client's exit code 5: gives the Plan the id the PC has the app under now, or says no
     std::function<bool(Plan*)> findApp;
@@ -52,6 +52,9 @@ struct Plan {
     // MLXR_MODE lines are answered here and the window docked in SteamVR's theater
     bool flatVr = false;
 };
+
+// A VR client is running (run() is inside a stream, its flat window included)
+bool streamRunning();
 
 // Native (lane flatvr-140): flatvr.ini next to the client's config.ini (ui/flatvr_mode.h): Start Streams In
 // (last, vr, flat) and the Flat window switch. Read and written whole; unknown lines are kept out.

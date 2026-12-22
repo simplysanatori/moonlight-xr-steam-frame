@@ -110,6 +110,24 @@ const VrKey kVrKeys[] = {
     { "screen.curve", 'i', 0, 0, 100, nullptr },
     { "screen.per_app", 'b', 1, 0, 1, nullptr },
     { "screen.angular_lock", 'b', 1, 0, 1, nullptr },
+    // Native 1.6.0: the controllers' mouse and gamepad tuning, the picture's edges and the lower bitrate offer
+    { "vr.mouse_speed", 'i', 100, 25, 400, nullptr },
+    { "vr.pad_deadzone_left", 'i', -1, -1, 30, nullptr },
+    { "vr.pad_deadzone_right", 'i', -1, -1, 30, nullptr },
+    { "vr.pad_trigger_left", 'i', 0, 0, 90, nullptr },
+    { "vr.pad_trigger_right", 'i', 0, 0, 90, nullptr },
+    { "vr.pad_curve_left", 'e', 0, 0, 2, "linear|precise|fast" },
+    { "vr.pad_curve_right", 'e', 0, 0, 2, "linear|precise|fast" },
+    { "vr.pad_rumble_left", 'i', 100, 0, 100, nullptr },
+    { "vr.pad_rumble_right", 'i', 100, 0, 100, nullptr },
+    { "vr.gyro_mouse", 'e', 0, 0, 2, "off|on|trigger" },
+    { "vr.gyro_mouse_speed", 'i', 100, 10, 400, nullptr },
+    { "screen.crop_left", 'i', 0, 0, 25, nullptr },
+    { "screen.crop_right", 'i', 0, 0, 25, nullptr },
+    { "screen.crop_top", 'i', 0, 0, 25, nullptr },
+    { "screen.crop_bottom", 'i', 0, 0, 25, nullptr },
+    { "screen.edge_fade", 'i', 0, 0, 100, nullptr },
+    { "stream.lower_bitrate_offer", 'b', 1, 0, 1, nullptr },
 };
 
 // Native (lane laser-mouse, 1.4.0): the keys older versions drop from config.ini, which the VR client keeps in
@@ -157,6 +175,11 @@ int vrParseBool(const QString& v)
     if (s == "false" || s == "off" || s == "no" || s == "0" || s == "n") return 0;
     return -1;
 }
+}
+
+bool MlxrPrefs::isKeptKey(const QString& id)
+{
+    return isKeepKey(id);
 }
 
 QString MlxrPrefs::vrNormalize(const QString& id, const QString& raw)
@@ -849,6 +872,18 @@ QVector<MlxrPrefs::IniEntry> MlxrPrefs::profileIniEntries() const
         { "vr", "pad_mouse_chord", padMouseChord },
         { "vr", "pad_mouse_scroll", padMouseScroll },
         { "vr", "pad_arbitration", padArbitration },
+        // the table's keys a profile holds (profileVrIds)
+        { "vr", "pad_deadzone_left", m_vr.value("vr.pad_deadzone_left") },
+        { "vr", "pad_deadzone_right", m_vr.value("vr.pad_deadzone_right") },
+        { "vr", "pad_trigger_left", m_vr.value("vr.pad_trigger_left") },
+        { "vr", "pad_trigger_right", m_vr.value("vr.pad_trigger_right") },
+        { "vr", "pad_curve_left", m_vr.value("vr.pad_curve_left") },
+        { "vr", "pad_curve_right", m_vr.value("vr.pad_curve_right") },
+        { "vr", "pad_rumble_left", m_vr.value("vr.pad_rumble_left") },
+        { "vr", "pad_rumble_right", m_vr.value("vr.pad_rumble_right") },
+        { "vr", "gyro_mouse", m_vr.value("vr.gyro_mouse") },
+        { "vr", "gyro_mouse_speed", m_vr.value("vr.gyro_mouse_speed") },
+        { "stream", "lower_bitrate_offer", m_vr.value("stream.lower_bitrate_offer") },
     };
 }
 

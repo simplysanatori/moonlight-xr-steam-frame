@@ -20,6 +20,7 @@
 // start puts them back.
 #pragma once
 
+#include <QJsonArray>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -48,7 +49,8 @@ public:
     {
         ~Applied();
         QString profile;
-        // Native (lane sbs-ipd): the profile has a 3D source, which wins over a tag such as [SBS] in the app's name
+        // Native (lane sbs-ipd): the profile's 3D source is the PC's own pair (sbs or top-bottom), which wins over a
+        // tag such as [SBS] in the app's name. A profile on the depth model leaves the tag in force.
         bool has3dSource = false;
         // the stream settings (StreamingPreferences) as they were: the property values
         QVariantMap before;
@@ -104,6 +106,13 @@ public:
     // ---- a stream ----
     // Puts the PC's and app's profile in force; null when there is none (the Default)
     std::shared_ptr<Applied> beginLaunch(const QString& pc, const QString& app);
+
+    // Back up and Restore (mlxrbackup.cpp): the profiles as [{name, values}] (not which PC or app uses them), whether
+    // such a list is one this version takes, and putting it in: merged, a profile of the same name replaced and the
+    // others kept; else in place of them all. false when it could not be written
+    QJsonArray backupProfiles() const;
+    static bool backupProfilesOk(const QJsonArray& list);
+    bool setBackupProfiles(const QJsonArray& list, bool merge);
 
     // The text of the settings in force, one key = value to a line, for tests
     QString dumpCurrent() const;

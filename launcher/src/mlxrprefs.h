@@ -199,6 +199,14 @@ class MlxrPrefs : public QObject
 public:
     static MlxrPrefs* get();
 
+    // Back up and Restore (mlxrbackup.h, defined in mlxrbackup.cpp): {error, file}, the backups' file names in
+    // ~/Documents, and {error, copy}; error "" when it was done
+    Q_INVOKABLE QVariantMap backUpSettings();
+    Q_INVOKABLE QStringList settingsBackups() const;
+    Q_INVOKABLE QVariantMap restoreSettings(const QString& name);
+    // A key the VR client keeps in config.keep.ini too
+    static bool isKeptKey(const QString& id);
+
     // Writes the launcher settings, and the config.ini keys changed since load()
     Q_INVOKABLE void save();
     // Native (lane rate-match): the Refresh rate setting as SteamVR's per-app rate now, ahead of the next
