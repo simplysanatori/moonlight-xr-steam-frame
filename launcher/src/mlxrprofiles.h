@@ -48,7 +48,8 @@ public:
     {
         ~Applied();
         QString profile;
-        // Native (lane sbs-ipd): the profile has a 3D source, which wins over a tag such as [SBS] in the app's name
+        // Native (lane sbs-ipd): the profile's 3D source is the PC's own pair (sbs or top-bottom), which wins over a
+        // tag such as [SBS] in the app's name. A profile on the depth model leaves the tag in force.
         bool has3dSource = false;
         // the stream settings (StreamingPreferences) as they were: the property values
         QVariantMap before;

@@ -376,7 +376,8 @@ Plan makePlan(const NvComputer& c, const NvApp& app, const StreamingPreferences&
     // the Plan is gone (mlxrprofiles.h); everything below reads the settings in force
     if (&p == StreamingPreferences::get()) {
         plan.profile = MlxrProfiles::get()->beginLaunch(pcName, app.name);
-        // Native (lane sbs-ipd): the VR client reads a tag such as [SBS] off the app's name, but not over the profile
+        // Native (lane sbs-ipd): the VR client reads a tag such as [SBS] off the app's name, but not over a profile
+        // on sbs or top-bottom
         if (plan.profile && plan.profile->has3dSource) {
             plan.extraEnv.insert("MLXR_3D_SOURCE_FROM", "profile");
         }

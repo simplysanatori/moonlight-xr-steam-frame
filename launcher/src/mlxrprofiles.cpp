@@ -671,7 +671,8 @@ std::shared_ptr<MlxrProfiles::Applied> MlxrProfiles::beginLaunch(const QString& 
     }
     std::shared_ptr<Applied> a = std::make_shared<Applied>();
     a->profile = m_profiles[pi].name;
-    a->has3dSource = m_profiles[pi].values.contains("stereoSource");
+    const QString source3d = m_profiles[pi].values.value("stereoSource").toString();
+    a->has3dSource = source3d == "sbs" || source3d == "top-bottom";   // on depth, a tag in the app's name counts
 
     StreamingPreferences* sp = StreamingPreferences::get();
     MlxrPrefs* mp = MlxrPrefs::get();
