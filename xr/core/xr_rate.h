@@ -196,6 +196,12 @@ void rateBudgetGpu(RateBudget* b, int64_t gpuNs);
 void rateBudgetRoom(RateBudget* b, int64_t gpuNs);
 void rateBudgetMissed(RateBudget* b, long refreshes);
 
+// Native (upstream 0.5): whether the rooms are drawn smaller, from the frame
+// time windows: two slipping or over in a row turn it on, four held in a row
+// turn it off. A window still filling changes nothing, any other one breaks the
+// run. reduced is the state now, pressure the run so far (0 at the start).
+int qualityWindow(int reduced, int verdict, int* pressure);
+
 // Called once a frame. Says RATE_WINDOW_FILLING until a window is full, then
 // what that window's frame time said against the period of hz: thrown away,
 // held, slipping (over, but not yet for RATE_OVER_WINDOWS in a row), or over,
