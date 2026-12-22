@@ -169,6 +169,15 @@ int settleStep(SettlePlace* p, const XrCompositionLayerQuad* ask, int kind, int 
     return did;
 }
 
+void settleNote(SettlePlace* p, const XrCompositionLayerQuad* put, int kind) {
+    if (!p->used) {
+        memset(p, 0, sizeof(*p));
+        p->used = 1;
+        remember(p, put, kind);
+    }
+    remember(p, put, kind);
+}
+
 int settleHolds(const SettlePlace* p) {
     return p->used && textured(&p->was[0].quad) && p->was[0].quad.size.width > SETTLE_SMALL_W;
 }

@@ -741,6 +741,20 @@ int xrHostZoneAtPage(float u, float v, int page, int macros, int commands, int c
     return XR_HOST_ZONE_NONE;
 }
 
+void xrHostWristPageRect(float r[4]) {
+    uv(714.0f, 22.0f, 990.0f, 70.0f, r);
+}
+
+int xrHostWristZoneAt(float u, float v, int page, int macros, int commands, int confirm) {
+    float r[4];
+    xrHostWristPageRect(r);
+    if (!confirm && inRect(r, u, v)) {
+        return XR_HOST_ZONE_PAGE;
+    }
+    int zone = xrHostZoneAtPage(u, v, page, macros, commands, confirm);
+    return zone == XR_HOST_ZONE_CLOSE || zone == XR_HOST_ZONE_PAGE ? XR_HOST_ZONE_NONE : zone;
+}
+
 // ---- "Send text to PC" -----------------------------------------------------------------------------
 
 void xrHostComposeStart(XrHostCompose* c) {
