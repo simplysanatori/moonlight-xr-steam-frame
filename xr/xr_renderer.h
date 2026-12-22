@@ -645,6 +645,14 @@ typedef struct XrCtx {
     int maxEyeWidth;
     int maxEyeHeight;
     int envResTier;
+    // [vr] env_res_auto, and what qualityWindow (core/xr_rate.h) makes of the
+    // frame time windows while it is on; xrRoomReduced is what draws by it
+    int roomAuto;
+    int roomReduced;
+    int roomPressure;
+    // The part of each eye's room swapchain the image it holds was drawn into
+    int roomDrawWidth;
+    int roomDrawHeight;
     // Native: one depth image the room's pass and the models' share (both
     // clear it, one after the other in the frame's command buffer)
     XrVkImage worldDepth;
