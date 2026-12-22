@@ -86,6 +86,7 @@
 #include "../video/vk_import.h"
 #include "../xr/xr_vk.h"
 #include "../stream/reconnect.h"
+#include "../stream/lower_rate.h"
 #include "../stream/session.h"
 #include "../stream/vr_keyboard.h"
 #include "../xr/core/xr_presence.h"
@@ -153,6 +154,15 @@ static struct {
     char app[16];
 } g_fresh;
 static atomic_int g_linkDown;
+// Native (lane streaming-160): the lower bitrate offer after a failed reconnect series (stream/lower_rate.h): the
+// offer up (kbps 0: none), the frame loop's answer, the rate this stream is held to (0: not lowered) and the rate it
+// started with, and what the series came to. All the worker's but the answer.
+static MlxrLowerOffer g_lower;
+static atomic_int g_lowerAnswer;
+static int g_loweredKbps;
+static int g_streamKbps;
+static int g_goneCode;
+static MlxrReconnectOutcome g_goneLast;
 static int g_rcFatal;           // the last try was refused for a reason a retry does not change (worker only)
 // Native (lane rate-match): the fps the running stream asked the host for and the one wanted before the
 // headset's cap, the restarts for the rate since the user started it, and the headset rate a mismatch or a
@@ -737,6 +747,10 @@ static void uiHook(void* user, const XrUiEvents* ev, XrUiLauncher* show) {
         // The exit prompt's Disconnect: the stream stops and the host's session stays, as the gamepad chord does
         MLOG_I("disconnect confirmed in %s: leaving the stream, the host's session stays", launcher_state_name(g_launch.state));
         launcher_disconnect_bar(&g_launch);
+        poke = 1;
+    }
+    if (ev->lowerChoice != MLXR_LOWER_WAIT) { // native (lane streaming-160)
+        atomic_store(&g_lowerAnswer, ev->lowerChoice);
         poke = 1;
     }
     if (ev->listKind != 0) {
@@ -1663,7 +1677,15 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
     char bitrateWhy[128];
     g_job.cfg.bitrate = xrStreamBitrate(&g_settings, mlxr_net_kind_for_address(n->address[pc]), g_args.bitrate, w, h, fps,
                                         bitrateWhy, sizeof(bitrateWhy));
+    // Native (lane streaming-160): a lowered rate holds through this stream's reconnects, whatever path they take; a
+    // stream the user starts is at the normal rate again. Nothing is saved.
+    if (!reconnect) g_loweredKbps = 0;
+    if (mlxr_lower_apply(g_job.cfg.bitrate, g_loweredKbps) != g_job.cfg.bitrate) {
+        g_job.cfg.bitrate = g_loweredKbps;
+        snprintf(bitrateWhy, sizeof(bitrateWhy), "lowered after a failed reconnect");
+    }
     stream_set_bitrate_source(bitrateWhy);
+    stream_set_bitrate_lowered(g_loweredKbps > 0);
     g_job.cfg.packetSize = 1392;
     g_job.cfg.streamingRemotely = STREAM_CFG_AUTO;
     if (g_args.packetSize > 0) {
@@ -1735,6 +1757,7 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
     atomic_store(&g_streaming, 1);
     xr_app_set_streaming(1);
     g_streamFps = lp.fps; // Native (lane rate-match)
+    g_streamKbps = g_job.cfg.bitrate; // native (lane streaming-160)
     g_wantFps = wantFps;
     // Native (lane headinput-finish, PLAN 4.5): opentrack_host's default target is the streaming PC
     mlxr_opentrack_set_stream_host(n->address[pc]);
@@ -1772,6 +1795,11 @@ static void stopStream(Net* n, int quitHost) {
     // ends any retry
     if (mlxr_reconnect_active(&g_rc)) MLOG_I("reconnect: cancelled");
     mlxr_reconnect_cancel(&g_rc);
+    if (g_lower.kbps) { // native (lane streaming-160): the user leaving answers the offer too
+        g_lower.kbps = 0;
+        xr_app_offer_lower_bitrate(0);
+    }
+    g_loweredKbps = 0;
     g_hostKept.pc = -1; // native (1.3.4): the stream did not stay up
     if (!atomic_load(&g_streaming)) return;
     int linkDown = atomic_load(&g_linkDown); // the connection is already torn down (a retry was waiting)
@@ -1879,7 +1907,9 @@ static void rcResumed(void* user, int attempt) {
 
 static void rcGaveUp(void* user, int code, MlxrReconnectOutcome last) {
     (void)user;
-    MLOG_W("reconnect: not trying again (code %d%s): back to the launcher", code,
+    g_goneCode = code; // native (lane streaming-160): for the lower bitrate offer
+    g_goneLast = last;
+    MLOG_W("reconnect: not trying again (code %d%s)", code,
            last == MLXR_RC_FATAL ? ", the host refused or the app is gone" : "");
 }
 
@@ -1987,6 +2017,68 @@ static void streamEnded(Net* n) {
     if (g_args.exitToCaller)
         endForCaller(EXIT_STREAM_ENDED, "%s", endedSay ? MLXR_HOSTAPP_TEXT_ENDED
                                                        : "The stream ended: the host closed the session or the connection was lost");
+}
+
+// Native (lane streaming-160): the reconnect series is over. When the PC still answers with the same app running,
+// the headset offers one more try at half the bitrate; the stream is held as it is while the offer is up (scene
+// kept, g_streaming and the launcher's state left alone, nothing said to --exit-to-caller's flat window). 1 when the
+// offer is up, 0 for the old way out.
+static int offerLowerRate(Net* n) {
+    MlxrLowerCase c = { .enabled = g_settings.lower_bitrate_offer, .lowered = g_loweredKbps > 0,
+                        .flat = atomic_load(&g_fvFlat),
+                        .slept = mlxr_crash_slept_seconds() > atomic_load(&g_sleptAtLaunch),
+                        .kbps = g_streamKbps, .termCode = g_goneCode, .last = g_goneLast };
+    int kbps = mlxr_lower_may_offer(&c);
+    int pc = n->streamPc, app = n->streamApp;
+    if (!kbps || g_args.file || !n->haveId || pc < 0 || pc >= (int)n->hosts.n || app <= 0) return 0;
+    mlxr_error err = { 0 };
+    g_choiceAt[pc] = 0;
+    mlxr_server* s = connectChosen(n, pc, NULL);
+    int answered = s != NULL && mlxr_server_get_info(s, true, &n->comp[pc], NULL, &err) == MLXR_OK;
+    if (!mlxr_lower_pc_ready(answered, answered ? n->comp[pc].current_game : 0, app)) {
+        MLOG_I("lower bitrate: not offered (%s)", answered ? "the app is not running on the PC" : "the PC does not answer");
+        return 0;
+    }
+    if (!atomic_load(&g_linkDown)) { // a flapping link's drop: the stream was not torn down yet
+        if (g_args.clipboardSync) clipboardFromHost(n, s); // as stopStream would have
+        teardownForRetry(n, MLXR_HOSTAPP_WHY_DROP);
+    }
+    MLOG_W("lower bitrate: offering %d kbps (the stream was at %d)", kbps, g_streamKbps);
+    atomic_store(&g_lowerAnswer, MLXR_LOWER_WAIT);
+    mlxr_lower_open(&g_lower, kbps, monoMs());
+    xr_app_offer_lower_bitrate(kbps);
+    return 1;
+}
+
+// The offer's answer, or its 20 seconds running out
+static void lowerOfferTick(Net* n) {
+    MlxrLowerChoice choice = (MlxrLowerChoice)atomic_exchange(&g_lowerAnswer, MLXR_LOWER_WAIT);
+    if (atomic_load(&g_fvFlat)) choice = MLXR_LOWER_CLOSE; // the flat window took over: it has no offer
+    int kbps = g_lower.kbps;
+    choice = mlxr_lower_step(&g_lower, choice, monoMs());
+    if (choice == MLXR_LOWER_WAIT) return;
+    xr_app_offer_lower_bitrate(0);
+    if (choice == MLXR_LOWER_CLOSE) {
+        MLOG_I("lower bitrate: closed");
+        streamEnded(n);
+        return;
+    }
+    char msg[160];
+    snprintf(msg, sizeof(msg), ui_str(UIS_NATIVE_LOWER_TRYING), (kbps + 500) / 1000);
+    xr_app_notice(msg);
+    int pc = n->streamPc;
+    g_loweredKbps = kbps;
+    g_choiceAt[pc] = 0;
+    g_rcFatal = 0;
+    if (launchStream(n, pc, n->streamApp, 0, 1) == 0) {
+        MLOG_I("lower bitrate: the stream is back at %d kbps", g_streamKbps);
+        atomic_store(&g_linkDown, 0);
+        mlxr_reconnect_init(&g_rc); // a new connection: a later drop gets its tries
+    }
+    else {
+        MLOG_W("lower bitrate: the try failed: %s", g_lastError[0] ? g_lastError : "the stream did not start");
+        streamEnded(n);
+    }
 }
 
 // The headset-off and idle timers, once a turn of the worker's loop
@@ -2121,7 +2213,7 @@ static void* worker(void* arg) {
             struct timespec ts;
             clock_gettime(CLOCK_REALTIME, &ts);
             // Native (lane wave3-session): a waiting retry is looked at four times a second
-            if (mlxr_reconnect_active(&g_rc)) ts.tv_nsec += 250000000L;
+            if (mlxr_reconnect_active(&g_rc) || g_lower.kbps) ts.tv_nsec += 250000000L;
             else ts.tv_sec += 1;
             if (ts.tv_nsec >= 1000000000L) {
                 ts.tv_sec++;
@@ -2230,23 +2322,29 @@ static void* worker(void* arg) {
             usbWatchTick(state == LAUNCH_STREAMING);
             lastUsbScan = now;
         }
+        // Native (lane streaming-160): the lower bitrate offer is up, the stream's connection down behind it
+        if (g_lower.kbps && state == LAUNCH_STREAMING) {
+            lowerOfferTick(n);
+        }
         // The host ended the stream (or the network did)
-        if (state == LAUNCH_STREAMING && atomic_load(&g_streaming) && !atomic_load(&g_linkDown) && stream_failed()) {
+        else if (state == LAUNCH_STREAMING && atomic_load(&g_streaming) && !atomic_load(&g_linkDown) && stream_failed()) {
             if (g_streamOnUsb) usbWatchTick(1); // was it the cable? log it now, not at the next scan
             // Native (lane wave3-session): a dropped link is retried twice on the same app with the scene kept
             // (stream/reconnect.h); the host ending the stream, or the retries running out, take the old way out
             int code = stream_termination_code();
             MlxrReconnectEvent ev = MLXR_RC_EV_GAVE_UP;
+            g_goneCode = code;
+            g_goneLast = MLXR_RC_FAILED;
             if (!g_args.file && n->streamPc >= 0 && n->streamApp > 0)
                 ev = mlxr_reconnect_on_drop(&g_rc, &g_rcOps, code, monoMs());
             if (ev == MLXR_RC_EV_SCHEDULED) {
                 teardownForRetry(n, MLXR_HOSTAPP_WHY_DROP);
             }
-            else streamEnded(n);
+            else if (!offerLowerRate(n)) streamEnded(n);
         }
         else if (mlxr_reconnect_active(&g_rc) && state == LAUNCH_STREAMING) {
             MlxrReconnectEvent ev = mlxr_reconnect_poll(&g_rc, &g_rcOps, monoMs());
-            if (ev == MLXR_RC_EV_GAVE_UP) streamEnded(n);
+            if (ev == MLXR_RC_EV_GAVE_UP && !offerLowerRate(n)) streamEnded(n);
         }
         // Native (lane wave1-failover): a stream that keeps losing video on its link moves to a better one
         else if (state == LAUNCH_STREAMING && atomic_load(&g_streaming) && !atomic_load(&g_linkDown) && !g_args.file &&

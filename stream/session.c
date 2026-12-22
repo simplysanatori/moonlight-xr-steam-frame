@@ -318,6 +318,8 @@ static int g_fullRange;          // the range the stream asked for (stream_start
 static atomic_int g_hdrActive = -1; // the PC's HDR state last applied (-1 none yet)
 static atomic_int g_videoCodec;  // native (lane streaming-160): MLXR_HUD_CODEC_* of the negotiated video, 0 none yet
 static atomic_int g_videoTenBit;
+static atomic_int g_lowered;     // native (lane streaming-160): stream_set_bitrate_lowered
+void stream_set_bitrate_lowered(int on) { atomic_store(&g_lowered, on != 0); }
 
 // Applies the PC's HDR state: BT.2020 PQ while on (as moonlight-qt forces), the asked-for range always; the peak
 // from the PC's HDR metadata: the content's brightest (MaxCLL), else its display's, else none (the shader's 1000)
@@ -870,6 +872,7 @@ int stream_hud(MlxrHudCum* out) {
     pthread_mutex_unlock(&g_latLock);
     out->valid = 1;
     out->setKbps = g_setKbps;
+    out->lowered = atomic_load(&g_lowered);
     out->codec = atomic_load(&g_videoCodec);
     out->tenBit = atomic_load(&g_videoTenBit);
     out->hdr = out->tenBit && atomic_load(&g_hdrActive) == 1;
@@ -905,7 +908,7 @@ void stream_stats(char* buf, int len) {
                  (unsigned long long)h.errors, (unsigned long long)h.largestAuBytes,
                  (unsigned long long)h.largestAuParts, (unsigned long long)h.refusedAus);
     }
-    snprintf(buf, (size_t)len, "Bitrate %d kbps, units %llu, IDR requests %llu, RTT %u ms, pending %d%s",
-             g_setKbps, (unsigned long long)atomic_load(&g_units), (unsigned long long)atomic_load(&g_idr), rtt,
+    snprintf(buf, (size_t)len, "Bitrate %d kbps%s, units %llu, IDR requests %llu, RTT %u ms, pending %d%s",
+             g_setKbps, atomic_load(&g_lowered) ? " (lowered until this stream ends)" : "", (unsigned long long)atomic_load(&g_units), (unsigned long long)atomic_load(&g_idr), rtt,
              LiGetPendingVideoFrames(), hw);
 }

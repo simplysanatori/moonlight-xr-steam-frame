@@ -33,6 +33,8 @@ void stream_stop(void);
 // Native (lane flat-input): where the bitrate in the next stream_start's configuration came from, for its "starting
 // stream" log line ("the flat launcher's Video bitrate (--bitrate)"); NULL or "" leaves it out
 void stream_set_bitrate_source(const char* why);
+// Native (lane streaming-160): the next streams run at a lowered bitrate (lower_rate.h); the stats say so
+void stream_set_bitrate_lowered(int on);
 // Native (lane av1): the video formats a stream offers. settingsCodec is the [stream] codec (0 auto, 1 AV1, 2 HEVC,
 // 3 H.264); the --h264 / --hevc flags force the same. H.264 is always in; HEVC unless H.264 is forced; AV1 only when
 // nothing is forced, software decoding is off and the headset's decoder lists AV1 (the bundled FFmpeg cannot decode it).

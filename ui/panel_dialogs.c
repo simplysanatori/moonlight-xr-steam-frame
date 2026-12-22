@@ -11,9 +11,20 @@ void panel_exit(Dc* dc) {
     // Native: during a stream the prompt has a third choice, Disconnect, which
     // leaves the stream and keeps the app running on the PC; the question
     // moves up for the line that says so
-    int three = dc->v->exit_disconnect;
-    dc_text_center(dc, UI_WEIGHT_REGULAR, 34.0f, dc->nw * 0.5f, dc->nh * (three == 2 ? EXIT4_QUESTION_V : three ? 0.22f : 0.30f),
-                   0xFFFFFFFFu, dc->v->exit_question ? dc->v->exit_question : ui_str(UIS_EXIT_QUESTION));
+    // Native (lane streaming-160): the lower bitrate offer takes the sheet, Try and Close in Exit's and Cancel's places
+    int lower = dc->v->lower_mbps;
+    int three = lower > 0 ? 0 : dc->v->exit_disconnect;
+    const char* question = lower > 0 ? ui_str(UIS_NATIVE_LOWER_TITLE)
+                         : dc->v->exit_question ? dc->v->exit_question : ui_str(UIS_EXIT_QUESTION);
+    if (lower > 0) {
+        char body[160];
+        snprintf(body, sizeof(body), ui_str(UIS_NATIVE_LOWER_BODY), lower);
+        dc_text_fit_center(dc, UI_WEIGHT_REGULAR, 22.0f, dc->nw * 0.5f, dc->nh * 0.46f, dc->nw * 0.92f, 0xCCFFFFFFu,
+                           body);
+    }
+    float qy = dc->nh * (three == 2 ? EXIT4_QUESTION_V : three ? 0.22f : 0.30f);
+    if (lower > 0) dc_text_fit_center(dc, UI_WEIGHT_REGULAR, 34.0f, dc->nw * 0.5f, qy, dc->nw * 0.92f, 0xFFFFFFFFu, question);
+    else dc_text_center(dc, UI_WEIGHT_REGULAR, 34.0f, dc->nw * 0.5f, qy, 0xFFFFFFFFu, question);
     typedef struct { float l, r; UiStr label; uint32_t colour; int btn; float t, b; } ExitBtn;
     ExitBtn B[4];
     int n = 0;
@@ -31,6 +42,9 @@ void panel_exit(Dc* dc) {
         B[n++] = (ExitBtn){ EXIT3_CANCEL_L, EXIT3_CANCEL_R, UIS_CANCEL, 0xEEFFFFFFu, UI_BTN_EXIT_CANCEL };
         dc_text_fit_center(dc, UI_WEIGHT_REGULAR, 20.0f, dc->nw * 0.5f, dc->nh * 0.40f, dc->nw * 0.92f,
                            0x99FFFFFFu, ui_str(UIS_EXIT_DISCONNECT_HINT));
+    } else if (lower > 0) {
+        B[n++] = (ExitBtn){ EXIT_EXIT_L, EXIT_EXIT_R, UIS_NATIVE_LOWER_TRY, 0xEEFFFFFFu, UI_BTN_EXIT_CONFIRM };
+        B[n++] = (ExitBtn){ EXIT_CANCEL_L, EXIT_CANCEL_R, UIS_NATIVE_LOWER_CLOSE, 0xEEFFFFFFu, UI_BTN_EXIT_CANCEL };
     } else {
         B[n++] = (ExitBtn){ EXIT_EXIT_L, EXIT_EXIT_R, UIS_EXIT, 0xFFE05A5Au, UI_BTN_EXIT_CONFIRM };
         B[n++] = (ExitBtn){ EXIT_CANCEL_L, EXIT_CANCEL_R, UIS_CANCEL, 0xEEFFFFFFu, UI_BTN_EXIT_CANCEL };

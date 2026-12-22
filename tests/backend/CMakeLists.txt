@@ -23,6 +23,9 @@ mlxr_backend_test(backend_test_hotspot test_hotspot.c)
 # Lane wave1-failover: the path failover policy
 mlxr_backend_test(backend_test_failover test_failover.c)
 mlxr_backend_test(backend_test_opentrack test_opentrack.c)
+# Lane streaming-160: a failed reconnect series, then the try at the lower bitrate against the fake host
+mlxr_backend_test(backend_test_lower_retry test_lower_retry.c fake_host.c)
+target_link_libraries(backend_test_lower_retry PRIVATE mlxr_stream)
 
 if(TARGET mlxr_backend_ll)
   mlxr_backend_test(backend_test_glue test_glue.c)

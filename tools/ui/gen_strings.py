@@ -421,6 +421,12 @@ MAP = [
     # native (lane aspect-ratio): a 32:9 picture split as an SBS pair
     ("native_toast_sbs_wide", NATIVE),
     ("native_toast_sbs_wide_more", NATIVE),
+    # native (lane streaming-160): the lower bitrate offer
+    ("native_lower_title", NATIVE),
+    ("native_lower_body", NATIVE),
+    ("native_lower_try", NATIVE),
+    ("native_lower_close", NATIVE),
+    ("native_lower_trying", NATIVE),
 ]
 
 # Keys of lanes not merged into main yet, all written for this port: listed so that their merges

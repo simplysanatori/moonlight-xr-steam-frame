@@ -27,6 +27,7 @@
 #include "../audio/click.h"
 #include "../stream/frame_slot.h"
 #include "../stream/hw_video.h"
+#include "../stream/lower_rate.h"
 #include "../stream/pacer.h"
 #include "../video/vk_import.h"
 #include "mlxr_log.h"
@@ -139,6 +140,7 @@ static int g_running;          // a frame loop is up to take requests
 static int g_releaseAsked;     // xr_app_release_video waiting
 static unsigned g_releaseSerial, g_releaseDone;
 static atomic_int g_streaming;
+static atomic_int g_lowerOffer; // native (lane streaming-160): xr_app_offer_lower_bitrate
 static char g_notices[4][160];
 static int g_noticeCount;
 
@@ -151,6 +153,7 @@ void xr_app_notice(const char* text) {
 }
 
 void xr_app_set_streaming(int on) { atomic_store(&g_streaming, on); }
+void xr_app_offer_lower_bitrate(int kbps) { atomic_store(&g_lowerOffer, kbps > 0 ? kbps : 0); }
 
 // Native (lane wave2-bind-wire): the host app's name for the bindings, taken
 // up by the frame loop when the serial moves
@@ -2399,7 +2402,12 @@ static void dispatchInput(Host* h, XrUiEvents* ev) {
         ctx->hostActKind = XR_HOSTACT_NONE;
         ctx->hostActText[0] = '\0';
     }
-    if ((int)in[IN_EXIT] == EXIT_SLOT_DISCONNECT) {
+    int lower = xrLowerOfferStep(ctx, h->cfg->settings, atomic_load(&g_lowerOffer), in);
+    if (lower >= 0) {
+        if (lower > 0) ev->lowerChoice = lower;
+        // Native (lane streaming-160): the sheet's buttons were the offer's, not the exit prompt's
+    }
+    else if ((int)in[IN_EXIT] == EXIT_SLOT_DISCONNECT) {
         ev->disconnectConfirmed = 1;
     }
     else if ((int)in[IN_EXIT] == EXIT_SLOT_FLAT) {

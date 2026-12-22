@@ -430,7 +430,13 @@
     X(EYE_CAL_CANCEL, "native_eye_cal_cancel", "B: Cancel") \
     /* native (lane aspect-ratio): a 32:9 picture split as an SBS pair */ \
     X(SBS_WIDE, "native_toast_sbs_wide", "32:9 picture shown as SBS 3D") \
-    X(SBS_WIDE_MORE, "native_toast_sbs_wide_more", "3D source is SBS. For a 2D picture, set 3D source to Depth model.")
+    X(SBS_WIDE_MORE, "native_toast_sbs_wide_more", "3D source is SBS. For a 2D picture, set 3D source to Depth model.") \
+    /* native (lane streaming-160): the lower bitrate offer */ \
+    X(NATIVE_LOWER_TITLE, "native_lower_title", "Try again at a lower bitrate?") \
+    X(NATIVE_LOWER_BODY, "native_lower_body", "Connection lost. Try %d Mb/s until this stream ends.") \
+    X(NATIVE_LOWER_TRY, "native_lower_try", "Try") \
+    X(NATIVE_LOWER_CLOSE, "native_lower_close", "Close") \
+    X(NATIVE_LOWER_TRYING, "native_lower_trying", "Reconnecting at %d Mb/s…")
 
 typedef enum {
 #define X(id, key, en) UIS_##id,
