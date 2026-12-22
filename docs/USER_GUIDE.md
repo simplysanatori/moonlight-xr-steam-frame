@@ -297,6 +297,7 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | Left trigger threshold, Right trigger threshold (Gamepad) | 0 to 90 % | 0 %. A trigger always starts at 13 %, so a lower value changes nothing. | `[vr] pad_trigger_left`, `pad_trigger_right` |
 | Left stick response, Right stick response (Gamepad) | Linear, Precise, Fast | Linear | `[vr] pad_curve_left`, `pad_curve_right` |
 | Gyro as mouse, Gyro mouse speed (Gamepad) | Off, On, While the left trigger is held; 10 to 400 % | Off, 100 %. See [Gyro as mouse](#gyro-as-mouse). The speed is greyed with it Off. | `[vr] gyro_mouse`, `gyro_mouse_speed` |
+| Gamepad trackpad (Gamepad) | Gamepad, Mouse | Gamepad. See [A gamepad's trackpad as the PC's mouse](#a-gamepads-trackpad-as-the-pcs-mouse). | `[vr] pad_trackpad` |
 | Gamepad mode shortcut (Gamepad) | Left View and left grip, Click both thumbsticks, Both triggers and both grips | Left View and left grip | `[vr] gamepad_toggle` |
 | Grips in gamepad mode (Gamepad) | Bumpers (LB, RB), Nothing, Stick clicks (LS, RS) | Bumpers | `[vr] pad_grip` |
 | Rumble on the headset controllers (Gamepad) | Stronger motor in both hands, Low motor left, high motor right | Stronger motor in both hands. Greyed with Enable rumble off. | `[vr] rumble_mix` |
@@ -884,6 +885,22 @@ Hold **Start** on a Bluetooth or USB gamepad for a second and the gamepad become
 | D-pad | The arrow keys |
 
 Everything the PC had down is let go when the mode ends, when the stream goes out of focus (the dashboard, taking the headset off) and when the stream ends; the gamepad is a gamepad again after any of them. `pad_mouse_chord` in `config.ini` (or **Gamepad as mouse** on the launcher's Settings page) picks the chord: Start held, Start and Back held, or off. `pad_mouse_scroll` picks the scrolling stick (the other one points). The notice follows the **Notices** setting and is left out when that is **Off**.
+
+### A gamepad's trackpad as the PC's mouse
+
+**Gamepad trackpad** on the flat window's Settings page picks what the touchpad of a DualSense, DualShock 4 or 2026 Steam Controller does. **Gamepad** (default) sends it to the PC as the gamepad's touchpad. **Mouse** makes it work like a laptop's trackpad on the PC, and the PC gets no touchpad or touchpad click from that pad. It's `pad_trackpad` in `config.ini`.
+
+| On the trackpad | On the PC |
+| --- | --- |
+| Move one finger | Moves the pointer |
+| Tap | Left click |
+| Tap with two fingers | Right click |
+| Tap with three fingers | Middle click |
+| Move two fingers | Scrolls, up, down and sideways |
+| Tap, then hold a finger down and move | Drags |
+| Press the pad in | Left click, or right click with two fingers on it |
+
+A DualSense and a DualShock 4 only feel two fingers, so there's no middle click on them. On a Steam Controller the right pad is the mouse and the left pad stays the gamepad's. Each of its pads feels one finger, so it has no right click, middle click or two-finger scrolling, and it needs a system new enough to report its pads (SDL 3.4.10 or newer).
 
 ### Frame controllers and a gamepad together
 
