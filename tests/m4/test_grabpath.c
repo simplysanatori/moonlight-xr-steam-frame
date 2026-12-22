@@ -460,6 +460,142 @@ static void keyboardBar(Scene* s) {
     useGun(c, 0, 0);
 }
 
+// ---- the bar while the keyboard is up ----
+// The frame's list has a button of the bar's row, or the picture's move bar (the keyboard's has the same art)
+static int rowDrawn(Scene* s) {
+    Vec3 pill = barPoint(s->ctx);
+    UiRectPx b = xrAtlasRect(UI_PANEL_BUTTON_ATLAS), m = xrAtlasRect(ATLAS_HANDLE);
+    for (uint32_t i = 0; i < s->out.count; i++) {
+        const XrCompositionLayerQuad* q = (const XrCompositionLayerQuad*)s->out.order[i];
+        int x = q->subImage.imageRect.offset.x, y = q->subImage.imageRect.offset.y;
+        if (q->type != XR_TYPE_COMPOSITION_LAYER_QUAD) {
+            continue;
+        }
+        Vec3 d = { q->pose.position.x - pill.x, q->pose.position.y - pill.y, q->pose.position.z - pill.z };
+        if ((y >= b.y && y < b.y + b.h && x >= b.x && x < b.x + b.w)
+                || (x == m.x && y == m.y && vecDot(d, d) < 0.01f)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// The keyboard carried off to the side, so nothing of it is in front of the bar
+static void keyboardAside(XrCtx* c) {
+    c->kbOpen = 1;
+    c->kbMoved = 1;
+    c->kbMovedPose = c->screenPose;
+    c->kbMovedPose.position.x -= 4.0f;
+    kbPlace(c);
+}
+
+static void barUnderKeyboard(Scene* s) {
+    XrCtx* c = s->ctx;
+    static const struct { int slot, hover; } B[] = {
+        { BAR_SLOT_ENV, HOVER_ENVBUTTON }, { BAR_SLOT_COG, HOVER_COGBUTTON }, { BAR_SLOT_KB, HOVER_KBBUTTON },
+        { BAR_SLOT_EXIT, HOVER_EXITBUTTON }, { BAR_SLOT_PAD, HOVER_PADBUTTON }, { BAR_SLOT_RAY, HOVER_RAYBUTTON },
+        { BAR_SLOT_STEREO, HOVER_STEREOBUTTON }, { BAR_SLOT_HOST, HOVER_HOSTBUTTON }, { -1, HOVER_BAR },
+    };
+    int stereoWas = c->stereoButtonReady;
+    c->stereoButtonReady = 1;
+    for (size_t i = 0; i < sizeof(B) / sizeof(B[0]); i++) {
+        setUp(s, 3.6f, 3.0f, 0.0f);
+        c->pickerOpen = c->cogOpen = c->exitConfirmOpen = c->hostOpen = c->kbOpen = 0;
+        hand[1].pose = aimAt(RIGHT, B[i].slot < 0 ? barPoint(c) : slotPoint(c, B[i].slot));
+        steps(s, 60);
+        CHECK(c->hoverKind == B[i].hover && rowDrawn(s));
+        // up it goes: nothing of the row is drawn, and nothing of it takes the ray
+        keyboardAside(c);
+        XrPosef was = c->screenPose;
+        int ray = c->rayFlipped, pad = c->padMode, live = c->stereoLive;
+        for (int k = 0; k < 40; k++) {
+            step(s);
+            CHECK(c->hoverKind == HOVER_HALO && !rowDrawn(s));
+            CHECK(!c->envButtonHot && !c->cogButtonHot && !c->kbButtonHot && !c->exitButtonHot && !c->padButtonHot
+                  && !c->rayButtonHot && !c->stereoButtonHot && !c->hostButtonHot);
+        }
+        // a grip takes hold of nothing, and a press is one on empty space: the keyboard goes, and only that
+        grip(1);
+        steps(s, 5);
+        CHECK(c->grabMode == GRAB_NONE);
+        grip(0);
+        steps(s, 5);
+        trigger(1);
+        step(s);
+        CHECK(!c->kbOpen && c->grabMode == GRAB_NONE);
+        for (int k = 0; k < 40; k++) {
+            step(s);
+            CHECK(c->grabMode == GRAB_NONE && out[IN_BUTTONS] == 0.0f);
+            CHECK(!c->pickerOpen && !c->cogOpen && !c->exitConfirmOpen && !c->hostOpen && !c->kbOpen);
+        }
+        CHECK(c->rayFlipped == ray && c->padMode == pad && c->stereoLive == live);
+        CHECK(memcmp(&was, &c->screenPose, sizeof(was)) == 0);
+        trigger(0);
+        steps(s, 10);
+        CHECK(c->hoverKind == B[i].hover && rowDrawn(s));
+    }
+
+    // the press that brings the keyboard up is spent on it: held onto the picture it clicks nothing, and
+    // the next one does
+    setUp(s, 3.6f, 3.0f, 0.0f);
+    c->kbOpen = 0;
+    hand[1].pose = aimAt(RIGHT, slotPoint(c, BAR_SLOT_KB));
+    steps(s, 60);
+    c->kbMoved = 1;
+    trigger(1);
+    step(s);
+    CHECK(c->kbOpen);
+    hand[1].pose = aimAt(RIGHT, picturePoint(c, 0.5f, 0.3f));
+    for (int k = 0; k < 60; k++) {
+        step(s);
+        CHECK(out[IN_BUTTONS] == 0.0f);
+    }
+    CHECK(c->hoverKind == HOVER_SCREEN && c->kbOpen);
+    trigger(0);
+    steps(s, 10);
+    trigger(1);
+    steps(s, 5);
+    CHECK(out[IN_BUTTONS] == (float)VR_BUTTON_LEFT);
+    trigger(0);
+    steps(s, 5);
+    CHECK(out[IN_BUTTONS] == 0.0f);
+
+    // a hold of the move bar begun before the keyboard comes up (a bound button) runs on, and ends when let go
+    setUp(s, 3.6f, 3.0f, 0.0f);
+    c->kbOpen = 0;
+    hand[1].pose = aimAt(RIGHT, barPoint(c));
+    steps(s, 60);
+    trigger(1);
+    steps(s, 5);
+    CHECK(c->grabMode == GRAB_MOVE);
+    keyboardAside(c);
+    steps(s, 20);
+    CHECK(c->grabMode == GRAB_MOVE && out[IN_BUTTONS] == 0.0f);
+    trigger(0);
+    steps(s, 5);
+    CHECK(c->grabMode == GRAB_NONE && out[IN_BUTTONS] == 0.0f && c->kbOpen);
+
+    // while a panel fades out only its own button is still drawn, and only that one takes the ray
+    setUp(s, 3.6f, 3.0f, 0.0f);
+    c->kbOpen = 0;
+    c->kbMoved = 0;
+    steps(s, 60);
+    int scaleWas = c->colorScaleSupported;
+    c->colorScaleSupported = 1;
+    c->exitConfirmOpen = 1;
+    c->exitPose = exitPromptPose(c, &c->exitW, &c->exitH);
+    steps(s, 60);
+    c->exitConfirmOpen = 0;
+    steps(s, 2);
+    CHECK(c->panelFadingOut);
+    CHECK(xrHoverAt(c, aimAt(RIGHT, slotPoint(c, BAR_SLOT_COG)), NULL, NULL, NULL) == HOVER_HALO);
+    CHECK(xrHoverAt(c, aimAt(RIGHT, slotPoint(c, BAR_SLOT_EXIT)), NULL, NULL, NULL) == HOVER_EXITBUTTON);
+    c->colorScaleSupported = scaleWas;
+    steps(s, 60);
+    CHECK(xrHoverAt(c, aimAt(RIGHT, slotPoint(c, BAR_SLOT_COG)), NULL, NULL, NULL) == HOVER_COGBUTTON);
+    c->stereoButtonReady = stereoWas;
+}
+
 // ---- the beam round a hold ----
 // (Reported once, 2026-11-25: a ray that went up and down, vertically, while the bar was held. The holds in that
 // session's log, played here, draw none; what does is a picture pulled into the face, whose bar is far below it.)
@@ -527,6 +663,7 @@ int main(void) {
     Scene* s = scene_new();
     triggerHolds(s);
     keyboardBar(s);
+    barUnderKeyboard(s);
     beams(s);
     scene_free(s);
     return checksDone("m4 grabpath");

@@ -59,6 +59,31 @@ BarFrame barFrame(XrCtx* ctx) {
     return frame;
 }
 
+// Whether the bar's row can be on show under the ray: nothing else is up, or still fading out. The
+// layers draw it and the hover pass hits it by this one answer, so what is not drawn is never hit.
+// (panelFadingOut is the last frame's: the fades step as the layers are built.)
+int barRowCanShow(XrCtx* ctx) {
+    return !panelUp(ctx) && !ctx->panelFadingOut;
+}
+
+// Whether a button is drawn though the row is not: a panel's own button, while the panel is up or
+// fading out (panelButton in xr_layers.c)
+static int barSlotStays(XrCtx* ctx, int slot) {
+    switch (slot) {
+        case BAR_SLOT_ENV:
+            return ctx->pickerOpen || ctx->panelFades[FADE_PICKER].level > 0.0f;
+        case BAR_SLOT_COG:
+            return ctx->cogOpen || ctx->kofiOpen || ctx->panelFades[FADE_COG].level > 0.0f
+                    || ctx->panelFades[FADE_KOFI].level > 0.0f;
+        case BAR_SLOT_EXIT:
+            return ctx->exitConfirmOpen || ctx->panelFades[FADE_EXIT].level > 0.0f;
+        case BAR_SLOT_HOST:
+            return ctx->hostOpen || ctx->panelFades[FADE_HOST].level > 0.0f;
+        default:
+            return 0;
+    }
+}
+
 // Whether a button in the bar's row is there to be hit: the picker, cog,
 // keyboard and exit buttons always, the switches once their art has arrived,
 // and head aim's only while it can act, which is the only time it is drawn
@@ -82,7 +107,8 @@ static int barSlotShown(XrCtx* ctx, int slot) {
 }
 
 int barButtonHit(XrCtx* ctx, int slot, float u, float v, const BarFrame* frame) {
-    return barSlotShown(ctx, slot) && barSlotHit(slot, u, v, frame->width, frame->height);
+    return barSlotShown(ctx, slot) && (barRowCanShow(ctx) || barSlotStays(ctx, slot))
+            && barSlotHit(slot, u, v, frame->width, frame->height);
 }
 
 // How big the corner brackets are, in metres, and 0 where there are none. A

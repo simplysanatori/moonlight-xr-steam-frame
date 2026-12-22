@@ -1765,6 +1765,7 @@ float furnitureWidth(XrCtx* ctx);
 float furnitureHeight(XrCtx* ctx);
 BarFrame barFrame(XrCtx* ctx);
 int barButtonHit(XrCtx* ctx, int slot, float u, float v, const BarFrame* frame);
+int barRowCanShow(XrCtx* ctx);
 float cornerSide(XrCtx* ctx);
 float effectiveCurvature(XrCtx* ctx);
 float screenPitch(XrCtx* ctx);

@@ -1592,12 +1592,8 @@ void xrBuildLayers(XrCtx* ctx, const XrFrameIn* in, XrFrameOut* out) {
     // Native (lane beam-streak): barArea without the hover, so the row's layers hold their places
     // while it is down. Not with a card up: a card only takes the room the rest leave (cardLayerRoom)
     // and the held places would leave it none.
-    view.barSlots = !ctx->pickerOpen && !ctx->cogOpen && !ctx->kbOpen
-            && !ctx->exitConfirmOpen && !ctx->reportOpen && !ctx->hintOpen && !ctx->kofiOpen
-            && !ctx->hostOpen && !ctx->panelFadingOut && !ctx->firstRunUp && !ctx->padCardUp;
-    view.barArea = !ctx->pickerOpen && !ctx->cogOpen && !ctx->kbOpen
-            && !ctx->exitConfirmOpen && !ctx->reportOpen && !ctx->hintOpen && !ctx->kofiOpen
-            && !ctx->hostOpen && !ctx->panelFadingOut
+    view.barSlots = barRowCanShow(ctx) && !ctx->firstRunUp && !ctx->padCardUp;
+    view.barArea = barRowCanShow(ctx)
             && (ctx->hoverKind == HOVER_BAR || ctx->hoverKind == HOVER_ENVBUTTON
                 || ctx->hoverKind == HOVER_COGBUTTON
                 || ctx->hoverKind == HOVER_KBBUTTON

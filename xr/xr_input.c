@@ -2267,16 +2267,21 @@ static void releaseInput(XrCtx* ctx, float* out) {
 // same point. u and v are on the bar's frame, which is the picture outside a
 // room and a frame under the room's picture inside one.
 static int furnitureHover(XrCtx* ctx, int hover, float u, float v, const BarFrame* bar) {
+    // The row is not drawn under the keyboard or a panel: its ground is the picture's margin then,
+    // so neither the move bar nor a button nobody can see takes the ray
+    if (hover == HOVER_BAR && !barRowCanShow(ctx)) {
+        hover = HOVER_HALO;
+    }
     // The button reaches past the left end of the bar's zone, so it is tested
     // here rather than after a hand has been picked. Otherwise the part of it
     // outside that zone belongs to no hand at all.
-    if ((hover == HOVER_NONE || hover == HOVER_BAR)
+    if ((hover == HOVER_NONE || hover == HOVER_BAR || hover == HOVER_HALO)
             && barButtonHit(ctx, BAR_SLOT_ENV, u, v, bar)) {
         hover = HOVER_ENVBUTTON;
     }
     // The cog is the same button on the other side of the bar, so it is
     // claimed the same way
-    if ((hover == HOVER_NONE || hover == HOVER_BAR)
+    if ((hover == HOVER_NONE || hover == HOVER_BAR || hover == HOVER_HALO)
             && barButtonHit(ctx, BAR_SLOT_COG, u, v, bar)) {
         hover = HOVER_COGBUTTON;
     }
@@ -2406,7 +2411,7 @@ static void hoverSource(XrCtx* ctx, InputFrame* f, int h) {
                                   f->cornerSide, &f->corners[h]);
             if (screenBack) {
                 // From behind a spun-around screen, keep only the move bar grabbable
-                if (hover == HOVER_BAR) {
+                if (hover == HOVER_BAR && barRowCanShow(ctx)) {
                     f->hovers[h] = HOVER_BAR;
                 }
             }
@@ -4228,6 +4233,9 @@ static void updateFurniture(XrCtx* ctx, InputFrame* f) {
                 ctx->kbState = KB_STATE_LOWER;
                 kbPlace(ctx);
             }
+            // The row goes with this press, so the rest of it belongs to nothing: held onto the
+            // picture it is no click there
+            swallowTrigger(ctx, f->hand);
             LOGI("keyboard %s", ctx->kbOpen ? "open" : "closed");
         }
     }
