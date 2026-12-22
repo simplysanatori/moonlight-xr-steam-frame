@@ -754,9 +754,13 @@ static void pictures(const char* dir) {
     Scene* s = wide(3440, 1440);
     XrCtx* c = s->ctx;
     char path[1024];
+    // The renderer here has no panel pass, which is what draws a curved picture
+    s->settings.screen_curve = 0;
+    xrApplySettings(c, &s->settings);
     for (int mode = 0; mode < SPLIT_MODES; mode++) {
         split(s, mode);
-        s->settings.screen_curve = 0;
+        const XrCompositionLayerQuad* q[8];
+        CHECK(videos(s, q) == (mode ? splitCount(mode) : 1));
         if (mode) {
             pointAt(s, onScreen(c, 1, 0.5f, 0.9f), 3);
             pointAt(s, underScreen(c, 1), 60);
