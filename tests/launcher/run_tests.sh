@@ -518,7 +518,7 @@ printf '[pointer]\nright.x = key:a\n' > "$dir/bindings.ini"
 echo SECRET-DSN > "$dir/sentry.dsn"; echo SECRET-TOKEN > "$dir/token"; echo SECRET-LOG > "$dir/moonlight-xr.log"
 setconf SECRET_TOKEN=SECRET-TOKEN
 SECTION=mlxr setconf last_pc=SECRET-LASTPC on_start_pc=SECRET-STARTPC on_start_app=SECRET-STARTAPP
-pops 'create|Kept~assign|gaming-pc||Kept' >/dev/null
+pops 'set|vr.pad_deadzone_left|99~set|vr.gyro_mouse|trigger~create|Kept~assign|gaming-pc||Kept' >/dev/null
 out="$(pops 'backup')"
 expect "backup: made" "$out" "backup -> ok"
 file="$(echo "$out" | sed -n 's/^SELFTEST: backup: //p')"
@@ -531,6 +531,8 @@ expect "backup: the launcher's settings" "$json" '"width": 2560'
 expect "backup: config.ini's keys" "$json" '"screen.distance_cm": "280"'
 expect "backup: bindings.ini" "$json" 'right.x = key:a'
 expect "backup: the profiles" "$json" '"name": "Kept"'
+expect "backup: a profile's gamepad tuning, held to its range" "$json" '"vr.pad_deadzone_left": "30"'
+expect "backup: a profile's gyro as mouse" "$json" '"vr.gyro_mouse": "trigger"'
 # change everything, then restore
 setconf width=1920
 printf '[vr]\nnotices = off\nshow_ray = false\nopentrack_host = SECRET-ADDRESS\n' > "$dir/config.ini"

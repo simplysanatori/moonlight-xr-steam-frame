@@ -107,6 +107,37 @@ const PrefField kPrefFields[] = {
     { "padArbitration", KStr, 0, 0, "|pointer|also_gamepad|sleep|" },
 };
 
+QString printable(const QVariant& v)
+{
+    if (v.userType() == QMetaType::Bool) {
+        return v.toBool() ? "true" : "false";
+    }
+    return v.toString();
+}
+
+// Keys of MlxrPrefs' config.ini table (vr["section.key"], not properties) a profile holds too: those whose
+// neighbours on the page it holds (the gamepad's, the gyro's and the bitrate's). Also in profileIniEntries().
+const char* const kProfileVrIds[] = {
+    "vr.pad_deadzone_left", "vr.pad_deadzone_right", "vr.pad_trigger_left", "vr.pad_trigger_right",
+    "vr.pad_curve_left", "vr.pad_curve_right", "vr.pad_rumble_left", "vr.pad_rumble_right",
+    "vr.gyro_mouse", "vr.gyro_mouse_speed", "stream.lower_bitrate_offer",
+};
+
+// A saved or typed value of one of those as the VR client reads it; false when it is not one it takes
+bool cleanVr(const char* id, const QVariant& in, QVariant* out)
+{
+    const QString s = printable(in).trimmed();
+    const QString n = MlxrPrefs::vrNormalize(id, s);
+    bool isNum = false;
+    s.toInt(&isNum);
+    // a number past the range is held to it; a word that is not the key's is left out
+    if (!isNum && n.compare(s, Qt::CaseInsensitive) != 0) {
+        return false;
+    }
+    *out = n;
+    return true;
+}
+
 // A value read from the launcher's settings, or typed in a test, held to what the setting can take
 bool cleanValue(Kind kind, int lo, int hi, const char* allowed, const char* key, const QVariant& in, QVariant* out)
 {
@@ -162,6 +193,10 @@ QVariantMap captureCurrent()
     for (const PrefField& f : kPrefFields) {
         m.insert(f.key, mp->property(f.key));
     }
+    const QVariantMap vr = mp->vr();
+    for (const char* id : kProfileVrIds) {
+        m.insert(id, vr.value(id));
+    }
     return m;
 }
 
@@ -183,6 +218,12 @@ void applyValues(const QVariantMap& v)
             mp->setProperty(f.key, c);
         }
     }
+    for (const char* id : kProfileVrIds) {
+        QVariant c;
+        if (v.contains(id) && cleanVr(id, v.value(id), &c)) {
+            mp->setVr(id, c);
+        }
+    }
 }
 
 // What a saved or typed set of values comes to, each held to its setting
@@ -199,6 +240,12 @@ QVariantMap cleanMap(const QVariantMap& in)
         QVariant c;
         if (in.contains(f.key) && cleanValue(f.kind, f.lo, f.hi, f.allowed, f.key, in.value(f.key), &c)) {
             out.insert(f.key, c);
+        }
+    }
+    for (const char* id : kProfileVrIds) {
+        QVariant c;
+        if (in.contains(id) && cleanVr(id, in.value(id), &c)) {
+            out.insert(id, c);
         }
     }
     return out;
@@ -293,14 +340,6 @@ bool putBack(const QString& path, const QByteArray& before, bool existed)
     }
     out.write(before);
     return out.commit();
-}
-
-QString printable(const QVariant& v)
-{
-    if (v.userType() == QMetaType::Bool) {
-        return v.toBool() ? "true" : "false";
-    }
-    return v.toString();
 }
 
 } // namespace
@@ -589,6 +628,9 @@ QString MlxrProfiles::dumpCurrent() const
     }
     for (const PrefField& f : kPrefFields) {
         l << QString::fromLatin1(f.key) + "=" + printable(m.value(f.key));
+    }
+    for (const char* id : kProfileVrIds) {
+        l << QString::fromLatin1(id) + "=" + printable(m.value(id));
     }
     return l.join(' ');
 }
@@ -904,6 +946,11 @@ int MlxrProfiles::selfTestOps(const QString& script)
         }
         else if (cmd == "set") {
             const QByteArray key = f.value(1).toLatin1();
+            if (MlxrPrefs::get()->vr().contains(f.value(1))) {
+                MlxrPrefs::get()->setVr(f.value(1), f.value(2));
+                out << "SELFTEST: " << op << " -> ok" << Qt::endl;
+                continue;
+            }
             QObject* target = StreamingPreferences::get()->metaObject()->indexOfProperty(key.constData()) >= 0
                                   ? static_cast<QObject*>(StreamingPreferences::get())
                                   : static_cast<QObject*>(MlxrPrefs::get());

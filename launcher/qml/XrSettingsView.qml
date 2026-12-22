@@ -1448,6 +1448,12 @@ Flickable {
             prop: "bitrateUsb"
         }
 
+        VrSwitch {
+            key: "stream.lower_bitrate_offer"
+            title: qsTr("Offer a lower bitrate")
+            tip: qsTr("Offers a lower video bitrate when the connection can't keep up.")
+        }
+
         // Native (lane wave1-burst): the cap on the headset's full-frame requests after lost video. Pressing
         // the row steps No limit -> 250 ms -> 500 ms -> 1 s -> 2 s.
         PrefRow {
@@ -1871,6 +1877,64 @@ Flickable {
             onMoved: function(v) { MlxrPrefs.deadzone = Math.round(v) }
         }
 
+        VrSlider {
+            key: "vr.pad_deadzone_left"
+            title: qsTr("Left stick dead zone")
+            tip: qsTr("The left stick's own dead zone; all the way down uses the one above.")
+            shownText: MlxrPrefs.vr[key] < 0 ? qsTr("Same as above") : ""
+            from: -1
+            to: 30
+            stepSize: 1
+            suffix: "%"
+        }
+
+        VrSlider {
+            key: "vr.pad_deadzone_right"
+            title: qsTr("Right stick dead zone")
+            tip: qsTr("The right stick's own dead zone; all the way down uses the one above.")
+            shownText: MlxrPrefs.vr[key] < 0 ? qsTr("Same as above") : ""
+            from: -1
+            to: 30
+            stepSize: 1
+            suffix: "%"
+        }
+
+        VrSlider {
+            key: "vr.pad_trigger_left"
+            title: qsTr("Left trigger threshold")
+            tip: qsTr("How far the left trigger is pulled before it counts.")
+            from: 0
+            to: 90
+            stepSize: 5
+            suffix: "%"
+        }
+
+        VrSlider {
+            key: "vr.pad_trigger_right"
+            title: qsTr("Right trigger threshold")
+            tip: qsTr("How far the right trigger is pulled before it counts.")
+            from: 0
+            to: 90
+            stepSize: 5
+            suffix: "%"
+        }
+
+        VrChoice {
+            key: "vr.pad_curve_left"
+            title: qsTr("Left stick response")
+            tip: qsTr("Precise moves less for small pushes of the left stick, Fast moves more.")
+            values: ["linear", "precise", "fast"]
+            names: [qsTr("Linear"), qsTr("Precise"), qsTr("Fast")]
+        }
+
+        VrChoice {
+            key: "vr.pad_curve_right"
+            title: qsTr("Right stick response")
+            tip: qsTr("Precise moves less for small pushes of the right stick, Fast moves more.")
+            values: ["linear", "precise", "fast"]
+            names: [qsTr("Linear"), qsTr("Precise"), qsTr("Fast")]
+        }
+
         PrefSwitch {
             objectName: "flipRow"
             title: qsTr("Flip face buttons")
@@ -1990,6 +2054,25 @@ Flickable {
         }
 
         VrChoice {
+            key: "vr.gyro_mouse"
+            title: qsTr("Gyro as mouse")
+            tip: qsTr("Moves the PC's mouse with the gyro, always or only while you hold the left trigger.")
+            values: ["off", "on", "trigger"]
+            names: [qsTr("Off"), qsTr("On"), qsTr("While the left trigger is held")]
+        }
+
+        VrSlider {
+            key: "vr.gyro_mouse_speed"
+            title: qsTr("Gyro mouse speed")
+            tip: qsTr("How far the mouse moves for the same turn of the gyro.")
+            reason: MlxrPrefs.vr["vr.gyro_mouse"] === "off" ? qsTr("Gyro as mouse is off") : ""
+            from: 10
+            to: 400
+            stepSize: 5
+            suffix: "%"
+        }
+
+        VrChoice {
             key: "vr.gamepad_toggle"
             title: qsTr("Gamepad mode shortcut")
             values: ["menu_grip", "sticks", "triggers_grips"]
@@ -2022,6 +2105,28 @@ Flickable {
         VrSlider {
             key: "vr.rumble_intensity"
             title: qsTr("Rumble strength on the headset controllers")
+            reason: MlxrPrefs.rumble ? "" : qsTr("Enable rumble is off")
+            from: 0
+            to: 100
+            stepSize: 5
+            suffix: "%"
+        }
+
+        VrSlider {
+            key: "vr.pad_rumble_left"
+            title: qsTr("Left rumble strength")
+            tip: qsTr("Scales the left hand's rumble, on top of the headset controllers' rumble strength.")
+            reason: MlxrPrefs.rumble ? "" : qsTr("Enable rumble is off")
+            from: 0
+            to: 100
+            stepSize: 5
+            suffix: "%"
+        }
+
+        VrSlider {
+            key: "vr.pad_rumble_right"
+            title: qsTr("Right rumble strength")
+            tip: qsTr("Scales the right hand's rumble, on top of the headset controllers' rumble strength.")
             reason: MlxrPrefs.rumble ? "" : qsTr("Enable rumble is off")
             from: 0
             to: 100
@@ -2076,6 +2181,17 @@ Flickable {
             valueText: MlxrPrefs.mouseMode === "relative" ? qsTr("Relative") : qsTr("Absolute")
             summary: qsTr("Absolute puts the PC's cursor where the pointer lands on the picture, as a remote desktop does. Relative sends how far the pointer moves instead, for games that capture the mouse and ignore where it is.")
             onClicked: MlxrPrefs.mouseMode = MlxrPrefs.mouseMode === "relative" ? "absolute" : "relative"
+        }
+
+        VrSlider {
+            key: "vr.mouse_speed"
+            title: qsTr("Mouse speed")
+            tip: qsTr("How far the PC's mouse moves for the pointer's movement.")
+            reason: MlxrPrefs.mouseMode === "relative" ? "" : qsTr("Mouse mode is not Relative")
+            from: 25
+            to: 400
+            stepSize: 5
+            suffix: "%"
         }
 
         // Native (lane laser-mouse): the headset's Mouse switching row, Controls tab (PROPOSED text)
@@ -2607,6 +2723,56 @@ Flickable {
             title: qsTr("Screen curve")
             from: 0
             to: 100
+            suffix: "%"
+        }
+
+        VrSlider {
+            key: "screen.crop_left"
+            title: qsTr("Crop left")
+            tip: qsTr("Cuts this much off the left edge of the picture.")
+            from: 0
+            to: 25
+            stepSize: 1
+            suffix: "%"
+        }
+
+        VrSlider {
+            key: "screen.crop_right"
+            title: qsTr("Crop right")
+            tip: qsTr("Cuts this much off the right edge of the picture.")
+            from: 0
+            to: 25
+            stepSize: 1
+            suffix: "%"
+        }
+
+        VrSlider {
+            key: "screen.crop_top"
+            title: qsTr("Crop top")
+            tip: qsTr("Cuts this much off the top edge of the picture.")
+            from: 0
+            to: 25
+            stepSize: 1
+            suffix: "%"
+        }
+
+        VrSlider {
+            key: "screen.crop_bottom"
+            title: qsTr("Crop bottom")
+            tip: qsTr("Cuts this much off the bottom edge of the picture.")
+            from: 0
+            to: 25
+            stepSize: 1
+            suffix: "%"
+        }
+
+        VrSlider {
+            key: "screen.edge_fade"
+            title: qsTr("Edge fade")
+            tip: qsTr("Fades out the picture's edges; 0% is off.")
+            from: 0
+            to: 100
+            stepSize: 5
             suffix: "%"
         }
 
