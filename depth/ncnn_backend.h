@@ -29,7 +29,7 @@ typedef enum MlxrDepthModelId {
     // square, so about 46% of Full's work
     MLXR_DEPTH_ZIPDEPTH_352x192 = 1,
     // EdgePad: Nightfall's fine-tune of ZipDepth at 512x288, with the learned
-    // upsampling head Full's export does without: cleaner outlines
+    // upsampling head Full's export does without: slightly sharper depth edges on most pictures
     MLXR_DEPTH_EDGEPAD_512x288 = 2,
     MLXR_DEPTH_MODEL_COUNT
 } MlxrDepthModelId;
