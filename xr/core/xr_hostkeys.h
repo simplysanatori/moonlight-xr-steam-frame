@@ -226,6 +226,10 @@ int xrHostPcCellKind(int cell, int commands);
 // xrHostZoneAt for either page; page XR_HOST_PAGE_MAIN is xrHostZoneAt's answer. The header (Close and
 // the page button) counts on both, and a confirmation hides it.
 int xrHostZoneAtPage(float u, float v, int page, int macros, int commands, int confirm);
+// Native (lane deck-160): the sheet on the wrist: no Close (the wrist turned away is that), and the button
+// between the pages in its corner. Everything else is where it is on the sheet.
+void xrHostWristPageRect(float r[4]);
+int xrHostWristZoneAt(float u, float v, int page, int macros, int commands, int confirm);
 
 // What the host offers, which the app learns from serverinfo when a stream starts and the PC page
 // shows. cmdWhy is why there are no commands to run (XR_HOSTINFO_*), 0 when there are.

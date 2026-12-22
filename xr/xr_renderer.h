@@ -44,6 +44,7 @@
 #include "xr_notice.h"
 #include "xr_hud.h"
 #include "xr_statswrist.h"
+#include "xr_wristkeys.h"
 #include "xr_sysload.h"
 #include "xr_glow.h"
 #include "xr_grade.h"
@@ -1649,6 +1650,21 @@ typedef struct XrCtx {
     XrMacros macros;
     XrHostRun hostRun;
     XrHostChord hostChord;
+    // Native (lane deck-160): [vr] pc_keys_position (PC_KEYS_), and with it on the wrist: the sheet on the left
+    // controller in the local space, and in the space the rays are in; the right trigger's part; whether the
+    // right ray is on it, and in gamepad mode awake for it; whether the sheet's slot holds the wrist's drawing
+    // (keysNear: it was being drawn last frame; keysLive: the input pass placed it this frame);
+    // and the frames its coming or going is still settled for (xrSettleLayers)
+    int pcKeysPosition;
+    StatsWrist keysWrist;
+    XrPosef keysPose;
+    WristKeysPress keysPress;
+    int keysLive;
+    int keysNear;
+    int keysOver;
+    int keysWoken;
+    int hostDrawnWrist;
+    int keysSettle;
     // Native (lane wave3-cards): the first-run controls card (PLAN 3.9) and the pad card
     // (PLAN 2b.6), xr_padcard.c. *Up is what the frame wants drawn, *Ready that the panel's art has
     // landed in the atlas. The pad card is held in the lap (padLive is the pad as last read).

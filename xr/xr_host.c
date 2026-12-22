@@ -125,9 +125,59 @@ int xrHostComposeFeed(XrCtx* ctx, int code) {
     return 1;
 }
 
+static int pressZone(XrCtx* ctx, int zone, int* tick);
+
 int xrHostPress(XrCtx* ctx, float u, float v, int* tick) {
+    return pressZone(ctx, xrHostZone(ctx, u, v), tick);
+}
+
+// ---- the sheet on the left wrist (lane deck-160) ---------------------------------------------------------
+
+int wristKeysMay(const XrCtx* ctx) {
+    return ctx->launcher == LAUNCHER_NONE && ctx->splash.phase == SPLASH_GONE && ctx->grabMode == GRAB_NONE
+            && (ctx->pointerSource == POINTER_SOURCE_CONTROLLER || ctx->padMode)
+            && !ctx->pickerOpen && !ctx->cogOpen && !ctx->exitConfirmOpen && !ctx->reportOpen && !ctx->hintOpen
+            && !ctx->kofiOpen && !ctx->hostOpen && !ctx->stereoPickOpen
+            && ctx->panelFades[FADE_HOST].level <= 0.0f;
+}
+
+int wristKeysUp(const XrCtx* ctx) {
+    return ctx->pcKeysPosition == PC_KEYS_WRIST && ctx->keysWrist.shown && ctx->hostDrawnWrist
+            && wristKeysMay(ctx);
+}
+
+int wristKeysDrawn(const XrCtx* ctx) {
+    return ctx->pcKeysPosition == PC_KEYS_WRIST && ctx->keysWrist.nearly && wristKeysMay(ctx);
+}
+
+float wristKeysHeight(void) {
+    return WRIST_KEYS_W * (float)XR_HOST_TEX_H / (float)XR_HOST_TEX_W;
+}
+
+void xrHostWristNear(XrCtx* ctx) {
+    xrMacrosLoadFile(&ctx->macros, NULL);   // what is wrong with it is said as the sheet opens from the bar
+    ctx->hostPage = XR_HOST_PAGE_MAIN;
+    ctx->hostConfirm = -1;
+    ctx->hostHoverZone = XR_HOST_ZONE_NONE;
+}
+
+int xrHostWristZone(XrCtx* ctx, float u, float v) {
+    return xrHostWristZoneAt(u, v, ctx->hostPage, ctx->macros.count, ctx->hostInfo.cmdCount,
+                             ctx->hostConfirm >= 0);
+}
+
+void xrHostWristPress(XrCtx* ctx, int zone, int* tick) {
+    int typing = ctx->hostPage == XR_HOST_PAGE_PC
+            ? xrHostPcCellKind(zone, ctx->hostInfo.cmdCount) == XR_HOST_CELL_COPY
+            : xrHostCellKind(zone, ctx->macros.count) == XR_HOST_CELL_KEYS;
+    if (typing && ctx->padMode) {
+        setPadMode(ctx, 0, "the PC Keys sheet on the wrist, for the keyboard");
+    }
+    pressZone(ctx, zone, tick);
+}
+
+static int pressZone(XrCtx* ctx, int zone, int* tick) {
     *tick = 0;
-    int zone = xrHostZone(ctx, u, v);
     if (zone == XR_HOST_ZONE_NONE) {
         return zone;
     }

@@ -313,6 +313,7 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | Scroll speed (Input) | 50 to 300 % (press to step) | 100 %. The thumbstick's scroll in pointer mode. | `[vr] scroll_speed` |
 | Mouse speed (Input) | 25 to 400 % | 100 %. Greyed unless Mouse mode is Relative. | `[vr] mouse_speed` |
 | Mouse switching (Input) | on, off | on. Holding a mouse's middle button 3 s switches it to the free pointer; see [A mouse in the headset](#a-mouse-in-the-headset). | `[vr] mouse_switching` |
+| PC Keys position (Input) | Panel, On wrist | Panel. On wrist puts the PC Keys sheet on your left controller too; see [On your wrist](#pc-keys-on-your-wrist). | `[vr] pc_keys_position` (`panel`, `wrist`) |
 | Show controllers (Input) | Off, Frame, Gun, Your own model (press to step) | Off. See [Controllers](#controllers). | `[vr] controller_model` |
 | Head aim, Aim sensitivity, Aim dead zone (Input) | on, off; 1 to 30 px/°; 0 to 20 °/s | off, 8, 2 | `[vr] head_aim`, `head_aim_sensitivity`, `head_aim_deadzone` |
 | Look to point, Hand tracking (Input) | on, off | off, off. Look to point makes the eyes point while no controller is in use; the Accessibility tab shows whether eye tracking reaches the app. | `[vr] gaze`, `hand_tracking` |
@@ -511,6 +512,7 @@ The tab is greyed when 3D cannot run. It shows why: 3D is off in settings, the d
 | Click sound | Off, On | On |
 | Scroll speed | 50 to 300 % | 100 %. The thumbstick's scroll in pointer mode. |
 | Mouse switching | Off, On | On. Hold a mouse's middle button for 3 seconds to switch it between the PC and a free pointer; see [A mouse in the headset](#a-mouse-in-the-headset). Off, the mouse is always the PC's and the middle button is an ordinary click. Takes effect at once. |
+| PC Keys position | Panel, On wrist | Panel. On wrist puts the PC Keys sheet on your left controller too. It shows while you turn that wrist to face you; see [On your wrist](#pc-keys-on-your-wrist). |
 | Head aim | Off, On | Off. Needs Head locked (Screen tab); not in a room. |
 | Aim sensitivity | 1 to 30 | 8. Greyed unless Head locked is on. |
 | Aim dead zone | 0 to 20 | 2. Greyed unless Head locked is on. |
@@ -840,7 +842,7 @@ The mouse pointer lands on the left eye's half of the PC's desktop. The ambient 
 
 ## Controllers
 
-The cog's **Controls** tab has the controller rows together: **Mode**, **Mouse mode**, **Show controllers**, **Ray**, **Pointer sleep**, **Click steadiness**, **Click sound**, **Scroll speed**, **Mouse switching** and the head aim rows.
+The cog's **Controls** tab has the controller rows together: **Mode**, **Mouse mode**, **Show controllers**, **Ray**, **Pointer sleep**, **Click steadiness**, **Click sound**, **Scroll speed**, **Mouse switching**, **PC Keys position** and the head aim rows.
 
 | Row | What it does |
 | --- | --- |
@@ -947,6 +949,15 @@ The **PC Keys** sheet is a grid of keys to send to the PC, for the ones a headse
 After those come your own macros, up to eight.
 
 In the header, left of **Close**, **Clipboard, commands** opens a second page of the sheet (**Back** returns; **Close** is there too): the PC's clipboard and the commands the PC offers. Both need an Apollo PC; see [Clipboard and PC commands](#clipboard-and-pc-commands-apollo) for what to set up on it.
+
+<a id="pc-keys-on-your-wrist"></a>
+### On your wrist
+
+Set **PC Keys position** to **On wrist** (the cog's Controls tab, or the flat window's Settings page under Input settings) and the sheet is on your left controller too. It shows while you turn that wrist to face you. Point at a cell with the right controller, pull the trigger and let it go on the same cell. The sheet stays up until you turn your wrist away, so it has no **Close**.
+
+It works in pointer mode and in gamepad mode. In gamepad mode the right controller's ray shows only while it is on the sheet, and a trigger pulled there doesn't reach the game. **Send keys...** and **Send text to PC** open the headset keyboard, so in gamepad mode they switch to pointer mode first.
+
+If the stats are on your wrist too, the sheet is on the other side of it. The sheet doesn't show while a menu is open, or while your head or eyes are the pointer. The bar's **Host** button and `app:host` open the ordinary sheet.
 
 ### Macros
 

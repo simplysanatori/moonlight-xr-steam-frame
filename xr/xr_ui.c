@@ -1215,6 +1215,7 @@ int cogOptionValue(XrCtx* ctx, int option, int headLocked) {
         return ctx->overlayVisible ? 1 + ctx->statsStyle : 0;
     }
     if (option == COG_OPTION_STATS_POS) return ctx->statsPosition;   // native (lane stats-view)
+    if (option == COG_OPTION_PC_KEYS_POS) return ctx->pcKeysPosition;   // native (lane deck-160)
     if (option == COG_OPTION_MOUSE_MODE) {
         return ctx->mouseMode == MOUSE_MODE_RELATIVE ? 1 : 0;
     }
@@ -1259,6 +1260,12 @@ int cogApplyOption(XrCtx* ctx, int option, int cell) {
         }
         LOGEV("stats position: %s from the panel", cell == 1 ? "on wrist" : "in front");
         return SETTING_STATS_POS;
+    }
+    if (option == COG_OPTION_PC_KEYS_POS) {
+        // Native (lane deck-160)
+        ctx->pcKeysPosition = cell == 1 ? PC_KEYS_WRIST : PC_KEYS_PANEL;
+        LOGEV("PC Keys position: %s from the panel", cell == 1 ? "on wrist" : "panel");
+        return SETTING_PC_KEYS_POS;
     }
     if (option == COG_OPTION_START_IN || option == COG_OPTION_FLAT_WINDOW) {
         // Native (lane flatvr-140): flatvr.ini, from the next stream (app/main.c writes it)

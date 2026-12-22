@@ -36,6 +36,7 @@
 //   launcher lists     UI_PANEL_PC_LIST / UI_PANEL_APP_LIST, with the hover
 // GPLv3.
 #define _GNU_SOURCE // pthread_setname_np
+#include "xr_host.h"
 #include "xr_native.h"
 #include "xr_bugzip.h"
 #include "xr_report.h"
@@ -527,6 +528,9 @@ static void jobLand(XrCtx* ctx, XrPanels* p, const PanelJob* j, const UiHits* hi
         else if (j->slot == UI_PANEL_PADCARD) {
             ctx->padCardReady = 1;
         }
+        if (j->slot == UI_PANEL_HOST) {
+            ctx->hostDrawnWrist = j->view.host_wrist;   // native (lane deck-160): whose drawing it is
+        }
         if (j->slot == UI_PANEL_COG) {
             ctx->cogDrawnCal = j->view.eyecal_step;   // native (lane eye-calibration): which face is up
             p->lastSettings = j->settings;
@@ -987,11 +991,13 @@ static void updateStereoPick(XrCtx* ctx, XrPanels* p, const UiView* base) {
 
 // Native: the Host sheet, per hovered zone, confirmation and macro list
 static void updateHost(XrCtx* ctx, XrPanels* p, const UiView* base) {
-    if (!ctx->hostOpen && ctx->panelFades[FADE_HOST].level <= 0.0f) {
+    // Native (lane deck-160): the same slot drawn for the left wrist, while the sheet itself is away
+    int open = ctx->hostOpen || ctx->panelFades[FADE_HOST].level > 0.0f;
+    if (!open && !wristKeysDrawn(ctx)) {
         return;
     }
     struct {
-        int zone, confirm, count, page;
+        int zone, confirm, count, page, wrist;
         char names[XR_HOST_MACRO_SLOTS][XR_MACRO_NAME];
         char label[XR_HOST_CMD_NAME];
         XrHostInfo info;
@@ -1000,6 +1006,7 @@ static void updateHost(XrCtx* ctx, XrPanels* p, const UiView* base) {
     k.zone = ctx->hostHoverZone;
     k.confirm = ctx->hostConfirm;
     k.page = ctx->hostPage;
+    k.wrist = !open;
     k.info = ctx->hostInfo;
     k.count = ctx->macros.count < XR_HOST_MACRO_SLOTS ? ctx->macros.count : XR_HOST_MACRO_SLOTS;
     for (int i = 0; i < k.count; i++) {
@@ -1044,6 +1051,7 @@ static void updateHost(XrCtx* ctx, XrPanels* p, const UiView* base) {
     v.host_page = k.page;
     v.host_info = k.info;
     v.host_confirm_cmd = k.page == XR_HOST_PAGE_PC;
+    v.host_wrist = k.wrist;
     PanelJob j;
     jobPanel(&j, UI_PANEL_HOST, &v);
     submit(ctx, p, &j);

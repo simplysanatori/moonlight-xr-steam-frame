@@ -31,7 +31,11 @@
 // SteamVR has no way to fade a layer short of drawing it again each frame.
 #define STATS_WRIST_HOLD_NS 250000000LL
 
-// The window's middle in the left controller's aim space, +Z its front, +X the way its text reads
+// Native (lane deck-160): any window on that wrist, w wide, `up` metres further up the arm than the stats. In
+// the left controller's aim space: its middle, +Z its front, +X the way its text reads
+XrPosef wristWindowLocal(int side, float w, float up);
+XrPosef wristWindowPose(XrPosef leftAim, XrPosef local);
+// The stats' own
 XrPosef statsWristLocal(int side);
 XrPosef statsWristPose(XrPosef leftAim, int side);
 // Between the window's front and the way to the eyes, degrees
@@ -48,5 +52,7 @@ typedef struct StatsWrist {
 void statsWristReset(StatsWrist* w);
 // A frame: live, the controller is tracked and leftAim is where it is now. Returns shown.
 int statsWristStep(StatsWrist* w, int live, XrPosef leftAim, XrVector3f eye, int side, int64_t nowNs);
+// Native (lane deck-160): the same for a window at local
+int wristWindowStep(StatsWrist* w, int live, XrPosef leftAim, XrVector3f eye, XrPosef local, int64_t nowNs);
 
 #endif

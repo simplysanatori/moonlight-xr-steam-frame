@@ -25,6 +25,7 @@
 //     swapchain each, one per eye, rather than the two halves of one double
 //     wide image: SteamVR downsamples any texture past 3458 px each frame.
 #include <stdlib.h>
+#include "xr_host.h"
 #include "xr_native.h"
 #include "xr_settle.h"
 #include "xr_world.h"
@@ -105,6 +106,8 @@ typedef struct {
     uint32_t tailCount;
     uint32_t tailModels;
     int tailOpen;
+    int keysIn;   // native (lane deck-160): the PC Keys sheet on the wrist went in last frame, the ray was on it
+    int keysHot;
 } FrameLayers;
 
 // Upstream kept these on nativeEndFrame's stack for as long as xrEndFrame
@@ -1091,12 +1094,37 @@ static void addKofiRing(XrCtx* ctx, const FrameView* view, FrameLayers* layers) 
 // drawn into it
 static void addHostLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layers) {
     float level = ctx->panelFades[FADE_HOST].level;
-    if (level <= 0.0f || !ctx->hostReady) {
+    // Native (lane deck-160): not while its slot still holds the wrist's drawing, a frame or two
+    if (level <= 0.0f || !ctx->hostReady || ctx->hostDrawnWrist) {
         return;
     }
     atlasQuad(ctx, &layers->host, fadeNext(ctx, layers, FADE_HOST, 1, level), UI_PANEL_HOST,
               view->space, ctx->hostPose, ctx->hostW, ctx->hostH);
     pushLayer(ctx, layers, &layers->host);
+}
+
+// Native (lane deck-160): the PC Keys sheet on the left wrist, under the pointer that presses it. It is the one
+// layer ahead of the beam that comes and goes with a hand, so its place's change of hands is settled
+// (keysSettle, xrSettleLayers), and the beam is never drawn with the sheet's width. So is the beam's length as
+// the ray comes onto the sheet or leaves it: it goes from 30 cm to metres, and at the old middle the new
+// length would run back past the eyes.
+#define KEYS_SETTLE_FRAMES 8
+static void addWristKeysLayer(XrCtx* ctx, FrameLayers* layers) {
+    if (ctx->pcKeysPosition != PC_KEYS_WRIST) {
+        return;
+    }
+    int up = wristKeysUp(ctx);
+    if (up) {
+        atlasQuad(ctx, &layers->host, NULL, UI_PANEL_HOST, ctx->localSpace, ctx->keysWrist.pose, WRIST_KEYS_W,
+                  wristKeysHeight());
+        pushLayer(ctx, layers, &layers->host);
+    }
+    int on = ctx->hoverKind == HOVER_WRISTKEYS;
+    if (up != layers->keysIn || on != layers->keysHot) {
+        layers->keysIn = up;
+        layers->keysHot = on;
+        ctx->keysSettle = KEYS_SETTLE_FRAMES;
+    }
 }
 
 // Native (lane wave3-cards): layers that may only take the room the rest leave. The models, the
@@ -1110,7 +1138,7 @@ static int cardLayerRoom(XrCtx* ctx, const FrameLayers* layers) {
     // Native (lane beam-order): the hover layers held aside to go in after the pointer count as they did
     // ahead of the cards in 1.3.1 (the models, among them, are in the reserve)
     int aside = (int)layers->tailCount - (int)layers->tailModels;
-    return (int)layers->count + aside + statsWristShown(ctx) + 1 + CARD_LAYER_RESERVE <= cap;
+    return (int)layers->count + aside + statsWristShown(ctx) + wristKeysUp(ctx) + 1 + CARD_LAYER_RESERVE <= cap;
 }
 
 // The first-run controls card (PLAN 3.9), over the middle of the picture
@@ -1327,7 +1355,9 @@ static void addMouseRing(XrCtx* ctx, const FrameView* view, FrameLayers* layers)
 
 // The laser and the cursor at the end of it
 static void addPointerLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layers) {
-    int beamShown = rayDrawn(ctx->raySetting, ctx->rayFlipped, panelUp(ctx));
+    // Native (lane deck-160): the ray on the PC Keys sheet on the wrist is drawn as on a panel
+    int panel = panelUp(ctx) || ctx->hoverKind == HOVER_WRISTKEYS;
+    int beamShown = rayDrawn(ctx->raySetting, ctx->rayFlipped, panel);
     if (beamShown != ctx->rayDrawnSaid) {
         if (ctx->rayDrawnSaid >= 0 || !beamShown) {
             LOGI("ray %s", beamShown ? (raySwitchOn(ctx->raySetting, ctx->rayFlipped)
@@ -1338,7 +1368,7 @@ static void addPointerLayers(XrCtx* ctx, const FrameView* view, FrameLayers* lay
     }
     // Native: with the ray and the dot off, a faint beam while the controller
     // is in the bar's hover band, so the bar can be found (xr_controller.c)
-    int beamKind = rayBeamKind(ctx->raySetting, ctx->rayFlipped, panelUp(ctx), ctx->dotOn, view->barArea);
+    int beamKind = rayBeamKind(ctx->raySetting, ctx->rayFlipped, panel, ctx->dotOn, view->barArea);
     int beamSlot = beamKind == RAY_BEAM_RESTING ? ATLAS_BEAM_FAINT : ATLAS_BEAM;
     Vec3 head = { ctx->headPos.x, ctx->headPos.y, ctx->headPos.z };
 
@@ -1435,7 +1465,7 @@ static void addPointerLayers(XrCtx* ctx, const FrameView* view, FrameLayers* lay
         // Ray row says. Native (lane radial-dwell): as a circle in the dot's colour that sweeps round
         // and closes in on the dot (xr_dwellmenu.c), the dot drawn into each of its pictures
         if (!ctx->beamFree && !(clip & (BEAM_CLIP_END | BEAM_CLIP_GONE))
-                && (ctx->dotOn || panelUp(ctx) || ctx->launcher != LAUNCHER_NONE || ctx->mouse.dotOut
+                && (ctx->dotOn || panel || ctx->launcher != LAUNCHER_NONE || ctx->mouse.dotOut
                     || (dwellArt && art.dot.w > 0))) {
             Vec3 toHead2 = vecSub(head, end);
             float away = sqrtf(vecDot(toHead2, toHead2));
@@ -1677,6 +1707,7 @@ void xrBuildLayers(XrCtx* ctx, const XrFrameIn* in, XrFrameOut* out) {
             addFirstRunLayer(ctx, &view, layers);
             addPadCardLayer(ctx, layers);
             addModelLayer(ctx, &view, layers);
+            addWristKeysLayer(ctx, layers);
             addPointerLayers(ctx, &view, layers);
         }
         else {
@@ -1696,6 +1727,7 @@ void xrBuildLayers(XrCtx* ctx, const XrFrameIn* in, XrFrameOut* out) {
             addHoverLayers(ctx, &view, layers);
             addFirstRunLayer(ctx, &view, layers);
             addPadCardLayer(ctx, layers);
+            addWristKeysLayer(ctx, layers);
             addPointerLayers(ctx, &view, layers);
             // Native (lane hover-line): the toast ahead of the hover layers, so the hover never moves it
             if (quadSettle() != QUAD_SETTLE_OFF) {
@@ -1795,9 +1827,36 @@ static int settleAlive(XrCtx* ctx, const SettlePlace* p, const XrFrameOut* out) 
     return 0;
 }
 
+// Native (lane deck-160): with the settle off, what each place holds, for the frames the PC Keys sheet on the
+// wrist comes or goes in
+static void settleWatch(const XrFrameOut* out) {
+    int n = 0;
+    for (uint32_t i = 0; i < out->count; i++) {
+        const XrCompositionLayerQuad* q = (const XrCompositionLayerQuad*)out->order[i];
+        if (q->type == XR_TYPE_COMPOSITION_LAYER_QUAD) {
+            settleNote(&settle.places[n++], q, settleKind(q));
+        }
+    }
+    for (; n < FRAME_MAX_LAYERS; n++) {
+        settleRest(&settle.places[n], 1, &settle.put[n]);
+    }
+}
+
 void xrSettleLayers(XrCtx* ctx, XrFrameOut* out) {
-    if (quadSettle() == QUAD_SETTLE_OFF || out->count == 0) {
+    int mode = quadSettle();
+    if (out->count == 0) {
         return;
+    }
+    if (mode == QUAD_SETTLE_OFF) {
+        if (ctx->pcKeysPosition != PC_KEYS_WRIST) {
+            return;
+        }
+        if (ctx->keysSettle <= 0) {
+            settleWatch(out);
+            return;
+        }
+        ctx->keysSettle--;
+        mode = QUAD_SETTLE_ALL;
     }
     const XrFrameOut asked = *out;
     int places = 0, small = 0;
@@ -1809,7 +1868,7 @@ void xrSettleLayers(XrCtx* ctx, XrFrameOut* out) {
         int n = places++;
         SettlePlace* p = &settle.places[n];
         int kind = settleKind(q);
-        int did = settleStep(p, q, kind, settleAlive(ctx, p, &asked), quadSettle() == QUAD_SETTLE_ALL, &settle.put[n]);
+        int did = settleStep(p, q, kind, settleAlive(ctx, p, &asked), mode == QUAD_SETTLE_ALL, &settle.put[n]);
         if (did != SETTLE_AS_ASKED) {
             out->order[i] = (const XrCompositionLayerBaseHeader*)&settle.put[n];
             small |= did != SETTLE_EASED;

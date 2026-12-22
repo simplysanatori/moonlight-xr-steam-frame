@@ -175,6 +175,7 @@ typedef struct {
     int host_page;
     XrHostInfo host_info;
     int host_confirm_cmd;
+    int host_wrist;   // native (lane deck-160): drawn for the left wrist: no Close, and what the keys do larger
     int kb_compose;
     char kb_compose_text[64];
     const char* version;         // About tab ("0.1.0"), NULL for none

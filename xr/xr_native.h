@@ -86,6 +86,8 @@
 #define SETTING_ROOM_SEAT 77   // native (lane seat-rows): the room showing's seat row, 0 its own
 // Native (lane stats-view): the Picture tab's Stats position row, its cell (STATS_POS_), [display] stats_position
 #define SETTING_STATS_POS 78
+// Native (lane deck-160): the Controls tab's PC Keys position row, its cell (PC_KEYS_), [vr] pc_keys_position
+#define SETTING_PC_KEYS_POS 79
 // Not upstream's: the knob's name for xr_display.c's log lines
 #define PROP_REFRESH "the refresh knob"
 

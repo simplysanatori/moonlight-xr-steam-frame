@@ -1569,6 +1569,19 @@ static void test_stats_style(void) {
     free(text);
     settings_from_text(&s, "[display]\nstats_position = belt\n", &info);
     CHECK(info.bad == 1 && s.stats_position == 1);
+    // native (lane deck-160): the PC Keys sheet's place
+    settings_defaults(&s);
+    CHECK(s.pc_keys_position == 0 && settings_option_cell(&s, &t, COG_OPTION_PC_KEYS_POS) == 0);
+    settings_from_text(&s, "[vr]\npc_keys_position = wrist\n", &info);
+    CHECK(info.bad == 0 && info.unknown == 0 && s.pc_keys_position == 1);
+    CHECK(settings_option_cell(&s, &t, COG_OPTION_PC_KEYS_POS) == 1);
+    text = settings_to_text(&s);
+    settings_defaults(&back);
+    settings_from_text(&back, text, NULL);
+    CHECK(back.pc_keys_position == 1 && strstr(text, "\npc_keys_position = wrist\n") != NULL);
+    free(text);
+    settings_from_text(&s, "[vr]\npc_keys_position = belt\n", &info);
+    CHECK(info.bad == 1 && s.pc_keys_position == 1);
 }
 
 // The Head locked row's third cell, the leash, the per app switch and the

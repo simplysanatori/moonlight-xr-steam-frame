@@ -1,0 +1,678 @@
+// Moonlight XR Native, tests/m4: the PC Keys sheet on the left wrist (config.ini pc_keys_position, lane
+// deck-160), through the whole input code (xrUpdateInput, the controllers read through the seams), the panels'
+// art and xrBuildLayers: it comes up as the wrist faces the eyes, the right ray presses its cells and nothing
+// else is pressed by it, in pointer mode and in gamepad mode, whose packets are read at the bridge; its one
+// layer, the drawings it costs, and the overlays' model (overlay_model.h) as it comes and goes under a beam.
+// MLXR_WRISTKEYS_PNG=dir writes the sheet as the eyes have it. GPLv3.
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <time.h>
+#include <unistd.h>
+#include "check.h"
+#include "overlay_model.h"
+#include "xr_host.h"
+#include "xr_pad_bridge.h"
+
+#define FRAME_NS 6944444LL
+#define FAKE(n) ((uintptr_t)(n))
+#define RIGHT_AIM ((XrSpace)FAKE(0x202))
+#define LEFT_AIM ((XrSpace)FAKE(0x201))
+#define VIEW ((XrSpace)FAKE(0x203))
+#define LOCAL ((XrSpace)FAKE(0x204))
+#define TRIGGER ((XrAction)FAKE(0x402))
+#define L HAND_LEFT
+#define R HAND_RIGHT
+
+static int64_t nowT = 1000000000LL;
+int clock_gettime(clockid_t id, struct timespec* ts) {
+    if (id != CLOCK_MONOTONIC) return (int)syscall(SYS_clock_gettime, id, ts);
+    ts->tv_sec = (time_t)(nowT / 1000000000LL);
+    ts->tv_nsec = (long)(nowT % 1000000000LL);
+    return 0;
+}
+XrResult XRAPI_CALL xrSyncActions(XrSession session, const XrActionsSyncInfo* info) {
+    (void)session; (void)info;
+    return XR_SUCCESS;
+}
+
+static struct { XrPosef pose; float trigger; int lost; } hand[2];
+static XrPosef head;
+static int locates;
+static XrResult fakeLocate(XrCtx* c, XrSpace s, XrSpace b, XrTime t, XrSpaceLocation* o) {
+    (void)c; (void)b; (void)t;
+    locates++;
+    o->locationFlags = 0xf;
+    if (s == VIEW) {
+        o->pose = head;
+        return XR_SUCCESS;
+    }
+    int h = s == LEFT_AIM ? L : s == RIGHT_AIM ? R : -1;
+    if (h < 0 || hand[h].lost) return XR_ERROR_RUNTIME_FAILURE;
+    o->pose = hand[h].pose;
+    return XR_SUCCESS;
+}
+static int fakePoseActive(XrCtx* c, XrAction a, int h) { (void)c; (void)a; return h >= 0 && h < 2 && !hand[h].lost; }
+static float fakeFloat(XrCtx* c, XrAction a, int h) { (void)c; return a == TRIGGER && h >= 0 && h < 2 ? hand[h].trigger : 0.0f; }
+static int fakeBool(XrCtx* c, XrAction a, int h) { (void)c; (void)a; (void)h; return 0; }
+static XrVector2f fakeVec2(XrCtx* c, XrAction a, int h) { XrVector2f z = { 0, 0 }; (void)c; (void)a; (void)h; return z; }
+
+static int sentRight, sentLeft;
+static int onArrival(void* u, uint8_t n, uint16_t m, uint8_t t, uint32_t b, uint16_t c) {
+    (void)u; (void)n; (void)m; (void)t; (void)b; (void)c;
+    return 0;
+}
+static int onState(void* u, short n, short m, int flags, unsigned char lt, unsigned char rt, short lx, short ly,
+                   short rx, short ry) {
+    (void)u; (void)n; (void)m; (void)flags; (void)lx; (void)ly; (void)rx; (void)ry;
+    sentLeft = lt;
+    sentRight = rt;
+    return 0;
+}
+
+static Scene* s;
+static XrCtx* c;
+static OverlayModel model;
+static const char* when = "";
+static int locked;
+
+// What a stretch of frames did
+static int keys, lastKey, lastMods, buttons, flips, rightMost;
+static int flipFrom, flipFrame, lastHand, frameNo;
+// Frames with a line possible but for the beam's own: the ray going from the picture into the room or back, and
+// the two frames after it, in which an overlay may still have the old beam
+static int sheetLines, ownFrame, hoverWas;
+
+static void forget(void) {
+    keys = lastKey = lastMods = buttons = rightMost = 0;
+}
+
+static XrPosef aimAt(Vec3 from, Vec3 target) {
+    Vec3 d = vecNorm(vecSub(target, from)), up = { 0, 1, 0 };
+    Vec3 z = { -d.x, -d.y, -d.z }, x = vecNorm(vecCross(up, z)), y = vecCross(z, x);
+    return (XrPosef){ quatFromBasis(x, y, z), { from.x, from.y, from.z } };
+}
+static Vec3 at(XrPosef p, float x, float y) {
+    Vec3 o = quatRotate(p.orientation, (Vec3){ x, y, 0.0f });
+    return (Vec3){ p.position.x + o.x, p.position.y + o.y, p.position.z + o.z };
+}
+
+static int sideNow(void) {
+    return wristKeysSide(c->statsPosition == STATS_POS_WRIST && c->overlayVisible, c->statsWristSide);
+}
+static XrPosef sheetLocal(void) { return wristWindowLocal(sideNow(), WRIST_KEYS_W, WRIST_KEYS_UP); }
+
+// The left hand with the sheet deg degrees off facing the eyes, 0.42 m in front of them
+static void turnWrist(float deg) {
+    XrPosef l = sheetLocal();
+    Vec3 up = { 0, 1, 0 };
+    hand[L].pose.orientation = quatNorm(quatMul(axisAngleQuat(up, deg * (float)M_PI / 180.0f), quatConj(l.orientation)));
+    Vec3 o = quatRotate(hand[L].pose.orientation, (Vec3){ l.position.x, l.position.y, l.position.z });
+    hand[L].pose.position = (XrVector3f){ head.position.x - o.x, head.position.y - o.y, head.position.z - 0.42f - o.z };
+}
+
+static const Vec3 RIGHT_HAND = { 0.22f, -0.35f, -0.25f };
+static void pointAt(Vec3 to) { hand[R].pose = aimAt(RIGHT_HAND, to); }
+static void pointAtPicture(float u, float v) {
+    float h = c->screenWidth * (float)c->videoHeight / (float)c->videoWidth;
+    pointAt(screenPoint(u, v, c->screenPose, c->screenWidth, h, 0.0f, 0));
+}
+static void pointAtRect(const float r[4]) {
+    XrPosef sheet = wristWindowPose(hand[L].pose, sheetLocal());
+    float u = (r[0] + r[2]) * 0.5f, v = (r[1] + r[3]) * 0.5f;
+    pointAt(at(sheet, (u - 0.5f) * WRIST_KEYS_W, (0.5f - v) * wristKeysHeight()));
+}
+static void pointAtCell(int cell) {
+    float r[4];
+    xrHostCellRect(cell, r);
+    pointAtRect(r);
+}
+
+static const XrCompositionLayerQuad* quadOf(const XrFrameOut* out, int art, int* index) {
+    int n = 0;
+    for (uint32_t i = 0; i < out->count; i++) {
+        const XrCompositionLayerQuad* q = (const XrCompositionLayerQuad*)out->order[i];
+        if (q->type != XR_TYPE_COMPOSITION_LAYER_QUAD) continue;
+        if (omArt(q) == art) {
+            if (index != NULL) *index = n;
+            return q;
+        }
+        n++;
+    }
+    return NULL;
+}
+// The sheet's quad when it is the wrist's
+static const XrCompositionLayerQuad* wristQuad(int* index) {
+    const XrCompositionLayerQuad* q = quadOf(&s->asked, UI_PANEL_HOST, index);
+    return q != NULL && fabsf(q->size.width - WRIST_KEYS_W) < 1e-6f ? q : NULL;
+}
+
+static void step(int frames) {
+    for (int i = 0; i < frames; i++) {
+        float out[IN_SLOTS], distance, width, curvature;
+        nowT += FRAME_NS;
+        c->predictedDisplayTime = nowT;
+        c->headPose = head;
+        c->headPoseValid = 1;
+        xrDefaultPlacement(&distance, &width, &curvature);
+        xrUpdateInput(c, distance, width, 0.0f, locked, 1, 0, 0, out);
+        xrStatsWristFrame(c, nowT);
+        s->settings.head_locked = locked;
+        scene_frame(s, "148 Mb/s | 21 ms | dec 3.1 | loss 0.0% | 144 fps");
+        int linesWere = model.lineFrames;
+        if (c->hoverKind != hoverWas && c->hoverKind != HOVER_WRISTKEYS && hoverWas != HOVER_WRISTKEYS) ownFrame = frameNo;
+        hoverWas = c->hoverKind;
+        omFrame(&model, &s->asked, &s->out, when);
+        sheetLines += model.lineFrames > linesWere && frameNo - ownFrame > OM_LATE;
+        CHECK(s->out.count <= 16);
+        int mods = (int)out[IN_KEY_MODS];
+        if (out[IN_KEY] >= 0.0f && !(mods & (KBF_FLAG_UP | KBF_FLAG_LET))) {
+            keys++;
+            lastKey = (int)out[IN_KEY] - KB_CODE_VK;
+            lastMods = mods & KBF_MOD_MASK;
+        }
+        buttons |= c->buttonsDown;
+        if (sentRight > rightMost) rightMost = sentRight;
+        if (c->beamVisible && c->beamHand != lastHand) {
+            if (c->beamHand == flipFrom && frameNo - flipFrame < 10) flips++;
+            flipFrom = lastHand;
+            flipFrame = frameNo;
+            lastHand = c->beamHand;
+        }
+        frameNo++;
+    }
+}
+
+static void pull(int frames) {
+    hand[R].trigger = 1.0f;
+    step(frames);
+    hand[R].trigger = 0.0f;
+    step(frames);
+}
+
+static void setUp(int position) {
+    scene_reset(s);
+    Settings st;
+    settings_defaults(&st);
+    st.pc_keys_position = position;
+    xrApplySettings(c, &st);
+    s->settings = st;
+    memset(hand, 0, sizeof(hand));
+    head = (XrPosef){ { 0, 0, 0, 1 }, { 0, 0, 0 } };
+    locked = 0;
+    c->viewSpace = VIEW;
+    c->localSpace = LOCAL;
+    c->aimSpaces[L] = LEFT_AIM;
+    c->aimSpaces[R] = RIGHT_AIM;
+    c->aimAction = (XrAction)FAKE(0x401);
+    c->triggerAction = TRIGGER;
+    c->grabAction = (XrAction)FAKE(0x403);
+    c->scrollAction = (XrAction)FAKE(0x404);
+    c->jointTracking = 0;
+    c->locateSpace = fakeLocate;
+    c->poseActive = fakePoseActive;
+    c->readFloat = fakeFloat;
+    c->readBool = fakeBool;
+    c->readVec2 = fakeVec2;
+    c->pointerSleepOn = 0;
+    c->padMode = 0;
+    c->eyeGaze = 0;
+    c->profileKind[L] = c->profileKind[R] = PROFILE_CONTROLLER;
+    c->inputReady = 1;
+    c->pointerOn = 1;
+    c->sessionState = XR_SESSION_STATE_FOCUSED;
+    c->splash.phase = SPLASH_GONE;
+    c->overlayVisible = 0;
+    c->kbOpen = 0;
+    c->hostChord.active = 0;
+    memset(&c->keysPress, 0, sizeof(c->keysPress));
+    turnWrist(100.0f);
+    pointAtPicture(0.5f, 0.5f);
+    step(40);
+    forget();
+}
+
+// The sheet comes and goes with the wrist, one layer right under the beam, drawn as it nears and then only when
+// something on it changes
+static void comesAndGoes(void) {
+    setUp(PC_KEYS_WRIST);
+    int n;
+    double ms;
+    uint32_t away = s->asked.count;
+    CHECK(wristQuad(NULL) == NULL && !wristKeysUp(c));
+    xrPanelsStats(c, &n, &ms);
+    step(200);
+    xrPanelsStats(c, &n, &ms);
+    CHECK(n == 0);
+    turnWrist(50.0f);
+    step(4);
+    xrPanelsStats(c, &n, &ms);
+    CHECK(n == 1 && wristQuad(NULL) == NULL);
+    turnWrist(5.0f);
+    step(20);
+    int sheet = -1, beam = -1;
+    const XrCompositionLayerQuad* q = wristQuad(&sheet);
+    CHECK(q != NULL && s->asked.count == away + 1);
+    CHECK(quadOf(&s->asked, ATLAS_BEAM, &beam) != NULL && beam == sheet + 1);
+    if (q != NULL) {
+        XrPosef want = wristWindowPose(hand[L].pose, sheetLocal());
+        CHECK(q->space == LOCAL && memcmp(&q->pose, &want, sizeof(want)) == 0);
+        CHECK_NEAR(q->size.height / q->size.width, (float)XR_HOST_TEX_H / (float)XR_HOST_TEX_W, 1e-5);
+    }
+    xrPanelsStats(c, &n, &ms);
+    step(300);
+    xrPanelsStats(c, &n, &ms);
+    CHECK(n == 0);
+    pointAtCell(2);
+    step(30);
+    CHECK(c->hoverKind == HOVER_WRISTKEYS && c->hostHoverZone == 2 && c->beamHand == R);
+    xrPanelsStats(c, &n, &ms);
+    CHECK(n >= 1 && n <= 3);   // a cell crossed on the way
+    pointAtPicture(0.5f, 0.5f);
+    step(40);
+    turnWrist(45.0f);
+    step(2);
+    CHECK(wristQuad(NULL) == NULL && s->asked.count == away && c->hoverKind != HOVER_WRISTKEYS);
+    // Lost: gone in a quarter of a second
+    turnWrist(5.0f);
+    step(20);
+    CHECK(wristQuad(NULL) != NULL);
+    hand[L].lost = 1;
+    step(20);
+    CHECK(wristQuad(NULL) != NULL);
+    step(30);
+    CHECK(wristQuad(NULL) == NULL);
+    // A bare hand, the headset's own menu, the settings: none
+    hand[L].lost = 0;
+    step(10);
+    CHECK(wristQuad(NULL) != NULL);
+    c->cogOpen = 1;
+    step(3);
+    CHECK(wristQuad(NULL) == NULL);
+    c->cogOpen = 0;
+    step(20);
+    CHECK(wristQuad(NULL) != NULL);
+    float out[IN_SLOTS];
+    for (int i = 0; i < 2; i++) {   // the pointer switched off in the settings: no input pass to place it
+        nowT += FRAME_NS;
+        xrUpdateInput(c, 3.0f, 3.0f, 0.0f, 0, 0, 0, 0, out);
+        xrStatsWristFrame(c, nowT);
+    }
+    CHECK(!wristKeysUp(c));
+}
+
+// Panel, the default: nothing of it, however the wrist is held, and no locate more
+static void offIsOff(void) {
+    setUp(PC_KEYS_PANEL);
+    turnWrist(5.0f);
+    pointAtCell(0);
+    XrPosef there = hand[R].pose;
+    turnWrist(100.0f);
+    step(20);
+    locates = 0;
+    step(100);
+    int away = locates;
+    uint32_t layers = s->asked.count;
+    turnWrist(5.0f);
+    CHECK(memcmp(&there, &hand[R].pose, sizeof(there)) == 0);
+    locates = 0;
+    step(100);
+    CHECK(locates == away && s->asked.count == layers);
+    CHECK(wristQuad(NULL) == NULL && !c->keysWrist.hold.have && c->hoverKind != HOVER_WRISTKEYS);
+    setUp(PC_KEYS_WRIST);
+    locates = 0;
+    step(100);
+    CHECK(locates == away + 100);
+}
+
+static void pointer(void) {
+    setUp(PC_KEYS_WRIST);
+    turnWrist(5.0f);
+    pointAtCell(0);
+    step(30);
+    forget();
+    // Down and up on Esc: Esc once, as it comes up, and the PC's mouse has nothing of it
+    hand[R].trigger = 1.0f;
+    step(20);
+    CHECK(keys == 0);
+    hand[R].trigger = 0.0f;
+    step(20);
+    CHECK(keys == 1 && lastKey == 0x1B && lastMods == 0 && buttons == 0);
+    CHECK(wristQuad(NULL) != NULL);   // it stays up
+    CHECK(!c->hostOpen);
+    // Slid to the next cell, or off the sheet: nothing
+    forget();
+    hand[R].trigger = 1.0f;
+    step(5);
+    pointAtCell(1);
+    step(10);
+    hand[R].trigger = 0.0f;
+    step(10);
+    hand[R].trigger = 1.0f;
+    step(5);
+    pointAtPicture(0.5f, 0.5f);
+    step(20);
+    CHECK(buttons == 0);              // not a click on the picture either
+    hand[R].trigger = 0.0f;
+    step(20);
+    CHECK(keys == 0 && buttons == 0);
+    pull(5);
+    CHECK(buttons != 0);              // the next pull is the PC's
+    // A drag on the picture held as the sheet comes up into the ray: still the PC's, and no key
+    turnWrist(100.0f);
+    turnWrist(5.0f);
+    pointAtCell(4);                   // where the cell will be
+    XrPosef there = hand[R].pose;
+    turnWrist(100.0f);
+    hand[R].pose = there;
+    step(20);
+    forget();
+    int onPicture = c->hoverKind == HOVER_SCREEN;
+    hand[R].trigger = 1.0f;
+    step(10);
+    int held = c->buttonsDown;
+    turnWrist(5.0f);
+    step(30);
+    CHECK(wristQuad(NULL) != NULL && c->hoverKind != HOVER_WRISTKEYS && c->buttonsDown == held);
+    CHECK(!onPicture || held != 0);
+    hand[R].trigger = 0.0f;
+    step(20);
+    CHECK(keys == 0 && c->hoverKind == HOVER_WRISTKEYS && c->buttonsDown == 0);
+}
+
+// Alt+F4 and a macro with ! ask first; the page of the clipboard and the commands; Send keys
+static void askingAndPages(int pad) {
+    setUp(PC_KEYS_WRIST);
+    c->padMode = pad;
+    turnWrist(5.0f);
+    step(20);
+    float r[4];
+    int altF4 = 10, bang = XR_HOST_MACRO_FIRST + 1;
+    CHECK(c->macros.count == 2);
+    for (int k = 0; k < 2; k++) {
+        int cell = k ? bang : altF4;
+        pointAtCell(cell);
+        step(30);
+        forget();
+        pull(5);
+        CHECK(keys == 0 && c->hostConfirm == cell);
+        xrHostConfirmCancelRect(r);
+        pointAtRect(r);
+        step(30);
+        pull(5);
+        CHECK(keys == 0 && c->hostConfirm == -1);
+        pointAtCell(cell);
+        step(30);
+        pull(5);
+        xrHostConfirmSendRect(r);
+        pointAtRect(r);
+        step(30);
+        CHECK(keys == 0);
+        pull(20);
+        CHECK(keys >= 1 && lastKey == (k ? 0x57 : 0x73) && c->hostConfirm == -1);
+    }
+    // Asked, and the wrist turned away: not asked any more when it is back
+    pointAtCell(altF4);
+    step(30);
+    pull(5);
+    CHECK(c->hostConfirm == altF4);
+    turnWrist(100.0f);
+    step(20);
+    turnWrist(5.0f);
+    step(20);
+    CHECK(c->hostConfirm == -1 && c->hostPage == XR_HOST_PAGE_MAIN);
+    // Clipboard, commands
+    xrHostWristPageRect(r);
+    pointAtRect(r);
+    step(30);
+    pull(5);
+    CHECK(c->hostPage == XR_HOST_PAGE_PC && c->hoverKind == HOVER_WRISTKEYS);
+    pull(5);
+    CHECK(c->hostPage == XR_HOST_PAGE_MAIN);
+    // Send keys: the ordinary keyboard, in pointer mode
+    int sendKeys = -1;
+    for (int i = 0; i < XR_HOST_CELLS; i++) if (xrHostCellKind(i, 2) == XR_HOST_CELL_KEYS) sendKeys = i;
+    pointAtCell(sendKeys);
+    step(30);
+    pull(5);
+    CHECK(c->kbOpen && c->hostChord.active && !c->padMode && !c->hostOpen);
+    CHECK(wristQuad(NULL) != NULL);   // over the keyboard's ground, still there
+    c->kbOpen = 0;
+    step(3);
+}
+
+static void gamepad(void) {
+    setUp(PC_KEYS_WRIST);
+    PadOutSink sink = { onArrival, onState, NULL, NULL };
+    xrPadBridgeStop();
+    xrPadBridgeStartWithSink(&sink);
+    c->padMode = 1;
+    step(40);
+    CHECK(!c->beamVisible && c->hoverKind == HOVER_NONE);
+    // The game's own trigger, with no sheet
+    forget();
+    pull(5);
+    CHECK(rightMost == 255 && keys == 0);
+    // The sheet up and the ray off it: the pad's as ever, no ray
+    turnWrist(5.0f);
+    step(20);
+    CHECK(wristQuad(NULL) != NULL && !c->beamVisible && c->hoverKind == HOVER_NONE);
+    forget();
+    pull(5);
+    CHECK(rightMost == 255 && keys == 0 && !c->beamVisible);
+    // On it: the ray wakes, a press sends the key and the game gets none of it
+    pointAtCell(0);
+    step(20);
+    CHECK(c->hoverKind == HOVER_WRISTKEYS && c->beamVisible && quadOf(&s->asked, ATLAS_BEAM, NULL) != NULL
+          && quadOf(&s->asked, ATLAS_DOT, NULL) != NULL);
+    forget();
+    for (int i = 0; i <= 10; i++) { hand[R].trigger = (float)i * 0.1f; step(2); }
+    for (int i = 10; i >= 0; i--) { hand[R].trigger = (float)i * 0.1f; step(2); }
+    step(10);
+    CHECK(keys == 1 && lastKey == 0x1B && rightMost == 0 && buttons == 0 && c->padMode);
+    hand[L].trigger = 1.0f;            // the left one's is the game's
+    step(5);
+    CHECK(sentLeft == 255);
+    hand[L].trigger = 0.0f;
+    // Pulled on it and slid off, or the wrist turned away: kept from the game until let go
+    forget();
+    hand[R].trigger = 1.0f;
+    step(5);
+    pointAtPicture(0.9f, 0.9f);
+    step(20);
+    CHECK(rightMost == 0 && !c->beamVisible);
+    hand[R].trigger = 0.0f;
+    step(5);
+    pull(5);
+    CHECK(rightMost == 255 && keys == 0);
+    pointAtCell(0);
+    step(20);
+    forget();
+    hand[R].trigger = 1.0f;
+    step(5);
+    turnWrist(100.0f);
+    step(20);
+    CHECK(rightMost == 0);
+    hand[R].trigger = 0.0f;
+    step(5);
+    // The game's trigger held (a gun firing) as the sheet comes up into the ray: the game keeps it, no key
+    turnWrist(5.0f);
+    pointAtCell(5);
+    turnWrist(100.0f);
+    step(20);
+    forget();
+    hand[R].trigger = 1.0f;
+    step(10);
+    turnWrist(5.0f);
+    for (int i = 0; i < 40; i++) {
+        step(1);
+        CHECK(sentRight == 255 && c->hoverKind == HOVER_NONE && !c->beamVisible);
+    }
+    hand[R].trigger = 0.0f;
+    step(20);
+    CHECK(keys == 0 && c->hoverKind == HOVER_WRISTKEYS);
+    // The right one lost with the trigger down on a cell: its held pose presses nothing
+    forget();
+    hand[R].trigger = 1.0f;
+    step(5);
+    hand[R].lost = 1;
+    step(3);
+    hand[R].trigger = 0.0f;
+    step(10);
+    CHECK(keys == 0);
+    hand[R].lost = 0;
+    c->padMode = 0;
+    step(5);
+    xrPadBridgeStop();
+}
+
+// The stats on the wrist too: never on the same side, never both up
+static void withStats(void) {
+    for (int side = STATS_WRIST_BACK; side <= STATS_WRIST_INSIDE; side++) {
+        setUp(PC_KEYS_WRIST);
+        c->overlayVisible = 1;
+        c->statsPosition = STATS_POS_WRIST;
+        c->statsWristSide = side;
+        CHECK(sideNow() != side);
+        int sheetUp = 0, statsUp = 0;
+        for (int deg = 0; deg < 360; deg += 2) {
+            turnWrist((float)deg);
+            step(2);
+            int sheet = wristKeysUp(c), stats = statsWristShown(c);
+            CHECK(!(sheet && stats));
+            sheetUp += sheet;
+            statsUp += stats;
+        }
+        CHECK(sheetUp > 20 && statsUp > 20);
+    }
+}
+
+// The bar's Host button and app:host: the ordinary sheet, and the wrist's away meanwhile
+static void ordinarySheet(void) {
+    setUp(PC_KEYS_WRIST);
+    turnWrist(5.0f);
+    step(20);
+    CHECK(wristQuad(NULL) != NULL && c->hostDrawnWrist);
+    xrHostOpen(c);
+    step(10);
+    const XrCompositionLayerQuad* q = quadOf(&s->asked, UI_PANEL_HOST, NULL);
+    CHECK(q != NULL && wristQuad(NULL) == NULL && !c->hostDrawnWrist);
+    CHECK(q != NULL && fabsf(q->size.width - c->hostW) < 1e-6f);
+    xrHostClose(c);
+    step(60);
+    CHECK(wristQuad(NULL) != NULL && c->hostDrawnWrist);
+}
+
+// Head locked, the head turned: the sheet stays on the wrist in the room, and the ray's end on it
+static void headLocked(void) {
+    setUp(PC_KEYS_WRIST);
+    locked = 1;
+    head = (XrPosef){ axisAngleQuat((Vec3){ 0, 1, 0 }, 0.3f), { 0.1f, 0.05f, 0.0f } };
+    turnWrist(5.0f);
+    pointAtCell(6);
+    step(30);
+    CHECK(c->hoverKind == HOVER_WRISTKEYS && c->hostHoverZone == 6);
+    const XrCompositionLayerQuad* q = wristQuad(NULL);
+    CHECK(q != NULL && q->space == LOCAL);
+    // the beam's end is in the head's space
+    Vec3 e = quatRotate(head.orientation, (Vec3){ c->beamEnd.x, c->beamEnd.y, c->beamEnd.z });
+    e = (Vec3){ e.x + head.position.x, e.y + head.position.y, e.z + head.position.z };
+    float r[4];
+    xrHostCellRect(6, r);
+    Vec3 want = at(wristWindowPose(hand[L].pose, sheetLocal()), ((r[0] + r[2]) * 0.5f - 0.5f) * WRIST_KEYS_W,
+                   (0.5f - (r[1] + r[3]) * 0.5f) * wristKeysHeight());
+    Vec3 d = vecSub(e, want);
+    CHECK(c->beamVisible && sqrtf(vecDot(d, d)) < 0.005f);
+    locked = 0;
+}
+
+// Up and down a hundred times under a ray that wanders on and off it, the stats up in front or on the wrist, both
+// modes: SteamVR's overlays can make no line of it, and the pointer never flips between the hands. (What is left
+// is the beam's own jump from the picture to the free ray and back, as without the sheet: the last run.)
+static void comingAndGoing(void) {
+    for (int run = 0; run < 5; run++) {
+        setUp(run < 4 ? PC_KEYS_WRIST : PC_KEYS_PANEL);
+        static const char* const NAMES[] = { "pointer", "pointer, stats", "gamepad", "gamepad, stats on wrist",
+                                             "pointer, no sheet" };
+        memset(&model, 0, sizeof(model));
+        when = NAMES[run];
+        c->padMode = run == 2 || run == 3;
+        c->overlayVisible = run & 1;
+        c->statsPosition = run == 3 ? STATS_POS_WRIST : STATS_POS_FRONT;
+        flips = sheetLines = 0;
+        // (as the sheet turns the left ray swings over everything, the picture and the bar too)
+        for (int i = 0; i < 100 * 40; i++) {
+            float swing = 45.0f - 45.0f * cosf((float)i * 2.0f * (float)M_PI / 40.0f);
+            turnWrist(swing);
+            if (i / 200 % 2) pointAtCell(i / 40 % XR_HOST_CELLS);
+            else pointAtPicture(0.5f + 0.4f * sinf((float)i * 0.013f), 0.5f + 0.4f * cosf((float)i * 0.017f));
+            step(1);
+        }
+        printf("up and down, %s: %d frames with a line possible (%.2f m), %d flips, a place small for %d frames at "
+               "the most\n", when, model.lineFrames, model.longest, flips, model.smallQuadWorst);
+        CHECK(sheetLines == 0 && model.longestSwap == 0.0f && flips == 0 && model.smallQuadWorst <= 4);
+        static int without;
+        if (run == 0) without = model.lineFrames;
+        if (run == 4) CHECK(model.lineFrames >= without);
+    }
+}
+
+static void pictures(const char* dir) {
+    setUp(PC_KEYS_WRIST);
+    mkdir(dir, 0755);
+    char path[512];
+    turnWrist(0.0f);
+    pointAtCell(3);
+    step(30);
+    snprintf(path, sizeof(path), "%s/wrist-keys.png", dir);
+    scene_render(s, 1400, 900, 50.0f, path);
+    pointAtCell(10);
+    step(30);
+    pull(5);
+    snprintf(path, sizeof(path), "%s/wrist-keys-confirm.png", dir);
+    scene_render(s, 1400, 900, 50.0f, path);
+    turnWrist(100.0f);
+    step(20);
+    turnWrist(0.0f);
+    float r[4];
+    xrHostWristPageRect(r);
+    pointAtRect(r);
+    step(30);
+    pull(5);
+    snprintf(path, sizeof(path), "%s/wrist-keys-page.png", dir);
+    scene_render(s, 1400, 900, 50.0f, path);
+}
+
+int main(void) {
+    char dir[] = "/tmp/mlxr-wristkeys-XXXXXX", path[128];
+    CHECK(mkdtemp(dir) != NULL);
+    snprintf(path, sizeof(path), "%s/macros.ini", dir);
+    FILE* f = fopen(path, "w");
+    CHECK(f != NULL);
+    fprintf(f, "Quick save = F5\nClose tab = ! Ctrl+W\n");
+    fclose(f);
+    setenv("MLXR_CONFIG_DIR", dir, 1);
+    s = scene_new();
+    c = s->ctx;
+    offIsOff();
+    comesAndGoes();
+    pointer();
+    askingAndPages(0);
+    askingAndPages(1);
+    gamepad();
+    withStats();
+    ordinarySheet();
+    headLocked();
+    comingAndGoing();
+    const char* png = getenv("MLXR_WRISTKEYS_PNG");
+    if (png != NULL && png[0] != '\0') pictures(png);
+    unlink(path);
+    rmdir(dir);
+    return checksDone("m4 wristkeys");
+}

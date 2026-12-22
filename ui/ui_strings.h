@@ -97,6 +97,9 @@
     X(ROW_STATS_POS, "native_row_stats_position", "Stats position") \
     X(STATS_FRONT, "native_stats_front", "In front") \
     X(STATS_WRIST, "native_stats_wrist", "On wrist") \
+    /* native (lane deck-160): the PC Keys position row, whose other choice is STATS_WRIST (PROPOSED text) */ \
+    X(ROW_PC_KEYS_POS, "native_row_pc_keys_position", "PC Keys position") \
+    X(PC_KEYS_PANEL, "native_pc_keys_panel", "Panel") \
     X(STEADY, "vr_panel_steady", "Steady") \
     X(NOTICE_CELL_ALL, "vr_panel_notices_all", "All") \
     X(NOTICE_CELL_IMPORTANT, "vr_panel_notices_important", "Important") \

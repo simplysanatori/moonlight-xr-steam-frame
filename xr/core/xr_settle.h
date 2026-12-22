@@ -72,6 +72,10 @@ float settleStray(XrPosef pose, XrSpace space, float w, float h, const XrComposi
 int settleStep(SettlePlace* p, const XrCompositionLayerQuad* ask, int kind, int lastAlive, int easeBeam,
                XrCompositionLayerQuad* put);
 
+// Native (lane deck-160): a place's quad as it went in, unsettled, so that a settle begun later knows what
+// the place held
+void settleNote(SettlePlace* p, const XrCompositionLayerQuad* put, int kind);
+
 // Whether a place still has something of a size in it, so it goes in once more,
 // small, before it is left out: SteamVR then hides an overlay with no size for
 // the next quad there to be mixed with, or to come up as for a frame

@@ -123,6 +123,8 @@ MAP = [
     ("native_row_stats_position", NATIVE),
     ("native_stats_front", NATIVE),
     ("native_stats_wrist", NATIVE),
+    ("native_row_pc_keys_position", NATIVE),  # native (lane deck-160): the PC Keys position row
+    ("native_pc_keys_panel", NATIVE),
     ("vr_panel_steady", NATIVE),
     ("vr_panel_notices_all", NATIVE),
     ("vr_panel_notices_important", NATIVE),
