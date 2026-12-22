@@ -27,6 +27,8 @@
 #include "seedqt.h"
 #include "util.h"
 #include "vrtiming.h"
+#include "steamctl.h"
+#include "xr_steamwire.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "../../../ui/third_party/stb_image_write.h"
@@ -37,7 +39,7 @@ static int g_fail = 0, g_checks = 0;
 #define CHECK(cond, what) do { g_checks++; if (!(cond)) { g_fail++; std::printf("FAIL: %s (line %d)\n", what, __LINE__); } } while (0)
 #define CHECK_EQ(a, b, what) do { g_checks++; std::string _a = (a), _b = (b); if (_a != _b) { g_fail++; std::printf("FAIL: %s\n  got:  [%s]\n  want: [%s]\n", what, _a.c_str(), _b.c_str()); } } while (0)
 
-static std::string g_tool, g_fakeOpenvr, g_branding, g_tmp;
+static std::string g_tool, g_fakeOpenvr, g_fakeInput, g_branding, g_tmp;
 
 // ---- running the program -------------------------------------------------------------------------------
 struct Run { int code; std::string out; };
@@ -778,6 +780,74 @@ static void testSeed() {
     CHECK(nat.out.find("source: " + d + "/h/.config/Moonlight Game Streaming Project/Moonlight.conf") == 0 && pathExists(d + "/dest3"), "native location and MLXR_CONFIG_DIR");
 }
 
+static int steamRun(const std::string& env, std::vector<ScWire>& got) {
+    std::string out = g_tmp + "/steam.bin";
+    std::string cmd = "cd / && env XDG_CACHE_HOME='" + g_tmp + "/cache' MLXR_OPENVR_LIB='" + g_fakeInput + "' " + env + " '" + g_tool
+            + "' steam-controller > '" + out + "' 2> '" + g_tmp + "/steam.err'";
+    int st = system(cmd.c_str());
+    std::string data;
+    readFile(out, data);
+    got.assign(data.size() / sizeof(ScWire), ScWire());
+    if (!got.empty()) std::memcpy(got.data(), data.data(), got.size() * sizeof(ScWire));
+    CHECK(data.size() % sizeof(ScWire) == 0, "whole samples and nothing else on stdout");
+    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+
+// The Steam Controller's reader against a stand-in SteamVR: its files, its samples, and what it leaves alone
+static void testSteamController() {
+    if (g_fakeInput.empty()) return;
+    std::vector<ScWire> got;
+    CHECK(steamRun("FAKE_SC_POLLS=5", got) == 0 && got.size() == 5, "ends when SteamVR quits");
+    if (!got.empty()) {
+        const ScWire& w = got.back();
+        CHECK(w.magic == SC_WIRE_MAGIC && w.ns > 0, "a sample");
+        CHECK(w.flags == (SC_WIRE_LIVE | SC_WIRE_HEAD | SC_WIRE_BUMPER | SC_WIRE_PAD), "the right hand, its bumper and a finger on the pad");
+        CHECK(w.trigger == 0.75f && w.grip == 0.25f && w.stick[0] == -0.5f && w.stick[1] == 1.0f, "trigger, grip and stick");
+        CHECK(w.pad[0] == 1.5f && w.pad[1] == -2.0f, "the pad as it is, past its edge");
+        CHECK(std::fabs(w.head[1] - 1.7f) < 1e-5f && std::fabs(w.head[6] - 1.0f) < 1e-5f, "the head");
+        CHECK(std::fabs(w.body[4] - 0.70710678f) < 1e-5f && std::fabs(w.body[6] - 0.70710678f) < 1e-5f && w.body[0] == 0.1f, "the controller's pose");
+        CHECK(std::fabs(w.cursor[4] - 0.38268343f) < 1e-5f && std::fabs(w.cursor[6] - 0.92387953f) < 1e-5f, "and where it points");
+    }
+    CHECK(steamRun("FAKE_SC_POLLS=2 FAKE_SC_HAND=left", got) == 0 && got.size() == 2 && (got[0].flags & SC_WIRE_LEFT) && (got[0].flags & SC_WIRE_LIVE), "the left hand");
+    CHECK(steamRun("FAKE_SC_POLLS=2 FAKE_SC_TYPE=frame_controller", got) == 0 && got.size() == 2 && !(got[0].flags & SC_WIRE_LIVE), "another controller is not it");
+    CHECK(steamRun("FAKE_SC_GAME=1", got) == 1 && got.empty(), "taken for the game: nothing loaded, nothing read");
+    // What SteamVR was given
+    std::string dir = g_tmp + "/cache/moonlight-xr/steam-controller", text;
+    readFile(dir + "/app.vrmanifest", text);
+    auto app = Json::parse(text);
+    CHECK(app && app->find("applications")->items()[0].stringOr("app_key", "") == steamctl::kAppKey, "the application's key");
+    char real[4096] = "";
+    CHECK(app && realpath(g_tool.c_str(), real)
+          && app->find("applications")->items()[0].stringOr("binary_path_linux_arm", "") == real, "its program");
+    readFile(dir + "/actions.json", text);
+    auto acts = Json::parse(text);
+    CHECK(acts && acts->find("default_bindings")->items().size() == 1
+          && acts->find("default_bindings")->items()[0].stringOr("controller_type", "") == steamctl::kControllerType, "a binding for that type alone");
+    std::string file = acts ? acts->find("default_bindings")->items()[0].stringOr("binding_url", "") : "";
+    readFile(dir + "/" + file, text);
+    auto bind = Json::parse(text);
+    const Json* set = bind ? bind->find("bindings")->find("/actions/pointer") : nullptr;
+    CHECK(set && set->find("poses")->items().size() == 4 && set->find("sources")->items().size() == 12, "both hands' poses and sources");
+    CHECK(bind && bind->stringOr("controller_type", "") == steamctl::kControllerType, "the binding's type");
+    // Every output bound is an action, and every action is bound on both hands
+    int outs = 0;
+    std::string all = acts ? acts->find("actions")->dump() : "";
+    if (set) {
+        for (const Json& s : set->find("sources")->items())
+            for (const auto& in : s.find("inputs")->members()) {
+                outs++;
+                CHECK(all.find("\"" + in.second.stringOr("output", "?") + "\"") != std::string::npos, "an output that is an action");
+            }
+        for (const Json& p : set->find("poses")->items()) CHECK(all.find("\"" + p.stringOr("output", "?") + "\"") != std::string::npos, "a pose that is an action");
+    }
+    CHECK(acts && outs + 4 == 2 * (int)acts->find("actions")->items().size(), "all of them on both hands");
+    // Turned half round, about any axis
+    const float half[3][4] = { { -1, 0, 0, 1 }, { 0, 1, 0, 2 }, { 0, 0, -1, 3 } };
+    float p[7];
+    steamctl::poseOfMatrix(half, p);
+    CHECK(p[0] == 1 && p[1] == 2 && p[2] == 3 && std::fabs(std::fabs(p[4]) - 1) < 1e-5f && std::fabs(p[6]) < 1e-5f, "a half turn");
+}
+
 static void testVrtiming() {
     std::string log = g_tmp + "/vrtiming.log";
     Run r = runTool("MLXR_OPENVR_LIB='" + g_fakeOpenvr + "'", "vrtiming 3 '" + log + "'");
@@ -930,12 +1000,13 @@ static void testResolution() {
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::fprintf(stderr, "usage: %s MLXR_FRAME_TOOLS FAKE_OPENVR_LIB BRANDING_DIR\n", argv[0]);
+        std::fprintf(stderr, "usage: %s MLXR_FRAME_TOOLS FAKE_OPENVR_LIB BRANDING_DIR [FAKE_OPENVR_INPUT_LIB]\n", argv[0]);
         return 2;
     }
     g_tool = argv[1];
     g_fakeOpenvr = argv[2];
     g_branding = argv[3];
+    if (argc > 4) g_fakeInput = argv[4];
     g_tmp = makeTempDir();
     testJson();
     testUtil();
@@ -949,6 +1020,7 @@ int main(int argc, char** argv) {
     testDockIcon();
     testSeed();
     testVrtiming();
+    testSteamController();
     testFrameModelsSmoke();
     testScreen();
     std::printf("%d checks, %d failed\n", g_checks, g_fail);

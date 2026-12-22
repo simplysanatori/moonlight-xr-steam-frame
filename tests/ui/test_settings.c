@@ -18,6 +18,7 @@
 #include "xr_layout.h"
 #include "xr_lightgun.h"
 #include "xr_padgyro.h"
+#include "xr_steamctl.h"
 #include "xr_shared.h"
 
 static int geti(const Settings* s, const char* name) {
@@ -145,7 +146,7 @@ static const char* const README_KEYS[] = {
     // VR Settings
     "pointer", "pointer_sleep", "show_ray", "controller_model", "head_aim",
     "head_aim_sensitivity", "head_aim_deadzone", "gamepad_toggle", "pad_grip", "rumble_mix", "rumble_intensity", "click_sound", "gaze",
-    "notices", "click_steadiness", "scroll_speed", "lightgun", "lightgun_reload", "lightgun_recoil", "pad_gyro", "pad_gyro_ratchet", "head_look", "head_look_px_deg", "opentrack", "opentrack_host", "opentrack_port", "pointer_source", "head_dwell_ms", "mouse_mode", "mouse_switching", "back_as_guide", "hand_tracking", "passthrough", "environment", "depth_source", "env_res",
+    "notices", "click_steadiness", "scroll_speed", "lightgun", "lightgun_reload", "lightgun_recoil", "pad_gyro", "pad_gyro_ratchet", "head_look", "head_look_px_deg", "opentrack", "opentrack_host", "opentrack_port", "pointer_source", "head_dwell_ms", "mouse_mode", "mouse_switching", "steam_controller_pointer", "back_as_guide", "hand_tracking", "passthrough", "environment", "depth_source", "env_res",
     "picture_brightness", "picture_contrast", "picture_gamma", "picture_saturation",
     // VR Debugging
     "depth_rate", "depth_debug", "eye_swap", "file_log",
@@ -2125,6 +2126,21 @@ static void test_foveated(void) {
 }
 
 // Native (lane laser-mouse): Mouse switching, on unless somebody turned it off; missing or unreadable is on
+// Native (lane steam-controller): off unless the file says tracked or gyro
+static void test_steam_controller(void) {
+    Settings s;
+    SettingsLoadInfo info;
+    settings_defaults(&s);
+    CHECK(s.steam_controller_pointer == SC_POINTER_OFF);
+    settings_from_text(&s, "[vr]\nsteam_controller_pointer = gyro\n", &info);
+    CHECK(s.steam_controller_pointer == SC_POINTER_GYRO && info.bad == 0 && info.unknown == 0);
+    settings_from_text(&s, "[vr]\nsteam_controller_pointer = tracked\n", &info);
+    CHECK(s.steam_controller_pointer == SC_POINTER_TRACKED && info.bad == 0);
+    settings_defaults(&s);
+    settings_from_text(&s, "[vr]\nsteam_controller_pointer = laser\n", &info);
+    CHECK(s.steam_controller_pointer == SC_POINTER_OFF && info.bad == 1);
+}
+
 static void test_mouse_switching(void) {
     Settings s, back;
     SettingsLoadInfo info;
@@ -2420,6 +2436,7 @@ int main(void) {
     test_depth_source_default();
     test_foveated();
     test_mouse_switching();
+    test_steam_controller();
     test_cpu_all_cores();
     test_keep_file();
     test_files();

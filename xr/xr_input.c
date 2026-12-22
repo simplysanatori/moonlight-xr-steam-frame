@@ -150,6 +150,18 @@ void refreshInputSource(XrCtx* ctx) {
         }
         int kind = profileKind(profile != XR_NULL_PATH,
                                profile == ctx->handProfile || profile == ctx->msftHandProfile);
+        // Native (lane steam-controller): the Steam Controller has the hand; what the runtime has there is
+        // kept for when it lets go
+        if (ctx->steam.hand[h].on) {
+            ScRuntimeHand has = { kind, ctx->handClickOk && kind == PROFILE_HANDS,
+                                  kind == PROFILE_HANDS && profile == ctx->handProfile,
+                                  kind == PROFILE_HANDS && profile == ctx->msftHandProfile, 0 };
+            for (int i = 0; i < FRAME_PROFILE_COUNT; i++) {
+                has.frame |= ctx->frameBound && profile != XR_NULL_PATH && profile == ctx->frameProfile[i];
+            }
+            xrSteamKeepsHand(ctx, h, &has);
+            continue;
+        }
         // Without a pinch bound there is nothing to wake the pointer with, so
         // those hands stay on the movement gate rather than becoming unusable
         ctx->usingHands[h] = ctx->handClickOk && kind == PROFILE_HANDS;
@@ -708,9 +720,24 @@ int initXrInput(XrCtx* ctx) {
     return 1;
 }
 
+// Native (lane steam-controller): the hand the Steam Controller stands in for (xr_steam.h), NULL when
+// it is the runtime's
+static const ScHand* steamHand(const XrCtx* ctx, int hand) {
+    return hand >= 0 && hand < HAND_COUNT && ctx->steam.hand[hand].on ? &ctx->steam.hand[hand] : NULL;
+}
+
+static int steamBool(const XrCtx* ctx, const ScHand* s, XrAction action) {
+    return action == ctx->rightClickAction ? s->a : action == ctx->middleClickAction ? s->b
+            : action == ctx->toggleAction ? s->stickClick : 0;
+}
+
 static float actionFloat(XrCtx* ctx, XrAction action, int hand) {
     if (action == XR_NULL_HANDLE) {
         return 0.0f;
+    }
+    const ScHand* steam = steamHand(ctx, hand);
+    if (steam != NULL) {
+        return action == ctx->triggerAction ? steam->trigger : action == ctx->grabAction ? steam->grip : 0.0f;
     }
     if (ctx->readFloat != NULL) {
         return ctx->readFloat(ctx, action, hand);
@@ -730,6 +757,14 @@ static int actionBool(XrCtx* ctx, XrAction action, int hand) {
     if (action == XR_NULL_HANDLE) {
         return 0;
     }
+    const ScHand* steam = steamHand(ctx, hand);
+    if (steam != NULL) {
+        return steamBool(ctx, steam, action);
+    }
+    if (hand < 0 && (ctx->steam.hand[HAND_LEFT].on || ctx->steam.hand[HAND_RIGHT].on)) {
+        // Either hand: each on its own, so what the runtime has on the Steam Controller's hand stays out
+        return actionBool(ctx, action, HAND_LEFT) || actionBool(ctx, action, HAND_RIGHT);
+    }
     if (ctx->readBool != NULL) {
         return ctx->readBool(ctx, action, hand);
     }
@@ -748,6 +783,10 @@ static XrVector2f actionVec2(XrCtx* ctx, XrAction action, int hand) {
     XrVector2f zero = { 0.0f, 0.0f };
     if (action == XR_NULL_HANDLE) {
         return zero;
+    }
+    const ScHand* steam = steamHand(ctx, hand);
+    if (steam != NULL) {
+        return action == ctx->scrollAction ? steam->stick : zero;
     }
     if (ctx->readVec2 != NULL) {
         return ctx->readVec2(ctx, action, hand);
@@ -769,6 +808,9 @@ static int actionPoseActive(XrCtx* ctx, XrAction action, int hand) {
     if (action == XR_NULL_HANDLE) {
         return 0;
     }
+    if (steamHand(ctx, hand) != NULL) {
+        return 1;
+    }
     if (ctx->poseActive != NULL) {
         return ctx->poseActive(ctx, action, hand) != 0;
     }
@@ -784,6 +826,15 @@ static int actionPoseActive(XrCtx* ctx, XrAction action, int hand) {
 // a replay test feeds recorded poses in by
 static XrResult locateSpace(XrCtx* ctx, XrSpace space, XrSpace base, XrTime time,
                             XrSpaceLocation* out) {
+    for (int h = 0; h < HAND_COUNT; h++) {
+        const ScHand* steam = steamHand(ctx, h);
+        if (steam != NULL && space == ctx->aimSpaces[h] && base == ctx->localSpace) {
+            out->locationFlags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT
+                    | XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
+            out->pose = steam->aim;
+            return XR_SUCCESS;
+        }
+    }
     if (ctx->locateSpace != NULL) {
         return ctx->locateSpace(ctx, space, base, time, out);
     }
@@ -1926,6 +1977,7 @@ static Vec3 furniturePoint(XrCtx* ctx, int hover, float u, float v, XrPosef scre
 void destroyXrInput(XrCtx* ctx) {
     rayDebugStop(ctx);
     xrMouseDestroy(ctx);   // native (lane laser-mouse)
+    xrSteamDestroy(ctx);   // native (lane steam-controller)
     for (int h = 0; h < HAND_COUNT; h++) {
         if (ctx->handTrackers[h] != XR_NULL_HANDLE && ctx->pfnDestroyHandTracker != NULL) {
             ctx->pfnDestroyHandTracker(ctx->handTrackers[h]);
@@ -5804,13 +5856,38 @@ void xrHeadMouseFrame(XrCtx* ctx, int headLocked, float* out) {
     updateHeadAim(ctx, headLocked, out);
 }
 
+static void readRuntimePadHand(XrCtx* ctx, int h, PadHand* p);
+
 // One controller as the pad reads it, all zero for a hand without one. Read
 // whole in pointer mode too, since the shortcuts are made of its controls.
 static void readPadHand(XrCtx* ctx, int h, PadHand* p) {
     memset(p, 0, sizeof(*p));
-    if (ctx->profileKind[h] != PROFILE_CONTROLLER) {
-        return;
+    // Native (lane steam-controller): the Steam Controller's buttons are the right controller's whichever
+    // hand its ray is on, so a binding of theirs is one place; the trigger, the grip and the stick stay
+    // with the ray. A right controller of the Frame's beside it keeps its own.
+    const ScHand* steam = steamHand(ctx, HAND_LEFT) != NULL ? steamHand(ctx, HAND_LEFT) : steamHand(ctx, HAND_RIGHT);
+    if (ctx->profileKind[h] == PROFILE_CONTROLLER && steamHand(ctx, h) != NULL) {
+        p->grip = steam->grip;
+        p->trigger = steam->trigger;
+        p->stickX = steam->stick.x;
+        p->stickY = steam->stick.y;
+        p->stickClick = steam->stickClick;
     }
+    else if (ctx->profileKind[h] == PROFILE_CONTROLLER) {
+        readRuntimePadHand(ctx, h, p);
+    }
+    if (h == HAND_RIGHT && steam != NULL) {
+        p->frame = 1;
+        p->lower |= steam->a;
+        p->upper |= steam->b;
+        p->faceX |= steam->x;
+        p->faceY |= steam->y;
+        p->start |= steam->menu;
+        p->bumper |= steam->bumper;
+    }
+}
+
+static void readRuntimePadHand(XrCtx* ctx, int h, PadHand* p) {
     p->grip = actionFloat(ctx, ctx->grabAction, h);
     p->menu = h == HAND_LEFT && actionBool(ctx, ctx->menuAction, h);
     p->trigger = actionFloat(ctx, ctx->triggerAction, h);
@@ -5839,8 +5916,13 @@ static void readPadHand(XrCtx* ctx, int h, PadHand* p) {
 // either hand. Put both down and the hands take over, and it comes out until
 // one is picked up again.
 static int padPlugged(XrCtx* ctx) {
-    return ctx->padMode && (ctx->profileKind[HAND_LEFT] == PROFILE_CONTROLLER
-                            || ctx->profileKind[HAND_RIGHT] == PROFILE_CONTROLLER);
+    // Native (lane steam-controller): never for the Steam Controller, which has the hand until the frame
+    // after the mode changes and plays as the pad it is
+    int there = 0;
+    for (int h = 0; h < HAND_COUNT; h++) {
+        there |= ctx->profileKind[h] == PROFILE_CONTROLLER && !ctx->steam.hand[h].on;
+    }
+    return ctx->padMode && there;
 }
 
 // The pad as it goes to Java: at rest unless live, with anything still held
@@ -6105,6 +6187,13 @@ static void updatePad(XrCtx* ctx, float* out) {
         padGuideReset(&ctx->padGuide);
     }
     settlePad(ctx, plugged, plugged && !panelUp(ctx), &s, "a panel is up");
+}
+
+// Native (lane steam-controller), for the tests: see xr_native.h
+void xrPadStep(XrCtx* ctx) {
+    float out[IN_SLOTS];
+    memset(out, 0, sizeof(out));
+    updatePad(ctx, out);
 }
 
 // The panels go when the controllers go to the pad, since nothing on them can
@@ -6562,6 +6651,15 @@ static void grabSticks(XrCtx* ctx, const InputFrame* f, XrVector2f* sticks) {
 
 static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out);
 
+// Native (lane steam-controller): the Steam Controller's frame, ahead of everything that reads a controller
+void xrSteamInput(XrCtx* ctx, int64_t now, int allowed) {
+    XrSpaceLocation head = { XR_TYPE_SPACE_LOCATION };
+    const XrSpaceLocationFlags placed = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+    int ok = XR_SUCCEEDED(locateSpace(ctx, ctx->viewSpace, ctx->localSpace, ctx->predictedDisplayTime, &head))
+            && (head.locationFlags & placed) == placed;
+    xrSteamFrame(ctx, now, head.pose, ok, allowed);
+}
+
 void xrUpdateInput(XrCtx* ctx, float distance, float quadWidth, float curvature, int headLocked,
                    int pointerEnabled, int gazeEnabled, int pointerSleep, float* out) {
     memset(out, 0, sizeof(float) * IN_SLOTS);
@@ -6610,6 +6708,7 @@ void xrUpdateInput(XrCtx* ctx, float distance, float quadWidth, float curvature,
             || ctx->splash.phase != SPLASH_GONE) {
         if (ctx != NULL) {
             releaseInput(ctx, out);
+            xrSteamRest(ctx);   // native (lane steam-controller)
             restPad(ctx, "the session is not focused");
             updateRumble(ctx, 0);
         }
@@ -6634,6 +6733,8 @@ void xrUpdateInput(XrCtx* ctx, float distance, float quadWidth, float curvature,
     // The controller models read their grips off this sync
     ctx->actionsSynced = 1;
     xrAssistClickRead(ctx, nowNs());   // native (lane a11y-2): assist_click_path's presses
+
+    xrSteamInput(ctx, nowNs(), pointerEnabled);   // native (lane steam-controller)
 
     // The pad before anything points, so a switch between the two lands
     // before the controllers are read for the pointer

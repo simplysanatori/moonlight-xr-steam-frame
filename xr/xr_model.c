@@ -189,6 +189,15 @@ void updateControllerModels(XrCtx* ctx) {
     ctx->actionsSynced = 0;
 
     for (int h = 0; live && h < HAND_COUNT; h++) {
+        // Native (lane steam-controller): there is no model of the Steam Controller, and the Frame's own
+        // would be drawn as something nobody holds; a model that is drawn along the ray (the gun) is
+        if (ctx->steam.hand[h].on) {
+            shown[h] = aim && ctx->modelOn && !xrPassthroughHidesModels(ctx);
+            if (shown[h]) {
+                ctx->modelGrip[h] = ctx->steam.hand[h].aim;
+            }
+            continue;
+        }
         XrSpace poseSpace = aim ? ctx->aimSpaces[h] : ctx->gripSpaces[h];
         if (poseSpace == XR_NULL_HANDLE) {
             continue;

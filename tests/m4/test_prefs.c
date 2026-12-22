@@ -746,6 +746,14 @@ static void mouseSwitchRow(void) {
         CHECK(xrStoreSetting(c, &s, (int)out[IN_SETTING], (int)out[IN_SETTING_VALUE]) == 1);
         CHECK(s.mouse_switching == cell && c->mouseSwitch == cell);
         CHECK(cogOptionValue(c, COG_OPTION_MOUSE_SWITCH, 0) == cell);
+        // Native (lane steam-controller): a key with no row of its own outlives a row's save
+        s.steam_controller_pointer = SC_POINTER_GYRO;
+        xrApplySettings(c, &s);
+        CHECK(c->steam.setting == SC_POINTER_GYRO);
+        CHECK(xrStoreSetting(c, &s, (int)out[IN_SETTING], (int)out[IN_SETTING_VALUE]) >= 0);
+        char* text = settings_to_text(&s);
+        CHECK(text && strstr(text, "steam_controller_pointer = gyro"));
+        free(text);
         CHECK(settings_option_cell(&s, &(SessionToggles){ 0 }, COG_OPTION_MOUSE_SWITCH) == cell);
         Settings back;
         settings_defaults(&back);

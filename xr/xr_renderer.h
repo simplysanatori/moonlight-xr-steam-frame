@@ -52,6 +52,7 @@
 #include "xr_cards.h"
 #include "xr_splash.h"
 #include "xr_controller.h"
+#include "xr_steam.h"   // native (lane steam-controller)
 #include "xr_headaim.h"
 #include "xr_opentrack.h"
 #include "xr_dwell.h"
@@ -1109,6 +1110,8 @@ typedef struct XrCtx {
     int eyesHoldValid;
     // Native (lane laser-mouse): a physical mouse's free pointer (xr_mouse.h)
     XrMouse mouse;
+    // Native (lane steam-controller): the 2026 Steam Controller as a hand's controller (xr_steam.h)
+    XrSteamCtl steam;
     int mouseSwitch;   // [vr] mouse_switching: the hold that switches its mode is there
     // Native (lane a11y-final): the Eyes pointer's steadying of the gaze's direction (xr_access.h),
     // in place of the head's One Euro on its rotation; the right hand's Menu and grip chord that

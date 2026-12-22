@@ -392,6 +392,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     xrSetPadGrip(ctx, s->pad_grip);
     xrSetClickSteadiness(ctx, s->click_steadiness);
     ctx->mouseSwitch = s->mouse_switching;   // native (lane laser-mouse): from the next frame
+    xrSteamSetting(ctx, s->steam_controller_pointer);   // native (lane steam-controller)
     // Native (lane wave2-lightgun-gyro): the lightgun pointer policy, and the gamepad's gyro
     xrSetLightgun(ctx, s->lightgun, s->lightgun_reload, s->lightgun_recoil);
     xrSetPadGyro(ctx, s->pad_gyro, s->pad_gyro_ratchet);

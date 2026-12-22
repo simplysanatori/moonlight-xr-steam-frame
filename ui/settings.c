@@ -24,6 +24,7 @@
 #include "xr_headaim.h"
 #include "xr_padgyro.h"
 #include "xr_padmouse.h"
+#include "xr_steamctl.h"
 #include "ui_strings.h"
 #include "ui_strings_i18n.inc"   // UI_I18N_LANGS only (the tables are ui_strings.c's)
 
@@ -87,6 +88,8 @@ _Static_assert(sizeof(POINTER_SOURCE_NAMES) / sizeof(POINTER_SOURCE_NAMES[0]) ==
 static const char* const DWELL_STYLE_NAMES[] = { "simple", "radial" };
 _Static_assert(sizeof(DWELL_STYLE_NAMES) / sizeof(DWELL_STYLE_NAMES[0]) == DWELL_STYLE_COUNT, "assist_dwell_style names follow DWELL_STYLE_");
 
+static const char* const STEAMCTL_NAMES[] = { "off", "tracked", "gyro" };
+_Static_assert(sizeof(STEAMCTL_NAMES) / sizeof(STEAMCTL_NAMES[0]) == SC_POINTER_COUNT, "steam_controller_pointer names follow SC_POINTER_");
 static const char* const MOUSE_MODE_NAMES[] = { "absolute", "relative" };
 _Static_assert(sizeof(MOUSE_MODE_NAMES) / sizeof(MOUSE_MODE_NAMES[0]) == MOUSE_MODE_COUNT, "mouse_mode names follow MOUSE_MODE_");
 static const char* const LIGHTGUN_NAMES[] = { "auto", "on", "off" };
@@ -235,6 +238,8 @@ static const SettingDesc TABLE[] = {
     // Native (lane headinput-finish, PLAN 4b.10)
     DE("vr", "mouse_mode", mouse_mode, MOUSE_MODE_NAMES, MOUSE_MODE_ABSOLUTE, "native: how the pointer moves the PC's mouse: absolute (the cursor goes where the ray lands, Moonlight's remote desktop mouse) or relative (the ray's movement goes as mouse motion, for games that capture the mouse)"),
     DB("vr", "mouse_switching", mouse_switching, 1, "native: Controls tab Mouse switching: holding a physical mouse's middle button for 3 seconds switches it between the PC and the free pointer, which reaches the headset's panels; off, the mouse is always the PC's"),
+    // Native (lane steam-controller): no row of its own
+    DE("vr", "steam_controller_pointer", steam_controller_pointer, STEAMCTL_NAMES, SC_POINTER_OFF, "native: the 2026 Steam Controller as a pointer in pointer mode (in gamepad mode it is a gamepad): off (default), tracked (only while Controller Utils tracks it with the headset's cameras) or gyro (as tracked, and otherwise pointed with its own gyroscope: View puts the ray where you look, L4 and R4 held switch gamepad mode)"),
     DB("vr", "back_as_guide", back_as_guide, 0, "native: in gamepad mode the Frame controllers' Back (View) button is the Guide (Xbox) button; with Start held it stays Back, so the Start and Back chords work as ever"),
     DI("vr", "opentrack_port", opentrack_port, OPENTRACK_PORT_MIN, OPENTRACK_PORT_MAX, OPENTRACK_PORT_DEFAULT, "native: opentrack's UDP port, the one its UDP over network input listens on (4242 is its default)"),
     DI("vr", "scroll_speed", scroll_speed, SCROLL_SPEED_MIN, SCROLL_SPEED_MAX, SCROLL_SPEED_DEFAULT, "native: how fast a thumbstick scrolls, percent (100 is 7.5 notches a second at full tilt); the wheel is smooth, and the stick's sideways tilt scrolls sideways"),
