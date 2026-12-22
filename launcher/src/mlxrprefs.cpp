@@ -74,10 +74,10 @@ const VrKey kVrKeys[] = {
     { "vr.passthrough_controllers_ok", 'b', 0, 0, 1, nullptr },
     { "vr.passthrough_glow_ok", 'b', 0, 0, 1, nullptr },
     { "vr.environment", 'e', 0, 0, 5, "auto|passthrough|void|home_theater|grand_cinema|synthwave" },
-    // Native (1.3.3, issue #6; ncnn): ZipDepth Full by default, ZipDepth Light (zipdepth-light) the smaller map, as
+    // Native (1.3.3, issue #6; ncnn): ZipDepth Full by default, ZipDepth Light (zipdepth-light) the smaller map, EdgePad (edgepad), as
     // ui/settings.c DEPTH_NAMES; MiDaS was dropped with the ncnn runtime, and an old "midas" value reads as zipdepth,
     // 1.4.0's ZipDepth Light (zipdepth-int8) as zipdepth-light
-    { "vr.depth_source", 'e', 0, 0, 7, "zipdepth|off|flat|ramp|blob|eyetest|shifttest|zipdepth-light" },
+    { "vr.depth_source", 'e', 0, 0, 8, "zipdepth|off|flat|ramp|blob|eyetest|shifttest|zipdepth-light|edgepad" },
     { "vr.env_res", 'e', 1, 0, 3, "low|standard|high|ultra" },
     { "vr.picture_brightness", 'i', 0, -50, 50, nullptr },
     { "vr.picture_contrast", 'i', 100, 50, 150, nullptr },

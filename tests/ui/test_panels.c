@@ -468,9 +468,9 @@ static void test_cog_rows_present(void) {
         CHECK(ui_hits_find(&hits, UI_HIT_TRACK_UP, row, 0) >= 0);
         if (i >= 0) CHECK_NEAR((hits.hit[i].v0 + hits.hit[i].v1) * 0.5f, cogRowV(COG_TAB_3D, row), 1e-5);
     }
-    // native (1.3.3, issue #6): the depth model, two cells (ZipDepth
-    // Light, ZipDepth Full), live with the depth model, Full ringed by default
-    CHECK(cogRowCells(COG_TAB_3D, COG_ROW3D_MODEL) == COG_MODEL_CELLS && COG_MODEL_CELLS == 2);
+    // native (1.3.3, issue #6): the depth model, three cells (ZipDepth
+    // Light, ZipDepth Full, EdgePad), live with the depth model, Full ringed by default
+    CHECK(cogRowCells(COG_TAB_3D, COG_ROW3D_MODEL) == COG_MODEL_CELLS && COG_MODEL_CELLS == 3);
     CHECK(!cogRowIsTrack(COG_TAB_3D, COG_ROW3D_MODEL));
     CHECK(ui_cog_row_live(&v, COG_TAB_3D, COG_ROW3D_MODEL));
     for (int c = 0; c < COG_MODEL_CELLS; c++) {
@@ -478,9 +478,9 @@ static void test_cog_rows_present(void) {
         CHECK(i >= 0 && hits.hit[i].enabled);
         if (i >= 0) {
             CHECK_NEAR((hits.hit[i].v0 + hits.hit[i].v1) * 0.5f, cogRowV(COG_TAB_3D, COG_ROW3D_MODEL), 1e-5);
-            // each cell half of the track, Light on the left (the pointer's cogCellAt splits it the same way)
-            CHECK_NEAR(hits.hit[i].u0, COG_TRACK_L + (COG_TRACK_R - COG_TRACK_L) * c / 2.0f, 1e-5);
-            CHECK_NEAR(hits.hit[i].u1, COG_TRACK_L + (COG_TRACK_R - COG_TRACK_L) * (c + 1) / 2.0f, 1e-5);
+            // each cell a third of the track, Light on the left (the pointer's cogCellAt splits it the same way)
+            CHECK_NEAR(hits.hit[i].u0, COG_TRACK_L + (COG_TRACK_R - COG_TRACK_L) * c / 3.0f, 1e-5);
+            CHECK_NEAR(hits.hit[i].u1, COG_TRACK_L + (COG_TRACK_R - COG_TRACK_L) * (c + 1) / 3.0f, 1e-5);
         }
     }
     CHECK(ui_hits_find(&hits, UI_HIT_CELL, COG_ROW3D_MODEL, COG_MODEL_CELLS) < 0);
@@ -495,6 +495,16 @@ static void test_cog_rows_present(void) {
         draw(UI_PANEL_COG, &vl, 1.0f, &gl);
         check_hits_inside("3d light");
         CHECK(memcmp(g.px, gl.px, g.size) != 0);
+        // and EdgePad the third
+        Settings se = *v.settings;
+        se.depth_source = DEPTH_SOURCE_EDGEPAD;
+        UiView ve = v;
+        ve.settings = &se;
+        Guarded ge;
+        draw(UI_PANEL_COG, &ve, 1.0f, &ge);
+        check_hits_inside("3d edgepad");
+        CHECK(memcmp(g.px, ge.px, g.size) != 0 && memcmp(gl.px, ge.px, g.size) != 0);
+        free(ge.base);
         free(gl.base);
         draw(UI_PANEL_COG, &v, 1.0f, &gl);   // the hits back as they were
         free(gl.base);

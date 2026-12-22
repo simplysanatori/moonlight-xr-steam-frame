@@ -215,12 +215,13 @@ static int depthParamsSame(const MlxrDepthParams* a, const MlxrDepthParams* b) {
 
 // config.ini's depth_source to upstream's DEPTH_MODE_ and the model
 // (settings.c DEPTH_NAMES: zipdepth, off, flat, ramp, blob, eyetest,
-// shifttest, zipdepth-light)
+// shifttest, zipdepth-light, edgepad)
 static int modeForSource(int source, int* model) {
     *model = -1;
     switch (source) {
     case DEPTH_SOURCE_FULL: *model = MLXR_DEPTH_ZIPDEPTH_512x288; return DEPTH_MODE_MODEL;
     case DEPTH_SOURCE_LIGHT: *model = MLXR_DEPTH_ZIPDEPTH_352x192; return DEPTH_MODE_MODEL;
+    case DEPTH_SOURCE_EDGEPAD: *model = MLXR_DEPTH_EDGEPAD_512x288; return DEPTH_MODE_MODEL;
     case 2: return DEPTH_MODE_FLAT;
     case 3: return DEPTH_MODE_RAMP;
     case 4: return DEPTH_MODE_BLOB;
@@ -368,7 +369,8 @@ int xrDepthModelSource(XrCtx* ctx) {
     }
     int model = ctx->depthModelNext > 0 ? ctx->depthModelNext - 1 : ctx->depthModel;
     return model == MLXR_DEPTH_ZIPDEPTH_512x288 ? DEPTH_SOURCE_FULL
-         : model == MLXR_DEPTH_ZIPDEPTH_352x192 ? DEPTH_SOURCE_LIGHT : -1;
+         : model == MLXR_DEPTH_ZIPDEPTH_352x192 ? DEPTH_SOURCE_LIGHT
+         : model == MLXR_DEPTH_EDGEPAD_512x288 ? DEPTH_SOURCE_EDGEPAD : -1;
 }
 
 float xrDepthSbsShift(float convergence) {
