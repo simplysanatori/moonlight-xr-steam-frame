@@ -1,11 +1,12 @@
 // Test-only UI hooks shared by the launcher and by the stock moonlight-qt 6.1.0 build that
 // tests/launcher/build-stock.sh makes for the screenshot comparison. Header only; does nothing
 // unless the environment asks. GPLv3.
-//   MLXR_LAUNCHER_PAGE=settings | apps[:N] | bindings | profiles[:N[:App name]]
+//   MLXR_LAUNCHER_PAGE=settings | apps[:N] | bindings | profiles[:N[:App name]] | streamtest[:N]
 //                                              pushes that page (N = the PC's index in the grid; settings is
 //                                              the page main.qml's settingsPageUrl() names, if it has one;
 //                                              bindings is the Controller bindings page, launcher only; profiles is the
-//                                              Stream profiles page, opened as an app's menu does when N is given)
+//                                              Stream profiles page, opened as an app's menu does when N is given;
+//                                              streamtest is the Test Stream page of that PC, launcher only)
 //   MLXR_LAUNCHER_SCROLL=Y                     scrolls the pushed page to content y (to see further down)
 //   MLXR_LAUNCHER_CLICK=name[,name]            clicks those items of the pushed page (a row: toggles it or opens
 //                                              its dialog), then calls the page's saveAll() if it has one. Items
@@ -78,6 +79,10 @@ inline void pushPage(QQmlApplicationEngine& engine, QObject* root, const QString
             props["initialPcIndex"] = parts.value(1).toInt();
             props["initialApp"] = parts.mid(2).join(":");
         }
+    }
+    else if (page.startsWith("streamtest")) {
+        url = QUrl("qrc:/gui/XrStreamTestView.qml");
+        props["pcIndex"] = page.section(':', 1).toInt();
     }
     else if (page.startsWith("apps")) {
         url = QUrl("qrc:/gui/AppView.qml");

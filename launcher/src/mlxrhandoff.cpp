@@ -12,6 +12,7 @@
 #include "streaming/mlxrpreflight.h"
 #include "streaming/mlxronstart.h"
 #include "streaming/mlxrupdate.h"
+#include "streaming/mlxrstreamtest.h"
 #include "streaming/mlxrreport.h"   // lane sentry-reports
 #include "streaming/clipseal.h"   // lane clipseal: copied from backend/ by launcher/build.sh
 #include "backend/computermanager.h"
@@ -1638,6 +1639,7 @@ bool streamRunning()
 
 Result run(const Plan& plan, const std::function<void()>& onStarted, const std::function<void()>& onStreaming)
 {
+    MlxrStreamTest::get()->finishNow();   // lane streamtest-160
     const struct Running { Running() { s_streams++; } ~Running() { s_streams--; } } running;
     Result r;
     cancelFlatRequests("a stream starts");
@@ -2219,6 +2221,16 @@ int selfTest(const QString& spec)
         }
         fflush(stdout);
         _exit(0);
+    }
+    // Native (lane streamtest-160): "streamtest:<PC>[:cancel][:apply=N]", see mlxrstreamtest.h
+    if (spec.startsWith("streamtest:")) {
+        NvApp none;
+        QString why;
+        NvComputer* found = loadComputer(spec.section(':', 1, 1), &none, &why, false);
+        const int rc = found ? MlxrStreamTest::get()->selfTest(found, spec.split(':').mid(2)) : 20;
+        fflush(stdout);
+        fflush(stderr);
+        _exit(rc);
     }
     if (spec.startsWith("profileops:")) {
         return MlxrProfiles::selfTestOps(spec.mid(11));

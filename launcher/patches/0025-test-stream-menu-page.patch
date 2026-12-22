@@ -1,0 +1,120 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: simplysanatori <149214925+simplysanatori@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 12:00:00 +0000
+Subject: [PATCH] Test Stream in a PC's menu: build mlxrstreamtest, its page,
+ and the menu entry
+
+---
+diff --git i/app/app.pro w/app/app.pro
+index 1bbf972..c7e25d0 100644
+--- i/app/app.pro
++++ w/app/app.pro
+@@ -203,6 +203,7 @@ SOURCES += \
+     streaming/mlxrupdate.cpp \
+     streaming/mlxrreport.cpp \
+     streaming/mlxrbackup.cpp \
++    streaming/mlxrstreamtest.cpp \
+     streaming/crash.c \
+     streaming/elfid.c \
+     streaming/mlxronstart.cpp \
+@@ -252,6 +253,7 @@ HEADERS += \
+     streaming/mlxrupdate.h \
+     streaming/mlxrreport.h \
+     streaming/mlxrbackup.h \
++    streaming/mlxrstreamtest.h \
+     streaming/crash.h \
+     streaming/elfid.h \
+     streaming/mlxronstart.h \
+diff --git i/app/gui/PcView.qml w/app/gui/PcView.qml
+index cc41f72..435f1c7 100644
+--- i/app/gui/PcView.qml
++++ w/app/gui/PcView.qml
+@@ -197,6 +197,13 @@ CenteredGridView {
+                         testConnectionDialog.open()
+                     }
+                 }
++                // Moonlight XR Native (lane streamtest-160): finds good video settings (XrStreamTestView.qml)
++                NavigableMenuItem {
++                    parentMenu: pcContextMenu
++                    text: qsTr("Test Stream")
++                    onTriggered: stackView.push("qrc:/gui/XrStreamTestView.qml", {"pcIndex": index})
++                    visible: model.online && model.paired && SystemProperties.nativeVrHandoff
++                }
+ 
+                 NavigableMenuItem {
+                     parentMenu: pcContextMenu
+diff --git i/app/gui/computermodel.cpp w/app/gui/computermodel.cpp
+index 4e3aae3..231ac6c 100644
+--- i/app/gui/computermodel.cpp
++++ w/app/gui/computermodel.cpp
+@@ -1,4 +1,5 @@
+ #include "computermodel.h"
++#include "streaming/mlxrstreamtest.h"
+ 
+ #include <QThreadPool>
+ 
+@@ -213,6 +214,13 @@ void ComputerModel::testConnectionForComputer(int)
+     QThreadPool::globalInstance()->start(testConnectionTask);
+ }
+ 
++void ComputerModel::chooseForStreamTest(int computerIndex)
++{
++    if (computerIndex >= 0 && computerIndex < m_Computers.count()) {
++        MlxrStreamTest::get()->setComputer(m_Computers[computerIndex]);
++    }
++}
++
+ void ComputerModel::pairComputer(int computerIndex, QString pin)
+ {
+     Q_ASSERT(computerIndex < m_Computers.count());
+diff --git i/app/gui/computermodel.h w/app/gui/computermodel.h
+index 815cc9a..69cf356 100644
+--- i/app/gui/computermodel.h
++++ w/app/gui/computermodel.h
+@@ -39,6 +39,9 @@ public:
+ 
+     Q_INVOKABLE void testConnectionForComputer(int computerIndex);
+ 
++    // Moonlight XR Native (lane streamtest-160): the PC the Test Stream page is about
++    Q_INVOKABLE void chooseForStreamTest(int computerIndex);
++
+     Q_INVOKABLE void wakeComputer(int computerIndex);
+ 
+     Q_INVOKABLE void renameComputer(int computerIndex, QString name);
+diff --git i/app/main.cpp w/app/main.cpp
+index 284eba6..0d73eb8 100644
+--- i/app/main.cpp
++++ w/app/main.cpp
+@@ -51,6 +51,7 @@
+ #include "streaming/mlxrprefs.h"
+ #include "streaming/mlxrbindings.h"
+ #include "streaming/mlxrprofiles.h"
++#include "streaming/mlxrstreamtest.h"
+ #include "streaming/mlxrupdate.h"
+ #include "streaming/mlxrreport.h"
+ #include "streaming/mlxronstart.h"
+@@ -745,6 +746,12 @@ int main(int argc, char *argv[])
+                                                QQmlEngine::setObjectOwnership(MlxrProfiles::get(), QQmlEngine::CppOwnership);
+                                                return MlxrProfiles::get();
+                                            });
++    // Moonlight XR Native (lane streamtest-160): Test Stream in a PC's menu (launcher/src/mlxrstreamtest.h)
++    qmlRegisterSingletonType<MlxrStreamTest>("MlxrStreamTest", 1, 0, "MlxrStreamTest",
++                                             [](QQmlEngine*, QJSEngine*) -> QObject* {
++                                                 QQmlEngine::setObjectOwnership(MlxrStreamTest::get(), QQmlEngine::CppOwnership);
++                                                 return MlxrStreamTest::get();
++                                             });
+     // Moonlight XR Native (PLAN 6.2): the daily update check against this project's GitHub releases
+     // (launcher/src/mlxrupdate.h); main.qml starts it in hand-off mode
+     qmlRegisterSingletonType<MlxrUpdate>("MlxrUpdate", 1, 0, "MlxrUpdate",
+diff --git i/app/qml.qrc w/app/qml.qrc
+index 42811a1..5a1fe1d 100644
+--- i/app/qml.qrc
++++ w/app/qml.qrc
+@@ -9,6 +9,7 @@
+         <file>gui/XrReportDialog.qml</file>
+         <file>res/mlxr_suggest.svg</file>
+         <file>gui/XrProfilesView.qml</file>
++        <file>gui/XrStreamTestView.qml</file>
+         <file>gui/XrIcon.qml</file>
+         <file>gui/StreamSegue.qml</file>
+         <file>gui/GamepadMapper.qml</file>

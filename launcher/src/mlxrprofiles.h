@@ -88,6 +88,10 @@ public:
     Q_INVOKABLE QString updateFromCurrent(const QString& name);
     // Makes the profile's values the Settings page's own (saved), so they stay without the profile
     Q_INVOKABLE QString loadIntoSettings(const QString& name);
+    // Native (lane streamtest-160): one value of the profile (invalid without it), and putting some values into it,
+    // the others left as they are
+    QVariant value(const QString& name, const char* key) const;
+    QString setValues(const QString& name, const QVariantMap& values);
     // "2560x1440, 90 Hz, 98 Mbps, HEVC ..."
     Q_INVOKABLE QString summary(const QString& name) const;
     // The same for the settings in force now

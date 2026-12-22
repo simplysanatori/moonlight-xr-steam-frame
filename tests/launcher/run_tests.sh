@@ -1003,6 +1003,94 @@ selftest "nosuch:Desktop" >/dev/null 2>&1; [ $? = 20 ] && ok "unknown PC is repo
 # a PC without that app
 selftest "laptop:1" >/dev/null 2>&1; [ $? = 21 ] && ok "unknown app is reported" || fail "unknown app"
 
+# --- 4c. lane streamtest-160: Test Stream (launcher/src/mlxrstreamtest.h). A fake client prints the lines of
+# app/stream_test_run.h; what is shown for them, what Apply writes, and that the PC's Desktop is closed whatever
+# became of the client. streamtest:<PC> runs one test and prints the state, the results and the settings after it.
+stc="$t/fake-stream-test"; ST_LOG="$t/stream-test.log"
+cat > "$stc" <<'FAKE'
+#!/bin/bash
+echo "$*" >> "$ST_LOG"
+say() { echo "MLXR_TEST $*"; }
+case " $* " in *" --stream-test-close "*)
+    [ "$ST_MODE" = noclose ] && { say "end closed=no"; exit 1; }
+    say "closing"; say "end closed=yes"; exit 0;;
+esac
+trap 'echo TERM >> "$ST_LOG"; say "error why=cancelled"; say "closing"; say "end closed=yes"; exit 1' TERM
+say "start path=${ST_PATH:-wifi} hz=90 seconds=90"
+if [ "$ST_MODE" = busy ]; then say "error why=busy"; say "end closed=none"; exit 1; fi
+say "opening app=881448767"
+say "try n=1 size=1920x1080 fps=90 codec=hevc kbps=40000"
+say "tick pct=12"
+P1="size=1920x1080 fps=90 codec=hevc kbps=40000 limit=good rx=89.9 dec=89.9 worst=88 loss=0 ploss=0 rtt=3 jitter=0.4 decms=2 hostms=4 got=20000 rate_proven=1 bitrate_proven=1"
+P2="size=2560x1440 fps=120 codec=av1 kbps=150000 limit=good rx=61.2 dec=61.2 worst=60 loss=0 ploss=0 rtt=3 jitter=0.4 decms=3 hostms=5 got=2500 rate_proven=0 bitrate_proven=0"
+case "$ST_MODE" in
+crash|noclose) kill -KILL $$;;
+wait) while :; do sleep 0.1; done;;
+none) say "none limit=${ST_LIMIT:-network}";;
+lost) say "error why=lost"; say "closing"; say "end closed=no"; exit 1;;
+*) say "result n=1 $P1"; say "pick kind=latency n=1 $P1"; say "pick kind=balanced n=1 $P1"; say "pick kind=picture n=2 $P2";;
+esac
+say "tick pct=100"; say "closing"; say "end closed=yes"
+FAKE
+chmod +x "$stc"; export ST_LOG
+stest() { : > "$ST_LOG"; MLXR_NATIVE_CLIENT="$stc" selftest "streamtest:$1"; }
+cp "$CONF" "$t/conf.keep-st"; cp "$MLXR_CONFIG_DIR/config.ini" "$t/ini.keep-st" 2>/dev/null
+python3 -I - "$CONF" <<'PY'
+import sys,re
+p=sys.argv[1]; s=open(p).read()   # no profile in force, whatever the sections above left
+open(p,'w').write(re.sub(r'(?ms)^\[mlxr_profile\w*\]$.*?(?=^\[|\Z)', '', s))
+PY
+setconf width=2560 height=1440 fps=120 bitrate=80000 videocfg=0
+SECTION=mlxr setconf match_headset_fps=true custom_refresh_rate=
+printf '{"steam.app.4242":{"preferredRefreshRate":120.0}}' > "$t/vrsettings"
+out="$(SteamAppId=4242 MLXR_VRSETTINGS="$t/vrsettings" stest gaming-pc)"
+expect "stream test: the client gets the PC, the size and the headset's rate" "$(cat "$ST_LOG")" "--stream-test --host $HOSTID --mode 2560x1440x120 --headset-rate 120"
+[ "$(wc -l < "$ST_LOG")" = 1 ] && ok "stream test: one run, nothing to close after it" || fail "stream test: $(cat "$ST_LOG")"
+expect "stream test: done" "$out" "state=done percent=100"
+expect "stream test: one try picked twice is shown once" "$out" "result: Lowest Latency · Balanced | 1920x1080, 90 Hz, HEVC, 40 Mbps | "
+expect "stream test: what was not proven is said" "$out" "result: Best Picture | 2560x1440, 120 Hz, AV1, 150 Mbps | Not proven: the PC only sent 61 fps and 2.5 Mbps."
+expect "stream test: nothing is changed without Apply" "$out" "after: width=2560 height=1440 fps=120 bitrateKbps=80000"
+out="$(stest gaming-pc)"
+expect "stream test: 90 Hz where SteamVR's setting is not known" "$(cat "$ST_LOG")" "--headset-rate 90"
+out="$(stest gaming-pc:apply=0)"
+expect "stream test: Apply says what it did" "$out" "message: Saved to the video settings."
+expect "stream test: Apply marks the result" "$out" "40 Mbps |  | applied"
+grep -q '^width=1920$' "$CONF" && grep -q '^height=1080$' "$CONF" && grep -q '^fps=90$' "$CONF" && grep -q '^bitrate=40000$' "$CONF" \
+    && grep -q '^videocfg=2$' "$CONF" && ok "stream test: Apply writes the video settings" || fail "stream test: Apply: $(grep -E '^(width|height|fps|bitrate|videocfg)=' "$CONF" | tr '\n' ' ')"
+grep -q '^resolution *= *1920x1080' "$MLXR_CONFIG_DIR/config.ini" && ok "stream test: Apply writes the VR client's size" || fail "stream test: config.ini resolution"
+expect "stream test: Match headset stays at the rate that was tested" "$out" "matchHeadsetFps=true"
+out="$(stest gaming-pc:apply=1)"
+expect "stream test: another rate turns Match headset off" "$out" "matchHeadsetFps=false"
+expect "stream test: another size and rate" "$out" "after: width=2560 height=1440 fps=120 bitrateKbps=150000"
+expect "stream test: AV1 is the codec row's Automatic" "$out" " videoCodecConfig=0 "
+out="$(pops 'set|bitrateWifi|30000~save')"; out="$(stest gaming-pc:apply=0)"
+expect "stream test: a connection with its own bitrate gets it there" "$out" "bitrateWifi=40000"
+expect "stream test: then the Video bitrate stays" "$out" "bitrateKbps=150000"
+out="$(pops 'set|bitrateWifi|0~save~create|Tested~assign|gaming-pc||Tested')"; out="$(stest gaming-pc:apply=1)"
+expect "stream test: a PC with a profile gets it in the profile" "$out" "message: Saved to the stream profile Tested."
+expect "stream test: then the settings stay" "$out" "after: width=1920 height=1080 fps=90"
+out="$(pops dump)"; expect "stream test: the profile holds it" "$out" 'profile "Tested": 2560x1440, 120 Hz, 150 Mbps'
+out="$(pops 'remove|Tested')"
+out="$(ST_MODE=none ST_LIMIT=decoder stest gaming-pc)"
+expect "stream test: nothing good enough, and what limited it" "$out" "message: No settings ran well enough. The headset's decoder was the limit."
+out="$(ST_MODE=busy stest gaming-pc)"
+expect "stream test: an app runs on the PC" "$out" "message: An app is running on gaming-pc. Quit it, then test again."
+[ "$(wc -l < "$ST_LOG")" = 1 ] && ok "stream test: and nothing is closed there" || fail "stream test: busy: $(cat "$ST_LOG")"
+out="$(ST_MODE=wait stest gaming-pc:cancel)"
+expect "stream test: Cancel tells the client to end" "$(cat "$ST_LOG")" "TERM"
+refute "stream test: a cancelled one shows no result" "$out" "result:"
+grep -q -- '--stream-test-close' "$ST_LOG" && fail "stream test: cancelled, closed twice" || ok "stream test: the client closed Desktop itself"
+out="$(ST_MODE=crash stest gaming-pc)"
+expect "stream test: a killed client's Desktop is closed" "$(tail -1 "$ST_LOG")" "--stream-test-close 881448767 --host $HOSTID"
+expect "stream test: and that is said" "$out" "message: The test stopped by itself."
+refute "stream test: closed, so no word of an open Desktop" "$out" "still be open"
+out="$(ST_MODE=noclose stest gaming-pc)"
+expect "stream test: a Desktop that could not be closed is said" "$out" "Desktop may still be open on gaming-pc."
+[ "$(wc -l < "$ST_LOG")" = 2 ] && ok "stream test: the clean-up is tried once" || fail "stream test: $(cat "$ST_LOG")"
+out="$(ST_MODE=lost stest gaming-pc)"
+expect "stream test: a lost link" "$out" "message: The connection to gaming-pc was lost. Desktop may still be open on gaming-pc."
+cp "$t/conf.keep-st" "$CONF"; [ -f "$t/ini.keep-st" ] && cp "$t/ini.keep-st" "$MLXR_CONFIG_DIR/config.ini"
+
 # --- 5. the whole app starts headless, shows the seeded PCs, and leaves cleanly
 if [ -n "$SHOTS" ]; then
     mkdir -p "$SHOTS"
@@ -1019,6 +1107,11 @@ if [ -n "$SHOTS" ]; then
     grep -q "Failed to find ANY working\|Unable to find working decoder" "$t/ui.out" && fail "decoder probe ran in hand-off mode" || ok "hand-off mode: no local decoder probe"
     MLXR_LAUNCHER_IW_FILE="$here/iw-dev-sample.txt" MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings.png@3000" "$RUN" >"$t/ui3.out" 2>&1
     grep -Eq "$QMLERR" "$t/ui3.out" && { fail "settings QML errors"; grep -E "$QMLERR" "$t/ui3.out" | head; } || ok "settings page loads in hand-off mode (no QML errors)"
+    # lane streamtest-160: the Test Stream page runs a test and shows its results
+    MLXR_NATIVE_CLIENT="$stc" MLXR_LAUNCHER_PAGE=streamtest:0 MLXR_LAUNCHER_INVOKE=startTest MLXR_LAUNCHER_SCREENSHOT="$SHOTS/stream-test.png@4500" "$RUN" >"$t/ui-st.out" 2>&1
+    uiout "$t/ui-st.out" "Test Stream page"
+    expect "Test Stream page: the percentage" "$(cat "$t/ui-st.out")" "text=Testing · 12%"
+    expect "Test Stream page: two results" "$(cat "$t/ui-st.out")" "state=done text=Testing · 100% results=2"
     # lane artemis-settings: hand-off mode shows the Artemis-style page, stock mode the stock one
     grep -q "MLXR_LAUNCHER_PAGE: qrc:/gui/XrSettingsView.qml" "$t/ui3.out" && ok "hand-off mode: Artemis-style Settings page" || fail "not the Artemis-style page: $(grep MLXR_LAUNCHER_PAGE "$t/ui3.out")"
     grep -q "Screenshot.*settings.png.*saved" "$t/ui3.out" && ok "settings page rendered" || fail "no settings screenshot"
