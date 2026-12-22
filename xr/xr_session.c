@@ -38,6 +38,7 @@
 #include "xr_battery.h"
 #include "xr_perflog.h"
 #include "xr_heat.h"
+#include "xr_syssample.h"
 #include "xr_report.h"
 #include "crash.h"
 #include "flat_window.h"
@@ -2277,6 +2278,16 @@ typedef struct Host {
     HeatGuard* heatGuard;
     HeatReading heatNow;
     int heatStopped;
+    // Native: the performance stats. The sampler's thread; the frames counted into ctx->frameRing, and how
+    // many of them the last CSV row and the last log line had; the last displayed frame's time (0: none to
+    // count from); and the stream's summary, with what it was at when it last showed a picture
+    SysSampler* sampler;
+    uint64_t ringAdded, perfFrames, lineFrames;
+    XrTime shownTime;
+    SysSummary summary;
+    int summaryOn;
+    int64_t summaryNs;
+    int summaryW, summaryH, summaryRate, summary3d;
 } Host;
 
 static void saveSettings(Host* h, const char* why) {
@@ -2508,6 +2519,116 @@ static void updateBattery(Host* h, int64_t now) {
 }
 
 // perf-<stamp>.csv next to vrtiming.log: a row every 5 s while the stats are on and a stream is up
+// ---- native: the performance stats (xr_sysload.h) --------------------------------
+
+// A frame this far after the last one is the headset set down or the session stopped, not a late frame
+#define SHOWN_GAP_MAX_NS 10000000000LL
+
+static const char* const SOURCE_3D_WORDS[] = { "off", "depth", "sbs", "top-bottom" };
+
+// MLXR_PERF_3D_*: off, or where the 3D on the screen comes from
+static int source3d(Host* h) {
+    XrCtx* ctx = h->ctx;
+    if (ctx->stereoMode == DEPTH_MODE_OFF || !ctx->stereoLive) {
+        return MLXR_PERF_3D_OFF;
+    }
+    if (ctx->stereoMode != DEPTH_MODE_SBS) {
+        return MLXR_PERF_3D_DEPTH;
+    }
+    return h->cfg->settings->stereo_source == STEREO_SOURCE_TB ? MLXR_PERF_3D_TB : MLXR_PERF_3D_SBS;
+}
+
+// Every frame shown: the time since the one before, by the predicted display times, so that a refresh
+// with no new frame of ours counts as one
+static void statsFrame(Host* h, const XrFrameState* fs) {
+    XrCtx* ctx = h->ctx;
+    if (!fs->shouldRender) {
+        h->shownTime = 0;
+        return;
+    }
+    int64_t gap = h->shownTime != 0 ? fs->predictedDisplayTime - h->shownTime : 0;
+    h->shownTime = fs->predictedDisplayTime;
+    if (gap <= 0 || gap > SHOWN_GAP_MAX_NS) {
+        return;
+    }
+    float rate = xrGetDisplayRate(ctx);
+    float ms = (float)((double)gap / 1e6);
+    ctx->frameRing.targetMs = rate > 0.0f ? 1000.0f / rate : (float)((double)fs->predictedDisplayPeriod / 1e6);
+    frameRingAdd(&ctx->frameRing, ms);
+    h->ringAdded++;
+    if (h->summaryOn && ctx->videoShown) {
+        sysSummaryFrame(&h->summary, ms, ctx->frameRing.targetMs);
+    }
+}
+
+// The figures of the frames since *mark (the newest FRAME_RING of them at most)
+static void framesSince(Host* h, uint64_t* mark, FrameFigures* out) {
+    uint64_t n = h->ringAdded - *mark;
+    *mark = h->ringAdded;
+    memset(out, 0, sizeof(*out));
+    if (n > 0) {
+        frameRingFigures(&h->ctx->frameRing, n < FRAME_RING ? (int)n : FRAME_RING, out);
+    }
+}
+
+// The stream's one summary line
+static void summaryEnd(Host* h, int64_t now) {
+    if (!h->summaryOn) {
+        return;
+    }
+    h->summaryOn = 0;
+    char line[512];
+    double secs = h->summaryNs != 0 ? (double)(now - h->summaryNs) / 1e9 : 0.0;
+    sysSummaryLine(&h->summary, secs, h->summaryW, h->summaryH, h->summaryRate, SOURCE_3D_WORDS[h->summary3d], line,
+                   sizeof(line));
+    LOGEV("%s", line);
+}
+
+// Every pass of the frame loop: the stream's start and end, and the sampler's newest sample copied
+static void statsTick(Host* h, int64_t now) {
+    XrCtx* ctx = h->ctx;
+    int streaming = atomic_load(&g_streaming);
+    if (streaming && !h->summaryOn) {
+        sysSummaryReset(&h->summary);
+        h->summaryOn = 1;
+        h->summaryNs = 0;
+        h->summaryW = ctx->videoWidth;
+        h->summaryH = ctx->videoHeight;
+        h->summaryRate = h->cfg->fps;
+        h->summary3d = MLXR_PERF_3D_OFF;
+    }
+    else if (!streaming) {
+        summaryEnd(h, now);
+    }
+    // the stream's own time starts with its first picture
+    if (h->summaryOn && ctx->videoShown) {
+        if (h->summaryNs == 0) {
+            h->summaryNs = now;
+        }
+        h->summaryW = ctx->videoWidth;
+        h->summaryH = ctx->videoHeight;
+        h->summary3d = source3d(h);
+    }
+    SysSample s;
+    if (!sysSamplerTake(h->sampler, &s)) {
+        return;
+    }
+    s.displayHz = xrGetDisplayRate(ctx);
+    if (streaming && h->hudPrev.valid) {
+        s.fps = (float)h->fig.fps;
+        if (h->fig.valid) {
+            s.latencyMs = (float)h->fig.latencyMs;
+            s.mbps = (float)h->fig.mbps;
+            s.lossPct = (float)h->fig.lossPct;
+        }
+    }
+    ctx->sysNow = s;
+    sysHistoryAdd(&ctx->sysHistory, &s);
+    if (h->summaryOn && ctx->videoShown) {
+        sysSummaryAdd(&h->summary, &s);
+    }
+}
+
 static void perfClose(Host* h) {
     if (h->perfFile != NULL) {
         fclose(h->perfFile);
@@ -2519,7 +2640,9 @@ static void perfRow(Host* h, int64_t now, uint64_t videoFrames) {
     XrCtx* ctx = h->ctx;
     MlxrHudCum cum;
     memset(&cum, 0, sizeof(cum));
-    if (!ctx->overlayVisible || !atomic_load(&g_streaming) || h->cfg->hooks.hud == NULL) {
+    // Native: with [debug] perf_log, all through a stream, stats on or not
+    if ((!ctx->overlayVisible && !h->cfg->settings->perf_log) || !atomic_load(&g_streaming)
+            || h->cfg->hooks.hud == NULL) {
         perfClose(h);
         h->perfNs = 0;
         return;
@@ -2537,6 +2660,7 @@ static void perfRow(Host* h, int64_t now, uint64_t videoFrames) {
         h->perfPrev = cum;
         h->perfVideo = videoFrames;
         h->perfStartNs = now;
+        h->perfFrames = h->ringAdded;
         return;
     }
     double secs = (double)(now - h->perfNs) / 1e9;
@@ -2567,7 +2691,7 @@ static void perfRow(Host* h, int64_t now, uint64_t videoFrames) {
             LOGW("perf csv: %s cannot be written", path);
             return;
         }
-        char head[512];
+        char head[MLXR_PERF_LINE];
         size_t hn = mlxr_perf_header(head, sizeof(head));
         if (hn > 0) fwrite(head, 1, hn, h->perfFile);
         h->perfStartNs = now - (int64_t)(secs * 1e9);
@@ -2602,9 +2726,19 @@ static void perfRow(Host* h, int64_t now, uint64_t videoFrames) {
     r.cpuSlow = h->heatNow.cpuSlow;
     r.gpuSlow = h->heatNow.gpuSlow;
     r.gpuMhz = h->heatNow.gpuMhz;
+    r.haveLoad = ctx->sysNow.atNs != 0;
+    r.load = ctx->sysNow;
+    framesSince(h, &h->perfFrames, &r.frames);
+    r.haveView = 1;
+    r.curve = xrPictureCurved(ctx) ? s->screen_curve : 0;
+    int glowOn = 0;
+    float glowLevel = 0.0f;
+    ambiEffective(ctx, &glowOn, &glowLevel);
+    r.glow = glowOn != 0;
+    r.source3d = source3d(h);
     metricsEnsure(h);
     xrMetricsSample(ctx, &r.comp);
-    char row[512];
+    char row[MLXR_PERF_LINE];
     size_t n = mlxr_perf_row(&r, row, sizeof(row));
     if (n > 0) {
         fwrite(row, 1, n, h->perfFile);
@@ -3186,6 +3320,10 @@ int xr_app_run(const XrAppConfig* cfg) {
     g_running = 1;
     pthread_mutex_unlock(&g_reqLock);
 
+    host.sampler = sysSamplerStart(&host.heat);
+    if (host.sampler == NULL) {
+        LOGW("stats: the sampler's thread did not start");
+    }
     double start = nowNs() / 1e9, lastStats = start;
     uint64_t frames = 0, framesWindow = 0, videoWindow = 0, videoFrames = 0;
     int64_t endNsSum = 0, endNsMax = 0;
@@ -3276,7 +3414,10 @@ int xr_app_run(const XrAppConfig* cfg) {
             pthread_mutex_unlock(&g_reqLock);
         }
 
+        statsTick(&host, nowNs());
+
         if (!ctx->sessionRunning) {
+            host.shownTime = 0;
             struct timespec ts = { 0, 10000000 };
             nanosleep(&ts, NULL);
             continue;
@@ -3295,6 +3436,7 @@ int xr_app_run(const XrAppConfig* cfg) {
         }
         lastDisplayTime = fs.predictedDisplayTime;
         periodNs = fs.predictedDisplayPeriod;
+        statsFrame(&host, &fs);
         displayFrameBegun(ctx, &fs);
         frames++;
         framesWindow++;
@@ -3787,6 +3929,14 @@ int xr_app_run(const XrAppConfig* cfg) {
                       periodNs / 1e6, (unsigned long long)skippedWindow);
                 skippedWindow = 0;
             }
+            // Native: the headset's load and this window's frame times (xr_sysload.h)
+            {
+                FrameFigures ff;
+                framesSince(&host, &host.lineFrames, &ff);
+                char load[400];
+                sysLoadLine(&ctx->sysNow, &ff, load, sizeof(load));
+                LOGEV("xr: load: %s", load);
+            }
             // Native (lane gpu-144): the GPU's hold on the loop and what the curved layer did
             // Native (lane frames-in-flight): with two in flight the wait is for the frame before the
             // last; "other waits" are the CPU writes that had to wait for a frame still in flight
@@ -3956,6 +4106,8 @@ fail:;
     if (ctx->viewSpace) xrDestroySpace(ctx->viewSpace);
     if (ctx->localSpace) xrDestroySpace(ctx->localSpace);
     perfClose(&host);
+    summaryEnd(&host, nowNs());
+    sysSamplerStop(host.sampler);   // before the heat sensor it reads
     heatSensorClose(&host.heat);
     xrMetricsStop(ctx);
     xrAuxButtonRelease(ctx, "the session ended");   // native (lane a11y-2)

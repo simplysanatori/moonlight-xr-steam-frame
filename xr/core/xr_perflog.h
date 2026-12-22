@@ -6,6 +6,11 @@
 // column, and after them (1.3.4) the last three: whether the kernel slows the
 // CPU or the GPU down for heat (cpu_slowed, gpu_slowed: the cooling state, 0
 // not slowed) and the GPU's clock in MHz (gpu_mhz).
+// The load, the frame times and the picture's set-up come after those: the CPU,
+// GPU, memory and power are the sampler's newest second (xr_sysload.h), the
+// frame figures every frame since the row before; curve is percent (0 flat),
+// glow 0 or 1, source_3d off, depth, sbs or top-bottom. The rows are written
+// while the stats are on, or all through a stream with [debug] perf_log.
 // Only numbers and fixed words go in: nothing in it names a host or a network.
 //
 // Native (lane wave3-hud). PLAN 4b.15. GPLv3.
@@ -15,6 +20,7 @@
 #include <stddef.h>
 
 #include "xr_hud.h"
+#include "xr_sysload.h"
 
 typedef struct MlxrPerfRow {
     double tSec;               // seconds since the stream's first row
@@ -36,7 +42,23 @@ typedef struct MlxrPerfRow {
     // Native (1.3.4): the cooling states and the GPU's clock, after those; empty when not read
     int haveCpuSlow, haveGpuSlow, haveGpuMhz;
     int cpuSlow, gpuSlow, gpuMhz;
+    // Last: the newest sample (haveLoad 0 before the first; a figure not read is SYS_NONE), the frames
+    // since the row before (frames 0: none), and the picture's set-up
+    int haveLoad;
+    SysSample load;
+    FrameFigures frames;
+    int haveView;
+    int curve, glow;
+    int source3d;              // MLXR_PERF_3D_*
 } MlxrPerfRow;
+
+#define MLXR_PERF_3D_OFF 0
+#define MLXR_PERF_3D_DEPTH 1
+#define MLXR_PERF_3D_SBS 2
+#define MLXR_PERF_3D_TB 3
+
+// Room for the header, and for any row
+#define MLXR_PERF_LINE 1024
 
 // The first line of the file
 size_t mlxr_perf_header(char* buf, size_t cap);

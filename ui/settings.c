@@ -261,6 +261,7 @@ static const SettingDesc TABLE[] = {
     DB("debug", "depth_debug", depth_debug, 0, "checkbox_vr_depth_debug: show the depth map in place of the picture"),
     DB("debug", "eye_swap", eye_swap, 0, "checkbox_vr_eye_swap: swap the left and right eye of the 3D picture (for a wrong-way test pattern)"),
     DE("debug", "file_log", file_log, LOG_NAMES, 1, "list_vr_file_log: off, basic (warnings and errors), verbose"),
+    DB("debug", "perf_log", perf_log, 0, "native: write perf-<stamp>.csv (a row every 5 s, next to vrtiming.log) all through every stream, whether the stats are on or not"),
     // the Picture, Room and Screen tabs
     DB("display", "head_locked", head_locked, 0, "Screen tab: head locked screen (checkbox_vr_head_locked)"),
     DB("display", "head_follow", head_follow, 0, "native: Screen tab, Head locked row's Follow cell: the screen stays in the world until the head turns past the leash, then eases after the gaze (head_locked wins when both are on)"),
