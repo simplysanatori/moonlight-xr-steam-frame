@@ -1,4 +1,4 @@
-// ncnn for the depth models: ZipDepth on the Frame's Vulkan stack (the
+// ncnn for the depth models: ZipDepth and EdgePad on the Frame's Vulkan stack (the
 // Adreno GPU, fp16 where the driver has it), ncnn's CPU path as the
 // fallback. See ncnn_backend.h.
 // The wrapper is GPLv3; ncnn itself is BSD 3-Clause.
@@ -39,7 +39,48 @@ static const MlxrDepthModelSpec SPECS[MLXR_DEPTH_MODEL_COUNT] = {
       "zipdepth_512x288.ncnn.param", "zipdepth_512x288.ncnn.bin", 512, 288, 6 },
     { MLXR_DEPTH_ZIPDEPTH_352x192, "zipdepth-light", "ZipDepth 352x192",
       "zipdepth_352x192.ncnn.param", "zipdepth_512x288.ncnn.bin", 352, 192, 6 },
+    { MLXR_DEPTH_EDGEPAD_512x288, "edgepad", "EdgePad 512x288",
+      "edgepad_512x288.ncnn.param", "edgepad_512x288.ncnn.bin", 512, 288, 6 },
 };
+
+// Where a GPU run is sliced, by blob name: MLXR_DEPTH_CHUNK 4 (the default,
+// three milestones), 3 (two), 10 or more (ten, so eleven submissions).
+// ZipDepth's exports share their names, Full and Light differing only in the
+// pooling and resize sizes. EdgePad's graph has more small layers, so the
+// same places in the network have other numbers there, and ZipDepth's names
+// exist in it at the wrong places: a new export needs its own row.
+#define MILESTONES_MAX 10
+typedef struct Milestones {
+    const char* three[2];
+    const char* four[3];
+    const char* eleven[MILESTONES_MAX];
+} Milestones;
+#define ZIPDEPTH_MILESTONES { { "15", "40" }, { "15", "38", "70" }, \
+      { "8", "10", "15", "31", "36", "38", "40", "58", "87", "105" } }
+static const Milestones MILESTONES[MLXR_DEPTH_MODEL_COUNT] = {
+    ZIPDEPTH_MILESTONES,
+    ZIPDEPTH_MILESTONES,
+    { { "17", "53" }, { "17", "51", "95" },
+      { "9", "11", "17", "43", "49", "51", "53", "83", "110", "125" } },
+};
+
+const char* const* mlxr_depth_model_milestones(MlxrDepthModelId id, int preset, int* count) {
+    *count = 0;
+    if ((unsigned)id >= MLXR_DEPTH_MODEL_COUNT || preset == 0) {
+        return NULL;
+    }
+    const Milestones* m = &MILESTONES[id];
+    if (preset == 3) {
+        *count = (int)(sizeof m->three / sizeof m->three[0]);
+        return m->three;
+    }
+    if (preset >= 10) {
+        *count = (int)(sizeof m->eleven / sizeof m->eleven[0]);
+        return m->eleven;
+    }
+    *count = (int)(sizeof m->four / sizeof m->four[0]);
+    return m->four;
+}
 
 const MlxrDepthModelSpec* mlxr_depth_model_spec(MlxrDepthModelId id) {
     return (unsigned)id < MLXR_DEPTH_MODEL_COUNT ? &SPECS[id] : NULL;
@@ -130,7 +171,7 @@ static char* readFile(const char* path, size_t* size) {
 }
 
 // The model's .ncnn.bin (spec->weights) in the .ncnn.param's directory: its
-// own stem for Full, Full's for Light. 1 when the param name really is a
+// own stem for Full and EdgePad, Full's for Light. 1 when the param name really is a
 // .ncnn.param and the bin path was written.
 static int binPathFor(const char* param, const MlxrDepthModelSpec* spec, char* out, size_t outLen) {
     size_t n = strlen(param);
@@ -315,33 +356,17 @@ MlxrDepthModel* mlxr_depth_model_load(const char* path, const MlxrDepthModelOpti
             m->threads = m->net.opt.num_threads > 0 ? m->net.opt.num_threads : threads;
             // On the GPU the run goes in slices, one submission up to each
             // milestone blob and the last to out0, so the 144 Hz VR frames
-            // get the GPU between them. MLXR_DEPTH_CHUNK picks the preset:
-            // 4 (the default, three milestones), 3 (two), 10 or more (ten
-            // milestones, eleven submissions), 0 one submission. The
-            // milestones are blob names of the shipped ZipDepth exports, the
-            // same in Full and Light, which differ only in the pooling and
-            // resize sizes (tools/xr/convert_zipdepth.py): a new export renames them, so
-            // the count found against the count wanted is in the stats
+            // get the GPU between them. MLXR_DEPTH_CHUNK picks the preset
+            // (MILESTONES above). A new export renames the blobs, so the
+            // count found against the count wanted is in the stats
             // (mlxr_depth_model_chunks) for the app to log.
             m->chunkCount = 0;
             m->chunkWanted = 0;
             const char* chunkEnv = getenv("MLXR_DEPTH_CHUNK");
             int chunkPreset = (chunkEnv != NULL && chunkEnv[0] != '\0') ? atoi(chunkEnv) : 4;
             if (m->gpu && chunkPreset != 0) {
-                static const char* const MILESTONES_3[] = { "15", "40" };
-                static const char* const MILESTONES_4[] = { "15", "38", "70" };
-                static const char* const MILESTONES_11[] = {
-                    "8", "10", "15", "31", "36", "38", "40", "58", "87", "105"
-                };
-                const char* const* ms = MILESTONES_4;
-                int nm = (int)(sizeof MILESTONES_4 / sizeof MILESTONES_4[0]);
-                if (chunkPreset == 3) {
-                    ms = MILESTONES_3;
-                    nm = (int)(sizeof MILESTONES_3 / sizeof MILESTONES_3[0]);
-                } else if (chunkPreset >= 10) {
-                    ms = MILESTONES_11;
-                    nm = (int)(sizeof MILESTONES_11 / sizeof MILESTONES_11[0]);
-                }
+                int nm = 0;
+                const char* const* ms = mlxr_depth_model_milestones(spec->id, chunkPreset, &nm);
                 m->chunkWanted = nm;
                 const std::vector<ncnn::Blob>& blobs = m->net.blobs();
                 for (int i = 0; i < nm && m->chunkCount < 16; i++) {

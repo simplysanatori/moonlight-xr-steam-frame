@@ -10,7 +10,7 @@ Moonlight XR is itself a fork of [Moonlight for Android](https://github.com/moon
 
 The headset's menus are translated with Moonlight XR's translations (`ui/ui_strings_i18n.inc`, made from its `strings.xml` files by `tools/ui/gen_strings.py`). In Moonlight XR's words, its French and Chinese were started by [moi952](https://github.com/moi952) and [TianQuanDiWen](https://github.com/TianQuanDiWen) and the rest of the VR side was translated in house; the strings it shares with Moonlight for Android (the PC and app lists) are the Moonlight translators' work on [Weblate](https://hosted.weblate.org/projects/moonlight/moonlight-android/).
 
-Thanks as well to the Sunshine and Apollo projects, ClassicOldSong for Artemis, whose way of using Apollo this client follows, Khronos, the ncnn authors (Tencent), Fabio Tosi (ZipDepth), and Bill Gardner and Keith Martin of the MIT Media Lab (KEMAR).
+Thanks as well to the Sunshine and Apollo projects, ClassicOldSong for Artemis, whose way of using Apollo this client follows, Khronos, the ncnn authors (Tencent), Fabio Tosi (ZipDepth), the Nightfall authors (EdgePad), and Bill Gardner and Keith Martin of the MIT Media Lab (KEMAR).
 
 Every third-party component and asset is listed below. The same table is in `assets/licenses/README.md`; the licence texts it names are in the repository and in the installed `assets/` directory.
 
@@ -55,6 +55,7 @@ The gun model: This work is based on "G17 Gen 5 Handgun + Olight - NSW Police Fo
 | Vulkan loader | Rendering | Apache-2.0 | https://github.com/KhronosGroup/Vulkan-Loader | |
 | **Models and data** | | | | |
 | ZipDepth (Fabio Tosi), converted to ncnn by `tools/xr/convert_zipdepth.py` | The depth model (`zipdepth_512x288.ncnn.param` and `.ncnn.bin`, from the repo's `zipdepth_base_npu.pth` checkpoint) | MIT | https://github.com/fabiotosi92/ZipDepth | `assets/depth/zipdepth_LICENSE.txt` |
+| EdgePad (the Nightfall authors), a fine-tune of ZipDepth (Fabio Tosi), converted to ncnn by `tools/xr/convert_edgepad.py` | The EdgePad depth model (`edgepad_512x288.ncnn.param` and `.ncnn.bin`, from the release's `zipdepth_wide_512x288.onnx`) | MIT (the weights and graphs; Nightfall itself is GPLv3) | https://github.com/tB0nE/nightfall/releases/tag/edgepad-models-2026-10-08 | `assets/depth/edgepad_LICENSE.txt` |
 | KEMAR HRTF measurements, Bill Gardner and Keith Martin, MIT Media Lab, 1994 | Virtual surround (37 elevation-0 files, unchanged) | Free to use, authors must be cited | https://sound.media.mit.edu/resources/KEMAR.html | `assets/hrtf/kemar/LICENSE.txt` |
 | **Art and fonts** | | | | |
 | Home Theater, Grand Cinema and Synthwave environments (`.room`, `.atlas`, `thumbs/`), Sean Gilleece / Woodford XR | Viewing rooms | CC BY 4.0 | https://github.com/Gilleece/moonlight-android-xr | `assets/licenses/CC-BY-4.0.txt` |

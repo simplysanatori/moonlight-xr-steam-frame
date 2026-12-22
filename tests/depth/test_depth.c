@@ -122,6 +122,55 @@ static void normalise(const float* v, int n, float* out) {
     }
 }
 
+// The share of a .ncnn.param's convolution weights in the layers up to and
+// with the one that makes blob; -1 when none does
+static double weightShareAt(const MlxrDepthModelSpec* s, const char* blob) {
+    char path[1024], line[1024];
+    snprintf(path, sizeof path, "%s/%s", MLXR_DEPTH_ASSETS, s->file);
+    FILE* f = fopen(path, "r");
+    if (f == NULL) return -1;
+    double sum = 0, at = -1;
+    while (fgets(line, sizeof line, f) != NULL) {
+        char type[64], name[64], tok[64];
+        int ins, outs, used = 0, made = 0;
+        if (sscanf(line, "%63s %63s %d %d%n", type, name, &ins, &outs, &used) != 4) continue;
+        const char* p = line + used;
+        for (int i = 0, n; sscanf(p, "%63s%n", tok, &n) == 1; i++, p += n) {
+            if (i >= ins && i < ins + outs) made |= strcmp(tok, blob) == 0;
+            if (i >= ins + outs && strncmp(tok, "6=", 2) == 0 && strncmp(type, "Convolution", 11) == 0) {
+                sum += atof(tok + 2);
+            }
+        }
+        if (made) at = sum;
+    }
+    fclose(f);
+    return sum > 0 && at >= 0 ? at / sum : -1;
+}
+
+// Every model's GPU slices (MLXR_DEPTH_CHUNK) fall where Full's do in the
+// network. The names alone would not say: most of Full's exist in EdgePad's
+// graph too, at other places.
+static void checkMilestones(void) {
+    static const int presets[] = { 3, 4, 11 };
+    const MlxrDepthModelSpec* full = mlxr_depth_model_spec(MLXR_DEPTH_ZIPDEPTH_512x288);
+    for (int id = 0; id < MLXR_DEPTH_MODEL_COUNT; id++) {
+        const MlxrDepthModelSpec* s = mlxr_depth_model_spec((MlxrDepthModelId)id);
+        for (int p = 0; p < 3; p++) {
+            int n = 0, nFull = 0;
+            const char* const* ms = mlxr_depth_model_milestones(s->id, presets[p], &n);
+            const char* const* fs = mlxr_depth_model_milestones(full->id, presets[p], &nFull);
+            CHECK(n > 0 && n == nFull, "%s preset %d: %d milestones", s->key, presets[p], n);
+            for (int i = 0; i < n && i < nFull; i++) {
+                double a = weightShareAt(s, ms[i]), b = weightShareAt(full, fs[i]);
+                CHECK(a > 0 && b > 0 && fabs(a - b) < 0.01, "%s preset %d: blob %s at %.3f of the weights, Full's %s at %.3f",
+                      s->key, presets[p], ms[i], a, fs[i], b);
+            }
+        }
+    }
+    int n = 1;
+    CHECK(mlxr_depth_model_milestones(full->id, 0, &n) == NULL && n == 0, "preset 0 slices nothing");
+}
+
 static void groupSpec(void) {
     printf("spec\n");
     for (int i = 0; i < MLXR_DEPTH_MODEL_COUNT; i++) {
@@ -144,7 +193,12 @@ static void groupSpec(void) {
     CHECK(light != NULL && full != NULL && light->width * light->height < full->width * full->height / 2,
           "Light is under half Full's pixels");
     CHECK(mlxr_depth_model_find("/some/dir/zipdepth_352x192.ncnn.param") == light, "find by path");
+    const MlxrDepthModelSpec* edge = mlxr_depth_model_find("edgepad");
+    CHECK(edge != NULL && edge->id == MLXR_DEPTH_EDGEPAD_512x288, "edgepad is EdgePad");
+    CHECK(edge != NULL && full != NULL && edge->width == full->width && edge->height == full->height
+          && strcmp(edge->weights, full->weights) != 0, "EdgePad is Full's size with its own weights");
     CHECK(mlxr_depth_model_find("nope") == NULL, "unknown key");
+    checkMilestones();
     char err[256] = "";
     MlxrDepthModelOptions o = { 1, 0 };
     CHECK(mlxr_depth_model_load("/nonexistent.ncnn", &o, err, sizeof err) == NULL && err[0],
