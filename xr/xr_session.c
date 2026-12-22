@@ -2909,7 +2909,8 @@ static void heatTick(Host* h, int64_t now, char* text, size_t cap) {
     heatSensorRead(&h->heat, &r);
     h->heatNow = r;
     heatText(&r, text, cap);
-    int stereoOn = ctx->stereoMode != DEPTH_MODE_OFF && ctx->stereoLive;
+    // The PC's own pair has no model to stop, and with the 3D off it is both halves side by side: only warned about
+    int stereoOn = ctx->stereoMode == DEPTH_MODE_MODEL && ctx->stereoLive;
     int modelLive = ctx->stereoMode == DEPTH_MODE_MODEL && ctx->stereoLive
             && !atomic_load_explicit(&ctx->depthGaveUp, memory_order_relaxed);
     HeatGuard* g = h->heatGuard;
@@ -2922,7 +2923,7 @@ static void heatTick(Host* h, int64_t now, char* text, size_t cap) {
     }
     float hot = heatHottest(&r);
     if (acts & HEAT_ACT_WARN) {
-        LOGEV("heat: %s, at the warn level (%d C) with the 3D %s, toast said", text, g->lim.warnC,
+        LOGEV("heat: %s, at the warn level (%d C) with the depth model's 3D %s, toast said", text, g->lim.warnC,
               stereoOn ? "on" : "off");
         xrPanelsNoticeLong(ctx, HEAT_TEXT_WARN, stereoOn ? HEAT_TEXT_WARN_3D_MORE : HEAT_TEXT_WARN_FLAT_MORE, HEAT_NOTICE_NS);
     }
@@ -3028,9 +3029,11 @@ static void updateTexts(Host* h, int64_t now, uint64_t frames, uint64_t videoFra
     // Native (lane streaming-160): the codec, 10-bit and HDR, while a stream says
     char video[32] = "";
     if (h->hudPrev.valid) mlxr_stats_video_words(&h->hudPrev, ", ", video, sizeof(video));
+    int picW, picH;
+    xrPictureFull(ctx, &picW, &picH);   // the PC's picture, before the crop
     int n = snprintf(h->statsText, sizeof(h->statsText), "Display %.0f Hz, %.0f fps\n%s%sVideo %dx%d, %.0f fps%s%s\n",
                      xrGetDisplayRate(ctx), (frames - lastFrames) / secs, heat, heat[0] ? "\n" : "",
-                     ctx->videoWidth, ctx->videoHeight, (videoFrames - lastVideo) / secs, video[0] ? ", " : "", video);
+                     picW, picH, (videoFrames - lastVideo) / secs, video[0] ? ", " : "", video);
     lastFrames = frames;
     lastVideo = videoFrames;
     // The app's line, one clause a line

@@ -798,7 +798,7 @@ At their defaults all four leave the picture as before.
 
 ### Heat
 
-3D keeps the Frame's processor busy, and over a long session the headset can get hot enough to shut itself down. The app checks the headset's CPU and GPU temperatures every 5 seconds. At 95 °C with 3D on, the depth model makes fewer depth maps a second (half, then half again if it stays that hot) and goes back up once the headset is under 85 °C; your `depth_rate` setting is not changed. At 98 °C (two readings in a row) a notice says the headset is getting hot. It comes back every 2 minutes while the headset stays that hot. At 100 °C, 3D turns off and a notice says why. That is not saved as your choice: the next session starts with 3D as you left it, and the bar's 3D button turns it back on. If the temperatures cannot be read, nothing changes. These levels may be adjusted in a later version.
+3D keeps the Frame's processor busy, and over a long session the headset can get hot enough to shut itself down. The app checks the headset's CPU and GPU temperatures every 5 seconds. At 95 °C with 3D on, the depth model makes fewer depth maps a second (half, then half again if it stays that hot) and goes back up once the headset is under 85 °C; your `depth_rate` setting is not changed. At 98 °C (two readings in a row) a notice says the headset is getting hot. It comes back every 2 minutes while the headset stays that hot. At 100 °C, 3D turns off and a notice says why. That is not saved as your choice: the next session starts with 3D as you left it, and the bar's 3D button turns it back on. SBS and Top-bottom have no depth model, so there the headset only warns you. If the temperatures cannot be read, nothing changes. These levels may be adjusted in a later version.
 
 ## SBS 3D
 
@@ -824,7 +824,7 @@ Turn it on:
 
 For example `Trine 5 [HSBS]`. Your own 3D source isn't changed. If the app or its PC has a stream profile set to SBS or Top-bottom, that is used instead of the tag.
 
-With the 3D switched off, you see the left eye's half on its own, as a flat picture.
+With the 3D switched off, you see the PC's whole picture, both halves, and the pointer lands where you point on the PC's desktop. Use it to get at the desktop or a menu, then switch the 3D back on. The screen keeps its Size.
 
 **Half-size or full-size.** A half-size pair squeezes both eyes into one normal frame, so each eye has half the width (SBS) or half the height (Top-bottom). The headset stretches each half back to 16:9. This is what most 3D films and ReShade use, and it needs no change on the PC. A full-size pair puts two whole pictures side by side, for example 3840x1080 for two 1920x1080 eyes. It is sharper, but the stream is twice as large. Turn on `[3d] sbs_full` (Full-size SBS on the Settings page) for it. The screen still shows a 16:9 picture. A full-size pair has the same shape as a Super Ultrawide (32:9) picture, and only the 3D source says which it is: with SBS and Full-size SBS on, a 32:9 stream is always shown as a pair, and a notice says so when it starts. For a 2D Super Ultrawide picture, set 3D source to Depth.
 
