@@ -2966,6 +2966,7 @@ int xr_app_run(const XrAppConfig* cfg) {
     mlxr_slow_init(&host.slow);
     xrDefaultPlacement(&host.distance, &host.quadWidth, &host.curvature);
     xrCtxDefaults(ctx, cfg->videoWidth, cfg->videoHeight, cfg->fps);
+    sysSampleNone(&ctx->sysNow);
     heatStart(&host);
 
     XrVk vk;

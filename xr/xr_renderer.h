@@ -43,6 +43,7 @@
 #include "xr_pinch.h"
 #include "xr_notice.h"
 #include "xr_hud.h"
+#include "xr_sysload.h"
 #include "xr_glow.h"
 #include "xr_grade.h"
 #include "xr_keys.h"
@@ -1643,6 +1644,13 @@ typedef struct XrCtx {
     // What xr_world.c keeps: uploads in flight, rooms waiting for the GPU to
     // be done with them, the GPU timestamps
     struct XrWorld* world;
+
+    // The performance stats the stats window draws, written by the frame loop only (xr_sysload.h):
+    // a sample a second (two minutes of them), every displayed frame's time, and the newest sample
+    // (every figure SYS_NONE and atNs 0 until the first)
+    SysHistory sysHistory;
+    FrameRing frameRing;
+    SysSample sysNow;
 } XrCtx;
 
 // xr_session.c: instance, session, swapchain and lifecycle
