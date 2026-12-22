@@ -532,6 +532,8 @@ static int initRoom(XrCtx* ctx) {
 
     ctx->roomEyeWidth = eyeW;
     ctx->roomEyeHeight = eyeH;
+    ctx->roomDrawWidth = eyeW;
+    ctx->roomDrawHeight = eyeH;
     ctx->roomReady = 1;
     ctx->roomFailed = 0;
     const char* tierName = tier == ENV_RES_LOW ? "low"
@@ -630,6 +632,32 @@ static void poseMatrix(XrPosef pose, float* m) {
     m[15] = 1.0f;
 }
 
+// MLXR_ROOM_REDUCED=1, read once: the rooms reduced whatever the load
+static int roomReducedForced(void) {
+    static int value = -1;
+    if (value < 0) {
+        const char* v = getenv("MLXR_ROOM_REDUCED");
+        value = v != NULL && atoi(v) != 0;
+    }
+    return value;
+}
+
+int xrRoomReduced(const XrCtx* ctx) {
+    return roomReducedForced() || ctx->roomReduced;
+}
+
+void xrRoomDrawSize(const XrCtx* ctx, int w, int h, int* outW, int* outH) {
+    int reduced = xrRoomReduced(ctx);
+    *outW = reduced ? 3 * w / 4 : w;
+    *outH = reduced ? 3 * h / 4 : h;
+}
+
+const char* xrRoomDetailText(const XrCtx* ctx) {
+    if (roomReducedForced()) return ", detail reduced (forced)";
+    if (!ctx->roomAuto) return "";
+    return ctx->roomReduced ? ", detail reduced" : ", detail full";
+}
+
 void xrRoomRecord(XrCtx* ctx, VkCommandBuffer cmd, const XrEyeTargets* target, const XrView* views) {
     float clear[4];
     // Native: upstream's clear colour is gamma encoded and went into the image
@@ -695,6 +723,11 @@ void xrRoomRecord(XrCtx* ctx, VkCommandBuffer cmd, const XrEyeTargets* target, c
         if (ctx->envResTier == ENV_RES_LOW) fsr = 4u;
         else if (ctx->envResTier == ENV_RES_ULTRA) fsr = 1u;
         else fsr = 2u;
+    }
+    // Drawn straight into the eye (ultra) there is no smaller image to make:
+    // reduced, the room is shaded 2x2 there instead
+    if (fsrSwitch <= 0 && xrRoomReduced(ctx) && ctx->roomInPicture && target->eyeW > 2400 && fsr < 2u) {
+        fsr = 2u;
     }
     rp.shadingRate = fsr;
     int shared = xrEyesShared(target);
@@ -802,7 +835,9 @@ void renderRoom(XrCtx* ctx) {
         images[eye] = ctx->roomImages[eye][index[eye]].image;
         views[eye] = ctx->roomImageViews[eye][index[eye]];
     }
-    XrEyeTargets tg = xrEyesPerImage(images, views, VK_FORMAT_R8G8B8A8_SRGB, ctx->roomEyeWidth, ctx->roomEyeHeight);
+    // Reduced, the models drawn into this image go down with the room
+    xrRoomDrawSize(ctx, ctx->roomEyeWidth, ctx->roomEyeHeight, &ctx->roomDrawWidth, &ctx->roomDrawHeight);
+    XrEyeTargets tg = xrEyesPerImage(images, views, VK_FORMAT_R8G8B8A8_SRGB, ctx->roomDrawWidth, ctx->roomDrawHeight);
     xrGpuTimeBegin(ctx, GPU_ROOM);
     for (int eye = 0; eye < ROOM_EYES; eye++) {
         mlxr_barrier(cmd, images[eye], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,

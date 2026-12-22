@@ -1305,7 +1305,8 @@ void mlxr_pass_panel(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, co
     endUnlessChained(p, cmd, t);
 }
 
-void mlxr_pass_blit(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, VkImageView src) {
+void mlxr_pass_blit(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, VkImageView src, int drawnW,
+                    int drawnH, int w, int h) {
     VkFormat depth = beginOrJoin(p, cmd, t, 1, VK_NULL_HANDLE, VK_FORMAT_UNDEFINED, 0, 0);
     VkPipeline pipe = pipelineAt(p, MLXR_PASS_BLIT, 0, t->format, depth, 1);
     if (!pipe) {
@@ -1315,6 +1316,12 @@ void mlxr_pass_blit(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, VkI
     VkPipelineLayout layout = p->layout[PL_TEX];
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
     pushTex(p, cmd, layout, src);
+    // The drawn part's share of the image, and the last texel centre in it so
+    // the filter reads nothing past it; all of it drawn, 1 and 1 (no change)
+    float pc[4] = {(float)drawnW / (float)w, (float)drawnH / (float)h,
+                   drawnW < w ? ((float)drawnW - 0.5f) / (float)w : 1.0f,
+                   drawnH < h ? ((float)drawnH - 0.5f) / (float)h : 1.0f};
+    vkCmdPushConstants(cmd, layout, PUSH_STAGES, 0, sizeof(pc), pc);
     vkCmdDraw(cmd, 3, 1, 0, 0);
     endUnlessChained(p, cmd, t);
 }

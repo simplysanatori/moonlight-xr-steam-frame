@@ -419,7 +419,9 @@ typedef struct MlxrPanelParams {
 void mlxr_pass_panel(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, const MlxrPanelParams* pp);
 
 // Fullscreen bilinear copy of `src` into `t` (supports t->chain; overwrites the whole target).
-void mlxr_pass_blit(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, VkImageView src);
+// The top left drawnW x drawnH of src (w x h), stretched over the target
+void mlxr_pass_blit(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, VkImageView src, int drawnW,
+                    int drawnH, int w, int h);
 
 // A full mip chain of a colour image from level 0, each level a linear blit
 // of the one above (the curved and 3D picture's own image). Level 0 is in

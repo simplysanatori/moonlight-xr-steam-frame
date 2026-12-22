@@ -1547,6 +1547,252 @@ static void eyeImagesGroup(void) {
     free(c);
 }
 
+// ---- room detail ([vr] env_res_auto) ------------------------------------------------------
+// The curved picture's layer as curveRecord puts it together: the room into a half size
+// image of its own (reduced, three quarters of that each way), blitted into the eye, the
+// picture over it. No ASTC needed: the theater's own mesh with its atlases taken off.
+
+#define RD_W 960
+#define RD_H 864
+
+// home_theater.room into dir with no atlases and a colour a vertex, so every part draws those
+static int unpaintedTheater(const char* dir) {
+    char cmd[1600], path[1400];
+    stageAssets(dir);
+    snprintf(cmd, sizeof(cmd), "mkdir -p '%s/rooms'", dir);
+    CHECK(system(cmd) == 0);
+    snprintf(path, sizeof(path), "%s/rooms/home_theater.room", MLXR_ASSETS_DIR);
+    FILE* f = fopen(path, "rb");
+    if (!f) return 0;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    unsigned char* d = malloc((size_t)n);
+    int ok = fread(d, 1, (size_t)n, f) == (size_t)n;
+    fclose(f);
+    uint32_t parts;
+    memcpy(&parts, d + 12, 4);
+    memset(d + 16, 0, 4);
+    for (uint32_t i = 0; i < parts; i++) memset(d + 20 + i * 12 + 8, 0xff, 4);
+    uint32_t verts;
+    memcpy(&verts, d + 4, 4);
+    for (uint32_t i = 0; i < verts; i++) {
+        uint32_t h = (i + 1) * 2654435761u;
+        float rgb[3] = { 0.1f + (h >> 24) / 512.0f, 0.1f + ((h >> 16) & 255) / 512.0f, 0.1f + ((h >> 8) & 255) / 512.0f };
+        memcpy(d + 24 + parts * 12 + (size_t)i * 11 * 4 + 8 * 4, rgb, sizeof(rgb)); // model floats 8..10
+    }
+    snprintf(path, sizeof(path), "%s/rooms/home_theater.room", dir);
+    f = fopen(path, "wb");
+    ok = ok && f && fwrite(d, 1, (size_t)n, f) == (size_t)n;
+    if (f) fclose(f);
+    free(d);
+    return ok;
+}
+
+typedef struct {
+    M5Image off[2], offDepth, eye[2];
+    XrView views[2];
+    VkImageView picture;
+    int room, drawW, drawH;
+    float left[3]; // what the room image holds before it is drawn into
+} DetailShot;
+
+static void detailBody(XrCtx* ctx, VkCommandBuffer cmd, void* user) {
+    DetailShot* s = user;
+    VkImage offImg[2] = { s->off[0].img.image, s->off[1].img.image };
+    VkImageView offView[2] = { s->off[0].img.view, s->off[1].img.view };
+    VkImage eyeImg[2] = { s->eye[0].img.image, s->eye[1].img.image };
+    VkImageView eyeView[2] = { s->eye[0].img.view, s->eye[1].img.view };
+    XrEyeTargets tg = xrEyesPerImage(eyeImg, eyeView, VK_FORMAT_R8G8B8A8_SRGB, RD_W, RD_H);
+    tg.clear = 1;
+    ctx->screenPose.orientation.w = 1.0f;
+    ctx->screenPose.position.z = -2.5f;
+    MlxrPanelParams pp;
+    memset(&pp, 0, sizeof(pp));
+    pp.src = s->picture;
+    pp.width = 2.4f;
+    pp.height = 2.4f * 9.0f / 16.0f;
+    pp.radius = 4.0f;
+    pp.segments = 96;
+    pp.color[0] = pp.color[1] = pp.color[2] = pp.color[3] = 1.0f;
+    for (int e = 0; e < 2; e++) {
+        xrCurveMvp(s->views[e].fov, s->views[e].pose, ctx->screenPose, pp.mvp[e]);
+        pp.uvRect[e][2] = pp.uvRect[e][3] = 1.0f;
+        mlxr_barrier(cmd, eyeImg[e], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    }
+    if (s->room) {
+        XrOccluder occ = { ctx->screenPose, pp.width * (1.0f - 2.0f * GLOW_HOLE_FILTER_FRAC),
+                           pp.height * (1.0f - 2.0f * GLOW_HOLE_FILTER_FRAC), pp.radius, pp.segments };
+        mlxr_barrier(cmd, s->offDepth.img.image, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+                     VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        // One colour all over first: what a full frame before leaves past the part drawn
+        for (int e = 0; e < 2; e++) {
+            mlxr_barrier(cmd, offImg[e], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+                         VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            MlxrTarget t;
+            memset(&t, 0, sizeof(t));
+            t.view = offView[e];
+            t.format = VK_FORMAT_R8G8B8A8_SRGB;
+            t.rect.extent = (VkExtent2D){ RD_W / 2, RD_H / 2 };
+            t.clear = 1;
+            memcpy(t.clearColor, s->left, sizeof(s->left));
+            t.clearColor[3] = 1.0f;
+            MlxrRoomParams none;
+            memset(&none, 0, sizeof(none));
+            none.depth = s->offDepth.img.view;
+            none.depthFormat = VK_FORMAT_D32_SFLOAT;
+            mlxr_pass_room(ctx->passes, cmd, &t, &none);
+            mlxr_barrier(cmd, offImg[e], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                         VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        }
+        xrRoomDrawSize(ctx, RD_W / 2, RD_H / 2, &s->drawW, &s->drawH);
+        XrEyeTargets rtg = xrEyesPerImage(offImg, offView, VK_FORMAT_R8G8B8A8_SRGB, s->drawW, s->drawH);
+        rtg.depthView = s->offDepth.img.view;
+        rtg.depthImage = s->offDepth.img.image;
+        rtg.occluder = &occ;
+        CHECK(xrRoomRecordInto(ctx, cmd, &rtg, s->views));
+        for (int e = 0; e < 2; e++) {
+            mlxr_barrier(cmd, offImg[e], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            MlxrTarget bt = xrEyeTarget(&tg, e);
+            mlxr_pass_blit(ctx->passes, cmd, &bt, offView[e], s->drawW, s->drawH, RD_W / 2, RD_H / 2);
+        }
+        xrEyesBarrier(cmd, &tg);
+        tg.clear = 0;
+    }
+    xrEyesPanel(ctx, cmd, &tg, &pp, NULL);
+}
+
+static void detailShot(XrCtx* c, DetailShot* s, uint8_t* out) {
+    runOnce(c, detailBody, s);
+    m5_readback(&g, s->eye[0].img.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, RD_W, RD_H, out);
+}
+
+// Whether the pixels r round (x, y) are all of the picture (in), or none of them (!in)
+static int allOf(const uint8_t* mask, int x, int y, int r, int in) {
+    for (int j = y - r; j <= y + r; j++) {
+        for (int i = x - r; i <= x + r; i++) {
+            if (i < 0 || j < 0 || i >= RD_W || j >= RD_H) continue;
+            if ((mask[((size_t)j * RD_W + i) * 4 + 3] == 255) != in) return 0;
+        }
+    }
+    return 1;
+}
+
+static void roomDetailGroup(void) {
+    char dir[1024];
+    snprintf(dir, sizeof(dir), "/tmp/mlxr-room-detail-%d", (int)getpid());
+    CHECK(unpaintedTheater(dir));
+    XrCtx* c = ctxWithAssets(dir);
+    c->modelOn = 0;
+    m5_video(&g, c, &video, 1920, 1080, twoColour);
+    c->ambiSeeded = 1;
+    c->roomLightOn = 1;
+    xrSetEnvironment(c, roomCellForStyle(ROOM_STYLE_THEATER));
+    untilBuilt(c, ROOM_STYLE_THEATER, NULL);
+    c->roomInPicture = 1;
+    WarpShot pic;
+    memset(&pic, 0, sizeof(pic));
+    pic.w = 1920;
+    pic.h = 1080;
+    m5_image(&g, c, &pic.target, 1920, 1080, VK_FORMAT_R8G8B8A8_UNORM,
+             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+    {
+        VkCommandBuffer cmd = m5_begin(&g);
+        c->frameCmd = cmd;
+        warpBody(c, cmd, &pic);
+        mlxr_barrier(cmd, pic.target.img.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        c->frameCmd = VK_NULL_HANDLE;
+        m5_submit(&g, cmd, NULL, 0);
+    }
+    DetailShot s;
+    memset(&s, 0, sizeof(s));
+    s.picture = pic.target.img.view;
+    s.left[0] = s.left[2] = 1.0f;
+    VkImageUsageFlags u = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    for (int e = 0; e < 2; e++) {
+        m5_image(&g, c, &s.off[e], RD_W / 2, RD_H / 2, VK_FORMAT_R8G8B8A8_SRGB, u, VK_IMAGE_ASPECT_COLOR_BIT);
+        m5_image(&g, c, &s.eye[e], RD_W, RD_H, VK_FORMAT_R8G8B8A8_SRGB, u | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                 VK_IMAGE_ASPECT_COLOR_BIT);
+        s.views[e] = m5_view(100.0f, RD_W, RD_H, e ? 0.032f : -0.032f);
+    }
+    m5_image(&g, c, &s.offDepth, RD_W / 2, RD_H / 2, VK_FORMAT_D32_SFLOAT,
+             VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+
+    size_t bytes = (size_t)RD_W * RD_H * 4;
+    uint8_t* mask = malloc(bytes);
+    uint8_t* full = malloc(bytes);
+    uint8_t* off = malloc(bytes);
+    uint8_t* low = malloc(bytes);
+    detailShot(c, &s, mask); // the picture alone, on nothing
+    s.room = 1;
+    detailShot(c, &s, full);
+    CHECK(s.drawW == RD_W / 2 && s.drawH == RD_H / 2);
+    // env_res_auto on and the frames fine: nothing moves
+    c->roomAuto = 1;
+    detailShot(c, &s, off);
+    CHECK(s.drawW == RD_W / 2 && !memcmp(full, off, bytes));
+    c->roomReduced = 1;
+    detailShot(c, &s, low);
+    CHECK(s.drawW == 3 * RD_W / 8 && s.drawH == 3 * RD_H / 8);
+    // nothing past the part drawn is read: the same with another colour left there
+    s.left[0] = s.left[2] = 0.0f;
+    s.left[1] = 1.0f;
+    detailShot(c, &s, off);
+    CHECK(!memcmp(low, off, bytes));
+    // and back
+    c->roomReduced = 0;
+    detailShot(c, &s, off);
+    CHECK(!memcmp(full, off, bytes));
+
+    long picPx = 0, picDiff = 0, roomPx = 0, roomSum = 0, moved = 0, ringMax = 0;
+    for (int y = 0; y < RD_H; y++) {
+        for (int x = 0; x < RD_W; x++) {
+            size_t i = ((size_t)y * RD_W + x) * 4;
+            int d = 0;
+            for (int k = 0; k < 3; k++) {
+                int dk = abs(full[i + k] - low[i + k]);
+                if (dk > d) d = dk;
+            }
+            if (allOf(mask, x, y, 1, 1)) {
+                picPx++;
+                if (memcmp(full + i, low + i, 4)) picDiff++;
+            }
+            else if (allOf(mask, x, y, 1, 0)) {
+                roomPx++;
+                roomSum += d;
+                if (d > 0) moved++;
+                // just outside the picture, where the occluder's hole would show
+                if (!allOf(mask, x, y, 6, 0) && d > ringMax) ringMax = d;
+            }
+        }
+    }
+    printf("  room detail: picture %ld pixels, %ld differ; room %ld pixels, mean difference %.2f, %ld moved, "
+           "most just outside the picture %ld\n", picPx, picDiff, roomPx,
+           roomPx ? (double)roomSum / roomPx : 0.0, moved, ringMax);
+    CHECK(picPx > 50000 && picDiff == 0);
+    CHECK(roomPx > 100000 && moved > 0);
+    CHECK(roomSum < 4 * roomPx);
+
+    free(mask);
+    free(full);
+    free(off);
+    free(low);
+    for (int e = 0; e < 2; e++) {
+        m5_image_free(c, &s.off[e]);
+        m5_image_free(c, &s.eye[e]);
+    }
+    m5_image_free(c, &s.offDepth);
+    m5_image_free(c, &pic.target);
+    m5_video_free(c, &video);
+    unloadWith(c);
+    char cmd[1100];
+    snprintf(cmd, sizeof(cmd), "rm -rf '%s'", dir);
+    CHECK(system(cmd) == 0);
+}
+
 int main(int argc, char** argv) {
     const char* grp = argc > 1 ? argv[1] : "all";
     int all = !strcmp(grp, "all");
@@ -1575,6 +1821,7 @@ int main(int argc, char** argv) {
         else skipped++;
     }
     if (all || !strcmp(grp, "glow")) glowGroup();
+    if (all || !strcmp(grp, "room_detail")) roomDetailGroup();
     if (all || !strcmp(grp, "curve")) curveGroup();
     if (all || !strcmp(grp, "supersample")) supersampleGroup();
     if (all || !strcmp(grp, "frame_models")) frameModelsGroup();
