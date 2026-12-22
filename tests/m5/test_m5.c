@@ -50,6 +50,7 @@ static void fakeWorld(XrCtx* c) {
     c->roomRendered = 1;
     c->roomViewsValid = 1;
     c->roomEyeWidth = c->roomEyeHeight = 1728;
+    c->roomDrawWidth = c->roomDrawHeight = 1728;
     for (int e = 0; e < 2; e++) {
         c->roomViews[e].pose.orientation.w = 1.0f;
         c->modelViews[e].pose.orientation.w = 1.0f;
@@ -798,6 +799,7 @@ static void eyeSwapchainsGroup(void) {
     // The Frame's recommended 2160 per eye: side by side that was 4320 wide,
     // which SteamVR downsampled every frame
     c->roomEyeWidth = c->roomEyeHeight = 2160;
+    c->roomDrawWidth = c->roomDrawHeight = 2160;
     c->modelEyeWidth = c->modelEyeHeight = 2160;
     printf("a swapchain per eye:\n");
 
@@ -806,6 +808,11 @@ static void eyeSwapchainsGroup(void) {
     envStep(s, ENV_CELL_HOME_THEATER);
     oneFrame(s, NULL, "room 1, flat picture");
     CHECK(eyesOwn(firstProjection(&s->out), FAKE_ROOM, FAKE_ROOM_RIGHT, 2160, 2160));
+    // The room's image drawn reduced ([vr] env_res_auto): only that part goes up
+    c->roomDrawWidth = c->roomDrawHeight = 1620;
+    oneFrame(s, NULL, "room 1, flat picture, drawn reduced");
+    CHECK(eyesOwn(firstProjection(&s->out), FAKE_ROOM, FAKE_ROOM_RIGHT, 1620, 1620));
+    c->roomDrawWidth = c->roomDrawHeight = 2160;
     // The void with the picture flat: the models' layer
     envStep(s, ENV_CELL_VOID);
     oneFrame(s, NULL, "void, flat picture, models");

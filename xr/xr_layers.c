@@ -572,7 +572,7 @@ static void addRoomLayer(XrCtx* ctx, const FrameView* view, FrameLayers* layers)
             // reprojects it rather than being told a pose it does not match.
             // Native (lane eye-swapchains): each eye its own swapchain.
             xrProjectionEye(&layers->roomViews[eye], &ctx->roomViews[eye], ctx->roomSwapchain[eye],
-                            ctx->roomEyeWidth, ctx->roomEyeHeight);
+                            ctx->roomDrawWidth, ctx->roomDrawHeight);
         }
         pushLayer(ctx, layers, room);
     }

@@ -452,6 +452,10 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     // Where the picture starts: passthrough, the void or a room
     int cell = xrCellForEnvironment(settings_environment_id(s));
     ctx->envResTier = s->env_res;
+    ctx->roomAuto = s->env_res_auto;
+    if (!ctx->roomAuto) {
+        ctx->roomReduced = ctx->roomPressure = 0;
+    }
     xrSetEnvironment(ctx, cell);
     ctx->passthrough = cell == ENV_CELL_PASSTHROUGH;
     ctx->ptControllersOk = s->passthrough_controllers_ok;   // native (1.3.4): the passthrough sheets' answers
@@ -470,6 +474,7 @@ void xrSettingsFromCtx(XrCtx* ctx, Settings* s) {
     s->sharpening = ctx->sharpenMode;
     s->supersampling = ctx->supersampleMode;
     s->picture_filter = ctx->pictureFilter;
+    s->env_res_auto = ctx->roomAuto;
     s->chroma_from_luma = ctx->chromaFromLuma;
     s->glow = ctx->ambilightOn;
     s->glow_level = iround(ctx->ambiIntensity * 100.0f);

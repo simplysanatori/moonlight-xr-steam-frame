@@ -1014,8 +1014,8 @@ static uint64_t curveStateKey(XrCtx* ctx, const XrCurve* cv, XrPosef picturePose
     MIX(ctx->glowDrawnLevel); MIX(ctx->glowDrawnShape.scaleX); MIX(ctx->glowDrawnShape.scaleY);
     MIX(ctx->glowEasedNs); // native (issue #7): the glow, drawn again
     MIX(ctx->zoomPct); MIX(ctx->zoomX); MIX(ctx->zoomY); MIX(ctx->launcher);
-    int glow = xrWorldGlowShown(ctx), roomOn = roomEffective(ctx);
-    MIX(glow); MIX(roomOn);
+    int glow = xrWorldGlowShown(ctx), roomOn = roomEffective(ctx), reduced = xrRoomReduced(ctx);
+    MIX(glow); MIX(roomOn); MIX(reduced);
 #undef MIX
     return h;
 }
@@ -1195,7 +1195,7 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
     // Half-res offscreen room pass: renders the room + depth into a smaller
     // per-eye texture (~1712x1712 standard), then composites it into the sharp
     // 3408x3408 eye layer without a 3408x3408 room depth buffer.
-    int offW = 0, offH = 0, roomOffDrawn = 0;
+    int offW = 0, offH = 0, drawW = 0, drawH = 0, roomOffDrawn = 0;
     if (ctx->roomInPicture && gpuKnob("MLXR_ROOM_OFFSCREEN", 1)
             && curveRoomOffSize(ctx, cv, &offW, &offH)
             && curveEnsureRoomOff(ctx, cv, offW, offH, (VkFormat)format)) {
@@ -1205,7 +1205,9 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
             xrVkImageTo(ctx, &cv->roomOff[e], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         }
         xrVkImageTo(ctx, &cv->roomOffDepth, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
-        XrEyeTargets rtg = xrEyesPerImage(offImgs, offViews, (VkFormat)format, offW, offH);
+        // Reduced, a part of the same targets (depth and all)
+        xrRoomDrawSize(ctx, offW, offH, &drawW, &drawH);
+        XrEyeTargets rtg = xrEyesPerImage(offImgs, offViews, (VkFormat)format, drawW, drawH);
         rtg.depthView = cv->roomOffDepth.view;
         rtg.depthImage = cv->roomOffDepth.image;
         rtg.occluder = tg.occluder;
@@ -1260,11 +1262,11 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
         if (roomOffDrawn) {
             if (chains > 1) {
                 MlxrTarget bt = xrEyeTarget(&et, c);
-                mlxr_pass_blit(usePasses, cmd, &bt, cv->roomOff[c].view);
+                mlxr_pass_blit(usePasses, cmd, &bt, cv->roomOff[c].view, drawW, drawH, offW, offH);
             } else {
                 for (int e = 0; e < ROOM_EYES; e++) {
                     MlxrTarget bt = xrEyeTarget(&et, e);
-                    mlxr_pass_blit(usePasses, cmd, &bt, cv->roomOff[e].view);
+                    mlxr_pass_blit(usePasses, cmd, &bt, cv->roomOff[e].view, drawW, drawH, offW, offH);
                 }
                 if (!onepass) xrEyesBarrier(cmd, &et);
             }
@@ -3764,10 +3766,11 @@ int xr_app_run(const XrAppConfig* cfg) {
             char depth[400];
             xrDepthStatsLine(ctx, depth, sizeof(depth));
             LOGEV("xr: %.1f fps (display %.0f Hz), video %.1f fps drawn, %u layers, swapchains %d of 16, %d panel "
-                  "drawings %.1f ms avg (worst wait %.0f ms); room %d%s, glow %s, models %s, %s%s%s%s%s; %s",
+                  "drawings %.1f ms avg (worst wait %.0f ms); room %d%s%s, glow %s, models %s, %s%s%s%s%s; %s",
                   framesWindow / (t - lastStats), xrGetDisplayRate(ctx), videoWindow / (t - lastStats), fout.count,
                   ctx->swapchainsAlive, panelDraws, panelMs, panelWait, roomEffective(ctx),
                   roomEffective(ctx) > 0 && xrRoomResident(ctx) != roomEffective(ctx) ? " (loading)" : "",
+                  xrRoomDetailText(ctx),
                   xrWorldGlowShown(ctx) ? "up" : "off", ctx->modelsShowing ? "up" : "off", heat, depth[0] ? "; " : "",
                   depth, gpu[0] ? "; " : "", gpu, extra);
             int roomDrawn = 0, roomStale = 0;

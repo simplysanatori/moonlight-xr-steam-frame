@@ -1185,7 +1185,18 @@ static void testGovernorResetForgetsFailure(void) {
     CHECK(g.throttled == 1 && g.target == 10 && g.failedTarget == 0 && g.recoverNs == DEPTH_RECOVER_NS);
 }
 
+static void testRoomQuality(void) {
+    int pressure = 0;
+    CHECK(!qualityWindow(0, RATE_WINDOW_SLIPPING, &pressure));
+    CHECK(!qualityWindow(0, RATE_WINDOW_HELD, &pressure));
+    CHECK(!qualityWindow(0, RATE_WINDOW_OVER, &pressure));
+    CHECK(qualityWindow(0, RATE_WINDOW_SLIPPING, &pressure));
+    for (int i = 0; i < 3; i++) CHECK(qualityWindow(1, RATE_WINDOW_HELD, &pressure));
+    CHECK(!qualityWindow(1, RATE_WINDOW_HELD, &pressure));
+}
+
 int main(void) {
+    testRoomQuality();
     testSteamFrameRates();
     testStreamGetsItsOwnRate();
     testNoMatchTakesTheNearestAbove();

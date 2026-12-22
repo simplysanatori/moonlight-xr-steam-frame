@@ -158,6 +158,7 @@ typedef struct Settings {
     int environment;       // 0 auto (void, or passthrough when passthrough is on), 1 passthrough, 2 void, 3 theater, 4 grand cinema, 5 synthwave
     int depth_source;      // 0 ZipDepth Full (the default), 1 off (flat), 2..6 test patterns, 7 ZipDepth Light
     int env_res;           // ENV_RES_LOW..ULTRA
+    int env_res_auto;      // rooms drawn smaller while frames run long
     int hand_hint_seen;
     int first_run_shown;   // native: the first-run controls card has been shown (once per install)
     int pad_card;          // native: PADCARD_*: the gamepad card in the lap: 0 auto (up while a pad is in use), 1 on, 2 off

@@ -142,6 +142,13 @@ void xrWorldFlatGlowInto(XrCtx* ctx, const XrEyeTargets* target, const XrView* v
 // draws through it too). The colour images in COLOR_ATTACHMENT_OPTIMAL, the
 // depth (target->depthView) in DEPTH_STENCIL_ATTACHMENT_OPTIMAL. Native (lane
 // eye-swapchains): an image per eye or both side by side (XrEyeTargets).
+// Whether the rooms are drawn reduced (env_res_auto under load, or
+// MLXR_ROOM_REDUCED=1), and the size to draw into an image of w x h then:
+// three quarters each way, the image itself kept
+int xrRoomReduced(const XrCtx* ctx);
+void xrRoomDrawSize(const XrCtx* ctx, int w, int h, int* outW, int* outH);
+// For the stats line: "" with neither switch on
+const char* xrRoomDetailText(const XrCtx* ctx);
 void xrRoomRecord(XrCtx* ctx, VkCommandBuffer cmd, const XrEyeTargets* target, const XrView* views);
 // The models' pass the same way, clearing round them
 void xrModelRecord(XrCtx* ctx, VkCommandBuffer cmd, const XrEyeTargets* target, const XrView* views);

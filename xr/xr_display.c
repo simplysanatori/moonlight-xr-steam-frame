@@ -625,6 +625,14 @@ void displayFrameEnded(XrCtx* ctx) {
     if (verdict == RATE_WINDOW_FILLING) {
         return;
     }
+    // Upstream 0.5: the rooms go smaller before the display rate comes down
+    if (ctx->roomAuto) {
+        int reduced = qualityWindow(ctx->roomReduced, verdict, &ctx->roomPressure);
+        if (reduced != ctx->roomReduced) {
+            ctx->roomReduced = reduced;
+            LOGEV("room detail: %s", reduced ? "reduced" : "full");
+        }
+    }
     int depthWas = ctx->depthGov.target;
     int64_t recoverWas = ctx->depthGov.recoverNs;
     int move = depthGovernorWindow(&ctx->depthGov, now, verdict, depthLive(ctx));
