@@ -6048,12 +6048,18 @@ void xrSetMouseMode(XrCtx* ctx, int mode) {
 
 // Native (1.6.0): see xr_native.h
 void xrSetPadTune(XrCtx* ctx, const PadTune* tune) {
+    if (ctx == NULL) {
+        return;
+    }
     ctx->padTune = *tune;
     padTuneClamp(&ctx->padTune);
 }
 
 // Native (1.6.0): see xr_native.h
 void xrSetMouseSpeed(XrCtx* ctx, int percent) {
+    if (ctx == NULL) {
+        return;
+    }
     ctx->mouseSpeed = mouseSpeedClamp(percent);
 }
 
@@ -7486,6 +7492,9 @@ static void gyroMouseFrame(XrCtx* ctx, int live) {
 // Native (1.6.0): see xr_native.h
 void xrSetGyroMouse(XrCtx* ctx, int mode, int speed) {
     static const char* const when[GYRO_MOUSE_COUNT] = { "off", "on", "on while the left trigger is held" };
+    if (ctx == NULL) {
+        return;
+    }
     ctx->gyroMouseMode = gyroMouseClamp(mode);
     ctx->gyroMouseSpeed = gyroMouseSpeedClamp(speed);
     if (ctx->gyroMouseMode != GYRO_MOUSE_OFF) {
