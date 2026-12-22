@@ -509,6 +509,73 @@ expect "profiles: all gone" "$out" "remove|Game -> ok"
 networkPath_now="$(grep '^networkPath=' "$CONF")"
 [ "$networkPath_now" = "networkPath=auto" ] || setconf networkPath=auto
 
+# --- 3d2. Back up and Restore (launcher/src/mlxrbackup.cpp): one file in ~/Documents made from allow lists, checked
+# before anything is written, all or nothing
+docs="$HOME/Documents"; dir="$MLXR_CONFIG_DIR"; rm -rf "$docs"
+cp "$CONF" "$t/conf.keep"; cp "$ini" "$t/ini.keep"; rm -f "$dir/bindings.ini" "$dir/flatvr.ini" "$dir/config.keep.ini"
+printf '[stream]\nhost = SECRET-HOST\napp = SECRET-APP\n\n[vr]\nopentrack_host = SECRET-ADDRESS\neye_calibration = SECRET-EYES\nnotices = important\n\n[debug]\nfile_log = verbose\n\n[screen]\ndistance_cm = 280\n' > "$dir/config.ini"
+printf '[pointer]\nright.x = key:a\n' > "$dir/bindings.ini"
+echo SECRET-DSN > "$dir/sentry.dsn"; echo SECRET-TOKEN > "$dir/token"; echo SECRET-LOG > "$dir/moonlight-xr.log"
+setconf SECRET_TOKEN=SECRET-TOKEN
+SECTION=mlxr setconf last_pc=SECRET-LASTPC on_start_pc=SECRET-STARTPC on_start_app=SECRET-STARTAPP
+pops 'create|Kept~assign|gaming-pc||Kept' >/dev/null
+out="$(pops 'backup')"
+expect "backup: made" "$out" "backup -> ok"
+file="$(echo "$out" | sed -n 's/^SELFTEST: backup: //p')"
+expect "backup: named by date, in Documents" "$file" "Moonlight XR Settings $(date +%F).json"
+b="$docs/$file"; json="$(cat "$b")"
+for bad in SECRET certificate 'PRIVATE KEY' 'BEGIN CERT' gaming-pc 6E1F0C2A 198.51.100 last_pc on_start_pc opentrack_host eye_calibration file_log hosts; do
+    refute "backup: no $bad in it" "$json" "$bad"
+done
+expect "backup: the launcher's settings" "$json" '"width": 2560'
+expect "backup: config.ini's keys" "$json" '"screen.distance_cm": "280"'
+expect "backup: bindings.ini" "$json" 'right.x = key:a'
+expect "backup: the profiles" "$json" '"name": "Kept"'
+# change everything, then restore
+setconf width=1920
+printf '[vr]\nnotices = off\nshow_ray = false\nopentrack_host = SECRET-ADDRESS\n' > "$dir/config.ini"
+printf '[pointer]\nright.x = key:b\n' > "$dir/bindings.ini"
+cp "$CONF" "$t/conf.changed"; cp "$dir/config.ini" "$t/ini.changed"; cp "$dir/bindings.ini" "$t/bind.changed"
+unchanged() { # what
+    cmp -s "$dir/config.ini" "$t/ini.changed" && cmp -s "$dir/bindings.ini" "$t/bind.changed" && grep -q '^width=1920$' "$CONF" \
+        && ok "restore: $1 changes nothing" || fail "restore: $1 changed the settings"
+}
+tamper() { # name, python that edits the backup d
+    python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); exec(sys.argv[3]); json.dump(d, open(sys.argv[2],"w"))' \
+        "$b" "$docs/Moonlight XR Settings $1.json" "$2"
+    out="$(pops "restore|Moonlight XR Settings $1.json")"
+    refute "restore: $1 is refused" "$out" "-> ok"
+    unchanged "$1"
+}
+tamper version 'd["version"]=2'
+tamper unknown-setting 'd["settings"]["certificate"]="x"'
+tamper unknown-key 'd["config"]["stream.host"]="x"'
+tamper unknown-part 'd["files"]={"../x":"y"}'
+tamper two-lines 'd["config"]["vr.notices"]="all\n[stream]\nhost = x"'
+tamper out-of-range 'd["settings"]["width"]=100000'
+tamper bad-profile 'd["profiles"][0]["values"]["nonsense"]=1'
+tamper too-large 'd["bindings"]="#"*600000'
+ln -s "$b" "$docs/Moonlight XR Settings link.json"
+out="$(pops 'restore|Moonlight XR Settings link.json~restore|../Documents/x.json~backups')"
+refute "restore: no link, no path" "$out" "-> ok"
+refute "backups: a link is not listed" "$(echo "$out" | grep 'SELFTEST: backups:')" "link.json"
+rm "$docs/Moonlight XR Settings link.json"
+unchanged "a link or a path"
+out="$(MLXR_LAUNCHER_TEST_RESTORE_FAIL=1 pops "restore|$file")"
+expect "restore: a failed write is said" "$out" "Could not restore. Nothing was changed."
+unchanged "a write that failed"
+out="$(pops "restore|$file")"
+expect "restore: done" "$out" "-> ok"
+copy="$(echo "$out" | sed -n 's/^SELFTEST: copy: //p')"
+expect "restore: what was there is kept first" "$(cat "$docs/$copy")" '"width": 1920'
+grep -q '^width=2560$' "$CONF" && grep -q 'right.x = key:a' "$dir/bindings.ini" && grep -q '^distance_cm = 280$' "$dir/config.ini" \
+    && grep -q '^notices = important$' "$dir/config.ini" && ok "restore: the settings are back" || { fail "restore"; cat "$dir/config.ini"; }
+refute "restore: a key the backup does not have is at its default again" "$(cat "$dir/config.ini")" "show_ray"
+grep -q '^opentrack_host = SECRET-ADDRESS$' "$dir/config.ini" && grep -q 'SECRET-LASTPC' "$CONF" && grep -q '^certificate=' "$CONF" \
+    && ok "restore: what a backup does not hold is left alone" || fail "restore: touched what it does not hold"
+pops 'remove|Kept' >/dev/null
+cp "$t/conf.keep" "$CONF"; cp "$t/ini.keep" "$ini"; rm -rf "$docs"; rm -f "$dir/bindings.ini" "$dir/sentry.dsn" "$dir/token" "$dir/moonlight-xr.log"
+
 # --- 3e. lane wave4-launcher: the check before a stream (PLAN 4.8) and launch by app UUID. A fake PC on
 # localhost answers serverinfo and applist from files (MLXR_LAUNCHER_PREFLIGHT_URL points the check at it).
 pf="$t/fakepc"; mkdir -p "$pf"

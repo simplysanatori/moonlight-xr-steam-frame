@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: simplysanatori <149214925+simplysanatori@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 12:00:00 +0000
+Subject: [PATCH] Settings backup and restore: build mlxrbackup
+
+---
+diff --git a/app/app.pro b/app/app.pro
+index b651d3f..1bbf972 100644
+--- a/app/app.pro
++++ b/app/app.pro
+@@ -202,6 +202,7 @@ SOURCES += \
+     streaming/mlxrbindings.cpp \
+     streaming/mlxrupdate.cpp \
+     streaming/mlxrreport.cpp \
++    streaming/mlxrbackup.cpp \
+     streaming/crash.c \
+     streaming/elfid.c \
+     streaming/mlxronstart.cpp \
+@@ -250,6 +251,7 @@ HEADERS += \
+     streaming/mlxrbindings.h \
+     streaming/mlxrupdate.h \
+     streaming/mlxrreport.h \
++    streaming/mlxrbackup.h \
+     streaming/crash.h \
+     streaming/elfid.h \
+     streaming/mlxronstart.h \

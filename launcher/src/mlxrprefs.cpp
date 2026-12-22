@@ -159,6 +159,11 @@ int vrParseBool(const QString& v)
 }
 }
 
+bool MlxrPrefs::isKeptKey(const QString& id)
+{
+    return isKeepKey(id);
+}
+
 QString MlxrPrefs::vrNormalize(const QString& id, const QString& raw)
 {
     const VrKey* k = findVrKey(id);

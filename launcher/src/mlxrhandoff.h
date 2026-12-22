@@ -53,6 +53,9 @@ struct Plan {
     bool flatVr = false;
 };
 
+// A VR client is running (run() is inside a stream, its flat window included)
+bool streamRunning();
+
 // Native (lane flatvr-140): flatvr.ini next to the client's config.ini (ui/flatvr_mode.h): Start Streams In
 // (last, vr, flat) and the Flat window switch. Read and written whole; unknown lines are kept out.
 QString flatVrStartMode();               // "last" (default), "vr" or "flat"

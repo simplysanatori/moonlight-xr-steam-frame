@@ -1629,8 +1629,16 @@ static void clipboardAfterStream(const uint8_t* key)
     qInfo().noquote() << line;
 }
 
+static int s_streams = 0;
+
+bool streamRunning()
+{
+    return s_streams > 0;
+}
+
 Result run(const Plan& plan, const std::function<void()>& onStarted, const std::function<void()>& onStreaming)
 {
+    const struct Running { Running() { s_streams++; } ~Running() { s_streams--; } } running;
     Result r;
     cancelFlatRequests("a stream starts");
     s_endedInTheater = false;

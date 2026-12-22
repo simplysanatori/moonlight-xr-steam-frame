@@ -82,7 +82,11 @@ Flickable {
         }
     }
 
+    // Set once a backup is restored: what the page still shows is from before, so it is left without saving
+    property bool restored: false
+
     function saveAll() {
+        if (restored) return
         StreamingPreferences.save()
         // Native (lane aspect-ratio): the size into the VR client's config.ini too, beside the Aspect ratio
         var r = resolutionIndex()
@@ -98,6 +102,32 @@ Flickable {
     }
 
     Component.onDestruction: saveAll()
+
+    // ---- back up and restore (mlxrbackup.h) ----
+    // No file dialog (Game Mode may not open one): the backups in ~/Documents are listed
+    function backUp() {
+        saveAll()
+        var r = MlxrPrefs.backUpSettings()
+        noteDialog.show(qsTr("Back Up Settings"), r.error !== "" ? r.error : qsTr("Saved to Documents as %1.").arg(r.file))
+    }
+    function pickBackup() {
+        var files = MlxrPrefs.settingsBackups()
+        if (files.length === 0) {
+            noteDialog.show(qsTr("Restore Settings"), qsTr("No backups in Documents."))
+            return
+        }
+        var e = []
+        for (var i = 0; i < files.length; i++) e.push({ text: files[i].replace(/\.json$/, ""), reason: "" })
+        listDialog.show(qsTr("Restore Settings"), e, -1, function(i) {
+            confirmDialog.show(qsTr("Restore Settings?"), e[i].text, qsTr("Restore"), function() { settingsPage.restoreBackup(files[i]) })
+        })
+    }
+    function restoreBackup(file) {
+        saveAll()
+        var r = MlxrPrefs.restoreSettings(file)
+        restored = r.error === ""
+        noteDialog.show(qsTr("Restore Settings"), restored ? qsTr("Settings restored.") : r.error)
+    }
 
     // ---- the stream's basics (stock keys) ----
     function resetBitrate() {
@@ -1150,6 +1180,43 @@ Flickable {
                 id: confirmCancel
                 text: qsTr("Cancel")
                 DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+        }
+    }
+
+    // What Back up and Restore did: the words and OK
+    NavigableDialog {
+        id: noteDialog
+        property string text
+        modal: true
+        background: Rectangle {
+            color: "#424242"
+            radius: 4
+            border.color: "#55FFFFFF"
+        }
+        width: Math.min(settingsPage.width - 40, 560)
+
+        function show(title, text) {
+            noteDialog.title = title
+            noteDialog.text = text
+            open()
+        }
+        onOpened: noteOk.forceActiveFocus()
+        onClosed: if (settingsPage.restored) settingsPage.StackView.view.pop()
+
+        Label {
+            width: parent ? parent.width : 400
+            text: noteDialog.text
+            wrapMode: Text.Wrap
+        }
+
+        footer: DialogButtonBox {
+            Button {
+                id: noteOk
+                text: qsTr("OK")
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+                Keys.onReturnPressed: noteDialog.accept()
+                Keys.onEnterPressed: noteDialog.accept()
             }
         }
     }
@@ -2368,6 +2435,20 @@ Flickable {
             summary: qsTr("Shows the headset's controls card when the next stream starts. It shows once by itself.")
             isOn: !MlxrPrefs.firstRunShown
             onSwitched: function(on) { MlxrPrefs.firstRunShown = !on }
+        }
+
+        PrefRow {
+            objectName: "backupRow"
+            title: qsTr("Back up settings")
+            tip: qsTr("Saves your settings, bindings and profiles to Documents, without pairing keys or PCs.")
+            onClicked: settingsPage.backUp()
+        }
+
+        PrefRow {
+            objectName: "restoreRow"
+            title: qsTr("Restore settings")
+            tip: qsTr("Restores a backup from Documents, after saving your current settings there.")
+            onClicked: settingsPage.pickBackup()
         }
 
         // The headset coming off: the sound mutes and the input is let go at once; after the time the stream

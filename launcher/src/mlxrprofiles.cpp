@@ -1,5 +1,6 @@
 // Moonlight XR Native launcher (lane wave4-launcher): see mlxrprofiles.h. GPLv3.
 #include "mlxrprofiles.h"
+#include "mlxrbackup.h"
 #include "mlxrprefs.h"
 
 #include "settings/streamingpreferences.h"
@@ -7,6 +8,7 @@
 #include <QDateTime>
 #include <QDebug>
 #include <QFile>
+#include <QJsonObject>
 #include <QMetaProperty>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -591,6 +593,67 @@ QString MlxrProfiles::dumpCurrent() const
     return l.join(' ');
 }
 
+// ---- back up and restore (mlxrbackup.cpp) ----------------------------------------------
+
+QJsonArray MlxrProfiles::backupProfiles() const
+{
+    QJsonArray list;
+    for (const Profile& p : m_profiles) {
+        list << QJsonObject { { "name", p.name }, { "values", QJsonObject::fromVariantMap(p.values) } };
+    }
+    return list;
+}
+
+bool MlxrProfiles::backupProfilesOk(const QJsonArray& list)
+{
+    if (list.size() > 100) {
+        return false;
+    }
+    QStringList seen;
+    for (const QJsonValue& v : list) {
+        const QJsonObject o = v.toObject();
+        const QString name = o.value("name").toString();
+        if (o.size() != 2 || !o.value("values").isObject() || name.isEmpty() || name.size() > 48 ||
+            name != name.simplified() || normKey(name) == "default" || seen.contains(normKey(name))) {
+            return false;
+        }
+        seen << normKey(name);
+        const QVariantMap values = o.value("values").toObject().toVariantMap();
+        const QVariantMap clean = cleanMap(values);
+        if (clean.size() != values.size()) {
+            return false;
+        }
+        for (auto it = values.constBegin(); it != values.constEnd(); ++it) {
+            if (printable(clean.value(it.key())) != printable(it.value())) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool MlxrProfiles::setBackupProfiles(const QJsonArray& list, bool merge)
+{
+    if (!merge) {
+        m_profiles.clear();
+    }
+    for (const QJsonValue& v : list) {
+        Profile p;
+        p.name = v.toObject().value("name").toString();
+        p.values = cleanMap(v.toObject().value("values").toObject().toVariantMap());
+        const int i = indexOf(p.name);
+        if (i < 0) {
+            m_profiles.append(p);
+        }
+        else {
+            m_profiles[i].values = p.values;
+        }
+    }
+    save();
+    touched();
+    return QSettings().status() == QSettings::NoError;
+}
+
 // ---- where they are used ---------------------------------------------------------------
 
 QString MlxrProfiles::assignedTo(const QString& pc, const QString& app) const
@@ -809,6 +872,7 @@ void MlxrProfiles::recoverPending()
 
 // MLXR_LAUNCHER_SELFTEST=profileops:op~op~...   each op is name|field|field, one line of output each
 //   create|N  duplicate|N  rename|A|B  remove|N  update|N  load|N  assign|PC|APP|N  set|property|value  save  dump
+//   backup  restore|FILE  backups
 int MlxrProfiles::selfTestOps(const QString& script)
 {
     MlxrProfiles* P = get();
@@ -853,6 +917,20 @@ int MlxrProfiles::selfTestOps(const QString& script)
         else if (cmd == "save") {
             StreamingPreferences::get()->save();
             MlxrPrefs::get()->save();
+        }
+        else if (cmd == "backup") {
+            QString file;
+            why = MlxrBackup::create(&file);
+            out << "SELFTEST: backup: " << file << Qt::endl;
+        }
+        else if (cmd == "restore") {
+            QString copy;
+            why = MlxrBackup::restore(f.value(1), &copy);
+            out << "SELFTEST: copy: " << copy << Qt::endl;
+        }
+        else if (cmd == "backups") {
+            out << "SELFTEST: backups: " << MlxrBackup::list().join(", ") << Qt::endl;
+            continue;
         }
         else if (cmd == "dump") {
             for (const Profile& p : P->m_profiles) {
