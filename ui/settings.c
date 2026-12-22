@@ -141,11 +141,14 @@ _Static_assert(sizeof(MODEL_NAMES) / sizeof(MODEL_NAMES[0]) == CONTROLLER_MODEL_
 #define DE(sec, key, field, names, def, doc) { sec, key, SET_ENUM, F(field), 0, (int)(sizeof(names) / sizeof((names)[0])) - 1, def, NAMES(names), NULL, 0, doc }
 #define DS(sec, key, field, sdef, doc) { sec, key, SET_STR, F(field), 0, 0, 0, NONAMES, sdef, sizeof(((Settings*)0)->field), doc }
 
+// more rows than any room has; rooms/room_logic clamps to the room's own
+#define ROOM_SEAT_SETTING_MAX 16
 #define ROOMF(n, env) \
     DI("rooms", "room_" #env "_brightness", room[n].brightness, ROOM_BRIGHTNESS_MIN, ROOM_BRIGHTNESS_MAX, 0, "Room tab: brightness in hundredths of the room as baked (room_brightness_" #env ")"), \
     DB("rooms", "room_" #env "_glow", room[n].glow, 0, "Room tab: glow on (room_glow_" #env ")"), \
     DI("rooms", "room_" #env "_light", room[n].light, ROOM_LIGHT_MIN, ROOM_LIGHT_MAX, ROOM_LIGHT_DEFAULT, "Room tab: light level in hundredths (room_light_" #env ")"), \
-    DI("rooms", "room_" #env "_screen", room[n].screen, ROOM_SCREEN_MIN, ROOM_SCREEN_MAX, 100, "Screen tab's Size in a room: picture size, percent of the room's screen (room_screen_" #env ")")
+    DI("rooms", "room_" #env "_screen", room[n].screen, ROOM_SCREEN_MIN, ROOM_SCREEN_MAX, 100, "Screen tab's Size in a room: picture size, percent of the room's screen (room_screen_" #env ")"), \
+    DI("rooms", "room_" #env "_seat", room[n].seat, 0, ROOM_SEAT_SETTING_MAX, 0, "Room tab: seat row from the front, 0 the room's own seat; past the back row is the back row (native)")
 
 static const SettingDesc TABLE[] = {
     // stream
@@ -373,6 +376,13 @@ int settings_room_index(int env_id) {
 int settings_room_resizable(int env_id) {
     int i = settings_room_index(env_id);
     return i >= 0 && ROOM_RESIZABLE[i];
+}
+
+// native (lane seat-rows): rooms/room_logic roomSeatRows by env id (tests/ui holds the two together)
+int settings_room_seat_rows(int env_id) {
+    static const int ROWS[ROOM_COUNT] = { 1, 2, 0 };
+    int i = settings_room_index(env_id);
+    return i >= 0 ? ROWS[i] : 0;
 }
 
 // the default of a room field (the table's def column holds a placeholder for
@@ -1604,6 +1614,8 @@ int settings_option_cell(const Settings* s, const SessionToggles* t, int option)
     case COG_OPTION_CLICK_SOUND: return s->click_sound;
     case COG_OPTION_AMBILIGHT: return s->glow;
     case COG_OPTION_ROOM_LIGHT: return s->screen_light;
+    // native (lane seat-rows): per room, so read by the tab's own drawing (ui_cog_option_cell has no room here)
+    case COG_OPTION_SEAT: return -1;
     case COG_OPTION_NOTICES: return clamp_int(s->notices, 0, 2);
     case COG_OPTION_CLICK_STEADY: return clamp_int(s->click_steadiness, 0, 2);
     case COG_OPTION_FOVEATED: return settings_foveated_on(s);   // native (1.3.4): auto shows Off

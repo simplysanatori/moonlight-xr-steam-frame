@@ -29,6 +29,7 @@ typedef struct {
     int glow;         // 0/1
     int light;        // hundredths of the screen light's gain
     int screen;       // whole percent of the room's screen anchor
+    int seat;         // native (lane seat-rows): 0 the room's own seat, else the row from the front
 } RoomSettings;
 
 // Environment ids upstream stores (PreferenceConfiguration.VR_ENV_*)
@@ -406,6 +407,7 @@ void settings_abr_overrides(const Settings* s, int out[4]);
 int settings_environment_id(const Settings* s);               // ENV_ID_*; 0 auto resolves with passthrough
 int settings_room_index(int env_id);                          // 0..2, or -1 if not a room
 int settings_room_resizable(int env_id);
+int settings_room_seat_rows(int env_id);                     // native (lane seat-rows)
 int settings_separation_units(const Settings* s);             // resolved against the depth model
 int settings_convergence_percent(const Settings* s);
 int settings_model_default_separation(const Settings* s);

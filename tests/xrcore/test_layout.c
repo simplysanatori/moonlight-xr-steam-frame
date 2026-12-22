@@ -588,7 +588,7 @@ static void testThePresetAccent(void) {
 // bands apart and every cell drawn inside its own band, clear of the reset
 // button where there is one and with a gap between neighbouring thumbs
 static void testTheRowsFit(void) {
-    static const int COUNTS[COG_TAB_COUNT] = { 11, 7, 18, 11, 12, 5, 0 };
+    static const int COUNTS[COG_TAB_COUNT] = { 11, 8, 18, 11, 12, 5, 0 };
     static const int RESET[COG_TAB_COUNT] = { 1, 1, 1, 1, 0, 0, 0 };
     for (int tab = 0; tab < COG_TAB_COUNT; tab++) {
         CHECK(cogTabRowCount(tab) == COUNTS[tab]);
@@ -618,6 +618,7 @@ static void testTheRowsFit(void) {
         { COG_TAB_SCREEN, 10, COG_OPTION_VR_RATE, 2 },   // native (lane vrrate)
         { COG_TAB_ROOM, 1, COG_OPTION_AMBILIGHT, 2 },
         { COG_TAB_ROOM, 5, COG_OPTION_ROOM_LIGHT, 2 },
+        { COG_TAB_ROOM, 7, COG_OPTION_SEAT, 2 },   // native (lane seat-rows)
         { COG_TAB_PICTURE, 4, COG_OPTION_SHARPEN, 3 },
         { COG_TAB_PICTURE, 5, COG_OPTION_SUPERSAMPLE, 3 },
         { COG_TAB_PICTURE, 6, COG_OPTION_FOVEATED, 2 },
@@ -695,7 +696,8 @@ static void testWhichRowsAreLive(void) {
     for (int tab = 0; tab < COG_TAB_COUNT; tab++) {
         CHECK(cogResetLive(&s, tab) == cogTabHasReset(tab));
         for (int row = 0; row < cogTabRowCount(tab); row++) {
-            int why = tab == COG_TAB_ROOM && row >= 4 ? COG_DEAD_ONLY_IN_ROOM
+            int why = tab == COG_TAB_ROOM && row == COG_ROOM_ROW_SEAT ? COG_DEAD_GREYED   // native (lane seat-rows)
+                    : tab == COG_TAB_ROOM && row >= 4 ? COG_DEAD_ONLY_IN_ROOM
                     : tab == COG_TAB_CONTROLS && row >= 9 ? COG_DEAD_HEAD_LOCK
                     // native (lane hdr10): HDR's tracks only with HDR on
                     : tab == COG_TAB_PICTURE && row >= COG_PICTURE_ROW_HDR_WHITE && row <= COG_PICTURE_ROW_HDR_SATURATION
@@ -748,8 +750,12 @@ static void testWhichRowsAreLive(void) {
             int live = row == COG_SCREEN_ROW_PER_APP || row == COG_SCREEN_ROW_VR_RATE || (row == COG_SLIDER_SIZE && resizable);
             CHECK(cogRowWhy(&s, COG_TAB_SCREEN, row) == (live ? COG_LIVE : COG_DEAD_BY_ROOM));
         }
-        for (int row = 0; row < COG_ROOM_ROW_COUNT; row++) {
-            CHECK(cogRowWhy(&s, COG_TAB_ROOM, row) == COG_LIVE);
+        // native (lane seat-rows): the seat row only with more than one row of seats
+        for (int rows = 0; rows < 3; rows++) {
+            s.seatRows = rows;
+            for (int row = 0; row < COG_ROOM_ROW_COUNT; row++) {
+                CHECK(cogRowWhy(&s, COG_TAB_ROOM, row) == (row == COG_ROOM_ROW_SEAT && rows < 2 ? COG_DEAD_GREYED : COG_LIVE));
+            }
         }
         for (int row = 9; row < COG_CONTROLS_ROW_COUNT; row++) {
             CHECK(cogRowWhy(&s, COG_TAB_CONTROLS, row) == COG_DEAD_NOT_IN_ROOM);

@@ -320,6 +320,12 @@ int ui_cog_option_cell(const UiView* v, int option) {
     if (option == COG_OPTION_AMBILIGHT && r >= 0) return v->settings->room[r].glow;
     // native (1.3.4): passthrough has no glow before its sheet's I Understand
     if (option == COG_OPTION_AMBILIGHT && (v->pt_hides & UI_PT_HIDES_GLOW)) return 0;
+    // native (lane seat-rows): the room's own row, none ringed where there is no choice
+    if (option == COG_OPTION_SEAT) {
+        CogState state = ui_cog_state(v);
+        if (state.seatRows < 2) return -1;
+        return v->settings->room[r].seat == 1 ? COG_SEAT_CELL_FRONT : COG_SEAT_CELL_BACK;
+    }
     return settings_option_cell(v->settings, &v->session, option);
 }
 
@@ -334,6 +340,7 @@ CogState ui_cog_state(const UiView* v) {
         .gun = v->gun,
         .cpuAllAlready = v->cpu_all_already,   // native (1.4.0)
         .hdrOn = v->settings->hdr != 0,   // native (lane hdr10)
+        .seatRows = settings_room_seat_rows(v->room_env),   // native (lane seat-rows)
     };
     return state;
 }

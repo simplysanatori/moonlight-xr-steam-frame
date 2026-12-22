@@ -516,7 +516,10 @@ static Stats frameStats(const Frame* f) {
 
 // ------------------------------------------------------------- logic
 
+static void testSeats(void);
+
 static void testLogic(void) {
+    testSeats();
     // table and params
     check(ROOM_STYLE_LAST - ROOM_STYLE_FIRST + 1 == 3, "three rooms");
     check(roomStyleForCell(ENV_CELL_HOME_THEATER) == ROOM_STYLE_THEATER && roomStyleForCell(ENV_CELL_GRAND_CINEMA) == 2 &&
@@ -797,6 +800,91 @@ static MlxrRoom* loadRoom(int style, int low, float scale) {
     int rc = mlxr_room_load(&gpu, &li, &r);
     check(rc == 0 && r, "load %s%s", styleName(style), low ? " (low)" : "");
     return rc == 0 ? r : NULL;
+}
+
+// Native (lane seat-rows): each seat against the room's own mesh, in the model's units: inside the
+// walls, the head clear of every surface, and nothing between either eye and any part of the picture
+static Vec3 vsub(Vec3 a, Vec3 b) { Vec3 r = {a.x - b.x, a.y - b.y, a.z - b.z}; return r; }
+
+// Where along from -> to (0..1) the triangle is crossed, or -1
+static float crossAt(Vec3 from, Vec3 to, const Vec3* t) {
+    Vec3 d = vsub(to, from), e1 = vsub(t[1], t[0]), e2 = vsub(t[2], t[0]), s = vsub(from, t[0]);
+    Vec3 h = vecCross(d, e2), q = vecCross(s, e1);
+    float a = vecDot(e1, h);
+    if (fabsf(a) < 1e-9f) return -1.0f;
+    float u = vecDot(s, h) / a, v = vecDot(d, q) / a, w = vecDot(e2, q) / a;
+    return u >= 0.0f && v >= 0.0f && u + v <= 1.0f && w > 0.0f && w < 1.0f ? w : -1.0f;
+}
+
+static void testSeats(void) {
+    check(roomSeatRows(ROOM_STYLE_THEATER) == 1 && roomSeatRows(ROOM_STYLE_GRAND_CINEMA) == 2 &&
+              roomSeatRows(ROOM_STYLE_SYNTHWAVE) == 0 && roomSeatRows(0) == 0,
+          "rows per room");
+    check(roomSeatRow(2, 0) == 0 && roomSeatRow(2, -3) == 0 && roomSeatRow(2, 1) == 1 && roomSeatRow(2, 9) == 2 &&
+              roomSeatRow(1, 9) == 1 && roomSeatRow(3, 1) == 0,
+          "a stored row is clamped to the room's own");
+    static const char* NAMES[] = {"home_theater", "grand_cinema"};
+    for (int style = ROOM_STYLE_THEATER; style <= ROOM_STYLE_GRAND_CINEMA; style++) {
+        char path[512];
+        snprintf(path, sizeof(path), "%s/rooms/%s.room", MLXR_ASSETS_DIR, NAMES[style - 1]);
+        size_t n;
+        unsigned char* file = readAll(path, &n);
+        RoomMeshInfo mi;
+        if (!file || !roomMeshParse(file, n, &mi)) {
+            check(0, "parse %s", path);
+            free(file);
+            continue;
+        }
+        RoomParams p = roomParams(style, 1.0f);
+        RoomPlacement pic = roomPlacement(style, 1.0f, 9.0f / 16.0f, (int)(roomModel(style)->screenFraction * 100.0f + 0.5f));
+        Vec3 none = roomSeatOffset(style, 1.0f, 0);
+        check(none.x == 0.0f && none.y == 0.0f && none.z == 0.0f, "no choice is the room's own seat");
+        for (int row = 1; row <= roomSeatRows(style); row++) {
+            Vec3 off = roomSeatOffset(style, 1.0f, row);
+            Vec3 half = roomSeatOffset(style, 0.5f, row);
+            check(half.y == off.y * 0.5f && half.z == off.z * 0.5f, "the offset scales with the room");
+            // the eyes, from the room's origin (the anchor) and in the model
+            check(fabsf(off.x) < p.halfWidth && off.y > p.floorY && off.y < p.ceilingY && off.z > p.screenZ && off.z < p.backZ,
+                  "style %d row %d inside the room", style, row);
+            float nearest = 1e9f;
+            int blocked = 0;
+            for (uint32_t i = 0; i + 2 < mi.indexCount; i += 3) {
+                Vec3 t[3];
+                for (int k = 0; k < 3; k++) {
+                    uint32_t index;
+                    float v[3];
+                    memcpy(&index, file + mi.indexOffset + (i + k) * 4, 4);
+                    memcpy(v, file + mi.vertexOffset + (size_t)index * ROOM_MODEL_FLOATS * 4, sizeof(v));
+                    t[k].x = v[0] - p.anchor.x;
+                    t[k].y = v[1] - p.anchor.y;
+                    t[k].z = v[2] - p.anchor.z;
+                }
+                // the head: rays of 0.2 m out of the eye along the axes and the diagonals
+                for (int dx = -1; dx <= 1; dx++)
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dz = -1; dz <= 1; dz++) {
+                            float len = sqrtf((float)(dx * dx + dy * dy + dz * dz));
+                            if (len == 0.0f) continue;
+                            Vec3 to = {off.x + 0.2f * dx / len, off.y + 0.2f * dy / len, off.z + 0.2f * dz / len};
+                            float w = crossAt(off, to, t);
+                            if (w >= 0.0f && w * 0.2f < nearest) nearest = w * 0.2f;
+                        }
+                for (int e = -1; e <= 1; e += 2) {
+                    Vec3 eye = {off.x + 0.032f * e, off.y, off.z};
+                    for (int px = 0; px <= 4; px++)
+                        for (int py = 0; py <= 4; py++) {
+                            // just in front of the picture, so its own wall is not counted
+                            Vec3 at = {pic.x + pic.width * (px / 4.0f - 0.5f), pic.y + pic.height * (py / 4.0f - 0.5f),
+                                       pic.z + 0.02f};
+                            blocked += crossAt(eye, at, t) >= 0.0f;
+                        }
+                }
+            }
+            check(nearest > 0.19f, "style %d row %d: a surface %.2f m from the eyes", style, row, nearest);
+            check(blocked == 0, "style %d row %d: %d rays to the picture blocked", style, row, blocked);
+        }
+        free(file);
+    }
 }
 
 static void testLoadOne(int style) {

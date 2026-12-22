@@ -66,6 +66,9 @@ MAP = [
     ("vr_panel_glow", SAME),
     ("vr_panel_screen_light", SAME),
     ("vr_panel_light_level", SAME),
+    ("native_row_seat", NATIVE),  # the Room tab's seat row
+    ("native_seat_front", NATIVE),
+    ("native_seat_back", NATIVE),
     ("vr_panel_off", SAME),
     ("vr_panel_on", SAME),
     ("vr_panel_fixed_size", SAME),

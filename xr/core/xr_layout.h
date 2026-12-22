@@ -230,6 +230,7 @@ typedef struct CogState {
     int inRoom;         // a room is up
     int roomResizable;  // and lets its picture be sized
     int curveOk;        // the runtime has a layer that curves
+    int seatRows;       // native (lane seat-rows): rows of seats in the room up, 0 with none
     int stereoOk;       // the stream has a stereo mode
     int stereoSource;   // STEREO_SOURCE_*
     int gun;            // the light gun's policy sets the pointer

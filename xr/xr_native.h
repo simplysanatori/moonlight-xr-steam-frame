@@ -83,6 +83,7 @@
 #define SETTING_HOTSPOT 75
 // Native (lane vrrate): the Screen tab's Match rate in VR row, its cell (0 Off, 1 On), [display] vr_rate_restart
 #define SETTING_VR_RATE 76
+#define SETTING_ROOM_SEAT 77   // native (lane seat-rows): the room showing's seat row, 0 its own
 // Not upstream's: the knob's name for xr_display.c's log lines
 #define PROP_REFRESH "the refresh knob"
 
