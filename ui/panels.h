@@ -28,6 +28,7 @@
 #include "xr_keys.h"
 #include "xr_layout.h"
 #include "xr_shared.h"
+#include "xr_statsgraph.h"
 
 typedef enum {
     UI_PANEL_COG = 0,      // settings panel (tab chosen in UiView.cog_tab)
@@ -394,5 +395,14 @@ void ui_presets_for(const Settings* s, int presets[COG_PRESET_CELLS]);
 // anything cached.
 void ui_panels_set_assets_dir(const char* dir);
 void ui_panels_shutdown(void);
+
+// ---- the Graphs stats (native, lane stats-view; panel_stats.c) -------------------------------------------------
+// The frame graph is a strip of the drawing, y and height in its pixels, that can be drawn alone
+#define UI_STATS_STRIP_Y 34
+#define UI_STATS_STRIP_H 84
+// All of it, for a cleared canvas 416 wide and 400 high. The height it used, 0 for nothing to show yet.
+int ui_draw_stats_graphs(UiCanvas* cv, UiFont* font, const StatsGraph* g);
+// The strip alone, a canvas 416 x UI_STATS_STRIP_H
+void ui_draw_stats_strip(UiCanvas* cv, const StatsGraph* g);
 
 #endif

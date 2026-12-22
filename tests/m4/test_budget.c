@@ -15,6 +15,11 @@ int main(void) {
         CHECK(r.w > 0 && r.h > 0 && r.x >= 0 && r.y >= 0 && r.x + r.w <= UI_ATLAS_W && r.y + r.h <= UI_ATLAS_H);
         for (int b = a + 1; b < ATLAS_SLOTS; b++) {
             UiRectPx q = xrAtlasRect(b);
+            if (a == ATLAS_OVERLAY && b == ATLAS_STATS_STRIP) {
+                // Native (lane stats-view): the graphs' strip is a part of the overlay's slot
+                CHECK(q.x == r.x && q.w == r.w && q.y > r.y && q.y + q.h < r.y + r.h);
+                continue;
+            }
             int overlap = r.x < q.x + q.w && q.x < r.x + r.w && r.y < q.y + q.h && q.y < r.y + r.h;
             CHECK(!overlap);
             if (overlap) fprintf(stderr, "  slots %d and %d overlap\n", a, b);

@@ -15,6 +15,7 @@
 #define STATS_STYLE_FULL 0   // every line the session writes (the overlay as it was)
 #define STATS_STYLE_HUD  1   // latency, network, decode, rate in a few lines
 #define STATS_STYLE_LITE 2   // speed / latency / decode / loss / fps on one line
+#define STATS_STYLE_GRAPHS 3 // the frame time and the headset's load as graphs (xr_statsgraph.h, ui/panel_stats.c)
 
 // The stream's running totals, read at one moment. Every counter only goes
 // up within a stream; the window is the difference of two readings.

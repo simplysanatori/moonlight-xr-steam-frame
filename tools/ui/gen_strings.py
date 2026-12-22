@@ -116,6 +116,10 @@ MAP = [
     ("native_stats_full", NATIVE),
     ("native_stats_compact", NATIVE),
     ("native_stats_minimal", NATIVE),
+    ("native_stats_graphs", NATIVE),  # native (lane stats-view): the Stats row's graphs, the Stats position row
+    ("native_row_stats_position", NATIVE),
+    ("native_stats_front", NATIVE),
+    ("native_stats_wrist", NATIVE),
     ("vr_panel_steady", NATIVE),
     ("vr_panel_notices_all", NATIVE),
     ("vr_panel_notices_important", NATIVE),

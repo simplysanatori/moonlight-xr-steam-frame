@@ -1569,7 +1569,8 @@ static void flatStats(FlatUi* u, const XrAppConfig* cfg, int64_t now, int videoW
     int slow = mlxr_slow_update(&u->slow, now, have && fig.valid ? &fig : NULL);
     char text[sizeof(u->statsText)];
     text[0] = 0;
-    int style = s->stats_style;
+    // Native (lane stats-view): the headset's Graphs are Full here, as the Stats row has it
+    int style = s->stats_style > STATS_STYLE_LITE ? STATS_STYLE_FULL : s->stats_style;
     if (style != STATS_STYLE_FULL && fig.valid) {
         if (style == STATS_STYLE_LITE) mlxr_hud_lite(&fig, slow, text, sizeof(text));
         else mlxr_hud_panel(&fig, slow, NULL, (double)u->refreshHz, text, sizeof(text));

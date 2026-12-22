@@ -52,7 +52,7 @@ typedef struct {
     XrCompositionLayerQuad glow;
     XrCompositionLayerQuad video[2];
     XrCompositionLayerQuad launcher;
-    XrCompositionLayerQuad overlay;
+    XrCompositionLayerQuad overlay;   // the stats, in front or on the wrist
     XrCompositionLayerQuad handle;
     XrCompositionLayerQuad envButton;
     XrCompositionLayerQuad cogButton;
@@ -716,6 +716,18 @@ static void addOverlayLayer(XrCtx* ctx, const FrameView* view, FrameLayers* laye
     }
 }
 
+// Native (lane stats-view): the stats on the left wrist, the last layer of all: its coming and going moves no
+// other quad's place in the list, and it is drawn over the controller it stands on
+static void addWristStatsLayer(XrCtx* ctx, FrameLayers* layers) {
+    if (statsWristShown(ctx)) {
+        UiRectPx r = xrAtlasRect(ATLAS_OVERLAY);
+        quadLayerRect(&layers->overlay, NULL, XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
+                      xrAtlasSwapchain(ctx), r.x, r.y, ctx->overlayW, ctx->overlayH, ctx->localSpace,
+                      ctx->statsWrist.pose, STATS_WRIST_W, STATS_WRIST_W * (float)ctx->overlayH / (float)ctx->overlayW);
+        pushLayer(ctx, layers, &layers->overlay);
+    }
+}
+
 // Whether a handle is reached from behind its panel: judged from where the ray
 // on it starts, as hoverSource judges the hover (screenProjectTwoSided), so a
 // controller held behind a panel the head is in front of (or the other way
@@ -1054,7 +1066,7 @@ static int cardLayerRoom(XrCtx* ctx, const FrameLayers* layers) {
     // Native (lane beam-order): the hover layers held aside to go in after the pointer count as they did
     // ahead of the cards in 1.3.1 (the models, among them, are in the reserve)
     int aside = (int)layers->tailCount - (int)layers->tailModels;
-    return (int)layers->count + aside + 1 + CARD_LAYER_RESERVE <= cap;
+    return (int)layers->count + aside + statsWristShown(ctx) + 1 + CARD_LAYER_RESERVE <= cap;
 }
 
 // The first-run controls card (PLAN 3.9), over the middle of the picture
@@ -1637,6 +1649,9 @@ void xrBuildLayers(XrCtx* ctx, const XrFrameIn* in, XrFrameOut* out) {
         }
     }
     addToastLayer(ctx, layers, frameNs);
+    if (ctx->everRendered && ctx->shouldRender) {
+        addWristStatsLayer(ctx, layers); // native (lane stats-view)
+    }
 
     uint32_t wanted = layers->count; // native (issue #5): before any drop, for xrLayerStatsLine
     // Over the limit: upstream's order of what goes first (the toast, the

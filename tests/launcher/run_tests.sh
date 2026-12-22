@@ -1787,7 +1787,7 @@ PY
         MLXR_LAUNCHER_SCREENSHOT="$t/srch4.png@3000" "$RUN" >"$t/srch4.out" 2>&1
     uiout "$t/srch4.out" "settings search 4"
     sq() { grep "MLXR_SETTINGS_SEARCH: text=\"$1\"" "$t/srch4.out"; }
-    expect "Performance monitor holds only the stats rows" "$(sq 'performance monitor')" "rows=2 titles=Stats|Stats style sections=Performance monitor"
+    expect "Performance monitor holds only the stats rows" "$(sq 'performance monitor')" "rows=4 titles=Stats|Stats style|Stats position|Wrist side sections=Performance monitor"
     expect "Background dim is under UI settings" "$(sq 'background dim')" "titles=Background dim sections=UI settings"
     expect "the disconnect rows are under General settings" "$(sq 'disconnect when')" "titles=Disconnect when the headset is off|Disconnect when idle sections=General settings"
     expect "the controls card row is under General settings" "$(sq 'controls card')" "titles=Controls card on the next stream sections=General settings"

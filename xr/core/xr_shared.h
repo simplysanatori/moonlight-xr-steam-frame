@@ -248,7 +248,7 @@
 // nothing. Every frame. As many as COG_OPTION_COUNT below, which the native
 // side checks when it builds.
 #define IN_MARKS    (IN_CLICK + 1)
-#define MARK_VALUES 25
+#define MARK_VALUES 26
 // 1 while the settings panel is up, fading out included, so Java keeps the
 // clock line over it up to the minute
 #define IN_COG_OPEN (IN_MARKS + MARK_VALUES)
@@ -778,18 +778,20 @@
 #define COG_PICTURE_ROW_SUPERSAMPLE 5
 #define COG_PICTURE_ROW_FOVEATED 6
 #define COG_PICTURE_ROW_STATS 7
-#define COG_PICTURE_ROW_NOTICES 8
+// Native (lane stats-view): Stats position (In front, On wrist)
+#define COG_PICTURE_ROW_STATS_POS 8
+#define COG_PICTURE_ROW_NOTICES 9
 // Native (lane flatvr-140): where a stream opens and the flat window's switch
-#define COG_PICTURE_ROW_START_IN 9
-#define COG_PICTURE_ROW_FLAT_WINDOW 10
+#define COG_PICTURE_ROW_START_IN 10
+#define COG_PICTURE_ROW_FLAT_WINDOW 11
 // Native (lane hdr10): 10-bit video and HDR (Off, On; from the app's next start; 10-bit greyed On while HDR is on),
 // then HDR's three tracks, at once, greyed while HDR is off: HDR brightness (Auto, then paper white 80 to 480 nits
 // in 5s, the notches exact), Black level (-50 to +50 in 5s) and HDR saturation (0 to 150 %, in 5s)
-#define COG_PICTURE_ROW_TEN_BIT 11
-#define COG_PICTURE_ROW_HDR 12
-#define COG_PICTURE_ROW_HDR_WHITE 13
-#define COG_PICTURE_ROW_HDR_BLACK 14
-#define COG_PICTURE_ROW_HDR_SATURATION 15
+#define COG_PICTURE_ROW_TEN_BIT 12
+#define COG_PICTURE_ROW_HDR 13
+#define COG_PICTURE_ROW_HDR_WHITE 14
+#define COG_PICTURE_ROW_HDR_BLACK 15
+#define COG_PICTURE_ROW_HDR_SATURATION 16
 #define COG_HDR_WHITE_UNIT_AUTO 15   // HDR brightness's units: 15 Auto, 16..96 x 5 nits
 #define COG_HDR_WHITE_UNIT_MAX 96
 #define COG_HDR_BLACK_UNIT_MIN (-10) // Black level's: -10..10 x 5
@@ -798,15 +800,15 @@
 #define COG_HDR_SAT_UNIT_MAX 30
 // Native (lane flatfix2): the Wi-Fi adapter hotspot off while streaming (Off, On; [network] hotspot_off, from the
 // next stream)
-#define COG_PICTURE_ROW_HOTSPOT 16
+#define COG_PICTURE_ROW_HOTSPOT 17
 // Native (1.4.0): Use all CPU cores, last so that where it is hidden (the session gave every CPU) it leaves no gap
-#define COG_PICTURE_ROW_CPU_CORES 17
-#define COG_PICTURE_ROW_COUNT 18
-// Eighteen rows over the reset button on the expanded 1024x912 panel (~40 px/row). The last row's band ends at 0.8975.
-#define COG_PICTURE_ROW_V0 0.138f
-#define COG_PICTURE_ROW_STEP 0.0434f
-#define COG_PICTURE_ROW_HALF 0.0217f
-#define COG_PICTURE_CELL_HALF 0.0185f
+#define COG_PICTURE_ROW_CPU_CORES 18
+#define COG_PICTURE_ROW_COUNT 19
+// Nineteen rows over the reset button on the expanded 1024x912 panel (~37 px/row). The last row's band ends at 0.8975.
+#define COG_PICTURE_ROW_V0 0.1370f
+#define COG_PICTURE_ROW_STEP 0.0411f
+#define COG_PICTURE_ROW_HALF 0.0205f
+#define COG_PICTURE_CELL_HALF 0.0175f
 
 // Controls tab rows, in the order they are drawn: Mode (Pointer or Gamepad,
 // what the controllers are, the bar's button for the session), what the ray
@@ -880,11 +882,14 @@
 // Native (lane vrrate): Match rate in VR (Off, On), [display] vr_rate_restart, from the next switch to VR
 #define COG_OPTION_VR_RATE 23
 #define COG_OPTION_SEAT    24   // native (lane seat-rows)
-#define COG_OPTION_COUNT   25
+// Native (lane stats-view): Stats position (In front, On wrist), [display] stats_position, at once
+#define COG_OPTION_STATS_POS 25
+#define COG_OPTION_COUNT   26
 #define COG_SHARPEN_CELLS 3
 #define COG_SUPERSAMPLE_CELLS 3
-// Off, then the stats window's styles: Full, Compact, Minimal (stats_style full, hud, lite)
-#define COG_STATS_CELLS   4
+// Off, then the stats window's styles: Full, Compact, Minimal, Graphs (stats_style full, hud, lite, graphs)
+#define COG_STATS_CELLS   5
+#define COG_STATS_POS_CELLS 2
 #define COG_MOUSE_MODE_CELLS 2
 // Off, On and Follow
 #define COG_HEAD_LOCK_CELLS 3

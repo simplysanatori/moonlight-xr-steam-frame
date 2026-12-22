@@ -322,6 +322,17 @@ int main(int argc, char** argv) {
         mlxr_hud_panel(&f, 0, &m, 90.0, text, sizeof(text));
         shot(s, "13e-stats-hud-untimed", text);
     }
+    // Native (lane stats-view): the graphs, in the corner and on the wrist
+    c->statsStyle = STATS_STYLE_GRAPHS;
+    scene_fake_load(c, 144);
+    shot(s, "13f-stats-graphs", "");
+    c->statsPosition = STATS_POS_WRIST;
+    statsWristReset(&c->statsWrist);
+    c->statsWrist.shown = c->statsWrist.nearly = 1;
+    c->statsWrist.pose.position = (XrVector3f){ -0.05f, -0.1f, -0.42f };
+    shot(s, "13g-stats-wrist", "");
+    c->statsPosition = STATS_POS_FRONT;
+    c->statsStyle = STATS_STYLE_FULL;
     c->overlayVisible = 0;
 
     scene_reset(s);

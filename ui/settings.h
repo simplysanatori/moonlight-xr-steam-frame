@@ -183,7 +183,9 @@ typedef struct Settings {
     int picture_filter;    // native (lane text-clarity): the curved or 3D picture's footprint filter
     int chroma_from_luma;  // native (lane text-clarity): chroma sharpened from the luma in the warp
     int stats;
-    int stats_style;       // native: what the Stats overlay shows: 0 full lines, 1 HUD, 2 Lite one-liner (xr_hud.h STATS_STYLE_)
+    int stats_style;       // native: what the Stats overlay shows: 0 full lines, 1 HUD, 2 Lite one-liner, 3 graphs (xr_hud.h STATS_STYLE_)
+    int stats_position;    // native (lane stats-view): 0 in front (the picture's corner), 1 on the left wrist (xr_statswrist.h STATS_POS_)
+    int stats_wrist_side;  // native (lane stats-view): 0 the back of the wrist, 1 the inside (STATS_WRIST_)
     int glow;              // ambilight
     int glow_level;        // percent, five percent steps
     int glow_spread;       // native (issue #7): Room tab Glow spread, the glow's reach, percent of its most (GLOW_SPREAD_)

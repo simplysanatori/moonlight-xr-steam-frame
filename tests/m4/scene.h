@@ -35,6 +35,8 @@ void scene_reset(Scene* s);
 void scene_ray_to(Scene* s, Vec3 hand, Vec3 target);
 // A press on a cell of an option's row (COG_OPTION_*), on whichever tab has it
 void scene_press_option(XrCtx* c, int option, int cell, float* out);
+// Native (lane stats-view): two minutes of a game at hz in the stats' history and frame ring, some frames late
+void scene_fake_load(XrCtx* c, int hz);
 // Draws the panels that changed and builds the layers
 void scene_frame(Scene* s, const char* stats);
 // Composes the layers into a w x h RGBA8 picture from an eye at the origin
