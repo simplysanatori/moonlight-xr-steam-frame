@@ -2,6 +2,7 @@
 #include "xr_perflog.h"
 
 #include <stdio.h>
+#include <string.h>
 
 static const char* const CODEC_WORDS[] = { "auto", "av1", "hevc", "h264" };
 
@@ -12,7 +13,23 @@ static const char HEADER[] =
     // Native (lane heat-guard): new columns go on the end, after every older one
     ",cpu_c,gpu_c"
     // 1.3.4
-    ",cpu_slowed,gpu_slowed,gpu_mhz";
+    ",cpu_slowed,gpu_slowed,gpu_mhz"
+    // the load, the frames and the picture's set-up
+    ",cpu_pct,cpu_top_pct,cpu_app_pct,gpu_pct,gpu_app_pct,gpu_mem_mb,gpu_mem_app_mb,ram_used_mb,watts"
+    ",frame_avg_ms,frame_p95_ms,frame_p99_ms,frame_max_ms,low1_fps,missed,curve,glow,source_3d";
+
+static const char* const SOURCE_WORDS[] = { "off", "depth", "sbs", "top-bottom" };
+
+// ",12.3" onto the row's last part, "," for a figure not read
+static void cell(char* buf, size_t cap, int have, float v, int decimals) {
+    size_t n = strlen(buf);
+    if (have && v != SYS_NONE) {
+        snprintf(buf + n, cap - n, ",%.*f", decimals, (double)v);
+    }
+    else {
+        snprintf(buf + n, cap - n, ",");
+    }
+}
 
 size_t mlxr_perf_header(char* buf, size_t cap) {
     int n = snprintf(buf, cap, "%s\n", HEADER);
@@ -55,13 +72,37 @@ size_t mlxr_perf_row(const MlxrPerfRow* r, char* buf, size_t cap) {
     if (r->haveGpuMhz) {
         snprintf(gpuMhz, sizeof(gpuMhz), "%d", r->gpuMhz);
     }
+    char tail[320] = "";
+    const SysSample* s = &r->load;
+    const FrameFigures* fr = &r->frames;
+    int load = r->haveLoad, frames = fr->frames > 0;
+    cell(tail, sizeof(tail), load, s->cpuPct, 1);
+    cell(tail, sizeof(tail), load, s->cpuTopPct, 1);
+    cell(tail, sizeof(tail), load, s->cpuAppPct, 1);
+    cell(tail, sizeof(tail), load, s->gpuPct, 1);
+    cell(tail, sizeof(tail), load, s->gpuAppPct, 1);
+    cell(tail, sizeof(tail), load, s->gpuMemMb, 0);
+    cell(tail, sizeof(tail), load, s->gpuMemAppMb, 0);
+    cell(tail, sizeof(tail), load, s->ramUsedMb, 0);
+    cell(tail, sizeof(tail), load, s->watts, 2);
+    cell(tail, sizeof(tail), frames, fr->avgMs, 2);
+    cell(tail, sizeof(tail), frames, fr->p95Ms, 2);
+    cell(tail, sizeof(tail), frames, fr->p99Ms, 2);
+    cell(tail, sizeof(tail), frames, fr->maxMs, 2);
+    cell(tail, sizeof(tail), frames, fr->low1Fps, 1);
+    cell(tail, sizeof(tail), frames, (float)fr->missed, 0);
+    cell(tail, sizeof(tail), r->haveView, (float)r->curve, 0);
+    cell(tail, sizeof(tail), r->haveView, (float)r->glow, 0);
+    size_t used = strlen(tail);
+    snprintf(tail + used, sizeof(tail) - used, ",%s",
+             r->haveView && r->source3d >= 0 && r->source3d < 4 ? SOURCE_WORDS[r->source3d] : "");
     int n = snprintf(buf, cap, "%.0f,%d,%d,%d,%d,%s,%.0f,%d,%d,%d,%d,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.0f,%.2f,"
-                     "%.1f,%u,%u,%llu,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n",
+                     "%.1f,%u,%u,%llu,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s%s\n",
                      r->tSec, r->width, r->height, r->streamFps, r->bitrateKbps, CODEC_WORDS[codec], r->displayHz,
                      r->stereo != 0, r->environment, r->sharpen, r->supersample, r->slow != 0, f->mbps,
                      f->latencyMs, f->hostMs, f->recvMs, f->queueMs, f->decodeMs, f->rttMs, f->lossPct, f->fps,
                      f->fecRecovered, f->fecFailed, (unsigned long long)f->udpDrops, cpu, gpu, dropped, appCpu,
-                     appGpu, cpuC, gpuC, cpuSlow, gpuSlow, gpuMhz);
+                     appGpu, cpuC, gpuC, cpuSlow, gpuSlow, gpuMhz, tail);
     return n > 0 && (size_t)n < cap ? (size_t)n : 0;
 }
 

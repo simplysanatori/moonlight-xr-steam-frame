@@ -172,6 +172,7 @@ typedef struct Settings {
     int depth_debug;
     int eye_swap;
     int file_log;          // 0 off, 1 warnings and errors, 2 verbose
+    int perf_log;          // native: the perf CSV written all through a stream, stats on or not
 
     // [display] the Display, Room and Screen tabs' persisted rows
     int head_locked;

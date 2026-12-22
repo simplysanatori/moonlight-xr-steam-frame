@@ -242,8 +242,11 @@ static void testSlow(void) {
     CHECK(!s.on);
 }
 
+// the newest columns with nothing in them
+#define NEW_EMPTY ",,,,,,,,,,,,,,,,,,\n"
+
 static void testPerf(void) {
-    char head[400], row[400];
+    char head[MLXR_PERF_LINE], row[MLXR_PERF_LINE];
     size_t hn = mlxr_perf_header(head, sizeof(head));
     CHECK(hn > 0 && head[hn - 1] == '\n');
     MlxrPerfRow r;
@@ -269,13 +272,13 @@ static void testPerf(void) {
     CHECK(hc == rc);
     CHECK(strstr(row, "15,2560,1440,90,150000,hevc,90,1,3,1,2,0,54.20,") == row);
     // the runtime gave nothing, and no heat was read: empty cells at the end
-    CHECK(strstr(row, ",,,,,,,,,,\n") != NULL);
+    CHECK(strstr(row, ",,,,,,,,,," NEW_EMPTY) != NULL);
     // and when it did
     mlxr_metric_set(&r.comp, "compositor/cpu_frametime", 1.5f);
     mlxr_metric_set(&r.comp, "compositor/gpu_frametime", 3.25f);
     mlxr_metric_set(&r.comp, "compositor/dropped_frame_count", 2.0f);
     rn = mlxr_perf_row(&r, row, sizeof(row));
-    CHECK(strstr(row, ",1.50,3.25,2,,,,,,,\n") != NULL);
+    CHECK(strstr(row, ",1.50,3.25,2,,,,,,," NEW_EMPTY) != NULL);
     // Native (lane heat-guard): the old columns stay first, in their order, so
     // a reader of the 1.3.3 file reads this one; the heat goes on the end
     static const char OLD_HEADER[] =
@@ -285,31 +288,54 @@ static void testPerf(void) {
     CHECK(strncmp(head, OLD_HEADER, strlen(OLD_HEADER)) == 0);
     CHECK(strncmp(head + strlen(OLD_HEADER), ",cpu_c,gpu_c", 12) == 0);
     // 1.3.4's go after those, so a reader of the 1.3.3 file reads this one too
-    CHECK(strcmp(head + strlen(OLD_HEADER) + 12, ",cpu_slowed,gpu_slowed,gpu_mhz\n") == 0);
+    CHECK(strncmp(head + strlen(OLD_HEADER) + 12, ",cpu_slowed,gpu_slowed,gpu_mhz", 30) == 0);
+    CHECK(strcmp(head + strlen(OLD_HEADER) + 42,
+                 ",cpu_pct,cpu_top_pct,cpu_app_pct,gpu_pct,gpu_app_pct,gpu_mem_mb,gpu_mem_app_mb,ram_used_mb,watts,"
+                 "frame_avg_ms,frame_p95_ms,frame_p99_ms,frame_max_ms,low1_fps,missed,curve,glow,source_3d\n") == 0);
     r.haveCpuC = 1;
     r.cpuC = 91.25f;
     rn = mlxr_perf_row(&r, row, sizeof(row));
-    CHECK(strstr(row, ",1.50,3.25,2,,,91.2,,,,\n") != NULL || strstr(row, ",1.50,3.25,2,,,91.3,,,,\n") != NULL);
+    CHECK(strstr(row, ",1.50,3.25,2,,,91.2,,,," NEW_EMPTY) != NULL || strstr(row, ",1.50,3.25,2,,,91.3,,,," NEW_EMPTY) != NULL);
     r.haveGpuC = 1;
     r.gpuC = 80.0f;
     rn = mlxr_perf_row(&r, row, sizeof(row));
-    CHECK(rn > 0 && strstr(row, ",80.0,,,\n") != NULL);
+    CHECK(rn > 0 && strstr(row, ",80.0,,," NEW_EMPTY) != NULL);
     // not slowed is a 0, not read an empty cell
     r.haveCpuSlow = 1;
     r.haveGpuMhz = 1;
     r.gpuMhz = 903;
     rn = mlxr_perf_row(&r, row, sizeof(row));
-    CHECK(rn > 0 && strstr(row, ",80.0,0,,903\n") != NULL);
+    CHECK(rn > 0 && strstr(row, ",80.0,0,,903" NEW_EMPTY) != NULL);
     r.cpuSlow = 5;
     r.haveGpuSlow = 1;
     r.gpuSlow = 11;
     rn = mlxr_perf_row(&r, row, sizeof(row));
-    CHECK(rn > 0 && strstr(row, ",80.0,5,11,903\n") != NULL);
+    CHECK(rn > 0 && strstr(row, ",80.0,5,11,903" NEW_EMPTY) != NULL);
     rc = 1;
     for (const char* p = row; *p; p++) rc += *p == ',';
     CHECK(hc == rc);
     // the row's old cells are where they were
     CHECK(strstr(row, "15,2560,1440,90,150000,hevc,90,1,3,1,2,0,54.20,") == row);
+    // the load, the frames and the set-up, a figure not read left empty
+    r.haveLoad = 1;
+    sysSampleNone(&r.load);
+    r.load.cpuPct = 34.0f;
+    r.load.gpuMemMb = 610.0f;
+    r.load.watts = 11.2f;
+    r.frames.frames = 720;
+    r.frames.avgMs = r.frames.p95Ms = r.frames.p99Ms = 6.94f;
+    r.frames.maxMs = 13.89f;
+    r.frames.low1Fps = 118.0f;
+    r.haveView = 1;
+    r.curve = 40;
+    r.source3d = MLXR_PERF_3D_SBS;
+    rn = mlxr_perf_row(&r, row, sizeof(row));
+    CHECK(rn > 0 && strstr(row, ",903,34.0,,,,,610,,,11.20,6.94,6.94,6.94,13.89,118.0,0,40,0,sbs\n") != NULL);
+    rc = 1;
+    for (const char* p = row; *p; p++) rc += *p == ',';
+    CHECK(hc == rc);
+    r.haveLoad = r.haveView = 0;
+    r.frames.frames = 0;
     // a codec out of range is auto; too small a buffer says so
     r.codec = 9;
     rn = mlxr_perf_row(&r, row, sizeof(row));
