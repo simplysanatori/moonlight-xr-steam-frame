@@ -1945,6 +1945,7 @@ static void pollEvents(XrCtx* ctx, const XrAppHooks* hk) {
                     XrTime hold = ctx->predictedDisplayTime + HEAD_AIM_RECENTRE_HOLD_NS;
                     ctx->headAimRecentring = 1;
                     ctx->headAimRecentreAt = change->changeTime > hold ? change->changeTime : hold;
+                    xrSteamRecentre(ctx, ctx->headAimRecentreAt);   // native (lane steam-controller)
                 }
                 break;
             }

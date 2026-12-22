@@ -505,6 +505,10 @@ void xrPointerPanelStep(XrCtx* ctx, int64_t now, int headLocked, float* out);
 // Native (lane laser-mouse), for the tests: the whole pointer frame as xrUpdateInput has it once the
 // controllers are read (the panels, the bindings, the grab, the point, the buttons and the beam)
 void xrPointerFrameStep(XrCtx* ctx, int64_t now, int headLocked, float* out);
+// Native (lane steam-controller): the Steam Controller's part of an input frame (xr_steam.h), which
+// xrUpdateInput runs once the actions are synced; and the tests, ahead of the pad's pass below
+void xrSteamInput(XrCtx* ctx, int64_t now, int allowed);
+void xrPadStep(XrCtx* ctx);
 // Native (lane wave2-lightgun-gyro): for the tests, the buttons part of a pointer frame: the host
 // buttons the controllers ask for (VR_BUTTON_ bits, as the bindings leave them), what the ray is over
 // (HOVER_*) and whether that is the picture. Returns the buttons that go to the host, which are
