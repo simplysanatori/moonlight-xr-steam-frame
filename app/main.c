@@ -682,11 +682,12 @@ static void pmKey(void* u, int vk, int down) { sendKey((short)vk, down, 0, u); }
 static void pmMove(void* u, int dx, int dy) {
     (void)u;
     evmouse_note_use_at(evmouse_now_ns());
+    presenceNoteActivity(); // native (1.6.0): a trackpad sends no pad state, so its mouse counts here
     stream_mouse_move(dx, dy);
 }
-static void pmButton(void* u, int b, int down) { (void)u; stream_button(b, down); }
-static void pmScroll(void* u, int a) { (void)u; stream_scroll(a); }
-static void pmHScroll(void* u, int a) { (void)u; stream_hscroll(a); }
+static void pmButton(void* u, int b, int down) { (void)u; if (down) presenceNoteActivity(); stream_button(b, down); }
+static void pmScroll(void* u, int a) { (void)u; presenceNoteActivity(); stream_scroll(a); }
+static void pmHScroll(void* u, int a) { (void)u; presenceNoteActivity(); stream_hscroll(a); }
 // Y in mouse mode: the VR keyboard, toggled by the frame loop on its next frame
 static void pmKeyboard(void* u) { (void)u; xr_app_toggle_keyboard(); }
 // The notice rides the toast path, so the Notices setting decides whether it is said

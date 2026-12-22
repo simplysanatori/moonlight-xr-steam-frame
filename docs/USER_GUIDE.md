@@ -888,7 +888,7 @@ Everything the PC had down is let go when the mode ends, when the stream goes ou
 
 ### A gamepad's trackpad as the PC's mouse
 
-**Gamepad trackpad** on the flat window's Settings page picks what the touchpad of a DualSense, DualShock 4 or 2026 Steam Controller does. **Gamepad** (default) sends it to the PC as the gamepad's touchpad. **Mouse** makes it work like a laptop's trackpad on the PC, and the PC gets no touchpad or touchpad click from that pad. It's `pad_trackpad` in `config.ini`.
+**Gamepad trackpad** on the flat window's Settings page picks what the trackpad of a DualSense, DualShock 4 or 2026 Steam Controller does. **Gamepad** (default) sends it to the PC as part of the gamepad. **Mouse** makes it work like a laptop's trackpad on the PC, and the PC gets no trackpad or trackpad click from that pad. It's `pad_trackpad` in `config.ini`.
 
 | On the trackpad | On the PC |
 | --- | --- |
