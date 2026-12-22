@@ -5,10 +5,10 @@ Subject: [PATCH] Test Stream in a PC's menu: build mlxrstreamtest, its page,
  and the menu entry
 
 ---
-diff --git i/app/app.pro w/app/app.pro
+diff --git a/app/app.pro b/app/app.pro
 index 1bbf972..c7e25d0 100644
---- i/app/app.pro
-+++ w/app/app.pro
+--- a/app/app.pro
++++ b/app/app.pro
 @@ -203,6 +203,7 @@ SOURCES += \
      streaming/mlxrupdate.cpp \
      streaming/mlxrreport.cpp \
@@ -25,10 +25,10 @@ index 1bbf972..c7e25d0 100644
      streaming/crash.h \
      streaming/elfid.h \
      streaming/mlxronstart.h \
-diff --git i/app/gui/PcView.qml w/app/gui/PcView.qml
+diff --git a/app/gui/PcView.qml b/app/gui/PcView.qml
 index cc41f72..435f1c7 100644
---- i/app/gui/PcView.qml
-+++ w/app/gui/PcView.qml
+--- a/app/gui/PcView.qml
++++ b/app/gui/PcView.qml
 @@ -197,6 +197,13 @@ CenteredGridView {
                          testConnectionDialog.open()
                      }
@@ -43,10 +43,10 @@ index cc41f72..435f1c7 100644
  
                  NavigableMenuItem {
                      parentMenu: pcContextMenu
-diff --git i/app/gui/computermodel.cpp w/app/gui/computermodel.cpp
+diff --git a/app/gui/computermodel.cpp b/app/gui/computermodel.cpp
 index 4e3aae3..231ac6c 100644
---- i/app/gui/computermodel.cpp
-+++ w/app/gui/computermodel.cpp
+--- a/app/gui/computermodel.cpp
++++ b/app/gui/computermodel.cpp
 @@ -1,4 +1,5 @@
  #include "computermodel.h"
 +#include "streaming/mlxrstreamtest.h"
@@ -67,10 +67,10 @@ index 4e3aae3..231ac6c 100644
  void ComputerModel::pairComputer(int computerIndex, QString pin)
  {
      Q_ASSERT(computerIndex < m_Computers.count());
-diff --git i/app/gui/computermodel.h w/app/gui/computermodel.h
+diff --git a/app/gui/computermodel.h b/app/gui/computermodel.h
 index 815cc9a..69cf356 100644
---- i/app/gui/computermodel.h
-+++ w/app/gui/computermodel.h
+--- a/app/gui/computermodel.h
++++ b/app/gui/computermodel.h
 @@ -39,6 +39,9 @@ public:
  
      Q_INVOKABLE void testConnectionForComputer(int computerIndex);
@@ -81,10 +81,10 @@ index 815cc9a..69cf356 100644
      Q_INVOKABLE void wakeComputer(int computerIndex);
  
      Q_INVOKABLE void renameComputer(int computerIndex, QString name);
-diff --git i/app/main.cpp w/app/main.cpp
+diff --git a/app/main.cpp b/app/main.cpp
 index 284eba6..0d73eb8 100644
---- i/app/main.cpp
-+++ w/app/main.cpp
+--- a/app/main.cpp
++++ b/app/main.cpp
 @@ -51,6 +51,7 @@
  #include "streaming/mlxrprefs.h"
  #include "streaming/mlxrbindings.h"
@@ -106,10 +106,10 @@ index 284eba6..0d73eb8 100644
      // Moonlight XR Native (PLAN 6.2): the daily update check against this project's GitHub releases
      // (launcher/src/mlxrupdate.h); main.qml starts it in hand-off mode
      qmlRegisterSingletonType<MlxrUpdate>("MlxrUpdate", 1, 0, "MlxrUpdate",
-diff --git i/app/qml.qrc w/app/qml.qrc
+diff --git a/app/qml.qrc b/app/qml.qrc
 index 42811a1..5a1fe1d 100644
---- i/app/qml.qrc
-+++ w/app/qml.qrc
+--- a/app/qml.qrc
++++ b/app/qml.qrc
 @@ -9,6 +9,7 @@
          <file>gui/XrReportDialog.qml</file>
          <file>res/mlxr_suggest.svg</file>

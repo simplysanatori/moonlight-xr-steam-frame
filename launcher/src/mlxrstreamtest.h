@@ -47,7 +47,7 @@ public:
     void finishNow();
 
     // The headset's refresh rate for this frame rate choice: the picked one, which the launcher gives SteamVR too, else
-    // the app's own in steamvr.vrsettings (MLXR_VRSETTINGS: another file, tests), 90 when it has none
+    // the app's own in steamvr.vrsettings (MLXR_VRSETTINGS: another file, tests), 0 when it has none (the test then uses 90)
     static int headsetRate(int fps, bool match, bool customRate);
     // tests/launcher: "streamtest:<PC>[:cancel][:apply=N]" (the PC is loaded by mlxrhandoff.cpp); the exit code
     int selfTest(const NvComputer* computer, const QStringList& steps);
@@ -80,6 +80,7 @@ private:
     QString m_path;              // wifi, adapter, wired, usb, unknown
     int m_percent = 0;
     int m_hz = 0;
+    bool m_hzKnown = false;
     int m_app = 0;               // what the client opened on the PC, until it said that it is closed
     bool m_ended = false;        // its "end" line came
     bool m_cancelled = false;

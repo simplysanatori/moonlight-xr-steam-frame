@@ -1033,6 +1033,7 @@ esac
 say "tick pct=100"; say "closing"; say "end closed=yes"
 FAKE
 chmod +x "$stc"; export ST_LOG
+export MLXR_VRSETTINGS=/dev/null
 stest() { : > "$ST_LOG"; MLXR_NATIVE_CLIENT="$stc" selftest "streamtest:$1"; }
 cp "$CONF" "$t/conf.keep-st"; cp "$MLXR_CONFIG_DIR/config.ini" "$t/ini.keep-st" 2>/dev/null
 python3 -I - "$CONF" <<'PY'
@@ -1053,6 +1054,10 @@ expect "stream test: nothing is changed without Apply" "$out" "after: width=2560
 out="$(stest gaming-pc)"
 expect "stream test: 90 Hz where SteamVR's setting is not known" "$(cat "$ST_LOG")" "--headset-rate 90"
 out="$(stest gaming-pc:apply=0)"
+expect "stream test: then Apply sets the rate that was tested, not Match headset" "$out" "matchHeadsetFps=false"
+SECTION=mlxr setconf match_headset_fps=true
+printf '{"steam.app.4242":{"preferredRefreshRate":90}}' > "$t/vrsettings"
+out="$(SteamAppId=4242 MLXR_VRSETTINGS="$t/vrsettings" stest gaming-pc:apply=0)"
 expect "stream test: Apply says what it did" "$out" "message: Saved to the video settings."
 expect "stream test: Apply marks the result" "$out" "40 Mbps |  | applied"
 grep -q '^width=1920$' "$CONF" && grep -q '^height=1080$' "$CONF" && grep -q '^fps=90$' "$CONF" && grep -q '^bitrate=40000$' "$CONF" \
@@ -1089,6 +1094,7 @@ expect "stream test: a Desktop that could not be closed is said" "$out" "Desktop
 [ "$(wc -l < "$ST_LOG")" = 2 ] && ok "stream test: the clean-up is tried once" || fail "stream test: $(cat "$ST_LOG")"
 out="$(ST_MODE=lost stest gaming-pc)"
 expect "stream test: a lost link" "$out" "message: The connection to gaming-pc was lost. Desktop may still be open on gaming-pc."
+unset MLXR_VRSETTINGS
 cp "$t/conf.keep-st" "$CONF"; [ -f "$t/ini.keep-st" ] && cp "$t/ini.keep-st" "$MLXR_CONFIG_DIR/config.ini"
 
 # --- 5. the whole app starts headless, shows the seeded PCs, and leaves cleanly
@@ -1108,10 +1114,14 @@ if [ -n "$SHOTS" ]; then
     MLXR_LAUNCHER_IW_FILE="$here/iw-dev-sample.txt" MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings.png@3000" "$RUN" >"$t/ui3.out" 2>&1
     grep -Eq "$QMLERR" "$t/ui3.out" && { fail "settings QML errors"; grep -E "$QMLERR" "$t/ui3.out" | head; } || ok "settings page loads in hand-off mode (no QML errors)"
     # lane streamtest-160: the Test Stream page runs a test and shows its results
-    MLXR_NATIVE_CLIENT="$stc" MLXR_LAUNCHER_PAGE=streamtest:0 MLXR_LAUNCHER_INVOKE=startTest MLXR_LAUNCHER_SCREENSHOT="$SHOTS/stream-test.png@4500" "$RUN" >"$t/ui-st.out" 2>&1
+    MLXR_NATIVE_CLIENT="$stc" MLXR_LAUNCHER_PAGE=streamtest:0 MLXR_LAUNCHER_INVOKE=startTest MLXR_LAUNCHER_STICK='ly=32767@3000+100;ly=32767@3500+100;ly=-32767@4000+100' MLXR_LAUNCHER_SCREENSHOT="$SHOTS/stream-test.png@5000" "$RUN" >"$t/ui-st.out" 2>&1
     uiout "$t/ui-st.out" "Test Stream page"
     expect "Test Stream page: the percentage" "$(cat "$t/ui-st.out")" "text=Testing · 12%"
     expect "Test Stream page: two results" "$(cat "$t/ui-st.out")" "state=done text=Testing · 100% results=2"
+    st="$(grep 'MLXR_STICK: ' "$t/ui-st.out")"
+    expect "Test Stream page: the left stick goes to the first Apply" "$(echo "$st" | sed -n 1p)" "focus applyButton0"
+    expect "Test Stream page: then to the second" "$(echo "$st" | sed -n 2p)" "focus applyButton1"
+    expect "Test Stream page: and back" "$(echo "$st" | sed -n 3p)" "focus applyButton0"
     # lane artemis-settings: hand-off mode shows the Artemis-style page, stock mode the stock one
     grep -q "MLXR_LAUNCHER_PAGE: qrc:/gui/XrSettingsView.qml" "$t/ui3.out" && ok "hand-off mode: Artemis-style Settings page" || fail "not the Artemis-style page: $(grep MLXR_LAUNCHER_PAGE "$t/ui3.out")"
     grep -q "Screenshot.*settings.png.*saved" "$t/ui3.out" && ok "settings page rendered" || fail "no settings screenshot"

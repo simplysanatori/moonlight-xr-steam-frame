@@ -54,7 +54,7 @@ int MlxrStreamTest::headsetRate(int fps, bool match, bool customRate)
             return qMin(hz, MlxrHandoff::kMaxHeadsetFps);
         }
     }
-    return 90;
+    return 0;
 }
 
 // The settings object that has this property
@@ -120,6 +120,10 @@ void MlxrStreamTest::start()
     m_path.clear();
     const int fps = inForce("fps").toInt();
     m_hz = headsetRate(fps, inForce("matchHeadsetFps").toBool(), inForce("customRefreshRate").toString().toDouble() >= 10.0);
+    m_hzKnown = m_hz > 0;
+    if (!m_hzKnown) {
+        m_hz = 90;
+    }
     QStringList a { "--stream-test", "--host", m_uuid, "--mode",
                     QString("%1x%2x%3").arg(inForce("width").toInt()).arg(inForce("height").toInt()).arg(fps),
                     "--headset-rate", QString::number(m_hz) };
@@ -159,7 +163,7 @@ void MlxrStreamTest::finishNow()
         }
     });
     QTimer::singleShot(30000, &loop, &QEventLoop::quit);   // the client's own limit for a PC that is gone is longer
-    loop.exec();
+    loop.exec(QEventLoop::ExcludeUserInputEvents);
 }
 
 void MlxrStreamTest::run(const QStringList& arguments)
@@ -272,7 +276,9 @@ void MlxrStreamTest::finished(bool crashed)
         m_error = m_cancelled ? QStringLiteral("cancelled") : QStringLiteral("crashed");
         m_picks.clear();
         run({ "--stream-test-close", QString::number(m_app), "--host", m_uuid });
-        say("closing", QString());   // after run(): without a process it would read as finished
+        if (m_proc) {
+            say("closing", QString());
+        }
         return;
     }
     if (m_error.isEmpty() && m_picks.isEmpty() && m_none.isEmpty()) {
@@ -352,8 +358,8 @@ void MlxrStreamTest::apply(int i)
                                      : p.codec == "hevc" ? StreamingPreferences::VCC_FORCE_HEVC
                                                          : StreamingPreferences::VCC_FORCE_H264));
     v.insert("customRefreshRate", QString());
-    // Match headset stays where it gives the rate that was tested
-    v.insert("matchHeadsetFps", inForce("matchHeadsetFps").toBool() && p.fps == m_hz);
+    // Match headset stays only where it gives the rate that was tested
+    v.insert("matchHeadsetFps", inForce("matchHeadsetFps").toBool() && m_hzKnown && p.fps == m_hz);
     // A connection with a bitrate of its own does not use the Video bitrate
     const char* row = m_path == "wifi" ? "bitrateWifi" : m_path == "adapter" ? "bitrateAdapter"
                     : m_path == "wired" ? "bitrateWired" : m_path == "usb" ? "bitrateUsb" : nullptr;
