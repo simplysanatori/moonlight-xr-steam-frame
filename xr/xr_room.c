@@ -326,6 +326,7 @@ void applyRoomPlacement(XrCtx* ctx, int style, float aspect, int reseeded) {
     if (roomOn && !ctx->roomHoldingScreen) {
         ctx->savedScreenPose = ctx->screenPose;
         ctx->savedScreenWidth = ctx->screenWidth;
+        ctx->widthKept[SCREEN_SLOT_SAVED] = ctx->widthKept[SCREEN_SLOT_SHOWN];   // native (lane picture-160)
         ctx->savedScreenRadius = ctx->screenRadius;
         ctx->roomHoldingScreen = 1;
         // Anything held would spend the rest of the drag fighting the wall
@@ -336,11 +337,13 @@ void applyRoomPlacement(XrCtx* ctx, int style, float aspect, int reseeded) {
         // seeded is the placement that should be waiting when the room ends.
         ctx->savedScreenPose = ctx->screenPose;
         ctx->savedScreenWidth = ctx->screenWidth;
+        ctx->widthKept[SCREEN_SLOT_SAVED] = ctx->widthKept[SCREEN_SLOT_SHOWN];
         ctx->savedScreenRadius = ctx->screenRadius;
     }
     else if (!roomOn && ctx->roomHoldingScreen) {
         ctx->screenPose = ctx->savedScreenPose;
         ctx->screenWidth = ctx->savedScreenWidth;
+        ctx->widthKept[SCREEN_SLOT_SHOWN] = ctx->widthKept[SCREEN_SLOT_SAVED];
         ctx->screenRadius = ctx->savedScreenRadius;
         ctx->roomHoldingScreen = 0;
         // A room's corner still held as the room went would carry on as a free

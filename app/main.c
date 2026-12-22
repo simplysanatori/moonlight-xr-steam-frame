@@ -2903,7 +2903,8 @@ int main(int argc, char** argv) {
     // a version before 1.3.3 finds the file as it left it.
     {
         int pw = cfg.videoWidth, ph = cfg.videoHeight;
-        if (g_settings.stereo && g_settings.stereo_source != STEREO_SOURCE_DEPTH) {
+        // native (lane picture-160): with the 3D off too, when the whole pair is shown (xrPictureShape)
+        if (g_settings.stereo_source != STEREO_SOURCE_DEPTH) {
             sbsPictureSize(g_settings.stereo_source, g_settings.sbs_full, cfg.videoWidth, cfg.videoHeight, &pw, &ph);
         }
         int was = g_settings.screen_width_cm;

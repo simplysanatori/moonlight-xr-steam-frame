@@ -48,8 +48,7 @@ void xrCtxDefaults(XrCtx* ctx, int videoWidth, int videoHeight, int fps) {
     ctx->zoomPct = ZOOM_MIN_PCT;
     ctx->zoomX = ZOOM_PAN_DEFAULT;
     ctx->zoomY = ZOOM_PAN_DEFAULT;
-    ctx->glowZoom[0] = ZOOM_MIN_PCT;
-    ctx->glowZoom[1] = ctx->glowZoom[2] = ZOOM_PAN_DEFAULT;
+    ctx->glowPart[2] = ctx->glowPart[3] = 1.0f;
     ctx->depthModel = -1;
     ctx->depthTexW = 512;
     ctx->depthTexH = 288;
@@ -354,7 +353,6 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
         ctx->foveatedStartKnown = 1;
     }
     xrZoomFromSettings(ctx, s);
-    xrBringBackFromSettings(ctx, s); // the bar's Bring here: the placement it goes back to
     ctx->bgDim = s->bg_dim;
     settings_void_rgb(s, ctx->voidColor);
     ctx->eyeBalance = (float)s->eye_balance / 100.0f;
@@ -448,6 +446,13 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     xrSetDepthRate(ctx, s->depth_rate);
     // M6: the depth model or test pattern, and the 3D switch as last left
     xrDepthConfigure(ctx, s);
+    // Native (lane picture-160): a pair's shape before any width is taken from the file, so a Size is not held at
+    // the double wide frame's
+    if (ctx->stereoMode == DEPTH_MODE_SBS) {
+        xrPictureShape(ctx, ctx->frameWidth > 0 ? ctx->frameWidth : ctx->videoWidth,
+                       ctx->frameHeight > 0 ? ctx->frameHeight : ctx->videoHeight);
+    }
+    xrBringBackFromSettings(ctx, s); // the bar's Bring here: the placement it goes back to
     // The placement saved last time, which the first frame keeps
     float pose[POSE_VALUES];
     xrPoseFromSettings(s, pose);
@@ -563,7 +568,7 @@ void xrSettingsFromCtx(XrCtx* ctx, Settings* s) {
         pose[4] = ctx->screenPose.orientation.y;
         pose[5] = ctx->screenPose.orientation.z;
         pose[6] = ctx->screenPose.orientation.w;
-        pose[7] = ctx->screenWidth / xrScreenWidthScale(ctx); // native (lane aspect-ratio): the size
+        pose[7] = xrScreenSize(ctx, SCREEN_SLOT_SHOWN); // native (lane aspect-ratio): the size
         pose[8] = ctx->screenRadius;
         pose[9] = ctx->panelCurve;
         xrPoseToSettings(pose, xrCurveSetting(ctx), s);

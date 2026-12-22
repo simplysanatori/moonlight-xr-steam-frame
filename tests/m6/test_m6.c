@@ -958,12 +958,32 @@ static void testSbs(void) {
     CHECK(cogCellInForce(ctx, COG_TAB_3D, COG_ROW3D_SOURCE) == STEREO_SOURCE_SBS);
     CHECK(cogRowCells(COG_TAB_3D, COG_ROW3D_SOURCE) == COG_SOURCE_CELLS && !cogRowIsTrack(COG_TAB_3D, COG_ROW3D_SOURCE));
     CHECK(barStereoCell(ctx->stereoSource, 1) == BTN_CELL_STEREO_SBS && barStereoCell(ctx->stereoSource, 0) == BTN_CELL_STEREO);
-    // Off: the left eye's half alone, flat
+    // Off: the PC's whole picture, flat (native, lane picture-160: it was the left eye's half alone)
     setStereoLive(ctx, 0, "test");
     frames(ctx, 1, &fid, 0);
     CHECK(ctx->drawnEyes == 1 && lastDraw.eyes == 1);
-    CHECK(lastDraw.eye[0].split == MLXR_SPLIT_SBS && lastDraw.eye[0].half == 0 && lastDraw.eye[0].shift == 0.0f);
+    CHECK(lastDraw.eye[0].split == MLXR_SPLIT_NONE && lastDraw.eye[0].half == 0 && lastDraw.eye[0].shift == 0.0f);
+    for (int full = 0; full < 2; full++) {
+        // a half size pair and a full size one: the frame as sent, and the pointer where it points on the desktop
+        int fw = full ? 3840 : 1920, ow = 0, oh = 0;
+        ctx->sbsFull = full;
+        xrDepthPictureSize(ctx, fw, 1080, &ow, &oh);
+        CHECK(ow == fw && oh == 1080);
+        xrDepthPairShape(ctx, fw, 1080, &ow, &oh);
+        CHECK(ow == 1920 && oh == 1080);   // the screen's Size is kept for the eye's picture either way
+        float ou = 0.75f, ov = 0.4f;
+        xrDepthPointerUv(ctx, &ou, &ov);
+        CHECK_NEAR(ou, 0.75, 1e-6);
+        CHECK_NEAR(ov, 0.4, 1e-6);
+    }
+    ctx->sbsFull = 0;
     setStereoLive(ctx, 1, "test");
+    // the pointer stays with the picture on the screen until the new one is drawn
+    {
+        float ou = 0.75f, ov = 0.4f;
+        xrDepthPointerUv(ctx, &ou, &ov);
+        CHECK_NEAR(ou, 0.75, 1e-6);
+    }
     frames(ctx, 1, &fid, 0);
     CHECK(ctx->drawnEyes == 2);
     // The picture: a half size pair keeps the frame's shape, a full size one

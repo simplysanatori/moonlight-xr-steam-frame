@@ -218,9 +218,13 @@ void sbsPointerUv(int source, float* u, float* v) {
     if (source == STEREO_SOURCE_TB) {
         *v *= 0.5f;
     }
-    else {
+    else if (source == STEREO_SOURCE_SBS) {
         *u *= 0.5f;
     }
+}
+
+int pairShownSource(int stereoMode, int source, int eyes) {
+    return stereoMode == DEPTH_MODE_SBS && eyes == 2 ? source : STEREO_SOURCE_DEPTH;
 }
 
 void sbsHalfRect(int source, int half, int frameW, int frameH, int rect[4]) {

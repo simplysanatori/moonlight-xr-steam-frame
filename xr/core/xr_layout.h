@@ -415,6 +415,10 @@ void sbsPictureSize(int source, int full, int frameW, int frameH, int* w, int* h
 // A point on the picture (0..1 each way) onto the left (top) eye's half of the
 // frame, where the PC's pointer lives
 void sbsPointerUv(int source, float* u, float* v);
+// Native (lane picture-160): the source whose halves the picture on the screen is made of. A pair drawn for both
+// eyes is one half each; with the 3D off the whole frame is the picture, the PC's desktop as it is (Moonlight XR's
+// videoInputAspect and videoInputMatrix, for eyes other than 2), so there is no half: STEREO_SOURCE_DEPTH.
+int pairShownSource(int stereoMode, int source, int eyes);
 // The pixel rectangle of an eye's half in the decoded frame (x, y, w, h)
 void sbsHalfRect(int source, int half, int frameW, int frameH, int rect[4]);
 // Whether the letterbox detector runs and its crop applies: not on a

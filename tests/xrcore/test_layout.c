@@ -1614,6 +1614,16 @@ static void testTheSbsPair(void) {
     sbsPointerUv(STEREO_SOURCE_TB, &u, &v);
     CHECK_NEAR(u, 0.5, 1e-6);
     CHECK_NEAR(v, 0.2, 1e-6);
+    // Native (lane picture-160): only a pair drawn for both eyes is made of halves; whole, the point is the desktop's
+    CHECK(pairShownSource(DEPTH_MODE_SBS, STEREO_SOURCE_SBS, 2) == STEREO_SOURCE_SBS);
+    CHECK(pairShownSource(DEPTH_MODE_SBS, STEREO_SOURCE_TB, 2) == STEREO_SOURCE_TB);
+    CHECK(pairShownSource(DEPTH_MODE_SBS, STEREO_SOURCE_SBS, 1) == STEREO_SOURCE_DEPTH);
+    CHECK(pairShownSource(DEPTH_MODE_SBS, STEREO_SOURCE_TB, 1) == STEREO_SOURCE_DEPTH);
+    CHECK(pairShownSource(DEPTH_MODE_MODEL, STEREO_SOURCE_DEPTH, 2) == STEREO_SOURCE_DEPTH);
+    u = 0.5f;
+    v = 0.4f;
+    sbsPointerUv(pairShownSource(DEPTH_MODE_SBS, STEREO_SOURCE_SBS, 1), &u, &v);
+    CHECK(u == 0.5f && v == 0.4f);
 
     // Each half's rectangle: side by side, left then right; top-bottom, top
     // then bottom; together they tile the frame with no overlap and no gap
