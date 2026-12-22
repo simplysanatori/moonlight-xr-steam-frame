@@ -219,6 +219,7 @@ static void chrome(Dc* dc, int tab) {
 // native row with other cells says so in xr_shared.h beside its cells' count.
 static const UiStr OPT_OFF_ON[] = { UIS_OFF, UIS_ON };
 static const UiStr OPT_SEAT[] = { UIS_SEAT_FRONT, UIS_SEAT_BACK };   // native (lane seat-rows)
+static const UiStr OPT_SEAT_SIDES[] = { UIS_SEAT_LEFT, UIS_SEAT_MIDDLE, UIS_SEAT_RIGHT };   // native (lane sofa-seat)
 static const UiStr OPT_OFF_NORMAL_QUALITY[] = { UIS_OFF, UIS_NORMAL, UIS_QUALITY };
 static const UiStr OPT_STATS[] = { UIS_OFF, UIS_STATS_FULL, UIS_STATS_COMPACT, UIS_STATS_MINIMAL, UIS_STATS_GRAPHS };
 static const UiStr OPT_STATS_POS[] = { UIS_STATS_FRONT, UIS_STATS_WRIST };   // native (lane stats-view)
@@ -295,6 +296,11 @@ static void option_row(Dc* dc, int tab, int row) {
     int option = cogRowOption(tab, row);
     float y = row_y(dc, tab, row);
     label(dc, ui_str(OPTIONS[option].name), y, 1);
+    // native (lane sofa-seat): Home Theater's seats are a sofa's
+    if (option == COG_OPTION_SEAT && ui_cog_state(dc->v).seatSides) {
+        cells(dc, tab, row, OPT_SEAT_SIDES, cogSeatCells(1), y, 1, cell_half_of(dc, tab), ui_cog_option_cell(dc->v, option));
+        return;
+    }
     cells(dc, tab, row, OPTIONS[option].cells, cogRowCells(tab, row), y, 1, cell_half_of(dc, tab),
           ui_cog_option_cell(dc->v, option));
 }

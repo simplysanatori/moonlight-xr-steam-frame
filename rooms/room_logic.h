@@ -174,8 +174,10 @@ void roomWriteVertex(const RoomParams* p, float* verts, int index, Vec3 pos, con
 float roomBuildVertices(const RoomParams* p, float scale, const float* src, int count, float* verts);
 
 // Native (lane seat-rows): the rows of seats a style's room has in its mesh, 1
-// being the front one; 0 for a room with none
+// being the front one; 0 for a room with none. Home Theater's two are its sofa's
+// cushions, left then right (roomSeatSides), and its own seat is the middle
 int roomSeatRows(int style);
+int roomSeatSides(int style);
 // The row in force for a stored choice: 0 (and anything below) is the room's own
 // seat, a row past the back one is the back one
 int roomSeatRow(int style, int stored);

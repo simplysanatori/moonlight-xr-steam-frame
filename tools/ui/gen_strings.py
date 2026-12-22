@@ -69,6 +69,9 @@ MAP = [
     ("native_row_seat", NATIVE),  # the Room tab's seat row
     ("native_seat_front", NATIVE),
     ("native_seat_back", NATIVE),
+    ("native_seat_left", NATIVE),
+    ("native_seat_middle", NATIVE),
+    ("native_seat_right", NATIVE),
     ("vr_panel_off", SAME),
     ("vr_panel_on", SAME),
     ("vr_panel_fixed_size", SAME),

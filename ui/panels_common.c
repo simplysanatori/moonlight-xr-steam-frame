@@ -324,7 +324,7 @@ int ui_cog_option_cell(const UiView* v, int option) {
     if (option == COG_OPTION_SEAT) {
         CogState state = ui_cog_state(v);
         if (state.seatRows < 2) return -1;
-        return v->settings->room[r].seat == 1 ? COG_SEAT_CELL_FRONT : COG_SEAT_CELL_BACK;
+        return cogSeatCellOf(state.seatSides, v->settings->room[r].seat);
     }
     return settings_option_cell(v->settings, &v->session, option);
 }
@@ -341,6 +341,7 @@ CogState ui_cog_state(const UiView* v) {
         .cpuAllAlready = v->cpu_all_already,   // native (1.4.0)
         .hdrOn = v->settings->hdr != 0,   // native (lane hdr10)
         .seatRows = settings_room_seat_rows(v->room_env),   // native (lane seat-rows)
+        .seatSides = v->room_env == ENV_ID_HOME_THEATER,   // native (lane sofa-seat)
     };
     return state;
 }

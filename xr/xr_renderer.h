@@ -1859,6 +1859,7 @@ void xrPictureShapeChanged(XrCtx* ctx, int pictureWidth, int pictureHeight);
 void cogDragEnded(XrCtx* ctx, float* out);
 void cogStepTrack(XrCtx* ctx, int face, int row, int dir, float* out);
 int cogCellAt(float pu, int cells);
+int cogRowCellsNow(XrCtx* ctx, int face, int row);   // native (lane sofa-seat)
 void cogReadouts(XrCtx* ctx, int* values);
 void pictureSet(XrCtx* ctx, int row, int units);
 void pictureReset(XrCtx* ctx);

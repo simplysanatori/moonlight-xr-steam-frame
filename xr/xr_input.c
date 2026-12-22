@@ -3730,7 +3730,7 @@ static void updateCogPanel(XrCtx* ctx, InputFrame* f) {
         if (row >= 0 && !cogRowIsTrack(face, row)) {
             // Cells, so a press picks one rather than starting a drag
             // native (lane a11y-tab): the Accessibility tab's pointer row shows Eyes only where it works
-            int cell = cogCellAt(pu, face == COG_TAB_ACCESS ? cogAccessCells(ctx, row) : cogRowCells(face, row));
+            int cell = cogCellAt(pu, cogRowCellsNow(ctx, face, row));
             ctx->cogHoverSlider = cell >= 0 ? row : -1;
             ctx->cogHoverCell = cell;
             if (cell >= 0 && ctx->triggerEdge[h]) {

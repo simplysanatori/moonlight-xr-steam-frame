@@ -182,7 +182,7 @@ static void roomGroup(void) {
     xrSetEnvironment(c, ENV_CELL_HOME_THEATER);
     c->cogTab = COG_TAB_ROOM;
     // (the seat row only where the room has more than one row of seats)
-    for (int row = 0; row < COG_ROOM_ROW_COUNT; row++) CHECK(cogRowLive(c, COG_TAB_ROOM, row) == (row != COG_ROOM_ROW_SEAT));
+    for (int row = 0; row < COG_ROOM_ROW_COUNT; row++) CHECK(cogRowLive(c, COG_TAB_ROOM, row));
     CHECK(cogRowLive(c, COG_TAB_SCREEN, COG_SLIDER_SIZE) && !cogRowLive(c, COG_TAB_SCREEN, COG_SLIDER_DISTANCE));
     CHECK(cogRowLive(c, COG_TAB_SCREEN, COG_SCREEN_ROW_PER_APP) && !cogRowLive(c, COG_TAB_SCREEN, COG_SCREEN_ROW_LOCK));
     xrSetEnvironment(c, ENV_CELL_GRAND_CINEMA);
@@ -272,11 +272,21 @@ static void roomGroup(void) {
         applyRoomPlacement(c, st, aspect, 0);
         CHECK(c->screenPose.position.y == own.y && c->screenPose.position.z == own.z);
         xrSetEnvironment(c, ENV_CELL_HOME_THEATER);
-        c->roomSeat[ROOM_STYLE_THEATER] = 2;
+        c->roomSeat[ROOM_STYLE_THEATER] = 0;
         applyRoomPlacement(c, ROOM_STYLE_THEATER, aspect, 0);
         RoomPlacement small = roomPlacement(ROOM_STYLE_THEATER, 1.0f, aspect, roomScreenPercent(c, ROOM_STYLE_THEATER));
         CHECK(c->screenPose.position.y == small.y && c->screenPose.position.z == small.z);
-        CHECK(!cogRowLive(c, COG_TAB_ROOM, COG_ROOM_ROW_SEAT) && cogCellInForce(c, COG_TAB_ROOM, COG_ROOM_ROW_SEAT) == -1);
+        // Native (lane sofa-seat): the middle is where it always was; a cushion moves the picture sideways only
+        CHECK(c->screenPose.position.x == small.x && cogCellInForce(c, COG_TAB_ROOM, COG_ROOM_ROW_SEAT) == COG_SEAT_CELL_MIDDLE);
+        for (int cell = COG_SEAT_CELL_LEFT; cell <= COG_SEAT_CELL_RIGHT; cell += 2) {
+            cogApplyCell(c, COG_TAB_ROOM, COG_ROOM_ROW_SEAT, cell, out2);
+            CHECK((int)out2[IN_SETTING] == SETTING_ROOM_SEAT && c->roomSeat[ROOM_STYLE_THEATER] == (cell == COG_SEAT_CELL_LEFT ? 1 : 2));
+            applyRoomPlacement(c, ROOM_STYLE_THEATER, aspect, 0);
+            float side = cell == COG_SEAT_CELL_LEFT ? -1.0f : 1.0f;
+            CHECK(c->screenPose.position.x * side < small.x * side - 0.4f);
+            CHECK(c->screenPose.position.y == small.y && c->screenPose.position.z == small.z);
+            CHECK(cogCellInForce(c, COG_TAB_ROOM, COG_ROOM_ROW_SEAT) == cell);
+        }
         c->roomSeat[ROOM_STYLE_THEATER] = 0;
         // ui/settings.c's row counts are the rooms' own
         for (int style = ROOM_STYLE_FIRST; style <= ROOM_STYLE_LAST; style++) {

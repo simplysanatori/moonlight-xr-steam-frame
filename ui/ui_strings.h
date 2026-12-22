@@ -38,6 +38,9 @@
     X(ROW_SEAT, "native_row_seat", "Seat") \
     X(SEAT_FRONT, "native_seat_front", "Front") \
     X(SEAT_BACK, "native_seat_back", "Back") \
+    X(SEAT_LEFT, "native_seat_left", "Left") \
+    X(SEAT_MIDDLE, "native_seat_middle", "Middle") \
+    X(SEAT_RIGHT, "native_seat_right", "Right") \
     X(OFF, "vr_panel_off", "Off") \
     X(ON, "vr_panel_on", "On") \
     X(FIXED_SIZE, "vr_panel_fixed_size", "This room's screen is a fixed size") \

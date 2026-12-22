@@ -681,6 +681,11 @@
 #define COG_SEAT_CELLS 2
 #define COG_SEAT_CELL_FRONT 0
 #define COG_SEAT_CELL_BACK 1
+// native (lane sofa-seat): and on Home Theater's sofa
+#define COG_SEAT_SIDE_CELLS 3
+#define COG_SEAT_CELL_LEFT 0
+#define COG_SEAT_CELL_MIDDLE 1
+#define COG_SEAT_CELL_RIGHT 2
 // The value beside a track: where it sits on the panel, as fractions of it,
 // and how wide it is, in the panel's texels
 #define COG_READOUT_TEX_W 96

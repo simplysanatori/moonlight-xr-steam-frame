@@ -192,13 +192,14 @@ RoomParams roomParams(int style, float scale) {
 // Native (lane seat-rows): the seat rows measured off the meshes, front first, as
 // the eyes' place from the room's own seat in the model's units. Grand Cinema has
 // two rows of recliners, 5 m and a 1.4 m tier apart, and its own seat is in the
-// back one. Home Theater has one sofa. Synthwave has no seats.
+// back one. Home Theater has one sofa of two cushions, each centred 0.56 off the
+// middle, and its own seat is between them. Synthwave has no seats.
 #define ROOM_SEAT_ROWS_MAX 2
 static const struct {
     int rows;
     Vec3 row[ROOM_SEAT_ROWS_MAX];
 } ROOM_SEATS[] = {
-    {1, {{0.0f, 0.0f, 0.0f}}},
+    {2, {{-0.56f, 0.0f, 0.0f}, {0.56f, 0.0f, 0.0f}}},
     {2, {{0.0f, -1.4f, -5.0f}, {0.0f, 0.0f, 0.0f}}},
     {0, {{0.0f, 0.0f, 0.0f}}},
 };
@@ -207,6 +208,10 @@ _Static_assert(sizeof(ROOM_SEATS) / sizeof(ROOM_SEATS[0]) == ROOM_STYLE_LAST - R
 
 int roomSeatRows(int style) {
     return bakedRoomStyle(style) ? ROOM_SEATS[style - ROOM_STYLE_FIRST].rows : 0;
+}
+
+int roomSeatSides(int style) {
+    return style == ROOM_STYLE_THEATER;
 }
 
 int roomSeatRow(int style, int stored) {

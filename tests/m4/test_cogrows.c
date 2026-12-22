@@ -270,8 +270,8 @@ static int alive(const World* w, int tab, int row) {
     int room = inRoom(w);
     switch (tab) {
     case COG_TAB_SCREEN: return !room || row == 8 || row == 10 || (row == 5 && w->resizable);   // 10: lane vrrate
-    // native (lane seat-rows): the seat row's choice is the Grand Cinema's
-    case COG_TAB_ROOM: return row == COG_ROOM_ROW_SEAT ? w->cell == ENV_CELL_GRAND_CINEMA : room || row < 4;
+    // native (lane seat-rows): the seat row's choice is the Grand Cinema's and Home Theater's
+    case COG_TAB_ROOM: return row == COG_ROOM_ROW_SEAT ? w->cell == ENV_CELL_GRAND_CINEMA || w->cell == ENV_CELL_HOME_THEATER : room || row < 4;
     case COG_TAB_3D: return row == 1 || (w->stereo && (w->source == STEREO_SOURCE_DEPTH || row == 0 || row == 5));
     case COG_TAB_CONTROLS:
         return row >= 9 ? w->headLocked && !room : !(w->gun && (row == 4 || row == 5));
@@ -293,7 +293,9 @@ static void cellMakes(const World* w, int tab, int row, int cell, Settings* s, T
         }
         break;   // Bring here: dead ahead at the start already
     case COG_TAB_ROOM * 100 + COG_ROOM_ROW_SEAT:   // native (lane seat-rows)
-        if (r >= 0) s->room[r].seat = cell == COG_SEAT_CELL_FRONT;
+        // the cinema's Front is 1; the sofa's Left 1, Middle 0, Right 2
+        if (w->cell == ENV_CELL_HOME_THEATER) s->room[r].seat = cell == 0 ? 1 : cell == 1 ? 0 : 2;
+        else if (r >= 0) s->room[r].seat = cell == COG_SEAT_CELL_FRONT;
         break;
     case COG_TAB_SCREEN * 100 + 7: s->head_locked = cell == 1; s->head_follow = cell == 2; break;
     case COG_TAB_SCREEN * 100 + 8:
@@ -441,9 +443,14 @@ static Settings settled(const World* w, int tab, const Settings* file) {
     return f;
 }
 
+// Native (lane sofa-seat): Home Theater's Seat row has three
+static int cellsOf(const World* w, int tab, int row) {
+    return tab == COG_TAB_ROOM && row == COG_ROOM_ROW_SEAT && w->cell == ENV_CELL_HOME_THEATER ? cogSeatCells(1) : cogRowCells(tab, row);
+}
+
 static void pressCell(const World* w, int tab, int row, int cell) {
     int option = cogRowOption(tab, row);
-    int cells = cogRowCells(tab, row);
+    int cells = cellsOf(w, tab, row);
     // from the cell before it, so a press that did nothing shows
     Settings f = startFile(w);
     Toggles none;
@@ -615,7 +622,7 @@ static void everyRow(void) {
                     tracks += known;
                     continue;
                 }
-                for (int cell = 0; cell < cogRowCells(tab, row); cell++) {
+                for (int cell = 0; cell < cellsOf(w, tab, row); cell++) {
                     if (tab == COG_TAB_ACCESS && row == COG_ACCESS_ROW_POINTER && cell == POINTER_SOURCE_HEAD) {
                         continue;   // takes the pointer off the hand: test_access
                     }

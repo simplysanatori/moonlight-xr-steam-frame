@@ -683,6 +683,20 @@ int cogOptionCells(int option) {
     return cogOptionRow(option, &tab, &row) ? TABS[tab].rows[row].cells : 0;
 }
 
+int cogSeatCells(int sides) {
+    return sides ? COG_SEAT_SIDE_CELLS : COG_SEAT_CELLS;
+}
+
+int cogSeatCellOf(int sides, int seat) {
+    if (!sides) return seat == 1 ? COG_SEAT_CELL_FRONT : COG_SEAT_CELL_BACK;
+    return seat <= 0 ? COG_SEAT_CELL_MIDDLE : seat == 1 ? COG_SEAT_CELL_LEFT : COG_SEAT_CELL_RIGHT;
+}
+
+int cogSeatOfCell(int sides, int cell) {
+    if (!sides) return cell == COG_SEAT_CELL_FRONT ? 1 : 0;
+    return cell == COG_SEAT_CELL_LEFT ? 1 : cell == COG_SEAT_CELL_RIGHT ? 2 : 0;
+}
+
 int cogRowWhy(const CogState* state, int tab, int row) {
     if (cogRowOf(tab, row) == NULL) {
         return COG_DEAD_NO_ROW;

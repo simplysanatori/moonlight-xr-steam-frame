@@ -153,7 +153,7 @@ _Static_assert(sizeof(MODEL_NAMES) / sizeof(MODEL_NAMES[0]) == CONTROLLER_MODEL_
     DB("rooms", "room_" #env "_glow", room[n].glow, 0, "Room tab: glow on (room_glow_" #env ")"), \
     DI("rooms", "room_" #env "_light", room[n].light, ROOM_LIGHT_MIN, ROOM_LIGHT_MAX, ROOM_LIGHT_DEFAULT, "Room tab: light level in hundredths (room_light_" #env ")"), \
     DI("rooms", "room_" #env "_screen", room[n].screen, ROOM_SCREEN_MIN, ROOM_SCREEN_MAX, 100, "Screen tab's Size in a room: picture size, percent of the room's screen (room_screen_" #env ")"), \
-    DI("rooms", "room_" #env "_seat", room[n].seat, 0, ROOM_SEAT_SETTING_MAX, 0, "Room tab: seat row from the front, 0 the room's own seat; past the back row is the back row (native)")
+    DI("rooms", "room_" #env "_seat", room[n].seat, 0, ROOM_SEAT_SETTING_MAX, 0, "Room tab: seat row from the front, 0 the room's own seat; past the back row is the back row (native). Home Theater: 1 left, 2 right, 0 the middle")
 
 static const SettingDesc TABLE[] = {
     // stream
@@ -392,7 +392,7 @@ int settings_room_resizable(int env_id) {
 
 // native (lane seat-rows): rooms/room_logic roomSeatRows by env id (tests/ui holds the two together)
 int settings_room_seat_rows(int env_id) {
-    static const int ROWS[ROOM_COUNT] = { 1, 2, 0 };
+    static const int ROWS[ROOM_COUNT] = { 2, 2, 0 };
     int i = settings_room_index(env_id);
     return i >= 0 ? ROWS[i] : 0;
 }

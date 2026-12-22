@@ -222,6 +222,11 @@ int cogRowOption(int tab, int row);         // COG_OPTION_*, or -1
 // Where an option's row is, 0 when no tab has it
 int cogOptionRow(int option, int* tab, int* row);
 int cogOptionCells(int option);
+// Native (lane sofa-seat): the Seat row's cells and what each stores (settings room_<env>_seat): Front, Back, or
+// on a sofa Left, Middle, Right, Middle being the room's own seat
+int cogSeatCells(int sides);
+int cogSeatCellOf(int sides, int seat);
+int cogSeatOfCell(int sides, int cell);
 
 // What decides whether a row can do anything, filled from the session for the
 // hit test and from the view for the drawing
@@ -231,6 +236,7 @@ typedef struct CogState {
     int roomResizable;  // and lets its picture be sized
     int curveOk;        // the runtime has a layer that curves
     int seatRows;       // native (lane seat-rows): rows of seats in the room up, 0 with none
+    int seatSides;      // native (lane sofa-seat): they are left and right, the room's own between them
     int stereoOk;       // the stream has a stereo mode
     int stereoSource;   // STEREO_SOURCE_*
     int gun;            // the light gun's policy sets the pointer

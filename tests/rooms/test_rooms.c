@@ -817,11 +817,11 @@ static float crossAt(Vec3 from, Vec3 to, const Vec3* t) {
 }
 
 static void testSeats(void) {
-    check(roomSeatRows(ROOM_STYLE_THEATER) == 1 && roomSeatRows(ROOM_STYLE_GRAND_CINEMA) == 2 &&
+    check(roomSeatRows(ROOM_STYLE_THEATER) == 2 && roomSeatRows(ROOM_STYLE_GRAND_CINEMA) == 2 &&
               roomSeatRows(ROOM_STYLE_SYNTHWAVE) == 0 && roomSeatRows(0) == 0,
           "rows per room");
     check(roomSeatRow(2, 0) == 0 && roomSeatRow(2, -3) == 0 && roomSeatRow(2, 1) == 1 && roomSeatRow(2, 9) == 2 &&
-              roomSeatRow(1, 9) == 1 && roomSeatRow(3, 1) == 0,
+              roomSeatRow(1, 9) == 2 && roomSeatRow(3, 1) == 0,
           "a stored row is clamped to the room's own");
     static const char* NAMES[] = {"home_theater", "grand_cinema"};
     for (int style = ROOM_STYLE_THEATER; style <= ROOM_STYLE_GRAND_CINEMA; style++) {
@@ -842,7 +842,7 @@ static void testSeats(void) {
         for (int row = 1; row <= roomSeatRows(style); row++) {
             Vec3 off = roomSeatOffset(style, 1.0f, row);
             Vec3 half = roomSeatOffset(style, 0.5f, row);
-            check(half.y == off.y * 0.5f && half.z == off.z * 0.5f, "the offset scales with the room");
+            check(half.x == off.x * 0.5f && half.y == off.y * 0.5f && half.z == off.z * 0.5f, "the offset scales with the room");
             // the eyes, from the room's origin (the anchor) and in the model
             check(fabsf(off.x) < p.halfWidth && off.y > p.floorY && off.y < p.ceilingY && off.z > p.screenZ && off.z < p.backZ,
                   "style %d row %d inside the room", style, row);

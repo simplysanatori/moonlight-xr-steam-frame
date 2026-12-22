@@ -140,7 +140,7 @@ static void cogRows(Scene* s) {
             int track = cogRowIsTrack(face, row);
             float pv = cogRowV(face, row);
             // native (lane a11y-tab): the Accessibility tab's pointer row shows what can work
-            int cells = track ? 1 : face == COG_TAB_ACCESS ? cogAccessCells(c, row) : cogRowCells(face, row);
+            int cells = track ? 1 : cogRowCellsNow(c, face, row);
             for (int cell = 0; cell < cells; cell++) {
                 float pu = track ? (COG_RUN_L + COG_RUN_R) * 0.5f
                                  : COG_TRACK_L + (cell + 0.5f) * (COG_TRACK_R - COG_TRACK_L) / cells;
