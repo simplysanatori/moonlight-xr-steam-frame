@@ -1550,16 +1550,6 @@ Flickable {
             }
         }
 
-        // Native (lane screens-160): the cog's Picture tab has the same row
-        VrChoice {
-            key: "screen.split"
-            title: qsTr("Split screen")
-            tip: qsTr("Shows the picture as separate screens you can place on their own; Wide centre is the middle half with a quarter on each side.")
-            reason: settingsPage.splitReason()
-            values: ["off", "two", "three", "wide-centre"]
-            names: [qsTr("Off"), qsTr("Two"), qsTr("Three"), qsTr("Wide centre")]
-        }
-
         PrefRow {
             objectName: "refreshRow"
             title: qsTr("Refresh rate")
@@ -1596,6 +1586,16 @@ Flickable {
                     }
                 })
             }
+        }
+
+        // Native (lane screens-160): the cog's Picture tab has the same row
+        VrChoice {
+            key: "screen.split"
+            title: qsTr("Split screen")
+            tip: qsTr("Shows the picture as separate screens you can place on their own; Wide centre is the middle half with a quarter on each side.")
+            reason: settingsPage.splitReason()
+            values: ["off", "two", "three", "wide-centre"]
+            names: [qsTr("Off"), qsTr("Two"), qsTr("Three"), qsTr("Wide centre")]
         }
 
         PrefRow {
