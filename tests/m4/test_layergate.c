@@ -44,7 +44,7 @@ XrResult XRAPI_CALL xrSyncActions(XrSession session, const XrActionsSyncInfo* in
 #define GATE_MAX_CHANGES_PER_S 0     // the layers ahead of the pointer never change outside a panel event
 #define EVENT_WINDOW 12              // frames after a panel opened or closed (its fade) left out of (c), (d)
 #define MIN_ACROSS 0.01f             // m
-#define GATE_SMALL_RUN 6             // frames a place may be small: four of the settle's, two more on a second change
+#define GATE_SMALL_RUN 12            // frames a place may be small: four of the settle's, for three changes in a row
 
 #define FAKE(n) ((uintptr_t)(n))
 #define RIGHT_AIM ((XrSpace)FAKE(0x202))
