@@ -957,6 +957,7 @@ typedef struct XrCtx {
     // the stick click as a right click, see xr_pressfix.h
     PressFix pressFix;
     PressFixCfg pressCfg;
+    float doubleClickDeg;   // pressCfg.doublePx grows to this angle at the viewer; 0 = fixed
     int stickRightClick;
     // Native (lane wave2-bind-wire): the Click steadiness level that set
     // pressCfg and clickHoldPx (CLICK_STEADY_), and the stick's wheel speed in

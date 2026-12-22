@@ -43,14 +43,68 @@ float doubleClickMsFromEnv(void) {
     return v;
 }
 
-int stickRightClickFromEnv(void) {
-    const char* s = getenv("MLXR_STICK_RIGHT_CLICK");
-    return !(s != NULL && s[0] == '0' && s[1] == '\0');
-}
-
 static int envSet(const char* name) {
     const char* s = getenv(name);
     return s != NULL && *s != '\0';
+}
+
+float doubleClickDegFromEnv(void) {
+    if (envSet("MLXR_DOUBLE_CLICK_PX")) {
+        return 0.0f;
+    }
+    const char* s = getenv("MLXR_DOUBLE_CLICK_DEG");
+    if (s == NULL || *s == '\0') {
+        return PRESSFIX_DOUBLE_DEFAULT_DEG;
+    }
+    char* end = NULL;
+    float v = strtof(s, &end);
+    if (end == s || !(v >= 0.0f) || v > 10.0f) {
+        return PRESSFIX_DOUBLE_DEFAULT_DEG;
+    }
+    return v;
+}
+
+// The angle at the eye between two points, degrees
+static float degBetween(Vec3 eye, Vec3 a, Vec3 b) {
+    Vec3 p = vecSub(a, eye);
+    Vec3 q = vecSub(b, eye);
+    Vec3 x = { p.y * q.z - p.z * q.y, p.z * q.x - p.x * q.z, p.x * q.y - p.y * q.x };
+    return atan2f(sqrtf(vecDot(x, x)), vecDot(p, q)) * (180.0f / 3.14159265f);
+}
+
+float pressFixPxPerDeg(Vec3 eye, float u, float v, XrPosef screen, float width, float height,
+                       float radius, int curved, int videoWidth, int videoHeight) {
+    if (videoWidth <= 0 || videoHeight <= 0 || width <= 0.0f || height <= 0.0f) {
+        return 0.0f;
+    }
+    const float half = 16.0f; // pixels either side of the point
+    float du = half / (float)videoWidth;
+    float dv = half / (float)videoHeight;
+    float across = degBetween(eye,
+            screenPoint(u - du, v, screen, width, height, radius, curved),
+            screenPoint(u + du, v, screen, width, height, radius, curved));
+    float down = degBetween(eye,
+            screenPoint(u, v - dv, screen, width, height, radius, curved),
+            screenPoint(u, v + dv, screen, width, height, radius, curved));
+    // The fewer degrees of the two is the more pixels a degree
+    float deg = across < down ? across : down;
+    float ppd = 2.0f * half / deg;
+    return deg > 1e-6f && isfinite(ppd) ? ppd : 0.0f;
+}
+
+float pressFixDoubleRadius(float basePx, float deg, float pxPerDeg, float zoomPart) {
+    float px = deg * pxPerDeg;
+    if (!(basePx > 0.0f) || !(px > basePx)) {
+        return basePx;
+    }
+    float max = PRESSFIX_DOUBLE_MAX_PX / (zoomPart > 0.0f && zoomPart < 1.0f ? zoomPart : 1.0f);
+    px = px < max ? px : max;
+    return px > basePx ? px : basePx;
+}
+
+int stickRightClickFromEnv(void) {
+    const char* s = getenv("MLXR_STICK_RIGHT_CLICK");
+    return !(s != NULL && s[0] == '0' && s[1] == '\0');
 }
 
 void clickSteadyConfig(int level, int useEnv, PressFixCfg* cfg, float* holdPx) {
