@@ -456,6 +456,10 @@ typedef struct XrFrameOut {
 // Fills out with the frame's layers; the storage lives in ctx until the next
 // call. Steps the fades, the placement and the toast as upstream did.
 void xrBuildLayers(XrCtx* ctx, const XrFrameIn* in, XrFrameOut* out);
+// Native (lane hover-line): the last step before xrEndFrame, after xrSplashLayers: a quad that takes over
+// another's place among the frame's quads goes in small until SteamVR can no longer mix the two
+// (xr_settle.h). May add a few of the last frame's quads, small, within the layer limit.
+void xrSettleLayers(XrCtx* ctx, XrFrameOut* out);
 // Native (issue #5): the A/B switch xrBuildLayers reads (MLXR_HOLD_PLACES), said once at the start; and the layers
 // handed over since the last call
 void xrLayerSwitchesSay(void);

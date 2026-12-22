@@ -26,6 +26,7 @@
 //     wide image: SteamVR downsamples any texture past 3458 px each frame.
 #include <stdlib.h>
 #include "xr_native.h"
+#include "xr_settle.h"
 #include "xr_world.h"
 
 // What a frame carries at its fullest on the Frame. The room (or passthrough's
@@ -257,6 +258,23 @@ static int pointerOrder(void) {
     return order;
 }
 
+// Native (lane hover-line): the settle (xr/core/xr_settle.h), for trying in the headset. A quad that takes
+// over another's place in the list goes in small for up to four frames, so SteamVR could not draw one
+// quad's width or shape with another's pose (docs/dev/ray-debug.md; desktop SteamVR never did). Off unless
+// MLXR_QUAD_SETTLE is 1, which also steps the beam's length where it jumps, or 2, which leaves that alone.
+// It costs blank frames. Said once at the start (xrLayerSwitchesSay).
+#define QUAD_SETTLE_OFF 0
+#define QUAD_SETTLE_ALL 1
+#define QUAD_SETTLE_PLACES 2
+static int quadSettle(void) {
+    static int mode = -1;
+    if (mode < 0) {
+        const char* v = getenv("MLXR_QUAD_SETTLE");
+        mode = v != NULL && (v[0] == '1' || v[0] == '2') && v[1] == '\0' ? v[0] - '0' : QUAD_SETTLE_OFF;
+    }
+    return mode;
+}
+
 static void holdPlace(XrCtx* ctx, FrameLayers* layers, XrCompositionLayerQuad* quad, XrSpace space,
                       XrPosef near) {
     int mode = holdPlacesMode();
@@ -292,6 +310,10 @@ void xrLayerSwitchesSay(void) {
     const char* hold = getenv("MLXR_HOLD_PLACES");
     LOGEV("issue #5 switch: held places %s (MLXR_HOLD_PLACES=%s: 0 off, 1 as 1.2.0, 2 large, 3 spread)",
           holdNames[holdPlacesMode()], hold ? hold : "unset");
+    static const char* const settleNames[] = { "off", "on", "on, the beam's own length left alone" };
+    const char* settle = getenv("MLXR_QUAD_SETTLE");
+    LOGEV("hover line switch: quad settle %s (MLXR_QUAD_SETTLE=%s: 0 off, 1 on, 2 not the beam's length)",
+          settleNames[quadSettle()], settle ? settle : "unset");
 }
 
 // Native (issue #5): what the frames handed to xrEndFrame held since the last xrLayerStatsLine: the
@@ -299,6 +321,9 @@ void xrLayerSwitchesSay(void) {
 // the frame before, and how many had to drop a layer for the runtime's limit
 static struct {
     uint32_t frames, least, most, heldSum, heldMost, changed, dropped, last, beamMoved;
+    // Native (lane hover-line): the places that changed hands and were settled, the frames with a quad
+    // held small, the frames the beam was held small and the frames it was drawn part length
+    uint32_t settles, settleFrames, beamSmall, beamEased;
 } layerStats;
 
 static void countLayers(uint32_t wanted, uint32_t count, uint32_t held) {
@@ -315,9 +340,11 @@ static void countLayers(uint32_t wanted, uint32_t count, uint32_t held) {
 void xrLayerStatsLine(char* buf, int len) {
     uint32_t n = layerStats.frames;
     snprintf(buf, (size_t)len, "layers %u to %u over %u frames, held places %.1f avg (max %u), count changed on %u, "
-             "over the limit on %u, beam moved in the list on %u", n ? layerStats.least : 0, layerStats.most, n,
+             "over the limit on %u, beam moved in the list on %u; settled %u quads over %u frames, the beam held small "
+             "on %u and part length on %u", n ? layerStats.least : 0, layerStats.most, n,
              n ? (double)layerStats.heldSum / n : 0.0, layerStats.heldMost, layerStats.changed, layerStats.dropped,
-             layerStats.beamMoved);
+             layerStats.beamMoved, layerStats.settles, layerStats.settleFrames, layerStats.beamSmall,
+             layerStats.beamEased);
     uint32_t last = layerStats.last;
     memset(&layerStats, 0, sizeof(layerStats));
     layerStats.last = last;
@@ -1427,8 +1454,16 @@ static void addPointerLayers(XrCtx* ctx, const FrameView* view, FrameLayers* lay
 // beam's place in the list. Built before the cards, which count them (cardLayerRoom).
 static void addHoverLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layers) {
     layers->tailOpen = 1;
-    addHandleLayer(ctx, view, layers);
+    // Native (lane hover-line): the move bar after its buttons, so the first place after the dot only ever
+    // holds something square (a corner, a ring, a button), never the long bar
+    int barLast = quadSettle() != QUAD_SETTLE_OFF && view->barArea;
+    if (!barLast) {
+        addHandleLayer(ctx, view, layers);
+    }
     addBarButtonLayers(ctx, view, layers, BAR_PASS_HOVER);
+    if (barLast) {
+        addHandleLayer(ctx, view, layers);
+    }
     addPickerRings(ctx, view, layers);
     addHintRing(ctx, view, layers);
     addKofiRing(ctx, view, layers);
@@ -1588,6 +1623,7 @@ void xrBuildLayers(XrCtx* ctx, const XrFrameIn* in, XrFrameOut* out) {
     }
 
     FrameLayers* layers = &frameLayers;
+    int toastIn = 0;
     layers->count = 0;
     layers->heldCount = 0;
     layers->tailCount = 0;
@@ -1645,10 +1681,17 @@ void xrBuildLayers(XrCtx* ctx, const XrFrameIn* in, XrFrameOut* out) {
             addFirstRunLayer(ctx, &view, layers);
             addPadCardLayer(ctx, layers);
             addPointerLayers(ctx, &view, layers);
+            // Native (lane hover-line): the toast ahead of the hover layers, so the hover never moves it
+            if (quadSettle() != QUAD_SETTLE_OFF) {
+                addToastLayer(ctx, layers, frameNs);
+                toastIn = 1;
+            }
             addTailLayers(ctx, layers);
         }
     }
-    addToastLayer(ctx, layers, frameNs);
+    if (!toastIn) {
+        addToastLayer(ctx, layers, frameNs);
+    }
     if (ctx->everRendered && ctx->shouldRender) {
         addWristStatsLayer(ctx, layers); // native (lane stats-view)
     }
@@ -1699,6 +1742,85 @@ void xrBuildLayers(XrCtx* ctx, const XrFrameIn* in, XrFrameOut* out) {
     beamPlaceSay(ctx, layers, frameNs); // native (lane beam-order)
     out->count = layers->count;
     memcpy(out->order, layers->order, sizeof(out->order[0]) * layers->count);
+}
+
+// Native (lane hover-line): SteamVR's overlays, one for each quad of the frame in order, and the copies
+// of the quads that go in other than as asked. Projection layers take none.
+static struct {
+    SettlePlace places[FRAME_MAX_LAYERS];
+    XrCompositionLayerQuad put[FRAME_MAX_LAYERS];
+    int settling[FRAME_MAX_LAYERS];
+} settle;
+
+static int settleKind(const void* layer) {
+    const FrameLayers* l = &frameLayers;
+    if (layer == &l->video[0] || layer == &l->video[1] || layer == &l->glow || layer == &l->launcher) {
+        return SETTLE_BASE;
+    }
+    return layer == &l->beam ? SETTLE_BEAM : SETTLE_QUAD;
+}
+
+// Whether what a place held can still be named: art of the UI atlas, or an image and rect this frame names
+// anyway. Any other swapchain may be gone by now, or made again smaller, and naming it would fail xrEndFrame.
+static int settleAlive(XrCtx* ctx, const SettlePlace* p, const XrFrameOut* out) {
+    const XrSwapchainSubImage* held = &p->was[0].quad.subImage;
+    if (!p->used) {
+        return 0;
+    }
+    if (held->swapchain == xrAtlasSwapchain(ctx)) {
+        return 1;
+    }
+    for (uint32_t i = 0; i < out->count; i++) {
+        const XrCompositionLayerQuad* q = (const XrCompositionLayerQuad*)out->order[i];
+        if (q->type == XR_TYPE_COMPOSITION_LAYER_QUAD && memcmp(&q->subImage, held, sizeof(*held)) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void xrSettleLayers(XrCtx* ctx, XrFrameOut* out) {
+    if (quadSettle() == QUAD_SETTLE_OFF || out->count == 0) {
+        return;
+    }
+    const XrFrameOut asked = *out;
+    int places = 0, small = 0;
+    for (uint32_t i = 0; i < asked.count; i++) {
+        const XrCompositionLayerQuad* q = (const XrCompositionLayerQuad*)asked.order[i];
+        if (q->type != XR_TYPE_COMPOSITION_LAYER_QUAD) {
+            continue;
+        }
+        int n = places++;
+        SettlePlace* p = &settle.places[n];
+        int kind = settleKind(q);
+        int did = settleStep(p, q, kind, settleAlive(ctx, p, &asked), quadSettle() == QUAD_SETTLE_ALL, &settle.put[n]);
+        if (did != SETTLE_AS_ASKED) {
+            out->order[i] = (const XrCompositionLayerBaseHeader*)&settle.put[n];
+            small |= did != SETTLE_EASED;
+            layerStats.settles += did != SETTLE_EASED && !settle.settling[n];
+            layerStats.beamEased += did == SETTLE_EASED;
+            layerStats.beamSmall += kind == SETTLE_BEAM && did != SETTLE_EASED;
+        }
+        settle.settling[n] = did != SETTLE_AS_ASKED && did != SETTLE_EASED;
+    }
+    // The places left over: what they held goes in once more, small, up to the last that still has a size,
+    // where the limit leaves room (the places are counted, so none can be skipped)
+    int upTo = places;
+    for (int n = places; n < FRAME_MAX_LAYERS && settleAlive(ctx, &settle.places[n], &asked); n++) {
+        if (settleHolds(&settle.places[n])) {
+            upTo = n + 1;
+        }
+    }
+    for (int n = places; n < FRAME_MAX_LAYERS; n++) {
+        int leave = n >= upTo || out->count >= (uint32_t)ctx->maxLayerCount || out->count >= FRAME_MAX_LAYERS;
+        settleRest(&settle.places[n], leave, &settle.put[n]);
+        settle.settling[n] = 0;
+        if (!leave) {
+            out->order[out->count++] = (const XrCompositionLayerBaseHeader*)&settle.put[n];
+            small = 1;
+        }
+    }
+    layerStats.settleFrames += (uint32_t)small;
 }
 
 // Native: the curved picture as mlxr_pass_panel draws it (panel.vert): the

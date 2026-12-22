@@ -61,3 +61,22 @@ The bug: with the keyboard up, a large white streak, like a reflected ray, cross
 - The log: a `beam place:` line on each frame the beam's place or the count changes (the beam's place old -> new, -1 for none, the count, the hover, whether the UI atlas was taken from its swapchain that frame). At most 8 a second, 2 of them for a count alone; the rest go into one line at the end of the second with the worst move of the beam written in full. The 5 s `xr: frames:` line counts the frames the beam moved in the list.
 
 `tests/m4/test_kbbar.c` sweeps the hover over the picture's furniture, the keyboard and the room grid; ctest runs the sweep with the held places off and each order (`m4_kbbar_pointer_order`, `m4_kbbar_order0_held`), and checks the beam's place never changes, nothing hover-only is ahead of it, and the count stays within 16.
+
+## The long line through an icon (lane hover-line)
+
+The bug: the ray goes onto an icon and there is a big line through it. The streak on the keyboard could be the same thing. I haven't caught either one on the Frame, so nothing here is a proven cause.
+
+**Found and fixed: the room grid.** On a header strip or a blank tile the ray counted as being at nothing, so the beam ran its free 4 m, about 1.9 m past the grid, and was painted across the tiles on its way. It came and went as the ray moved from one row to the next. The free beam now ends on the grid (`freeBeamLength`). The settings, exit, report, hint, Ko-fi and Host panels keep the ray anywhere on them, so they don't do this.
+
+**Still there: the off faces.** 3D, ray, gamepad and head aim have a bold diagonal strike through the icon while they're off (`strike`, `ui/icons.c`). The bar only shows on a hover, so that is a big line through an icon whenever it comes up. It follows the switch, not the hover.
+
+`tests/m4/test_beamline.c` sweeps rays through the real input code and `xrBuildLayers`: picture, buttons, corners, keys, room grid, settings and exit prompt, flat, curved, head locked and in a room, either hand, both, and the head. Head locked it only gets to the room, cog and keyboard buttons, and it never sees head aim's. `MLXR_BEAMLINE_PNG=dir` writes pictures and `MLXR_BEAMLINE_TRACE=1` lists the frames. What it says about the bar's buttons:
+- The beam always ends on the hot button, in its plane. The hot button grows 1.18 times in its own plane and doesn't come closer.
+- No neighbouring art is within a texel of a button's rect.
+- One frame's list mixed with the last one's put the beam across a button in none of 1,123 arrivals and as many exits. The halo is so wide that the ray came from the picture, the bar or the halo every time, and there the beam already ends on the same plane. From nothing straight onto a button would be the bad case, and it needs a very fast swing.
+
+**The settle is an experiment, off by default** (`xr/core/xr_settle.h`, called from `xrSettleLayers` right before `xrEndFrame`). In the Frame's own `vrclient.so` (SteamVR 2.19.3, disassembled) the i-th quad of each `xrEndFrame` is overlay `openxr_quadlayer_<i>`, and its transform, texture, width, texel aspect and visibility are calls of their own. So on paper one quad's width or shape could be drawn at another's pose, metres long. On desktop SteamVR 2.19.7 the shared state was torn like that but never drawn: 0 of 3,180 frames, with the changes held torn for 30 ms. What did show there, with the app held, was a half-updated list, each quad whole. The Frame, 144 Hz and a projection layer weren't tried.
+
+`MLXR_QUAD_SETTLE=1` turns it on, `2` leaves the beam's own length alone. A quad that takes over another's place goes in with a 0.01 mm width for up to four frames, and the beam's length steps where it jumps. The move bar goes in after its buttons and the toast ahead of the hover layers only with it on, since nothing showed that the order helps. It costs blank frames, up to six in a row for the beam. If the line still shows on the Frame, trying 1 against unset says whether this is it. `moonlight.log` says which at the start (`hover line switch: ...`), and the 5 s `xr: frames:` line counts the quads settled.
+
+`tests/m4/test_settle.c` puts the real layer lists through a model of those overlays (`tests/m4/overlay_model.h`), every value 0 to 2 frames late. It shows what the calls allow, not what SteamVR draws.

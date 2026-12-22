@@ -10,6 +10,8 @@ typedef struct Scene {
     Settings settings;   // config.ini as the session would hold it
     Settings live;
     XrFrameOut out;
+    // Native (lane hover-line): the frame's layers as asked for, before the settle (xrSettleLayers)
+    XrFrameOut asked;
     // the launcher's view when one is up
     XrLauncherView launcher;
     UiPcItem pcs[6];
@@ -25,6 +27,8 @@ typedef struct Scene {
     const XrCompositionLayerProjection* curved;
 } Scene;
 
+// Native (lane hover-line): the quad settle (MLXR_QUAD_SETTLE) is off here unless the test set it before
+// scene_new: a scene goes from one state to another in a frame, and the tests look at that frame.
 // A context as the session builds it, with settings' defaults, a CPU atlas,
 // the panels, and a 2560x1440 picture shown in the void
 Scene* scene_new(void);

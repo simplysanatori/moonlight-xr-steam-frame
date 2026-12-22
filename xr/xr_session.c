@@ -3882,6 +3882,7 @@ int xr_app_run(const XrAppConfig* cfg) {
             xrBuildLayers(ctx, &fin, &fout);
         }
         xrSplashLayers(ctx, &fout, nowNs()); // Native (lane wave6-splash): the logo until the first frame, while it reconnects
+        xrSettleLayers(ctx, &fout); // native (lane hover-line)
         // Native (lane fif-sync): the passthrough backdrop's clears, when xrBuildLayers made or
         // recoloured it, went up in submissions of their own (backdropClear)
         // Native (lane frames-in-flight): the next frame records into the next slot, whose last
@@ -3937,7 +3938,7 @@ int xr_app_run(const XrAppConfig* cfg) {
                   (unsigned long long)framesWindow, roomDrawn, roomStale, byDevice);
             // Native (issue #5): the layers handed over in the window, and the display frames let go by
             {
-                char layerLine[256];
+                char layerLine[384];
                 xrLayerStatsLine(layerLine, sizeof(layerLine));
                 LOGEV("xr: frames: %s; display period %.2f ms, %llu display frames skipped by the loop", layerLine,
                       periodNs / 1e6, (unsigned long long)skippedWindow);

@@ -6,12 +6,15 @@
 // and xrBuildLayers, and every frame's layers are checked:
 //   (a) no layer smaller than 1 cm across, or fully transparent (the degenerate stand-ins of
 //       issue #5, which made SteamVR judder at 144 Hz)               always fatal
+//       Native (lane hover-line): but for the quad settle's (MLXR_QUAD_SETTLE=1, ctest m4_layer_gate_settle), where
+//       a place may hold a small quad for GATE_SMALL_RUN frames in a row
 //   (b) no more layers than SteamVR takes (16)                        always fatal
 //   (c) the beam's and the dot's index in the list does not change between consecutive frames
 //       when no panel opened or closed (the beam streak, 2026-10-31)  fatal
 //   (d) the number of layers AHEAD of the pointer (the lower of the beam's and the dot's index:
 //       the layers that can move them) does not change more than GATE_MAX_CHANGES_PER_S times a
 //       second outside the panel events                               fatal
+//   (e) the overlay model (overlay_model.h) draws no line, with the settle on  fatal
 // The whole frame's layer count churn (hover-only layers toggling behind the pointer, harmless)
 // is printed for information only. (c) and (d) are fatal by default; MLXR_GATE_STRICT=0 turns
 // them into warnings (1.3.1 and MLXR_POINTER_ORDER=0 fail them). A per-second summary is printed.
@@ -20,6 +23,7 @@
 // say which panels were open, MLXR_GATE_KB=1 puts the keyboard up for the whole run.
 // MLXR_GATE_WRITE=file writes the synthetic session out as such a CSV. GPLv3.
 #include "check.h"
+#include "overlay_model.h"
 #include "scene.h"
 
 #include <stdio.h>
@@ -40,6 +44,7 @@ XrResult XRAPI_CALL xrSyncActions(XrSession session, const XrActionsSyncInfo* in
 #define GATE_MAX_CHANGES_PER_S 0     // the layers ahead of the pointer never change outside a panel event
 #define EVENT_WINDOW 12              // frames after a panel opened or closed (its fade) left out of (c), (d)
 #define MIN_ACROSS 0.01f             // m
+#define GATE_SMALL_RUN 6             // frames a place may be small: four of the settle's, two more on a second change
 
 #define FAKE(n) ((uintptr_t)(n))
 #define RIGHT_AIM ((XrSpace)FAKE(0x202))
@@ -267,6 +272,9 @@ int main(void) {
     const char* writePath = getenv("MLXR_GATE_WRITE");
     int strict = !(getenv("MLXR_GATE_STRICT") != NULL && getenv("MLXR_GATE_STRICT")[0] == '0');
     setenv("XR_LOADER_DEBUG", "none", 1);   // the loader grumbles about the handles that are only seams here
+    setenv("MLXR_QUAD_SETTLE", "0", 0);   // as it ships
+    int settleOn = getenv("MLXR_QUAD_SETTLE")[0] != '0';
+    static OverlayModel model;
     Scene* s = scene_new();
     XrCtx* c = s->ctx;
     setUp(s);
@@ -295,6 +303,7 @@ int main(void) {
     float segStart = 0.0f;
     char line[2048];
     float smallestAll = 9.0f;
+    int settledSmall = 0;
     printf("layer gate: %s, strict %d, held places %s\n", csv ? csvPath : "synthetic 144 Hz session", strict,
            getenv("MLXR_HOLD_PLACES") ? getenv("MLXR_HOLD_PLACES") : "off");
     printf(" sec  frames  layers  beam#  beamShift dotShift aheadChg countChg degenerate  smallest(cm)  what\n");
@@ -341,6 +350,7 @@ int main(void) {
         xrDefaultPlacement(&distance, &quadWidth, &curvature);
         xrUpdateInput(c, distance, quadWidth, curvature, cur.toHead, 1, 0, 0, out);
         scene_frame(s, NULL);
+        omFrame(&model, &s->asked, &s->out, csv ? "session" : SEGS[segIdx].name);
 
         int panelEvent = memcmp(&p, &prev, sizeof(p)) != 0;
         prev = p;
@@ -349,9 +359,15 @@ int main(void) {
 
         // (a) and (b)
         unsigned n = s->out.count;
+        int place = -1;
         for (uint32_t i = 0; i < n; i++) {
             const XrCompositionLayerQuad* q = (const XrCompositionLayerQuad*)s->out.order[i];
             if (q->type != XR_TYPE_COMPOSITION_LAYER_QUAD) continue;
+            place++;
+            if (settleOn && model.smallQuadRun[place] > 0 && model.smallQuadRun[place] <= GATE_SMALL_RUN) {
+                settledSmall++;
+                continue;
+            }
             float across = q->size.width > q->size.height ? q->size.width : q->size.height;
             if (across < sec.smallest) sec.smallest = across;
             if (across < smallestAll) smallestAll = across;
@@ -410,6 +426,10 @@ int main(void) {
     printf("(c) frames the beam's index shifted:   %d (the dot's: %d)\n", tot_beam, tot_dot);
     printf("(d) layers ahead of the pointer changed, worst second: %d (limit %d, %d in all)\n", worstAhead, GATE_MAX_CHANGES_PER_S, tot_ahead);
     printf("    info: whole frame's layer count changes, worst second %d, %d in all\n", worstChanges, tot_count);
+    printf("    info: quads held small by the settle: %d, a place for %d frames in a row at the most\n", settledSmall,
+           model.smallQuadWorst);
+    omPrint(&model);
+    CHECK(!settleOn || model.lines == 0);
     CHECK(tot_degenerate == 0);
     CHECK(tot_over == 0);
     int soft = (tot_beam > 0 || tot_dot > 0) + (worstAhead > GATE_MAX_CHANGES_PER_S);

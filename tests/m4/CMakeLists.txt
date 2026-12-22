@@ -26,7 +26,7 @@ if(Python3_FOUND)
   set_tests_properties(m4_snapshot_golden PROPERTIES FIXTURES_REQUIRED ui_snapshots SKIP_RETURN_CODE 77 TIMEOUT 600)
 endif()
 
-foreach(t prefs hits launcher budget vrkb panels_async kbbar stats replay hud place bindings cards lang lightgun splash hostpc headinput access eyecal cogrows mouse cpucores steam statsview)
+foreach(t prefs hits launcher budget vrkb panels_async kbbar stats replay hud place bindings cards lang lightgun splash hostpc headinput access eyecal cogrows mouse cpucores steam statsview settle)
   if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/test_${t}.c)
     add_executable(test_m4_${t} test_${t}.c)
     target_link_libraries(test_m4_${t} PRIVATE m4_scene mlxr_launcher mlxr_stream)
@@ -48,6 +48,15 @@ endif()
 
 # Native (lane ray-glitch): the ray recorder's CSV replayed through the input
 # code, a synthetic one made by data/make_ray_replay.py
+# Native (lane hover-line): the same run with the quad settle off, where the overlay model must draw the
+# line, and with the beam's own length left alone
+if(TARGET test_m4_settle)
+  add_test(NAME m4_settle_off COMMAND test_m4_settle)
+  set_tests_properties(m4_settle_off PROPERTIES ENVIRONMENT MLXR_QUAD_SETTLE=0)
+  add_test(NAME m4_settle_places COMMAND test_m4_settle)
+  set_tests_properties(m4_settle_places PROPERTIES ENVIRONMENT MLXR_QUAD_SETTLE=2)
+endif()
+
 if(TARGET test_m4_replay)
   target_compile_definitions(test_m4_replay PRIVATE
     MLXR_REPLAY_CSV="${CMAKE_CURRENT_SOURCE_DIR}/data/ray-replay.csv")
@@ -64,6 +73,14 @@ target_link_options(test_m4_grabpath PRIVATE -Wl,--allow-multiple-definition)
 mlxr_link_openxr(test_m4_grabpath)
 add_test(NAME m4_grabpath COMMAND test_m4_grabpath)
 
+# Native (lane hover-line): what the beam goes through on its way to a button, with the same seam
+add_executable(test_m4_beamline test_beamline.c)
+target_link_libraries(test_m4_beamline PRIVATE m4_scene mlxr_launcher mlxr_stream)
+target_compile_options(test_m4_beamline PRIVATE -Werror)
+target_link_options(test_m4_beamline PRIVATE -Wl,--allow-multiple-definition)
+mlxr_link_openxr(test_m4_beamline)
+add_test(NAME m4_beamline COMMAND test_m4_beamline)
+
 # Native (lane layer-gate): a 144 Hz session through the input code and xrBuildLayers, checked for
 # degenerate layers, the 16 layer cap, and the beam's index and the count holding still.
 # MLXR_GATE_STRICT=0 makes the beam index and ahead-count checks warnings; MLXR_GATE_CSV=<ray csv>
@@ -76,6 +93,9 @@ target_link_options(test_m4_layergate PRIVATE -Wl,--allow-multiple-definition)
 mlxr_link_openxr(test_m4_layergate)
 add_test(NAME m4_layer_gate COMMAND test_m4_layergate)
 set_tests_properties(m4_layer_gate PROPERTIES TIMEOUT 600)
+# Native (lane hover-line): the same with the quad settle on, which ships off
+add_test(NAME m4_layer_gate_settle COMMAND test_m4_layergate)
+set_tests_properties(m4_layer_gate_settle PROPERTIES TIMEOUT 600 ENVIRONMENT MLXR_QUAD_SETTLE=1)
 # 1.3.1's pointer order (MLXR_POINTER_ORDER=0) shifts the beam behind the hover layers: the gate must
 # catch it, so this test is expected to fail (a proof the gate sees the beam streak).
 add_test(NAME m4_layer_gate_order0_expected_fail COMMAND test_m4_layergate)

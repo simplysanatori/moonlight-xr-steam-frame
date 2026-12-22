@@ -5580,6 +5580,24 @@ static void headBeamDotOnly(XrCtx* ctx, const InputFrame* f) {
     mouseDot(ctx, f);   // native (lane laser-mouse)
 }
 
+// Native (lane hover-line): how far a free beam runs. Between the room grid's tiles (a header, a blank
+// one) the ray is at nothing, but the grid is still there, and 4 m of beam was painted right across its
+// tiles to a point behind it.
+static float freeBeamLength(XrCtx* ctx, const InputFrame* f, int hand, Vec3 d) {
+    float w, h, u, v;
+    if (!ctx->pickerOpen) {
+        return FREE_BEAM_M;
+    }
+    XrPosef pose = pickerPose(ctx, &w, &h);
+    if (!screenProject(f->aimPoses[hand], pose, w, h, 0.0f, 0, &u, &v)
+            || u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f) {
+        return FREE_BEAM_M;
+    }
+    Vec3 start = { ctx->beamStart.x, ctx->beamStart.y, ctx->beamStart.z };
+    float to = vecDot(vecSub(screenPoint(u, v, pose, w, h, 0.0f, 0), start), d);
+    return to > 0.0f && to < FREE_BEAM_M ? to : FREE_BEAM_M;
+}
+
 // Aimed at nothing at all, so the ray runs off into the room rather than
 // blinking out. A laser that comes and goes is harder to aim than one that
 // always shows where the hand is looking, so the only thing that retires it
@@ -5596,9 +5614,10 @@ static void beamIntoRoom(XrCtx* ctx, InputFrame* f) {
             Vec3 forward = { 0.0f, 0.0f, -1.0f };
             Vec3 d = quatRotate(f->aimPoses[free].orientation, forward);
             beamFrom(ctx, f, free, BEAM_BY_ROOM);
-            ctx->beamEnd.x = ctx->beamStart.x + d.x * FREE_BEAM_M;
-            ctx->beamEnd.y = ctx->beamStart.y + d.y * FREE_BEAM_M;
-            ctx->beamEnd.z = ctx->beamStart.z + d.z * FREE_BEAM_M;
+            float length = freeBeamLength(ctx, f, free, d);
+            ctx->beamEnd.x = ctx->beamStart.x + d.x * length;
+            ctx->beamEnd.y = ctx->beamStart.y + d.y * length;
+            ctx->beamEnd.z = ctx->beamStart.z + d.z * length;
             ctx->beamVisible = 1;
             // No target, so no cursor. The dot is what says a click would
             // land somewhere.
