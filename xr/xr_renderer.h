@@ -61,6 +61,7 @@
 #include "xr_assistclick.h"
 #include "xr_radial.h"
 #include "xr_eyecal.h"
+#include "xr_ipd.h"   // native (lane sbs-ipd)
 #include "auxbutton.h"
 #include "xr_clickhold.h"
 #include "xr_pressfix.h"
@@ -460,6 +461,10 @@ typedef struct XrCtx {
     int stereoSource;
     int sbsFull;
     int depthModeSet;
+    // Native (lane sbs-ipd): config.ini's sbs_full (sbsFull is what is in force, which a tag in the app's name
+    // can set), and the xrStream3dStart or End this context has taken in
+    int sbsFullSet;
+    unsigned stream3dGen;
     // The 3D switch on the bar and the 3D tab. Native: remembered in
     // config.ini ([3d] stereo) rather than starting on in every session
     int stereoLive;
@@ -498,6 +503,13 @@ typedef struct XrCtx {
     float depthMotion;
     // [3d] steady_depth: depthStableBlend in place of the plain average; 0 off
     int depthSteady;
+    // Native (lane sbs-ipd): [3d] ipd_aware (core/xr_ipd.h), off by default: the viewer's eye distance, and what
+    // this frame's picture is drawn with in place of separationCurrent and the convergence track's shift, which
+    // stay what the 3D tab shows and the settings hold. Unused with it off.
+    int ipdAware;
+    IpdTrack ipd;
+    float ipdSeparation;
+    float ipdShift;
     // Native (lane wave5-depth, PLAN 5.6): [3d] depth_global and depth_scale
     // as the engine's remap gains (upstream depthGlobal, depthLocal); 1 is
     // the map as made

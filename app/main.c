@@ -1648,6 +1648,10 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
         }
         pthread_mutex_unlock(&g_lock);
         xrSetStreamIdentity(n->hosts.v[pc].name, appName);
+        // Native (lane sbs-ipd): a tag such as [SBS] in the name starts the stream in 3D from the PC's own pair,
+        // unless the flat launcher says its settings profile has the 3D source. A reconnect is the same stream.
+        const char* from = getenv("MLXR_3D_SOURCE_FROM");
+        if (!reconnect) xrStream3dStart(&g_settings, appName, g_args.exitToCaller && from && !strcmp(from, "profile"));
     }
     memset(&g_job, 0, sizeof(g_job));
     mlxr_fill_server_info(&g_job.si, n->address[pc], comp, n->rtsp);
@@ -1723,6 +1727,7 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
         stream_stop();
         xr_app_release_video();
         stream_close_video();
+        if (!reconnect) xrStream3dEnd();
         setLastError("The stream could not connect (check the host's firewall and ports)");
         return -1;
     }
@@ -1793,6 +1798,8 @@ static void stopStream(Net* n, int quitHost) {
         xr_app_release_video();
         stream_close_video();
     }
+    // Native (lane sbs-ipd): after its last picture; a client about to exit has nothing to put back
+    if (!g_args.exitToCaller) xrStream3dEnd();
     // Always restore the hotspot if this stream turned it off (even when ending after linkDown)
     mlxr_hotspot_end(&g_hotspotGuard);
     atomic_store(&g_linkDown, 0);
@@ -2524,7 +2531,9 @@ static void reportSettings(char* buf, size_t cap) {
     if (g_args.mode && mlxr_parse_mode(g_args.mode, &mw, &mh, &mfps) == MLXR_OK) { w = mw; h = mh; fps = mfps; }
     int codec = g_settings.codec >= 0 && g_settings.codec < 4 ? g_settings.codec : 0;
     int env = g_settings.environment >= 0 && g_settings.environment < 6 ? g_settings.environment : 0;
-    int src = g_settings.stereo_source >= 0 && g_settings.stereo_source < STEREO_SOURCE_COUNT ? g_settings.stereo_source : 0;
+    int src, stereo;
+    xrStream3dInForce(&g_settings, &src, &stereo); // native (lane sbs-ipd): or a tag's in the app's name
+    if (src < 0 || src >= STEREO_SOURCE_COUNT) src = 0;
     char hz[32];
     if (g_args.fpsMatch || g_reportHz <= 0) snprintf(hz, sizeof(hz), "Match headset");
     else snprintf(hz, sizeof(hz), "%d Hz", g_reportHz);
@@ -2532,8 +2541,8 @@ static void reportSettings(char* buf, size_t cap) {
              "Resolution: %dx%d\nFrame rate: %d fps\nRefresh rate: %s\nBitrate: %d kbps\nCodec: %s%s\nGlow: %s\n"
              "Environment: %s\nPassthrough: %s\n3D: %s%s%s\n",
              w, h, fps, hz, g_args.bitrate > 0 ? g_args.bitrate : g_settings.bitrate_kbps, CODEC[codec], g_args.h264Only ? " (H.264 asked)" : g_args.hevcOnly ? " (HEVC asked)" : "",
-             g_settings.glow ? "On" : "Off", ENV[env], g_settings.passthrough ? "On" : "Off", g_settings.stereo ? "On" : "Off",
-             g_settings.stereo ? ", " : "", g_settings.stereo ? SRC[src] : "");
+             g_settings.glow ? "On" : "Off", ENV[env], g_settings.passthrough ? "On" : "Off", stereo ? "On" : "Off",
+             stereo ? ", " : "", stereo ? SRC[src] : "");
 }
 
 static void openLog(void) {

@@ -23,7 +23,7 @@ printf '#!/bin/bash\nexec python3 -I %q %q %q %q "$@"\n' "$here/run_limited.py" 
 chmod +x "$RUN"
 # lane wave4-launcher: the check before a stream asks the PC; only section 3e turns it on, against a fake PC
 export MLXR_LAUNCHER_PREFLIGHT=0
-unset MLXR_LAUNCHER_PREFLIGHT_URL MLXR_APP_UUID
+unset MLXR_LAUNCHER_PREFLIGHT_URL MLXR_APP_UUID MLXR_3D_SOURCE_FROM
 # lane launcher-bundle: the update check asks GitHub; only section 3f turns it on, with the answer injected or from a
 # local fake. On start is off unless a test sets it.
 export MLXR_LAUNCHER_UPDATE=0
@@ -452,6 +452,7 @@ expect "profile: the profile's values during the stream" "$out" "during: width=3
 expect "profile: the command line has them" "$out" "--mode 3840x2160x120 --bitrate 150000"
 expect "profile: virtual display and scale factor" "$out" "--virtual-display --scale-factor 150"
 expect "profile: its network path" "$out" "--network adapter"
+expect "profile: its 3D source goes over a tag in the app's name" "$out" "SELFTEST: env: MLXR_3D_SOURCE_FROM=profile"
 refute "profile: a fixed rate, no --fps match" "$out" "--fps match"
 expect "profile: the Settings page's values after" "$out" "after: width=2560 height=1440 fps=90 bitrateKbps=80000"
 expect "profile: the launcher settings back after" "$(echo "$out" | grep 'SELFTEST: after:')" "virtualDisplay=false scaleFactor=100"
@@ -494,6 +495,7 @@ out="$(pops 'remove|Desktop~dump')"
 refute "profiles: a deleted profile is taken from every PC and app" "$out" 'use "gaming-pc"'
 out="$(pplan "gaming-pc:Desktop")"
 expect "profile: none in force" "$out" "SELFTEST: profile: none"
+refute "profile: none, a tag in the app's name counts" "$out" "MLXR_3D_SOURCE_FROM"
 expect "profile none: the Settings page's settings" "$out" "--mode 2560x1440x90 --bitrate 80000 --fps match --network auto"
 # Load into the Settings page: the profile's values become the page's own (saved)
 out="$(pops 'load|Game')"

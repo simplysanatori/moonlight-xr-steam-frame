@@ -671,6 +671,7 @@ std::shared_ptr<MlxrProfiles::Applied> MlxrProfiles::beginLaunch(const QString& 
     }
     std::shared_ptr<Applied> a = std::make_shared<Applied>();
     a->profile = m_profiles[pi].name;
+    a->has3dSource = m_profiles[pi].values.contains("stereoSource");
 
     StreamingPreferences* sp = StreamingPreferences::get();
     MlxrPrefs* mp = MlxrPrefs::get();
