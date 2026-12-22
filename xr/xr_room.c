@@ -319,7 +319,8 @@ void applyRoomPlacement(XrCtx* ctx, int style, float aspect, int reseeded) {
     // hanging where the old screen was (out of Home Theater, the stats window
     // stayed at the room's spot, in the face, with the screen 8 m off)
     // Native (lane seat-rows): another seat moves the picture the same way
-    int seat = roomOn ? roomSeatRow(style, ctx->roomSeat[style]) : 0;
+    // (MLXR_ROOM can name a style that is no room)
+    int seat = bakedRoomStyle(style) ? roomSeatRow(style, ctx->roomSeat[style]) : 0;
     int screenMoves = roomOn ? (!ctx->roomHoldingScreen || style != ctx->roomPlacedStyle || seat != ctx->roomPlacedSeat)
                              : ctx->roomHoldingScreen;
     if (roomOn && !ctx->roomHoldingScreen) {

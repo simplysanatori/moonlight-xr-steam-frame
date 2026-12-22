@@ -696,8 +696,7 @@ static void testWhichRowsAreLive(void) {
     for (int tab = 0; tab < COG_TAB_COUNT; tab++) {
         CHECK(cogResetLive(&s, tab) == cogTabHasReset(tab));
         for (int row = 0; row < cogTabRowCount(tab); row++) {
-            int why = tab == COG_TAB_ROOM && row == COG_ROOM_ROW_SEAT ? COG_DEAD_GREYED   // native (lane seat-rows)
-                    : tab == COG_TAB_ROOM && row >= 4 ? COG_DEAD_ONLY_IN_ROOM
+            int why = tab == COG_TAB_ROOM && row >= 4 ? COG_DEAD_ONLY_IN_ROOM
                     : tab == COG_TAB_CONTROLS && row >= 9 ? COG_DEAD_HEAD_LOCK
                     // native (lane hdr10): HDR's tracks only with HDR on
                     : tab == COG_TAB_PICTURE && row >= COG_PICTURE_ROW_HDR_WHITE && row <= COG_PICTURE_ROW_HDR_SATURATION

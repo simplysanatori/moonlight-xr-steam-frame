@@ -707,7 +707,7 @@ int cogRowWhy(const CogState* state, int tab, int row) {
     }
     if (tab == COG_TAB_ROOM) {
         // Native (lane seat-rows): a choice of rows only where the room has one
-        if (row == COG_ROOM_ROW_SEAT) return state->seatRows > 1 ? COG_LIVE : COG_DEAD_GREYED;
+        if (row == COG_ROOM_ROW_SEAT && state->inRoom) return state->seatRows > 1 ? COG_LIVE : COG_DEAD_GREYED;
         return row >= COG_ROOM_ROW_BRIGHTNESS && !state->inRoom ? COG_DEAD_ONLY_IN_ROOM : COG_LIVE;
     }
     if (tab == COG_TAB_3D) {
