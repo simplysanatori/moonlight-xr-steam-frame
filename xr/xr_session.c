@@ -2652,7 +2652,9 @@ static void perfRow(Host* h, int64_t now, uint64_t videoFrames) {
     if (h->perfNs != 0 && now - h->perfNs < 5000000000LL) {
         return;
     }
-    if (!h->cfg->hooks.hud(h->cfg->hooks.user, &cum)) {
+    // A local file (--file) has no network figures: with perf_log its rows hold the rest
+    int have = h->cfg->hooks.hud(h->cfg->hooks.user, &cum);
+    if (!have && !h->cfg->settings->perf_log) {
         perfClose(h);
         h->perfNs = 0;
         return;
@@ -2667,7 +2669,10 @@ static void perfRow(Host* h, int64_t now, uint64_t videoFrames) {
     }
     double secs = (double)(now - h->perfNs) / 1e9;
     MlxrHudFigures fig;
-    mlxr_hud_window(&h->perfPrev, &cum, secs, (double)(videoFrames - h->perfVideo) / secs, &fig);
+    if (!mlxr_hud_window(&h->perfPrev, &cum, secs, (double)(videoFrames - h->perfVideo) / secs, &fig)) {
+        memset(&fig, 0, sizeof(fig));
+        fig.fps = (double)(videoFrames - h->perfVideo) / secs;
+    }
     h->perfPrev = cum;
     h->perfNs = now;
     h->perfVideo = videoFrames;
