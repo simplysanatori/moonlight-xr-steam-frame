@@ -152,6 +152,7 @@ typedef struct Settings {
     int back_as_guide;     // native: PLAN 4b.10, gamepad mode's Back (View) button is Guide
     int gyro_mouse;        // native (1.6.0): GYRO_MOUSE_OFF, ON, TRIGGER (gamepad mode's right controller turns the PC's mouse)
     int gyro_mouse_speed;  // native (1.6.0): percent (GYRO_MOUSE_SPEED_MIN..MAX)
+    int pad_trackpad;      // native (1.6.0): PAD_TRACKPAD_* : a physical pad's touchpad goes to the PC as such, or is its mouse
     int mouse_speed;       // native (1.6.0): percent of the motion MOUSE_MODE_RELATIVE sends (MOUSE_SPEED_MIN..MAX)
     // Native (1.6.0): each controller's own tuning in gamepad mode (xr_gamepad.h PadTune)
     int pad_deadzone_left, pad_deadzone_right;   // percent, PAD_ZONE_SHARED the one both sticks have

@@ -424,6 +424,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     gamepadsSetFlipFaceButtons(s->flip_face_buttons);
     gamepadsSetPadMouse(s->pad_mouse_chord, s->pad_mouse_scroll);
     gamepadsSetArbitration(s->pad_arbitration);
+    gamepadsSetPadTrackpad(s->pad_trackpad); // native (1.6.0)
     xrPadBridgeSetRumble(s->rumble_mix, s->rumble_intensity);
     xrStreamPrefsSetRfiIdrMs(s->rfi_idr_ms); // Native (lane wave1-burst): read at the next stream start
     xrStreamPrefsSetFailover(s->failover, s->failover_burst_ms); // Native (lane wave1-failover): read every second

@@ -1,5 +1,5 @@
 # Tests for the input lane (ctest names input_*), built with -Werror.
-set(INPUT_TESTS pad_out rumble gamepads evmouse mouse_free mouse_ray padprobe auxbutton sc_pad)
+set(INPUT_TESTS pad_out rumble gamepads evmouse mouse_free mouse_ray padprobe auxbutton sc_pad trackpad)
 foreach(t ${INPUT_TESTS})
   add_executable(test_input_${t} test_${t}.c)
   target_link_libraries(test_input_${t} PRIVATE mlxr_input_core m)
@@ -31,7 +31,7 @@ endif()
 # The same, gamepads included (its threads test is the point)
 if(MLXR_HAVE_TSAN)
   add_executable(test_input_gamepads_tsan test_gamepads.c ${PROJECT_SOURCE_DIR}/input/gamepads.c
-    ${PROJECT_SOURCE_DIR}/input/rumble.c ${PROJECT_SOURCE_DIR}/input/pad_out.c)
+    ${PROJECT_SOURCE_DIR}/input/rumble.c ${PROJECT_SOURCE_DIR}/input/pad_out.c ${PROJECT_SOURCE_DIR}/input/trackpad.c)
   target_link_libraries(test_input_gamepads_tsan PRIVATE mlxr_xrcore Threads::Threads m)
   target_include_directories(test_input_gamepads_tsan PRIVATE
     ${PROJECT_SOURCE_DIR}/input ${PROJECT_SOURCE_DIR}/tests/xrcore ${MLXR_MCC_SRC})

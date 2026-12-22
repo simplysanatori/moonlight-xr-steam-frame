@@ -1527,6 +1527,90 @@ static void testFramePad(void) {
     gpDestroy(&g);
 }
 
+// Native (1.6.0): pad_trackpad = mouse, through gpTouch into the fake sinks
+static void test_trackpad(void) {
+    Gamepads g;
+    padMouseSetup(&g);
+    GpInfo ds = dualsense("DualSense", "tp1");
+    ds.touchpads = 1;
+    gpAdd(&g, 10, &ds);
+    gpStreamStart(&g);
+    gpSetActive(&g, 1);
+    gpSetTrackpad(&g, PAD_TRACKPAD_MOUSE);
+    pmClear();
+    extraCount = 0;
+
+    // a tap: a click on the mouse, no touch on the pad
+    gpTouch(&g, 10, LI_TOUCH_EVENT_DOWN, 0, 0.5f, 0.5f, 1.0f);
+    gpTouch(&g, 10, LI_TOUCH_EVENT_UP, 0, 0.5f, 0.5f, 0.0f);
+    CHECK(pmCountOf(PM_BUTTON) == 1 && gpWantsTick(&g));
+    fakeNow += 300 * NS_MS;
+    gpTick(&g);
+    CHECK(pmCountOf(PM_BUTTON) == 2 && !gpWantsTick(&g) && countExtras(3) == 0);
+
+    // the pad's click: the mouse's button, and not in the pad's state
+    PadOutPacket pk = { TOUCHPAD_FLAG | A_FLAG, 0, 0, 0, 0, 0, 0 };
+    pmClear();
+    gpState(&g, 10, &pk);
+    CHECK(pmCountOf(PM_BUTTON) == 1 && events[eventCount - 1].kind == 2 && events[eventCount - 1].pk.buttonFlags == A_FLAG);
+    // focus lost lets go, and coming back with it still down presses nothing
+    gpSetActive(&g, 0);
+    CHECK(pmCountOf(PM_BUTTON) == 2);
+    gpSetActive(&g, 1);
+    gpState(&g, 10, &pk);
+    CHECK(pmCountOf(PM_BUTTON) == 2 && !(events[eventCount - 1].pk.buttonFlags & TOUCHPAD_FLAG));
+    memset(&pk, 0, sizeof(pk));
+    gpState(&g, 10, &pk);
+
+    // a panel, the setting and the pad going each let go of a held click
+    PadOutPacket press = { TOUCHPAD_FLAG, 0, 0, 0, 0, 0, 0 };
+    pmClear();
+    gpState(&g, 10, &press);
+    gpTrackpadLetGo(&g);
+    CHECK(pmCountOf(PM_BUTTON) == 2);
+    gpState(&g, 10, &pk);
+    gpState(&g, 10, &press);
+    gpSetTrackpad(&g, PAD_TRACKPAD_GAMEPAD);
+    CHECK(pmCountOf(PM_BUTTON) == 4 && (events[eventCount - 1].pk.buttonFlags & TOUCHPAD_FLAG)); // the host's again
+    // gamepad: touches and click go to the host as before
+    gpTouch(&g, 10, LI_TOUCH_EVENT_DOWN, 0, 0.5f, 0.5f, 1.0f);
+    CHECK(countExtras(3) == 1 && pmCountOf(PM_BUTTON) == 4);
+    // to mouse with a finger and the click down: the host's finger is cancelled, its click let go
+    gpSetTrackpad(&g, PAD_TRACKPAD_MOUSE);
+    CHECK(countExtras(3) == 2 && !(events[eventCount - 1].pk.buttonFlags & TOUCHPAD_FLAG) && pmCountOf(PM_BUTTON) == 4);
+    gpState(&g, 10, &pk);
+    gpState(&g, 10, &press);
+    gpStreamStop(&g);
+    CHECK(pmCountOf(PM_BUTTON) == 6);
+    gpStreamStart(&g);
+    gpState(&g, 10, &pk);
+    gpState(&g, 10, &press);
+    gpRemove(&g, 10);
+    CHECK(pmCountOf(PM_BUTTON) == 8);
+
+    // a Steam Controller: the right pad is the mouse, the left pad and its click stay the pad's
+    GpInfo sc = dualsense("Steam Controller", "tp2");
+    sc.vendor = 0x28de;
+    sc.product = 0x1302;
+    sc.type = LI_CTYPE_STEAM;
+    sc.touchpads = 2;
+    gpAdd(&g, 20, &sc);
+    pmClear();
+    extraCount = 0;
+    gpTouchOn(&g, 20, 0, LI_TOUCH_EVENT_DOWN, 0, 0.5f, 0.5f, 1.0f);
+    gpTouchOn(&g, 20, 0, LI_TOUCH_EVENT_UP, 0, 0.5f, 0.5f, 0.0f);
+    CHECK(countExtras(3) == 2 && pmCountOf(PM_BUTTON) == 0);
+    gpState(&g, 20, &press);
+    CHECK(pmCountOf(PM_BUTTON) == 0 && (events[eventCount - 1].pk.buttonFlags & TOUCHPAD_FLAG));
+    gpTouchOn(&g, 20, 1, LI_TOUCH_EVENT_DOWN, 0, 0.5f, 0.5f, 1.0f);
+    gpTouchOn(&g, 20, 1, LI_TOUCH_EVENT_UP, 0, 0.5f, 0.5f, 0.0f);
+    CHECK(countExtras(3) == 2 && pmCountOf(PM_BUTTON) == 1);
+    gpTrackpadClick(&g, 20, 1); // the tap's button goes up first
+    gpTrackpadClick(&g, 20, 0);
+    CHECK(pmCountOf(PM_BUTTON) == 4 && countExtras(3) == 2);
+    gpDestroy(&g);
+}
+
 int main(void) {
     testStickOptions();
     testArrivalAndState();
@@ -1552,5 +1636,6 @@ int main(void) {
     testGlyphs();
     testThreads();
     testGlobal();
+    test_trackpad();
     return checksDone("input_gamepads");
 }

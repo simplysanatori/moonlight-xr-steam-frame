@@ -3068,6 +3068,7 @@ int main(int argc, char** argv) {
             gamepadsSetPadMouseSink(&pms);
             gamepadsSetPadMouse(g_settings.pad_mouse_chord, g_settings.pad_mouse_scroll);
             gamepadsSetArbitration(g_settings.pad_arbitration);
+            gamepadsSetPadTrackpad(g_settings.pad_trackpad); // native (1.6.0)
         }
         gamepadsStart(padDisconnectHook, NULL);
     }

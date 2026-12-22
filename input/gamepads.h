@@ -27,6 +27,7 @@
 #include <stdint.h>
 
 #include "pad_out.h"
+#include "trackpad.h"
 #include "xr_cards.h"
 #include "xr_padmouse.h"
 
@@ -55,6 +56,7 @@ typedef struct {
     // physical pad in use (pad arbitration, the pad card): Steam Input's pad of the Frame's own controllers, which
     // the flat window passes to the PC (gpFrameVirtualPadPrepare)
     int alone;
+    int touchpads; // native (1.6.0): how many the source reports (pad_trackpad picks one)
 } GpInfo;
 
 // How rumble, sensors and the LED reach a pad, by the id its source gave it
@@ -145,6 +147,7 @@ typedef struct {
     PadOutPacket cur;  // the sources merged
     PadOutPacket sent; // what the host was last sent (the mouse emulation's neutral state included)
     PadMouse pm;       // mouse emulation on this pad (xr_padmouse.h)
+    Trackpad tp;       // native (1.6.0): its touchpad as the mouse (trackpad.h)
 } GpSlot;
 
 typedef struct Gamepads {
@@ -158,6 +161,7 @@ typedef struct Gamepads {
     void (*disconnect)(void*);
     void* disconnectUser;
     int chordEnabled;
+    int trackpad; // native (1.6.0): PAD_TRACKPAD_*
 
     GpSlot slot[GP_MAX];
     int active;     // focused, streaming, connected: pads go to the host
@@ -246,6 +250,21 @@ void gpBattery(Gamepads* g, int id, uint8_t state, uint8_t percentage);
 // move) with SDL's coordinates 0..1. Only for a pad advertising a touchpad;
 // fingers still down when the pad leaves the host are cancelled.
 void gpTouch(Gamepads* g, int id, int eventType, uint32_t finger, float x, float y, float pressure);
+
+// ---- the touchpad as the mouse (1.6.0, trackpad.h) ---------------------------
+// pad_trackpad = mouse: the pad's touchpad goes to the pad mouse sink as a
+// laptop's trackpad would, and the host gets neither its touches nor its click.
+// A 2026 Steam Controller's right pad is the one; its left pad and left click
+// stay the gamepad's. Buttons are let go when the pad leaves the host, on focus
+// loss, at the stream's end, on a change of the setting and by gpTrackpadLetGo.
+void gpSetTrackpad(Gamepads* g, int mode);
+// gpTouch for a pad with more than one touchpad (gpTouch is touchpad 0)
+void gpTouchOn(Gamepads* g, int id, int touchpad, int eventType, uint32_t finger, float x, float y,
+               float pressure);
+// A 2026 Steam Controller's right pad pressed or let go (SDL has no gamepad button the app can read for it)
+void gpTrackpadClick(Gamepads* g, int id, int down);
+// A panel opened: let go of what the trackpads hold
+void gpTrackpadLetGo(Gamepads* g);
 
 // The packet's buttons exactly Start+Select+L1+R1
 int gpIsChord(int buttonFlags);
@@ -398,6 +417,8 @@ void gamepadsSetFlipFaceButtons(int flip);
 // mode: PAD_ARB_*
 void gamepadsSetPadMouse(int chord, int scroll);
 void gamepadsSetArbitration(int mode);
+void gamepadsSetPadTrackpad(int mode); // native (1.6.0): PAD_TRACKPAD_*, as the three above
+void gamepadsTrackpadLetGo(void);
 void gamepadsSetPadMouseSink(const PadMouseSink* sink);
 // The Frame pad's filter (see gpFramePadAllowed): xr_pad_bridge asks it every frame
 int gamepadsFramePadAllowed(int wanted);

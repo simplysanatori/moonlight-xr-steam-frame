@@ -307,7 +307,23 @@ static int maskNow(const Gamepads* g) {
     return m & 0xffff;
 }
 
-static void sendPacket(Gamepads* g, GpSlot* s, const PadOutPacket* pk) {
+// ---- Native (1.6.0): [vr] pad_trackpad -----------------------------------------
+static int trackpadOn(const Gamepads* g, const GpSlot* s) {
+    return g->trackpad == PAD_TRACKPAD_MOUSE && (s->info.caps & LI_CCAP_TOUCHPAD);
+}
+
+// The touchpad that is the mouse: the right one of a Steam Controller's two (SDL's 1), else the only one
+static int trackpadIndex(const GpSlot* s) { return s->info.type == LI_CTYPE_STEAM && s->info.touchpads >= 2 ? 1 : 0; }
+
+// The click the packet carries (TOUCHPAD_FLAG) is that pad's; a Steam Controller's is its left pad's
+static void stripClick(const Gamepads* g, const GpSlot* s, PadOutPacket* pk) {
+    if (trackpadOn(g, s) && trackpadIndex(s) == 0) pk->buttonFlags &= ~TOUCHPAD_FLAG;
+}
+
+static void sendPacket(Gamepads* g, GpSlot* s, const PadOutPacket* packet) {
+    PadOutPacket stripped = *packet;
+    stripClick(g, s, &stripped);
+    const PadOutPacket* pk = &stripped;
     if (g->sink.state) {
         // Native (lane artemis-settings): dead zone and face button flip on what the host gets only
         PadOutPacket o = *pk;
@@ -393,6 +409,7 @@ static void unannounce(Gamepads* g, GpSlot* s) {
     if (!s->announced) return;
     atomic_fetch_and(&g->announcedMask, ~(1 << s->number));
     padMouseRelease(&s->pm, &g->pmSink); // nothing stays pressed on the host
+    trackpadRelease(&s->tp, &g->pmSink);
     sendRest(g, s);
     cancelTouches(g, s);
     s->announced = 0;
@@ -552,6 +569,8 @@ static void noteInput(Gamepads* g, GpSlot* s, int64_t now) {
 // chord. The mouse emulation sees the pad first and may turn what the host gets into rest.
 static void push(Gamepads* g, GpSlot* s, void (**fire)(void*), void** fireUser, int tick) {
     const PadOutPacket* pk = &s->cur;
+    if (trackpadOn(g, s) && trackpadIndex(s) == 0)
+        trackpadClick(&s->tp, pk->buttonFlags & TOUCHPAD_FLAG, live(g) && s->announced, nowNs(g), &g->pmSink);
     if (!live(g) || !s->announced) return;
     int64_t now = nowNs(g);
     // The Frame's own pad (flat window) is not a physical pad in use: VR's gamepad mode and its arbitration ignore it
@@ -565,6 +584,7 @@ static void push(Gamepads* g, GpSlot* s, void (**fire)(void*), void** fireUser, 
     PadOutPacket eff = *pk;
     if (mo.neutral) memset(&eff, 0, sizeof(eff));
     else eff.buttonFlags &= ~mo.strip;
+    stripClick(g, s, &eff);
     if (s->latched) {
         // Let go of all four to arm it again; until then the host sees rest
         if (!(pk->buttonFlags & CHORD_BUTTONS)) s->latched = 0;
@@ -594,6 +614,8 @@ void gpRemove(Gamepads* g, int id) {
         if (which == 0) {
             // The real pad took its sensors, touchpad and battery with it
             cancelTouches(g, s);
+            trackpadRelease(&s->tp, &g->pmSink);
+            s->tp.clickDown = 0;
             memset(s->motionHz, 0, sizeof(s->motionHz));
             memset(s->sensorHz, 0, sizeof(s->sensorHz));
             memset(s->haveMotion, 0, sizeof(s->haveMotion));
@@ -650,6 +672,7 @@ void gpSetActive(Gamepads* g, int active) {
                 } else if (s->announced) {
                     // Focus lost: nothing stays pressed or rumbling on the host
                     padMouseRelease(&s->pm, &g->pmSink);
+                    trackpadRelease(&s->tp, &g->pmSink);
                     if (!s->haveSent || !isRest(&s->sent)) sendRest(g, s);
                     stopRumble(g, s);
                     cancelTouches(g, s);
@@ -670,6 +693,7 @@ void gpStreamStart(Gamepads* g) {
     for (int i = 0; i < GP_MAX; i++) {
         GpSlot* s = &g->slot[i];
         padMouseRelease(&s->pm, &g->pmSink);
+        trackpadRelease(&s->tp, &g->pmSink);
         s->announced = s->haveSent = s->latched = 0;
         // A new host asks for its sensors again
         memset(s->motionHz, 0, sizeof(s->motionHz));
@@ -833,24 +857,88 @@ void gpBattery(Gamepads* g, int id, uint8_t state, uint8_t percentage) {
     pthread_mutex_unlock(&g->lock);
 }
 
-void gpTouch(Gamepads* g, int id, int eventType, uint32_t finger, float x, float y, float pressure) {
+static int trackpadEvent(int eventType) {
+    switch (eventType) {
+    case LI_TOUCH_EVENT_DOWN: return TRACKPAD_DOWN;
+    case LI_TOUCH_EVENT_MOVE: return TRACKPAD_MOVE;
+    case LI_TOUCH_EVENT_UP: return TRACKPAD_UP;
+    default: return TRACKPAD_CANCEL;
+    }
+}
+
+void gpTouchOn(Gamepads* g, int id, int touchpad, int eventType, uint32_t finger, float x, float y,
+               float pressure) {
     pthread_mutex_lock(&g->lock);
     int which = 0;
     GpSlot* s = find(g, id, &which);
     if (s && which == 0 && live(g) && s->announced && (s->info.caps & LI_CCAP_TOUCHPAD)) {
-        if (finger < 32) {
-            if (eventType == LI_TOUCH_EVENT_DOWN) s->touchDown |= 1u << finger;
-            else if (eventType == LI_TOUCH_EVENT_UP || eventType == LI_TOUCH_EVENT_CANCEL) s->touchDown &= ~(1u << finger);
+        int mouse = trackpadOn(g, s) && touchpad == trackpadIndex(s);
+        if (mouse || touchpad == 0) {
+            if (eventType == LI_TOUCH_EVENT_UP || eventType == LI_TOUCH_EVENT_CANCEL) {
+                s->touching = 0;
+            } else {
+                s->touching = 1;
+                s->touchX = x;
+                s->touchY = y;
+            }
         }
-        if (eventType == LI_TOUCH_EVENT_UP || eventType == LI_TOUCH_EVENT_CANCEL) {
-            s->touching = 0;
-        } else {
-            s->touching = 1;
-            s->touchX = x;
-            s->touchY = y;
+        if (mouse) {
+            // A Steam Controller's pads are square, a PlayStation pad's about twice as wide as high
+            trackpadTouch(&s->tp, finger, trackpadEvent(eventType), x, y, s->info.type == LI_CTYPE_STEAM ? 1.0f : 0.5f,
+                          nowNs(g), &g->pmSink);
+        } else if (touchpad == 0) { // the one the host is told of
+            if (finger < 32) {
+                if (eventType == LI_TOUCH_EVENT_DOWN) s->touchDown |= 1u << finger;
+                else if (eventType == LI_TOUCH_EVENT_UP || eventType == LI_TOUCH_EVENT_CANCEL)
+                    s->touchDown &= ~(1u << finger);
+            }
+            if (g->extra.touch)
+                g->extra.touch(g->extra.user, (uint8_t)s->number, (uint8_t)eventType, finger, x, y, pressure);
         }
-        if (g->extra.touch)
-            g->extra.touch(g->extra.user, (uint8_t)s->number, (uint8_t)eventType, finger, x, y, pressure);
+    }
+    pthread_mutex_unlock(&g->lock);
+}
+
+void gpTouch(Gamepads* g, int id, int eventType, uint32_t finger, float x, float y, float pressure) {
+    gpTouchOn(g, id, 0, eventType, finger, x, y, pressure);
+}
+
+void gpTrackpadClick(Gamepads* g, int id, int down) {
+    pthread_mutex_lock(&g->lock);
+    int which = 0;
+    GpSlot* s = find(g, id, &which);
+    // The 2026 Steam Controller's product ids (kSteamPids): the raw button is its driver's
+    if (s && which == 0 && trackpadOn(g, s) && trackpadIndex(s) == 1 && s->info.vendor == 0x28de
+        && s->info.product >= 0x1302 && s->info.product <= 0x1305)
+        trackpadClick(&s->tp, down, live(g) && s->announced, nowNs(g), &g->pmSink);
+    pthread_mutex_unlock(&g->lock);
+}
+
+void gpTrackpadLetGo(Gamepads* g) {
+    pthread_mutex_lock(&g->lock);
+    for (int i = 0; i < GP_MAX; i++)
+        if (g->slot[i].used) trackpadRelease(&g->slot[i].tp, &g->pmSink);
+    pthread_mutex_unlock(&g->lock);
+}
+
+void gpSetTrackpad(Gamepads* g, int mode) {
+    mode = mode == PAD_TRACKPAD_MOUSE ? PAD_TRACKPAD_MOUSE : PAD_TRACKPAD_GAMEPAD;
+    pthread_mutex_lock(&g->lock);
+    if (g->trackpad != mode) {
+        g->trackpad = mode;
+        for (int i = 0; i < GP_MAX; i++) {
+            GpSlot* s = &g->slot[i];
+            if (!s->used) continue;
+            trackpadRelease(&s->tp, &g->pmSink);
+            s->tp.clickDown = (s->cur.buttonFlags & TOUCHPAD_FLAG) != 0; // a click already down presses nothing
+            cancelTouches(g, s);
+            // The host gets the pad's click, or loses it
+            if (live(g) && s->announced && !s->latched && !s->pm.on) {
+                PadOutPacket pk = s->cur;
+                stripClick(g, s, &pk);
+                if (!s->haveSent || memcmp(&pk, &s->sent, sizeof(pk)) != 0) sendPacket(g, s, &pk);
+            }
+        }
     }
     pthread_mutex_unlock(&g->lock);
 }
@@ -862,7 +950,8 @@ int gpWantsTick(Gamepads* g) {
     pthread_mutex_lock(&g->lock);
     if (live(g))
         for (int i = 0; i < GP_MAX && !want; i++)
-            want = g->slot[i].used && g->slot[i].announced && padMouseWantsTick(&g->slot[i].pm);
+            want = g->slot[i].used && g->slot[i].announced
+                && (padMouseWantsTick(&g->slot[i].pm) || trackpadWantsTick(&g->slot[i].tp));
     pthread_mutex_unlock(&g->lock);
     return want;
 }
@@ -874,6 +963,7 @@ void gpTick(Gamepads* g) {
     for (int i = 0; i < GP_MAX; i++) {
         GpSlot* s = &g->slot[i];
         if (s->used && s->announced && padMouseWantsTick(&s->pm)) push(g, s, &fire, &fireUser, 1);
+        if (s->used && s->announced && live(g)) trackpadTick(&s->tp, nowNs(g), &g->pmSink);
     }
     pthread_mutex_unlock(&g->lock);
     if (fire) fire(fireUser);
@@ -996,10 +1086,12 @@ static Gamepads gGlobal;
 Gamepads* gamepadsGlobal(void) { return &gGlobal; }
 
 static PadMouseSink gPmSink; // set before gamepadsInit (the app wires it at start up)
+static atomic_int gPadTrackpad; // native (1.6.0): the same, for pad_trackpad
 
 void gamepadsInit(const PadOutSink* sink, const GpHaptics* haptics, GpLog log, void* logUser) {
     gpInit(&gGlobal, sink, haptics, log, logUser);
     gpSetPadMouseSink(&gGlobal, &gPmSink);
+    gpSetTrackpad(&gGlobal, atomic_load(&gPadTrackpad));
 }
 
 int gamepadsReady(void) { return gGlobal.ready; }
@@ -1070,6 +1162,15 @@ void gamepadsSetPadMouseSink(const PadMouseSink* sink) {
     memset(&gPmSink, 0, sizeof(gPmSink));
     if (sink) gPmSink = *sink;
     if (gGlobal.ready) gpSetPadMouseSink(&gGlobal, &gPmSink);
+}
+
+void gamepadsSetPadTrackpad(int mode) {
+    atomic_store(&gPadTrackpad, mode);
+    if (gGlobal.ready) gpSetTrackpad(&gGlobal, mode);
+}
+
+void gamepadsTrackpadLetGo(void) {
+    if (gGlobal.ready) gpTrackpadLetGo(&gGlobal);
 }
 
 int gamepadsFramePadAllowed(int wanted) {
