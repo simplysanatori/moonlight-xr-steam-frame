@@ -292,7 +292,8 @@ static int shapeSame(const XrCtx* ctx, const PictureShape* s) {
             && s->full[0] == full[0] && s->full[1] == full[1] && s->base[0] == base[0] && s->base[1] == base[1];
 }
 
-void xrPictureCropFrom(XrCtx* ctx, const Settings* s) {
+void xrPictureEdgesFrom(XrCtx* ctx, const Settings* s) {
+    ctx->pictureFade = (float)s->screen_edge_fade / 200.0f;   // 100: the two sides' fades meet in the middle
     ctx->cropPct[0] = s->screen_crop_left;
     ctx->cropPct[1] = s->screen_crop_right;
     ctx->cropPct[2] = s->screen_crop_top;
@@ -554,7 +555,7 @@ int xrLayoutFrame(XrCtx* ctx, Settings* s, int64_t now) {
     ctx->followLeashDeg = s->follow_leash_deg;
     ctx->angularLockOn = s->angular_lock;
     ctx->perAppOn = s->per_app;
-    xrPictureCropFrom(ctx, s);
+    xrPictureEdgesFrom(ctx, s);
     locateHead(ctx);
     int save = identityFrame(ctx, s);
     // Native (PLAN 4b.6): a zoom step the bindings took, into the settings before the layout is compared

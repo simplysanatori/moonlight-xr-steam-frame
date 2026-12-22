@@ -673,11 +673,13 @@ static void addVideoLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layer
         }
         return;
     }
+    // Native (lane picture-160): opaque, but for an image drawn with its edges faded
+    XrCompositionLayerFlags faded = ctx->pictureFaded ? XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT : 0;
     // M5: the supersampled picture (flat, mono), the same quad from a smaller
     // image the app filtered
     if (in->picture != XR_NULL_HANDLE && ctx->drawnEyes != 2) {
         XrCompositionLayerQuad* quad = &layers->video[0];
-        quadLayerRect(quad, NULL, 0, in->picture, 0, 0, in->pictureW, in->pictureH, view->space, view->screenPose,
+        quadLayerRect(quad, NULL, faded, in->picture, 0, 0, in->pictureW, in->pictureH, view->space, view->screenPose,
                       view->screenWidth, view->screenHeight);
         pushLayer(ctx, layers, quad);
         return;
@@ -705,7 +707,7 @@ static void addVideoLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layer
         XrEyeVisibility visibility = viewCount == 1 ? XR_EYE_VISIBILITY_BOTH :
                 (eye == 0 ? XR_EYE_VISIBILITY_LEFT : XR_EYE_VISIBILITY_RIGHT);
         XrCompositionLayerQuad* quad = &layers->video[eye];
-        quadLayerRect(quad, NULL, 0, ctx->swapchain, 0, 0, ctx->videoWidth, ctx->videoHeight,
+        quadLayerRect(quad, NULL, faded, ctx->swapchain, 0, 0, ctx->videoWidth, ctx->videoHeight,
                       view->space, view->screenPose, view->screenWidth, view->screenHeight);
         quad->eyeVisibility = visibility;
         quad->subImage = subImage;

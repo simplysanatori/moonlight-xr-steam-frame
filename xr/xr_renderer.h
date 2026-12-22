@@ -463,6 +463,10 @@ typedef struct XrCtx {
     // videoHeight of a picWidth x picHeight one, from cropX, cropY (picWidth 0 with no crop)
     int cropPct[4];
     int picWidth, picHeight, cropX, cropY;
+    // How far in from each edge the picture fades out, a share of its short side (0 none), and whether the image the
+    // flat picture's quad shows was drawn with one
+    float pictureFade;
+    int pictureFaded;
     struct { float at[2]; } widthKept[SCREEN_SLOTS];
 
     // Stereo test path. When stereoMode is not OFF the swapchain is double
@@ -1784,6 +1788,8 @@ void xrPictureCrop(const XrCtx* ctx, float rect[4]);
 void xrPictureFull(const XrCtx* ctx, int* w, int* h);
 void xrPicturePart(const XrCtx* ctx, float rect[4]);
 void xrPictureDraw(const XrCtx* ctx, float rect[4]);
+// The middle of a w x h picture the edge fade leaves opaque, all of it with no fade, 0 with none left
+void xrPictureOpaque(const XrCtx* ctx, float w, float h, float* innerW, float* innerH);
 
 // xr_model.c: the controller models
 void updateControllerModels(XrCtx* ctx);

@@ -238,6 +238,7 @@ typedef struct Settings {
     int per_app;              // native: remember the layout per PC and app
     // Native (lane picture-160): percent cut off each edge of the PC's picture
     int screen_crop_left, screen_crop_right, screen_crop_top, screen_crop_bottom;
+    int screen_edge_fade;       // and how far its edges fade into what is behind it, percent
     int angular_lock;         // native: pushing or pulling the held screen keeps its size in the view
 
     // [display] the Head locked row's third cell

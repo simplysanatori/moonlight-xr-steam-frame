@@ -954,8 +954,10 @@ int xrGlowHoleOn(void) {
 
 // Native (lane gpu-144): the glow's hole (glowHoleFor) for a picture picW x picH (radius 0 flat), the
 // glow drawn spanU (an angle curved, metres flat) by glowH. Fills pp's hole, or leaves none.
-static void glowHole(float picW, float picH, float radius, float spanU, float glowH, MlxrPanelParams* pp) {
+static void glowHole(XrCtx* ctx, float picW, float picH, float radius, float spanU, float glowH,
+                     MlxrPanelParams* pp) {
     pp->holeU = pp->holeV = 0.0f;
+    xrPictureOpaque(ctx, picW, picH, &picW, &picH);   // native (lane picture-160)
     if (xrGlowHoleOn() && glowHoleFor(picW, picH, radius, spanU, glowH, &pp->holeU, &pp->holeV)
             && pp->segments < 64) {
         // The hole is cut on whole segments: a flat glow is one, so it gets enough to have one
@@ -993,8 +995,8 @@ void xrWorldCurvedGlow(XrCtx* ctx, const XrEyeTargets* target, const XrView* vie
         pp.uvRect[e][3] = 1.0f;
     }
     // Native (lane gpu-144): not under the picture's opaque middle
-    glowHole(ctx->screenWidth * fit, ctx->screenWidth * aspect * fit, ctx->screenRadius, shape.centralAngle, pp.height,
-             &pp);
+    glowHole(ctx, ctx->screenWidth * fit, ctx->screenWidth * aspect * fit, ctx->screenRadius, shape.centralAngle,
+             pp.height, &pp);
     // Native (lane eye-swapchains): each eye into its own image
     xrEyesPanel(ctx, ctx->frameCmd, target, &pp, NULL);
 }
@@ -1021,7 +1023,7 @@ void xrWorldFlatGlowInto(XrCtx* ctx, const XrEyeTargets* target, const XrView* v
         pp.uvRect[e][3] = 1.0f;
     }
     // Native (lane gpu-144): not under the picture's opaque middle
-    glowHole(ctx->screenWidth, ctx->screenWidth * aspect, 0.0f, pp.width, pp.height, &pp);
+    glowHole(ctx, ctx->screenWidth, ctx->screenWidth * aspect, 0.0f, pp.width, pp.height, &pp);
     xrEyesPanel(ctx, ctx->frameCmd, target, &pp, NULL);
 }
 

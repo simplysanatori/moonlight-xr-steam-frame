@@ -1794,6 +1794,70 @@ static void roomDetailGroup(void) {
     CHECK(system(cmd) == 0);
 }
 
+// ---- the edge fade (native, lane picture-160) ----------------------------------------------
+
+static void flatGlowBody(XrCtx* ctx, VkCommandBuffer cmd, void* user) {
+    RoomShot* r = user;
+    XrEyeTargets tg = shotTargets(r, cmd);
+    tg.clear = 1;
+    ctx->screenPose.orientation.w = 1.0f;
+    ctx->screenPose.position.z = -2.5f;
+    ctx->screenWidth = 3.0f;
+    xrWorldFlatGlowInto(ctx, &tg, r->views);
+}
+
+// The glow is left out under the opaque middle of a picture in the projection layer, and has to be there under
+// the faded edges, which it shows through
+static void edgeFadeGroup(void) {
+    float w, h;
+    XrCtx* c = newCtx();
+    xrPictureOpaque(c, 3.2f, 1.8f, &w, &h);
+    CHECK(w == 3.2f && h == 1.8f);
+    c->pictureFade = 0.1f;
+    xrPictureOpaque(c, 3.2f, 1.8f, &w, &h);
+    CHECK_NEAR(w, 3.2 - 0.36, 1e-5);
+    CHECK_NEAR(h, 1.8 - 0.36, 1e-5);
+    c->pictureFade = 0.5f;
+    xrPictureOpaque(c, 3.2f, 1.8f, &w, &h);
+    CHECK(w > 0.0f && h < 1e-6f);
+
+    m5_frame(&g, c, NULL, NULL);
+    m5_video(&g, c, &video, 1920, 1080, twoColour);
+    c->ambilightOn = 1;
+    c->ambiIntensity = 1.0f;
+    c->cylinderSupported = 1;
+    c->stereoMode = DEPTH_MODE_SBS;   // flat, in the picture's projection layer
+    CHECK(xrPictureProjected(c));
+    for (int i = 0; i < 12; i++) m5_frame(&g, c, glowBody, NULL);
+    RoomShot shot;
+    memset(&shot, 0, sizeof(shot));
+    shot.eyeW = shot.eyeH = 512;
+    m5_image(&g, c, &shot.colour, 1024, 512, VK_FORMAT_R8G8B8A8_SRGB,
+             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+    m5_image(&g, c, &shot.depth, 1024, 512, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+             VK_IMAGE_ASPECT_DEPTH_BIT);
+    shot.views[0] = shot.views[1] = m5_view(100.0f, 512, 512, 0.0f);
+    uint8_t* px = malloc(1024 * 512 * 4);
+    int alpha[2][2];
+    for (int on = 0; on < 2; on++) {
+        c->pictureFade = on ? 0.25f : 0.0f;
+        runOnce(c, flatGlowBody, &shot);
+        m5_readback(&g, shot.colour.img.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 1024, 512, px);
+        // The picture is 258 pixels across: its middle, and a tenth of the way in from its left edge
+        alpha[on][0] = px[(256 * 1024 + 256) * 4 + 3];
+        alpha[on][1] = px[(256 * 1024 + 153) * 4 + 3];
+    }
+    printf("  glow's alpha under the picture's middle and near its edge: %d %d, with the fade %d %d\n", alpha[0][0],
+           alpha[0][1], alpha[1][0], alpha[1][1]);
+    CHECK(alpha[0][0] == 0 && alpha[0][1] == 0 && alpha[1][0] == 0 && alpha[1][1] > 0);
+    free(px);
+    m5_image_free(c, &shot.colour);
+    m5_image_free(c, &shot.depth);
+    m5_video_free(c, &video);
+    xrWorldDestroy(c);
+    free(c);
+}
+
 int main(int argc, char** argv) {
     const char* grp = argc > 1 ? argv[1] : "all";
     int all = !strcmp(grp, "all");
@@ -1824,6 +1888,7 @@ int main(int argc, char** argv) {
     if (all || !strcmp(grp, "glow")) glowGroup();
     if (all || !strcmp(grp, "room_detail")) roomDetailGroup();
     if (all || !strcmp(grp, "curve")) curveGroup();
+    if (all || !strcmp(grp, "edge_fade")) edgeFadeGroup();
     if (all || !strcmp(grp, "supersample")) supersampleGroup();
     if (all || !strcmp(grp, "frame_models")) frameModelsGroup();
     if (all || !strcmp(grp, "model_kind")) modelKindGroup();

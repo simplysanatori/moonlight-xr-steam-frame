@@ -336,6 +336,7 @@ static const SettingDesc TABLE[] = {
     DI("screen", "crop_right", screen_crop_right, 0, 25, 0, "native: the same off the right edge, percent"),
     DI("screen", "crop_top", screen_crop_top, 0, 25, 0, "native: the same off the top edge, percent (black bars in a film)"),
     DI("screen", "crop_bottom", screen_crop_bottom, 0, 25, 0, "native: the same off the bottom edge, percent"),
+    DI("screen", "edge_fade", screen_edge_fade, 0, 100, 0, "native (lane picture-160): the picture's edges fade into what is behind it, percent: at 100 the fades of two sides meet in the middle of the short side"),
     // ui (lane wave6-i18n)
     DE("ui", "language", language, LANGUAGE_NAMES, 0, "native: the headset's menus, keyboard and notices in a language: auto (the system's, from LC_ALL, LC_MESSAGES or LANG; English when it has no translation), en, or one of the codes listed; read when the app starts, so a change takes effect at the next start. Chinese, Japanese and Korean need the headset's Noto Sans CJK fonts, else English. The flat launcher has its own Language setting"),
     // rooms

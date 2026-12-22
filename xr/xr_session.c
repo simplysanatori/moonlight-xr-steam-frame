@@ -283,6 +283,7 @@ typedef struct Video {
     int drawnEyes, drawnShowDepth;
     float drawnSep, drawnConv;
     int drawnZoom[3];           // native (PLAN 4b.6): zoom percent and pan centre as last drawn
+    float drawnFade;            // native (lane picture-160): the edge fade
     uint64_t draws;
     // Native (lane hdr10): the HDR scene peak's measurement (made with the first HDR picture)
     MlxrHdrPeak* peak;
@@ -1082,7 +1083,7 @@ static uint64_t curveStateKey(XrCtx* ctx, const XrCurve* cv, XrPosef picturePose
     uint64_t sp = (uint64_t)(uintptr_t)space;
     MIX(sp);
     MIX(ctx->screenWidth); MIX(ctx->screenRadius); MIX(ctx->videoWidth); MIX(ctx->videoHeight);
-    MIX(ctx->cropX); MIX(ctx->cropY);
+    MIX(ctx->cropX); MIX(ctx->cropY); MIX(ctx->pictureFade);
     MIX(ctx->drawnEyes); MIX(eyeSwap); MIX(ctx->sharpenMode); MIX(cv->w); MIX(cv->pics);
     MIX(ctx->roomInPicture); MIX(ctx->modelsInPicture); MIX(ctx->passthroughInPicture); MIX(ctx->passthrough);
     MIX(ctx->roomReady); MIX(ctx->roomBuiltStyle); MIX(ctx->bgDim); MIX(ctx->roomLightOn);
@@ -1230,6 +1231,7 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
     pp.pictureFilter = pictureFilterOn(ctx);
     pp.sharpen = panelSharpenFor(ctx->sharpenMode);
     pp.sharpenReach = panelSharpenReachFor(ctx->sharpenMode);
+    pp.feather = ctx->pictureFade;   // native (lane picture-160)
     int said = 1 + pp.pictureFilter * 2 + ctx->sharpenMode * 4 + chromaFromLumaOn(ctx) * 16;
     if (cv->filterSaid != said) {
         cv->filterSaid = said;
@@ -1258,11 +1260,13 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
     if (gpuKnob("MLXR_ROOM_OCCLUDE", 1)) {
         float keep = 1.0f - 2.0f * GLOW_HOLE_FILTER_FRAC;
         occ.pose = picturePose;
-        occ.width = pp.width * keep;
-        occ.height = pp.height * keep;
+        // Native (lane picture-160): inside its edge fade, which the room shows through
+        xrPictureOpaque(ctx, pp.width, pp.height, &occ.width, &occ.height);
+        occ.width *= keep;
+        occ.height *= keep;
         occ.radius = pp.radius;
         occ.segments = pp.segments;
-        tg.occluder = &occ;
+        if (occ.width > 0.0f && occ.height > 0.0f) tg.occluder = &occ;
     }
     // Half-res offscreen room pass: renders the room + depth into a smaller
     // per-eye texture (~1712x1712 standard), then composites it into the sharp
@@ -1503,6 +1507,14 @@ static void recordWarp(XrCtx* ctx, Video* vd, MlxrPasses* passes, VkCommandBuffe
     // The curved or 3D picture is sharpened by the panel pass (curveRecord)
     w.sharpen = curve != NULL && curve->mode == 1 ? 0.0f : sharpenFor(ctx->sharpenMode);
     w.chromaGuided = prepassed ? 0 : guidedOn;
+    // Native (lane picture-160): the flat 2D picture's edges faded as it is drawn; a supersampled one's in its own
+    // second pass (superRecord), a curved or 3D one's in the panel pass
+    if (curve == NULL && dd.eyes == 1) {
+        w.feather = ctx->pictureFade;
+        xrPictureCrop(ctx, w.fadeRect);
+    }
+    ctx->pictureFaded = w.feather > 0.0f || (curve != NULL && curve->mode != 1 && ctx->pictureFade > 0.0f);
+    vd->drawnFade = ctx->pictureFade;
     xrDepthRecordWarpEyes(ctx, cmd, tg, &w, &dd);
     if (curve != NULL) {
         if (dd.eyes == 2) {
@@ -1549,6 +1561,7 @@ static int videoStale(XrCtx* ctx, const Video* vd, int curved) {
     return vd->draws > 0 && (vd->drawnGradeOn != ctx->gradeOn || vd->drawnSharpen != ctx->sharpenMode
                              || vd->drawnChroma != chromaFromLumaOn(ctx)
                              || vd->drawnCurved != curved || ctx->warpRedraw || stereo3d || zoomed
+                             || (curved != 1 && vd->drawnFade != ctx->pictureFade)
                              || xrPictureShapeStale(ctx, vd->frameW, vd->frameH)
                              || memcmp(&vd->drawnGrade, &ctx->grade, sizeof(PictureGrade)) != 0);
 }
@@ -1748,6 +1761,7 @@ static void superRecord(XrCtx* ctx, XrSuper* ss, MlxrPasses* passes, VkCommandBu
     xrPictureCrop(ctx, sp.srcRect);   // native (lane picture-160): all of it with no crop
     // Normal and Quality, upstream's two levels
     sp.taps = ctx->supersampleMode >= 2 ? 4 : 2;
+    sp.feather = ctx->pictureFade;   // native (lane picture-160)
     mlxr_pass_supersample(passes, cmd, &t, &sp);
     ss->acquired = 1;
     if (ss->saidW != ss->w) {

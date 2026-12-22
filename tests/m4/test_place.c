@@ -1194,10 +1194,38 @@ static void crop(void) {
     scene_free(s);
 }
 
+// Native (lane picture-160): [screen] edge_fade. The picture's quad blends once the image it shows was drawn with
+// the fade, not before, and no layer comes with it
+static void edgeFade(void) {
+    Scene* s = scene_new();
+    XrCtx* c = s->ctx;
+    CHECK(s->settings.screen_edge_fade == 0);
+    scene_frame(s, NULL);
+    uint32_t layers = s->out.count;
+    const XrCompositionLayerQuad* q = pictureQuad(s);
+    CHECK(q != NULL && q->layerFlags == 0);
+    s->settings.screen_edge_fade = 20;
+    xrLayoutFrame(c, &s->settings, 1000000000LL);
+    CHECK_NEAR(c->pictureFade, 0.1, 1e-6);
+    scene_frame(s, NULL);
+    q = pictureQuad(s);
+    CHECK(q != NULL && q->layerFlags == 0);
+    c->pictureFaded = 1;
+    scene_frame(s, NULL);
+    q = pictureQuad(s);
+    CHECK(q != NULL && q->layerFlags == XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT);
+    CHECK(s->out.count == layers);
+    s->settings.screen_edge_fade = 0;
+    xrLayoutFrame(c, &s->settings, 2000000000LL);
+    CHECK(c->pictureFade == 0.0f);
+    scene_free(s);
+}
+
 int main(void) {
     rowsAreCells();
     pairSwitch();
     crop();
+    edgeFade();
     aspectKeepsHeight();
     wideHeldAt8m();
     roomFitNotSaved();

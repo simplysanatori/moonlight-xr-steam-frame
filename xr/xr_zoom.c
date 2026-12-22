@@ -54,6 +54,12 @@ void xrPictureDraw(const XrCtx* ctx, float rect[4]) {
     pictureCropDraw(crop, zoom, rect);
 }
 
+void xrPictureOpaque(const XrCtx* ctx, float w, float h, float* innerW, float* innerH) {
+    float cut = ctx->pictureFade > 0.0f ? 2.0f * ctx->pictureFade * fminf(w, h) : 0.0f;
+    *innerW = fmaxf(w - cut, 0.0f);
+    *innerH = fmaxf(h - cut, 0.0f);
+}
+
 void xrZoomPointer(const XrCtx* ctx, float* u, float* v) {
     float rect[4];
     xrPicturePart(ctx, rect);
