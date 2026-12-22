@@ -26,3 +26,9 @@ int mlxrIsMicrophoneStreamActive(void);
 int mlxrMicBuildPacket(const unsigned char* opusData, int opusLength, uint16_t seq, uint32_t ts,
                        const unsigned char key[16], uint32_t riKeyId,
                        unsigned char* outBuf, int outCap);
+
+// Native (lane streamtest-160): video packets by their RTP sequence numbers, for the stream test's packet loss
+// (stream/commonc_rtpcount.inc, built into RtpVideoQueue.c). Off until turned on, before the stream starts; turning
+// it on starts at zero.
+void mlxrVideoPacketCount(int on);
+void mlxrVideoPacketCounts(uint64_t* expected, uint64_t* received);
