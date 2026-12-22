@@ -1773,6 +1773,7 @@ static void roomDetailGroup(void) {
            "most just outside the picture %ld\n", picPx, picDiff, roomPx,
            roomPx ? (double)roomSum / roomPx : 0.0, moved, ringMax);
     CHECK(picPx > 50000 && picDiff == 0);
+    CHECK(ringMax <= 32); // room edges softened, no hole or clear colour showing past the picture
     CHECK(roomPx > 100000 && moved > 0);
     CHECK(roomSum < 4 * roomPx);
 
