@@ -2600,8 +2600,25 @@ Flickable {
         VrChoice {
             key: "display.stats_style"
             title: qsTr("Stats style")
-            values: ["full", "hud", "lite"]
-            names: [qsTr("Full"), qsTr("Compact"), qsTr("Minimal")]
+            values: ["full", "hud", "lite", "graphs"]
+            names: [qsTr("Full"), qsTr("Compact"), qsTr("Minimal"), qsTr("Graphs")]
+        }
+
+        // Native (lane stats-view): the Picture tab's Stats position row, and the wrist's side (PROPOSED text)
+        VrChoice {
+            key: "display.stats_position"
+            title: qsTr("Stats position")
+            tip: qsTr("Where the stats show in the headset: in front of you, or on your left wrist.")
+            values: ["front", "wrist"]
+            names: [qsTr("In front"), qsTr("On wrist")]
+        }
+
+        VrChoice {
+            key: "display.stats_wrist_side"
+            title: qsTr("Wrist side")
+            tip: qsTr("Where the stats sit on your wrist: on the back, or on the inside.")
+            values: ["back", "inside"]
+            names: [qsTr("Back"), qsTr("Inside")]
         }
 
         // ======== Advanced settings ========

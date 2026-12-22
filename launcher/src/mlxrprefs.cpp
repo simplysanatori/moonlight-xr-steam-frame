@@ -97,7 +97,10 @@ const VrKey kVrKeys[] = {
     { "display.vr_rate_restart", 'b', 1, 0, 1, nullptr },   // Native (lane vrrate)
     { "display.picture_filter", 'b', 1, 0, 1, nullptr },
     { "display.chroma_from_luma", 'b', 1, 0, 1, nullptr },
-    { "display.stats_style", 'e', 0, 0, 2, "full|hud|lite" },
+    { "display.stats_style", 'e', 0, 0, 3, "full|hud|lite|graphs" },
+    // Native (lane stats-view): where the stats go, and which side of the wrist
+    { "display.stats_position", 'e', 0, 0, 1, "front|wrist" },
+    { "display.stats_wrist_side", 'e', 0, 0, 1, "back|inside" },
     { "display.glow", 'b', 0, 0, 1, nullptr },
     { "display.glow_level", 'i', 50, 0, 100, nullptr },
     { "display.glow_spread", 'i', 50, 10, 100, nullptr },   // native (issue #7)
