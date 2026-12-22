@@ -14,6 +14,19 @@ PLAN.md Wave 4b rows 4b.1, 4b.2 (data half), 4b.13 and 3.11. User side: USER_GUI
 | Sticky modifiers on Compact | `KbSticky` in `xr/core/xr_keys.[ch]`; `compactSticky` and `xrKeyboardPress` in `xr/xr_keyboard.c` |
 | New key flags for the host path | `KBF_FLAG_CHORD/HOLD/LET` in `xr/core/xr_kbfull.h`, handled in `stream/vr_keyboard.c` |
 
+## On the left wrist (lane deck-160)
+
+`[vr] pc_keys_position = wrist` puts the same sheet on the left controller: the same page, question, hover and atlas slot (`UiView.host_wrist` leaves out Close, moves the page button to its corner and draws the hints at 19 px), so only one of the two is ever up (`wristKeysMay`).
+
+| What | Where |
+| --- | --- |
+| Where it is, when it faces the eyes, the hysteresis | `wristWindowLocal`, `wristWindowStep` in `xr/core/xr_statswrist.[ch]`, shared with the stats |
+| Its side (never the stats'), whose the right trigger is, the press (down and up on one cell) | `xr/core/xr_wristkeys.[ch]` (pure; `tests/xrcore/test_wristkeys.c`) |
+| The input pass | `wristKeysPlace` before the rays are read, `wristKeysClaim` after, `updateWristKeys` after the panels; `HOVER_WRISTKEYS`; `updatePad` keeps the trigger from the game |
+| The layer | `addWristKeysLayer`, one quad under the beam, only while it is up |
+
+The quad comes and goes ahead of the beam, so the beam changes places with it. `xrSettleLayers` settles the 8 frames after that, and after the ray goes on or off the sheet, whatever `MLXR_QUAD_SETTLE` says; with the setting on Panel it does nothing. `tests/m4/test_wristkeys.c` runs it through the overlay model.
+
 ## The PC page (lane wave4-apollo: PLAN 4.6, 4b.4, 4b.5)
 
 A second page of the same sheet, reached by `XR_HOST_ZONE_PAGE` (a header button left of Close; the label flips to Back). The header (Close, the page button) is the same on both pages, so `xrHostPress` handles it before it hands a PC page press to `pcPress`. `ctx->hostPage` is the page showing, `xrHostOpen` starts on the main one. Geometry and cell kinds are in the "PC page" block at the end of `xr/core/xr_hostkeys.[ch]` (`xrHostZoneAtPage`, `xrHostPcCellKind`), so it stays apart from the main page's entries: cells 0 and 1 are Paste and Send text, cells 5..12 are the host's commands. A command cell always asks first (the same confirmation box; `UiView.host_confirm_cmd` makes it say Run and name the command).
