@@ -612,6 +612,7 @@ int main(void) {
            mixFrames, mixIn, mixOut, mixPrefix, mixWorst);
     art();
     CHECK(trouble[T_THROUGH].frames == 0);
+    CHECK(trouble[T_FLIP].frames == 0);
     CHECK(trouble[T_OFF].frames == 0);
     CHECK(trouble[T_BEHIND].frames == 0);
     CHECK(trouble[T_EYE].frames == 0);

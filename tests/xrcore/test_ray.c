@@ -125,7 +125,7 @@ static void testPoseHold(void) {
 static int oldPick(const PickIn* in) {
     for (int i = 0; i < in->count; i++) {
         int h = in->order[i];
-        if (in->triggerOnScreen[h]) {
+        if (in->holds[h]) {
             return h;
         }
     }
@@ -223,10 +223,10 @@ static void testPick(void) {
 
     // A trigger held on the picture wins outright, as before
     in.hover[LEFT] = PICK_ON;
-    in.triggerOnScreen[LEFT] = 1;
+    in.holds[LEFT] = 1;
     t += FRAME_NS;
     CHECK(pickHand(&s, &in, t, PICK_HOLD_NS) == LEFT);
-    in.triggerOnScreen[LEFT] = 0;
+    in.holds[LEFT] = 0;
 
     // Something under the ray still beats the halo: an awake hand on the
     // picture takes it from one only near it
@@ -264,6 +264,33 @@ static void testPick(void) {
     in.awake[RIGHT] = 1;
     CHECK(pickHand(&s, &in, t + 2 * FRAME_NS, PICK_HOLD_NS) == RIGHT);
     CHECK(pickFreeHand(&s, &in, canPoint) == RIGHT);
+
+    // A trigger pulled on something takes the pointer from a hand awake and on something itself, and
+    // keeps it; pulled on nothing or in the margin it does not, nor does a button that is only held
+    memset(&s, 0, sizeof(s));
+    pickInit(&in);
+    in.awake[LEFT] = in.awake[RIGHT] = 1;
+    in.hover[LEFT] = in.hover[RIGHT] = PICK_ON;
+    CHECK(pickHand(&s, &in, t, PICK_HOLD_NS) == RIGHT);
+    in.pressed[LEFT] = 1;
+    CHECK(pickHand(&s, &in, t + FRAME_NS, PICK_HOLD_NS) == RIGHT);
+    in.edge[LEFT] = 1;
+    in.hover[LEFT] = PICK_NEAR;
+    CHECK(pickHand(&s, &in, t + 2 * FRAME_NS, PICK_HOLD_NS) == RIGHT);
+    in.hover[LEFT] = PICK_OFF;
+    CHECK(pickHand(&s, &in, t + 3 * FRAME_NS, PICK_HOLD_NS) == RIGHT);
+    in.hover[LEFT] = PICK_ON;
+    // Both in one frame: the one that points
+    in.edge[RIGHT] = 1;
+    CHECK(pickHand(&s, &in, t + 4 * FRAME_NS, PICK_HOLD_NS) == RIGHT);
+    in.edge[RIGHT] = 0;
+    CHECK(pickHand(&s, &in, t + 5 * FRAME_NS, PICK_HOLD_NS) == LEFT);
+    in.edge[LEFT] = in.pressed[LEFT] = 0;
+    CHECK(pickHand(&s, &in, t + 6 * FRAME_NS, PICK_HOLD_NS) == LEFT);
+    // but never off a trigger held on the picture
+    in.holds[LEFT] = 1;
+    in.edge[RIGHT] = 1;
+    CHECK(pickHand(&s, &in, t + 7 * FRAME_NS, PICK_HOLD_NS) == LEFT);
 
     // Gaze, last in order, keeps the pointer like any other source
     memset(&s, 0, sizeof(s));

@@ -65,8 +65,9 @@ int poseHoldStep(PoseHold* h, int live, int64_t nowNs, int64_t holdNs);
 void poseHoldKeep(PoseHold* h, XrPosef drawn);
 
 // Which source points (H2). The one that pointed last keeps the pointer while
-// its ray is on something. Another takes it only when a button is down on it,
-// or when it is awake on its own clock (moved lately, so in a hand) and the
+// its ray is on something. Another takes it with a fresh pull of its trigger
+// on something, at once; else only while the last one is off that, when a button
+// is down on it, or when it is awake on its own clock (moved lately, so in a hand) and the
 // last one has been off everything, or gone, for longer than PICK_HOLD_NS. A
 // controller lying in a lap is asleep, so its ray, however it lies across the
 // picture or the bar, never takes the pointer, and a ray that slips off the
@@ -94,14 +95,18 @@ typedef struct {
     // The rest by source
     int hover[PICK_MAX];
     int valid[PICK_MAX];
-    int triggerOnScreen[PICK_MAX];
+    // A trigger held on the picture, or a slider held
+    int holds[PICK_MAX];
+    // The trigger went down this frame
+    int edge[PICK_MAX];
     int awake[PICK_MAX];
     int pressed[PICK_MAX];
 } PickIn;
 
 // The source that points this frame, or -1. A trigger held on the picture
-// wins outright, so a drag is never stolen; then something under the ray
-// beats the halo. Updates the state.
+// wins outright, so a drag is never stolen; then a trigger pulled on something,
+// so a press lands where the hand that made it points; then something under the
+// ray beats the halo. Updates the state.
 int pickHand(PickState* s, const PickIn* in, int64_t nowNs, int64_t holdNs);
 
 // Whose ray runs free into the room while no source is on anything: the one

@@ -596,6 +596,81 @@ static void barUnderKeyboard(Scene* s) {
     c->stereoButtonReady = stereoWas;
 }
 
+// ---- both hands on a panel ----
+static Vec3 onExit(XrCtx* c, float u, float v) {
+    Vec3 local = { (u - 0.5f) * c->exitW, (0.5f - v) * c->exitH, 0.0f };
+    Vec3 r = quatRotate(c->exitPose.orientation, local);
+    return (Vec3){ c->exitPose.position.x + r.x, c->exitPose.position.y + r.y, c->exitPose.position.z + r.z };
+}
+
+// A hand aimed at a point as hands hold it, never quite still, so its controller stays awake
+static void aimed(int h, Vec3 at, int frame) {
+    at.x += 0.03f * sinf((float)frame * 0.4f);
+    at.y += 0.03f * cosf((float)frame * 0.4f);
+    hand[h].pose = aimAt(h == 0 ? LEFT : RIGHT, at);
+}
+
+static void twoHandsOnPanel(Scene* s) {
+    XrCtx* c = s->ctx;
+    const Vec3 FROM[2] = { LEFT, RIGHT };
+    for (int points = 0; points < 2; points++) {   // the hand that points, the other one crossing the panel
+        int other = 1 - points;
+        setUp(s, 3.6f, 3.0f, 0.0f);
+        c->kbOpen = 0;
+        c->exitConfirmOpen = 0;
+        hand[other].pose = aimAt(FROM[other], (Vec3){ 0.0f, 3.0f, -3.0f });
+        for (int i = 0; i < 120; i++) {
+            aimed(points, picturePoint(c, 0.4f, 0.4f), i);
+            step(s);
+        }
+        c->exitConfirmOpen = 1;
+        c->exitPose = exitPromptPose(c, &c->exitW, &c->exitH);
+        // on its question, over its buttons
+        Vec3 mine = onExit(c, 0.5f, 0.2f);
+        for (int i = 0; i < 60; i++) {
+            aimed(points, mine, i);
+            step(s);
+        }
+        CHECK(c->beamHand == points && c->hoverKind == HOVER_EXITPROMPT);
+        // the other one swept across it and off it, awake all the way: the pointer stays where it is
+        for (int i = 0; i < 400; i++) {
+            float u = 0.5f + 1.5f * sinf((float)i * 0.05f);
+            aimed(other, onExit(c, u, 0.3f), i);
+            aimed(points, mine, i);
+            step(s);
+            CHECK(c->beamHand == points && !c->beamFree);
+        }
+        CHECK(c->aimClock[other].awake);
+        // resting on Quit app it holds no press of the pointing hand back, and presses nothing itself
+        int three = exitPromptHasDisconnect(c);
+        Vec3 quit = onExit(c, three == 2 ? 0.26f : three ? 0.18f : 0.27f, three == 2 ? 0.55f : 0.71f);
+        Vec3 cancel = onExit(c, three == 2 ? 0.74f : three ? 0.82f : 0.73f, three == 2 ? 0.80f : 0.71f);
+        for (int who = 0; who < 2; who++) {   // the pointing hand's press, then the other's
+            int presses = who ? other : points, rests = 1 - presses;
+            c->exitConfirmOpen = 1;
+            for (int i = 0; i < 90; i++) {
+                aimed(presses, cancel, i);
+                aimed(rests, quit, i);
+                step(s);
+                CHECK(c->beamHand == points && c->exitConfirmOpen);
+            }
+            CHECK(c->exitHoverZone == (who ? EXIT_ZONE_EXIT : EXIT_ZONE_CANCEL));
+            hand[presses].trigger = 1.0f;
+            step(s);
+            CHECK(!c->exitConfirmOpen && out[IN_EXIT] == 0.0f);   // Cancel, in that very frame
+            CHECK(c->beamHand == presses);
+            hand[presses].trigger = 0.0f;
+            steps(s, 3);
+        }
+        // the right hand's again for what comes next
+        hand[0].pose = aimAt(LEFT, (Vec3){ 0.0f, 3.0f, -3.0f });
+        for (int i = 0; i < 90; i++) {
+            aimed(1, picturePoint(c, 0.5f, 0.5f), i);
+            step(s);
+        }
+    }
+}
+
 // ---- the beam round a hold ----
 // (Reported once, 2026-11-25: a ray that went up and down, vertically, while the bar was held. The holds in that
 // session's log, played here, draw none; what does is a picture pulled into the face, whose bar is far below it.)
@@ -664,6 +739,7 @@ int main(void) {
     triggerHolds(s);
     keyboardBar(s);
     barUnderKeyboard(s);
+    twoHandsOnPanel(s);
     beams(s);
     scene_free(s);
     return checksDone("m4 grabpath");

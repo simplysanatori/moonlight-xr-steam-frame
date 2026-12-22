@@ -54,11 +54,20 @@ int pickHand(PickState* s, const PickIn* in, int64_t nowNs, int64_t holdNs) {
     int n = in->count < PICK_MAX ? in->count : PICK_MAX;
     for (int i = 0; i < n; i++) {
         int h = in->order[i];
-        if (in->triggerOnScreen[h]) {
+        if (in->holds[h]) {
             return choose(s, in, h, nowNs);
         }
     }
     int prev = s->has && s->prev >= 0 && s->prev < n ? s->prev : -1;
+    // Both pressing in one frame, the one that points keeps it
+    if (prev < 0 || !in->edge[prev] || in->hover[prev] != PICK_ON) {
+        for (int i = 0; i < n; i++) {
+            int h = in->order[i];
+            if (in->edge[h] && in->hover[h] == PICK_ON) {
+                return choose(s, in, h, nowNs);
+            }
+        }
+    }
     // The last one's ray slipped off everything a moment ago: a press is the
     // only thing that takes the pointer off it until that moment is over
     int grace = prev >= 0 && in->hover[prev] == PICK_OFF && in->valid[prev]
