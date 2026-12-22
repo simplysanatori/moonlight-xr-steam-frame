@@ -82,3 +82,7 @@ add_test(NAME stream_file_source_av1 COMMAND test_file_source_av1 ${CMAKE_SOURCE
 add_executable(test_lower_rate test_lower_rate.c)
 target_link_libraries(test_lower_rate PRIVATE mlxr_stream)
 add_test(NAME stream_lower_rate COMMAND test_lower_rate)
+# Lane streamtest-160: the stream test's plan, measuring and ranking
+add_executable(test_stream_test test_stream_test.c)
+target_link_libraries(test_stream_test PRIVATE mlxr_stream mlxr_xr)
+add_test(NAME stream_stream_test COMMAND test_stream_test)
