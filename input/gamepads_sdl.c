@@ -19,6 +19,7 @@
 #include "Limelight.h"
 #include "gamepads.h"
 #include "gamepads_sdl.h"
+#include "sc_pad.h"
 #include "../xr/mlxr_log.h"
 
 static struct {
@@ -52,6 +53,7 @@ static struct {
     // Native (1.4.0, flat window): the Frame's pad's buttons kept from the PC (the keyboard's), and who decides
     SDL_JoystickID keptId;
     unsigned keptMask;
+    int scPads;              // native (lane steam-controller): Steam Controllers open (sc_pad.h)
 } g;
 
 static pthread_mutex_t g_hookLock = PTHREAD_MUTEX_INITIALIZER;
@@ -85,6 +87,58 @@ static void hapTriggers(void* user, int id, uint16_t left, uint16_t right) {
 }
 
 #if SDL_VERSION_ATLEAST(2, 0, 14)
+// Native (lane steam-controller): the host and the Steam Controller's pointer may both want a pad's sensors:
+// one is on while either does. What the host asked for, bit per motion type, and the switch, under one lock
+static pthread_mutex_t g_sensorLock = PTHREAD_MUTEX_INITIALIZER;
+static struct { int id; int used; int host; } g_sensors[GP_MAX];
+
+static int sensorHostBits(int id, int bit, int set) {
+    int slot = -1;
+    for (int i = 0; i < GP_MAX; i++) {
+        if (g_sensors[i].used && g_sensors[i].id == id) slot = i;
+    }
+    for (int i = 0; i < GP_MAX && slot < 0; i++) {
+        if (!g_sensors[i].used) {
+            slot = i;
+            g_sensors[i].id = id;
+            g_sensors[i].used = 1;
+            g_sensors[i].host = 0;
+        }
+    }
+    if (slot < 0) return set > 0 ? bit : 0;
+    if (set > 0) g_sensors[slot].host |= bit;
+    else if (set == 0) g_sensors[slot].host &= ~bit;
+    return g_sensors[slot].host;
+}
+
+static int sensorSwitch(SDL_GameController* c, SDL_SensorType st, int on) {
+    if (!SDL_GameControllerHasSensor(c, st)) return 0;
+    if ((SDL_GameControllerIsSensorEnabled(c, st) == SDL_TRUE) == (on != 0)) return 0;
+    return SDL_GameControllerSetSensorEnabled(c, st, on ? SDL_TRUE : SDL_FALSE);
+}
+
+static void sensorForget(int id) {
+    pthread_mutex_lock(&g_sensorLock);
+    for (int i = 0; i < GP_MAX; i++)
+        if (g_sensors[i].used && g_sensors[i].id == id) g_sensors[i].used = 0;
+    pthread_mutex_unlock(&g_sensorLock);
+}
+
+// Pad thread: a Steam Controller's sensors as the pointer (sc_pad.h) and the host want them now
+static void scSensors(SDL_JoystickID id) {
+    SDL_GameController* c = SDL_GameControllerFromInstanceID(id);
+    if (!c) return;
+    int want = scpWantsSensors(scPadGlobal(), id);
+    pthread_mutex_lock(&g_sensorLock);
+    int host = sensorHostBits(id, 0, -1);
+    int was = SDL_GameControllerIsSensorEnabled(c, SDL_SENSOR_GYRO) == SDL_TRUE;
+    int failed = sensorSwitch(c, SDL_SENSOR_ACCEL, want || (host & 1)) | sensorSwitch(c, SDL_SENSOR_GYRO, want || (host & 2));
+    int is = SDL_GameControllerIsSensorEnabled(c, SDL_SENSOR_GYRO) == SDL_TRUE;
+    pthread_mutex_unlock(&g_sensorLock);
+    if (failed) MLOG_W("steam controller: its sensors could not be switched %s: %s", want ? "on" : "off", SDL_GetError());
+    else if (was != is) MLOG_I("steam controller: sensors %s for the pointer", is ? "on" : "off");
+}
+
 // The host's sensor request (gamepads.c has checked the pad advertises it and
 // the pad is on the host). SDL has no report rate: the rate is the throttle in
 // gpMotion; this only switches the sensor, as moonlight-qt's setMotionEventState.
@@ -93,7 +147,12 @@ static void hapSensor(void* user, int id, int motionType, int rateHz) {
     SDL_GameController* c = SDL_GameControllerFromInstanceID(id);
     if (!c) return;
     SDL_SensorType st = motionType == LI_MOTION_TYPE_GYRO ? SDL_SENSOR_GYRO : SDL_SENSOR_ACCEL;
-    if (SDL_GameControllerHasSensor(c, st) && SDL_GameControllerSetSensorEnabled(c, st, rateHz > 0 ? SDL_TRUE : SDL_FALSE) != 0)
+    int want = scpWantsSensors(scPadGlobal(), id);   // native (lane steam-controller)
+    pthread_mutex_lock(&g_sensorLock);
+    sensorHostBits(id, motionType == LI_MOTION_TYPE_GYRO ? 2 : 1, rateHz > 0);
+    int failed = sensorSwitch(c, st, rateHz > 0 || want) != 0;
+    pthread_mutex_unlock(&g_sensorLock);
+    if (failed)
         MLOG_W("gamepad: could not %s the %s: %s", rateHz > 0 ? "start" : "stop",
                st == SDL_SENSOR_GYRO ? "gyroscope" : "accelerometer", SDL_GetError());
 }
@@ -106,6 +165,8 @@ static void hapLed(void* user, int id, uint8_t r, uint8_t g, uint8_t b) {
 #else
 #define hapSensor NULL
 #define hapLed NULL
+static void scSensors(SDL_JoystickID id) { (void)id; }
+static void sensorForget(int id) { (void)id; }
 #endif
 
 // ---- pad description (gamepads_sdl_info.c, shared with the probe) ------------------
@@ -268,6 +329,7 @@ static void sendState(SDL_JoystickID id) {
     gpSdlReadPacket(c, &pk);
     for (int i = 0; kept && i < 32; i++)
         if (kept & (1u << i)) pk.buttonFlags &= ~gpSdlButtonFlag(i);
+    scpState(scPadGlobal(), id, &pk); // native (lane steam-controller): at rest for the PC while it is the pointer
     gpState(gamepadsGlobal(), id, &pk);
 }
 
@@ -277,6 +339,26 @@ static void mappingsLoaded(void* user, const char* path, int count) {
 }
 
 static void loadMappings(void) { gpSdlLoadMappings(mappingsLoaded, NULL); }
+
+// Native (lane steam-controller): a Steam Controller is told to sc_pad.h, with one line that says which way it came:
+// itself (its own ids on the joystick, sensors) or Steam Input's virtual pad under its name (28de:11ff, no sensors)
+static void scAdded(SDL_JoystickID id, SDL_GameController* c, const GpInfo* info) {
+    int sensors = (info->caps & LI_CCAP_GYRO) && (info->caps & LI_CCAP_ACCEL);
+    scpAdd(scPadGlobal(), id, info->vendor, info->product, sensors);
+    if (!scIsSteamController(info->vendor, info->product)) return;
+    g.scPads++;
+    SDL_Joystick* js = SDL_GameControllerGetJoystick(c);
+    const char* path = "?";
+#if SDL_VERSION_ATLEAST(2, 24, 0)
+    const char* p = SDL_JoystickPath(js);
+    if (p) path = p;
+#endif
+    const char* ignore = getenv("SDL_GAMECONTROLLER_IGNORE_DEVICES");
+    MLOG_I("steam controller: %04x:%04x as %04x:%04x, id %d, at %s, sensors %s, SDL_GAMECONTROLLER_IGNORE_DEVICES %s",
+           info->vendor, info->product, SDL_JoystickGetVendor(js), SDL_JoystickGetProduct(js), (int)id, path,
+           sensors ? "yes" : "no", ignore && *ignore ? "set" : "unset");
+    scSensors(id);
+}
 
 static void deviceAdded(int index) {
     SDL_GameController* c = SDL_GameControllerOpen(index);
@@ -304,7 +386,10 @@ static void deviceAdded(int index) {
         SDL_GameControllerClose(c);
         return;
     }
-    if (framePad && g.nFramePads < (int)(sizeof(g.framePads) / sizeof(g.framePads[0]))) g.framePads[g.nFramePads++] = id;
+    if (framePad) {
+        if (g.nFramePads < (int)(sizeof(g.framePads) / sizeof(g.framePads[0]))) g.framePads[g.nFramePads++] = id;
+    }
+    else scAdded(id, c, &info);
     SDL_GameControllerSetPlayerIndex(c, n); // the Xbox 360 ring, a DualSense's player LEDs
     sendState(id);
     // A level the pad already knows; the host hears it with the arrival
@@ -313,10 +398,16 @@ static void deviceAdded(int index) {
 }
 
 static void deviceRemoved(SDL_JoystickID id) {
+    SDL_GameController* gone = SDL_GameControllerFromInstanceID(id);
+    if (gone && !isFramePad(id)) {
+        if (scIsSteamController(SDL_GameControllerGetVendor(gone), SDL_GameControllerGetProduct(gone)) && g.scPads > 0) g.scPads--;
+        scpRemove(scPadGlobal(), id);
+    }
     for (int i = 0; i < g.nFramePads; i++)
         if (g.framePads[i] == id) g.framePads[i--] = g.framePads[--g.nFramePads];
     // Before the close: rumble holds gamepads.c's lock while it uses the handle
     gpRemove(gamepadsGlobal(), id);
+    sensorForget(id);
     SDL_GameController* c = SDL_GameControllerFromInstanceID(id);
     if (c) SDL_GameControllerClose(c);
 }
@@ -393,6 +484,19 @@ static void rescanFlat(void) {
     scanFramePads(1);
 }
 
+// Native (lane steam-controller): the frame loop took the controller for the pointer or gave it back, or wants its
+// sensors: they are switched and every pad's state goes round again, so the PC lets go of what it held
+static void scChanged(void) {
+    if (!scpTakeChanged(scPadGlobal())) return;
+    int n = SDL_NumJoysticks();
+    for (int i = 0; i < n; i++) {
+        SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(i);
+        if (!SDL_IsGameController(i) || !SDL_GameControllerFromInstanceID(id) || isFramePad(id)) continue;
+        scSensors(id);
+        sendState(id);
+    }
+}
+
 static void* run(void* arg) {
     (void)arg;
     gpSdlApplyHints();
@@ -444,6 +548,7 @@ static void* run(void* arg) {
         // A pad that is a mouse (or a Start being held to make it one) is stepped about every
         // PADMOUSE_TICK_MS: a stick held still sends no event, and the chord's second runs on the clock
         int ticking = gamepadsWantsTick();
+        scChanged();
         // Native (lane flatvr-140): with the flat window up its loop pumps; here only the controllers' events are
         // taken off the queue (SDL_JOYAXISMOTION .. 0x6FF)
         int windowPumps = atomic_load(&g.windowPumps);
@@ -457,7 +562,7 @@ static void* run(void* arg) {
             }
         }
         else {
-            got = SDL_WaitEventTimeout(&ev, ticking ? PADMOUSE_TICK_MS : 250);
+            got = SDL_WaitEventTimeout(&ev, ticking ? PADMOUSE_TICK_MS : g.scPads ? 20 : 250);
         }
         while (got) {
             flatPadLog(&ev); // Native (1.4.0, Dev build): in Flat only
@@ -482,6 +587,18 @@ static void* run(void* arg) {
             }
 #if SDL_VERSION_ATLEAST(2, 0, 14)
             case SDL_CONTROLLERSENSORUPDATE:
+            {
+                // Native (lane steam-controller): a Steam Controller's own, for the pointer; not the PC's while it is one
+                uint64_t us = (uint64_t)ev.csensor.timestamp * 1000u;
+#if SDL_VERSION_ATLEAST(2, 26, 0)
+                if (ev.csensor.timestamp_us) us = ev.csensor.timestamp_us;
+#endif
+                struct timespec ts;
+                clock_gettime(CLOCK_MONOTONIC, &ts);
+                if (g.scPads && (ev.csensor.sensor == SDL_SENSOR_GYRO || ev.csensor.sensor == SDL_SENSOR_ACCEL)
+                    && scpSensor(scPadGlobal(), ev.csensor.which, ev.csensor.sensor == SDL_SENSOR_GYRO, ev.csensor.data[0],
+                                 ev.csensor.data[1], ev.csensor.data[2], us, (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec))
+                    break;
                 // The core throttles to the host's rate and converts the gyroscope to deg/s
                 if (ev.csensor.sensor == SDL_SENSOR_ACCEL)
                     gpMotion(gamepadsGlobal(), ev.csensor.which, LI_MOTION_TYPE_ACCEL, ev.csensor.data[0],
@@ -490,6 +607,7 @@ static void* run(void* arg) {
                     gpMotion(gamepadsGlobal(), ev.csensor.which, LI_MOTION_TYPE_GYRO, ev.csensor.data[0],
                              ev.csensor.data[1], ev.csensor.data[2], ev.csensor.timestamp);
                 break;
+            }
             case SDL_CONTROLLERTOUCHPADDOWN:
             case SDL_CONTROLLERTOUCHPADUP:
             case SDL_CONTROLLERTOUCHPADMOTION:
