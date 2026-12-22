@@ -405,6 +405,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     // Native (lane wave2-lightgun-gyro): the lightgun pointer policy, and the gamepad's gyro
     xrSetLightgun(ctx, s->lightgun, s->lightgun_reload, s->lightgun_recoil);
     xrSetPadGyro(ctx, s->pad_gyro, s->pad_gyro_ratchet);
+    xrSetGyroMouse(ctx, s->gyro_mouse, s->gyro_mouse_speed);   // native (1.6.0)
     // Native (lane wave4-headinput): head-look (PLAN 4.4)
     xrSetHeadLook(ctx, s->head_look, s->head_look_px_deg);
     xrSetOpentrack(ctx, s->opentrack, s->opentrack_host, s->opentrack_port); // PLAN 4.5

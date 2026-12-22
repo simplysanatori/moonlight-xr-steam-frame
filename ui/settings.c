@@ -23,6 +23,7 @@
 #include "xr_radial.h"
 #include "xr_headaim.h"
 #include "xr_gamepad.h"
+#include "xr_gyromouse.h"
 #include "xr_padgyro.h"
 #include "xr_padmouse.h"
 #include "xr_steamctl.h"
@@ -77,6 +78,8 @@ static const char* const RUMBLEMIX_NAMES[] = { "both", "split" };
 static const char* const PADGRIP_NAMES[] = { "bumpers", "none", "stick_clicks" };
 static const char* const PADCURVE_NAMES[] = { "linear", "precise", "fast" };
 _Static_assert(sizeof(PADCURVE_NAMES) / sizeof(PADCURVE_NAMES[0]) == PAD_CURVE_COUNT, "pad_curve names follow PAD_CURVE_");
+static const char* const GYROMOUSE_NAMES[] = { "off", "on", "trigger" };
+_Static_assert(sizeof(GYROMOUSE_NAMES) / sizeof(GYROMOUSE_NAMES[0]) == GYRO_MOUSE_COUNT, "gyro_mouse names follow GYRO_MOUSE_");
 static const char* const PADMOUSECHORD_NAMES[] = { "start_hold", "start_back", "off" };
 static const char* const PADMOUSESCROLL_NAMES[] = { "right", "left", "none" };
 static const char* const PADARB_NAMES[] = { "pointer", "also_gamepad", "sleep" };
@@ -279,6 +282,8 @@ static const SettingDesc TABLE[] = {
     DE("vr", "pad_curve_right", pad_curve_right, PADCURVE_NAMES, PAD_CURVE_LINEAR, "native: how the right stick answers in gamepad mode: linear, precise (less for a small tilt) or fast (more for a small tilt)"),
     DI("vr", "pad_rumble_left", pad_rumble_left, 0, 100, 100, "native: percent, the left controller's share of the host's rumble, on top of rumble_intensity"),
     DI("vr", "pad_rumble_right", pad_rumble_right, 0, 100, 100, "native: percent, the right controller's share of the host's rumble, on top of rumble_intensity"),
+    DE("vr", "gyro_mouse", gyro_mouse, GYROMOUSE_NAMES, GYRO_MOUSE_OFF, "native: in gamepad mode, turning the right controller moves the PC's mouse: off, on or trigger (only while the left trigger is held). It starts once every control is let go. pad_gyro_ratchet = stick_touch pauses it while the right thumb is off the stick, and pad_gyro is off while this is on"),
+    DI("vr", "gyro_mouse_speed", gyro_mouse_speed, GYRO_MOUSE_SPEED_MIN, GYRO_MOUSE_SPEED_MAX, GYRO_MOUSE_SPEED_DEFAULT, "native: percent, how far gyro_mouse moves the mouse (100 is 10 pixels a degree)"),
     // debug
     DI("debug", "depth_rate", depth_rate, DEPTH_RATE_MIN, DEPTH_RATE_MAX, DEPTH_RATE_DEFAULT, "seekbar_vr_inference_cadence: the most depth maps made per second (the 3D picture follows the video; fewer saves the CPU)"),
     DI("debug", "depth_threads", depth_threads, DEPTH_THREADS_MIN, DEPTH_THREADS_MAX, DEPTH_THREADS_DEFAULT, "native: the CPU threads the depth model runs on in 3D, 1..4; 2 as Moonlight XR runs it, 3 makes each depth map a few milliseconds sooner (up to about 10) for another core's worth of CPU (the MLXR_DEPTH_THREADS variable overrides it); read when the model starts"),

@@ -5945,6 +5945,7 @@ static void updateHeadAim(XrCtx* ctx, int headLocked, float* out) {
     // Every frame up to the one shown once the recentre has landed is
     // dropped, whether or not head aim is on to see it
     int recentred = ctx->headAimRecentring;
+    ctx->spaceRecentred = recentred;   // native (1.6.0): for gyro_mouse, later in the frame
     if (recentred && ctx->predictedDisplayTime >= ctx->headAimRecentreAt) {
         ctx->headAimRecentring = 0;
     }
@@ -6205,6 +6206,8 @@ static int padPlugged(XrCtx* ctx) {
     return ctx->padMode && there;
 }
 
+static void gyroMouseFrame(XrCtx* ctx, int live);
+
 // The pad as it goes to Java: at rest unless live, with anything still held
 // from before it was live kept off until let go, and the comings and goings
 // logged
@@ -6245,6 +6248,7 @@ static void settlePad(XrCtx* ctx, int plugged, int live, PadState* s, const char
     int64_t padNow = nowNs();
     xrPadBridgeFrame(plugged, s, padNow); // native: to the host (upstream: reportXrPad in Java)
     xrPadGyroFrame(ctx, plugged, live, padNow);
+    gyroMouseFrame(ctx, plugged && live);   // native (1.6.0)
 }
 
 // Nothing is read this frame, so the pad lets go of everything and the switch
@@ -7289,6 +7293,18 @@ void xrSetLightgun(XrCtx* ctx, int setting, int reload, int recoil) {
     refreshLightgun(ctx);
 }
 
+// Native (1.6.0): the turn goes to the PC once, so with gyro_mouse on pad_gyro sends nothing. The
+// Frame pad advertises motion only with pad_gyro on, and then only on its own slot
+static void padGyroOrMouse(XrCtx* ctx) {
+    int mouse = ctx->gyroMouseMode != GYRO_MOUSE_OFF;
+    int wins = mouse && ctx->padGyroSource != PAD_GYRO_OFF;
+    xrPadBridgeSetMotion(ctx->padGyroSource != PAD_GYRO_OFF && !mouse);
+    if (wins && !ctx->gyroMouseWins) {
+        LOGW("gyro_mouse and pad_gyro are both on: the controller's turn moves the mouse, and pad_gyro is off");
+    }
+    ctx->gyroMouseWins = wins;
+}
+
 void xrSetPadGyro(XrCtx* ctx, int source, int ratchet) {
     if (ctx == NULL) {
         return;
@@ -7299,8 +7315,7 @@ void xrSetPadGyro(XrCtx* ctx, int source, int ratchet) {
     ctx->padGyroPrevWho = -2;
     ctx->padGyroSaidHz = 0;
     ctx->padGyroSaidFallback = 0;
-    // The Frame pad advertises motion only with this on, and then only on its own slot
-    xrPadBridgeSetMotion(ctx->padGyroSource != PAD_GYRO_OFF);
+    padGyroOrMouse(ctx);
     if (ctx->padGyroSource != PAD_GYRO_OFF) {
         LOGEV("gamepad gyro from the %s, motion sent %s", sources[ctx->padGyroSource],
               ctx->padGyroRatchet == PAD_GYRO_RATCHET_STICK_TOUCH ? "while the right thumb touches the stick"
@@ -7341,6 +7356,27 @@ static int locateGyro(XrCtx* ctx, XrSpace space, int needTracked, GyroSample* ou
     return 1;
 }
 
+// The ratchet: the right thumb on the right stick. The sensor counts only where a Frame profile
+// took its binding and the right hand is on that profile now; elsewhere it is always, said each
+// time that starts. Native (1.6.0): the gyro mouse's too, to turn the hand back without it.
+static int padGyroRatchetOpen(XrCtx* ctx, const char* what) {
+    int touchAvailable = ctx->stickTouchAction != XR_NULL_HANDLE && ctx->stickTouchBound
+            && ctx->onFrame[HAND_RIGHT];
+    int touching = touchAvailable && actionBool(ctx, ctx->stickTouchAction, HAND_RIGHT);
+    int fallsBack = padGyroRatchetFallsBack(ctx->padGyroRatchet, touchAvailable);
+    if (fallsBack && !ctx->padGyroSaidFallback) {
+        LOGW("pad_gyro_ratchet = stick_touch, but the right thumbstick's touch is not read (%s): "
+             "the %s is sent always",
+             !ctx->stickTouchBound ? "the runtime did not take its binding"
+                                   : "the right hand is not on the Steam Frame controller profile", what);
+    }
+    else if (!fallsBack && ctx->padGyroSaidFallback) {
+        LOGEV("pad_gyro_ratchet = stick_touch: the right thumbstick's touch is read again");
+    }
+    ctx->padGyroSaidFallback = fallsBack;
+    return padGyroGateOpen(ctx->padGyroRatchet, touchAvailable, touching);
+}
+
 // The gyroscope and the accelerometer of the gamepad the Frame controllers make, from the right
 // controller's aim pose (the left one's when the right is not tracked) or from the head, as the
 // pad_gyro setting says. Sent only while the pad is on the host and the host asked for motion on it
@@ -7348,7 +7384,7 @@ static int locateGyro(XrCtx* ctx, XrSpace space, int needTracked, GyroSample* ou
 // A panel up, or the thumb off the stick under the ratchet, sends a still gyroscope (zeroes, which
 // the pad drops once they repeat); the accelerometer is gravity alone, turned into the device's frame.
 void xrPadGyroFrame(XrCtx* ctx, int plugged, int live, int64_t now) {
-    if (ctx->padGyroSource == PAD_GYRO_OFF || !plugged) {
+    if (ctx->padGyroSource == PAD_GYRO_OFF || ctx->gyroMouseMode != GYRO_MOUSE_OFF || !plugged) {
         ctx->padGyroPrevWho = -2;
         ctx->padGyroSaidHz = 0;
         return;
@@ -7402,24 +7438,7 @@ void xrPadGyroFrame(XrCtx* ctx, int plugged, int live, int64_t now) {
         ctx->padGyroPrevWho = -2;
     }
 
-    // The ratchet: the right thumb on the right stick. The sensor counts only where a Frame profile
-    // took its binding and the right hand is on that profile now; elsewhere it is always, said each
-    // time that starts
-    int touchAvailable = ctx->stickTouchAction != XR_NULL_HANDLE && ctx->stickTouchBound
-            && ctx->onFrame[HAND_RIGHT];
-    int touching = touchAvailable && actionBool(ctx, ctx->stickTouchAction, HAND_RIGHT);
-    int fallsBack = padGyroRatchetFallsBack(ctx->padGyroRatchet, touchAvailable);
-    if (fallsBack && !ctx->padGyroSaidFallback) {
-        LOGW("pad_gyro_ratchet = stick_touch, but the right thumbstick's touch is not read (%s): "
-             "the gyro is sent always",
-             !ctx->stickTouchBound ? "the runtime did not take its binding"
-                                   : "the right hand is not on the Steam Frame controller profile");
-    }
-    else if (!fallsBack && ctx->padGyroSaidFallback) {
-        LOGEV("pad_gyro_ratchet = stick_touch: the right thumbstick's touch is read again");
-    }
-    ctx->padGyroSaidFallback = fallsBack;
-    if (!ok || !live || !padGyroGateOpen(ctx->padGyroRatchet, touchAvailable, touching)) {
+    if (!padGyroRatchetOpen(ctx, "gyro") || !ok || !live) {
         gyro.x = gyro.y = gyro.z = 0.0f;
     }
 
@@ -7430,4 +7449,47 @@ void xrPadGyroFrame(XrCtx* ctx, int plugged, int live, int64_t now) {
         Vec3 g = padGyroGravity(s.q);
         xrPadBridgeMotion(PADOUT_MOTION_ACCEL, g.x, g.y, g.z, now);
     }
+}
+
+// Native (1.6.0): the right controller's turn as the PC's mouse. It goes out with the bindings' own
+// mouse motion (handBack), which gamepad mode has already.
+static void gyroMouseFrame(XrCtx* ctx, int live) {
+    if (ctx->gyroMouseMode == GYRO_MOUSE_OFF || !live) {
+        gyroMouseReset(&ctx->gyroMouse);
+        ctx->gyroMouseArmed = 0;
+        return;
+    }
+    int neutral = 1;
+    for (int h = 0; h < HAND_COUNT; h++) {
+        // As read as well as with a shortcut's presses held back
+        neutral = neutral && gyroMouseNeutral(&ctx->padRead[h]) && gyroMouseNeutral(&ctx->padSeen[h]);
+    }
+    GyroSample s;
+    float yaw = 0.0f, pitch = 0.0f;
+    int tracked = !ctx->spaceRecentred && ctx->profileKind[HAND_RIGHT] == PROFILE_CONTROLLER
+            && locateGyro(ctx, ctx->aimSpaces[HAND_RIGHT], 1, &s);
+    if (tracked) {
+        headAimAngles(s.q, &yaw, &pitch);
+    }
+    int dx, dy;
+    gyroMouseStep(&ctx->gyroMouse, ctx->gyroMouseMode, ctx->gyroMouseSpeed, neutral, tracked, yaw, pitch,
+                  ctx->padSeen[HAND_LEFT].trigger, padGyroRatchetOpen(ctx, "mouse"),
+                  ctx->predictedDisplayTime, &dx, &dy);
+    ctx->bindMouseDX += dx;
+    ctx->bindMouseDY += dy;
+    if (ctx->gyroMouse.armed && !ctx->gyroMouseArmed) {
+        LOGI("gyro mouse ready: the controls have been let go");
+    }
+    ctx->gyroMouseArmed = ctx->gyroMouse.armed;
+}
+
+// Native (1.6.0): see xr_native.h
+void xrSetGyroMouse(XrCtx* ctx, int mode, int speed) {
+    static const char* const when[GYRO_MOUSE_COUNT] = { "off", "on", "on while the left trigger is held" };
+    ctx->gyroMouseMode = gyroMouseClamp(mode);
+    ctx->gyroMouseSpeed = gyroMouseSpeedClamp(speed);
+    if (ctx->gyroMouseMode != GYRO_MOUSE_OFF) {
+        LOGEV("gyro mouse %s, %d%%", when[ctx->gyroMouseMode], ctx->gyroMouseSpeed);
+    }
+    padGyroOrMouse(ctx);
 }

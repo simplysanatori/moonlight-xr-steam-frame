@@ -1,10 +1,12 @@
 // Moonlight XR Native, tests/m4: each controller's own tuning in gamepad mode (config.ini pad_deadzone_*,
 // pad_trigger_*, pad_curve_*, pad_rumble_*), from the controls as OpenXR gives them (the seams, through
 // xrUpdateInput) to the packets the PC gets, and the host's rumble back to the pulses. At the defaults the
-// packets are, to the last unit, what padStick and padTrigger make of the same controls. GPLv3.
+// packets are, to the last unit, what padStick and padTrigger make of the same controls. And gyro_mouse: the
+// right controller's turn as the PC's mouse beside the pad. GPLv3.
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,6 +24,8 @@
 #define GRIP ((XrAction)FAKE(0x403))
 #define STICK ((XrAction)FAKE(0x404))
 #define HAPTIC ((XrAction)FAKE(0x408))
+#define TOUCH ((XrAction)FAKE(0x409))
+#define RIGHT_AIM ((XrSpace)FAKE(0x202))
 
 static int64_t nowT = 1000000000LL;
 int clock_gettime(clockid_t id, struct timespec* ts) {
@@ -52,9 +56,17 @@ XrResult XRAPI_CALL xrStopHapticFeedback(XrSession session, const XrHapticAction
 }
 
 static struct { float trigger, grip, x, y; } hand[2];
+static float yaw, pitch;   // the right controller's, in degrees
+static int thumb;
 static XrResult fakeLocate(XrCtx* c, XrSpace s, XrSpace b, XrTime t, XrSpaceLocation* o) {
-    (void)c; (void)s; (void)b; (void)t; (void)o;
-    return XR_ERROR_RUNTIME_FAILURE;
+    (void)c; (void)b; (void)t;
+    if (s != RIGHT_AIM) return XR_ERROR_RUNTIME_FAILURE;
+    float y = yaw * 0.5f / 57.29578f, p = pitch * 0.5f / 57.29578f;
+    XrQuaternionf turn = { 0.0f, sinf(y), 0.0f, cosf(y) }, nod = { sinf(p), 0.0f, 0.0f, cosf(p) };
+    memset(&o->pose, 0, sizeof(o->pose));
+    o->pose.orientation = quatMul(turn, nod);
+    o->locationFlags = 0xf;
+    return XR_SUCCESS;
 }
 static int fakePoseActive(XrCtx* c, XrAction a, int h) { (void)c; (void)a; (void)h; return 0; }
 static float fakeFloat(XrCtx* c, XrAction a, int h) {
@@ -62,7 +74,7 @@ static float fakeFloat(XrCtx* c, XrAction a, int h) {
     if (h < 0 || h > 1) return 0.0f;
     return a == TRIGGER ? hand[h].trigger : (a == GRIP ? hand[h].grip : 0.0f);
 }
-static int fakeBool(XrCtx* c, XrAction a, int h) { (void)c; (void)a; (void)h; return 0; }
+static int fakeBool(XrCtx* c, XrAction a, int h) { (void)c; (void)h; return a == TOUCH && thumb; }
 static XrVector2f fakeVec2(XrCtx* c, XrAction a, int h) {
     XrVector2f v = { 0, 0 };
     (void)c;
@@ -72,9 +84,12 @@ static XrVector2f fakeVec2(XrCtx* c, XrAction a, int h) {
 
 typedef struct { int buttons, lt, rt, lx, ly, rx, ry; } Packet;
 static Packet sent;
-static int packets;
+static int packets, arrivedAs, arrivedWith;
+static long mouseX, mouseY;
 static int onArrival(void* u, uint8_t n, uint16_t m, uint8_t t, uint32_t b, uint16_t c) {
-    (void)u; (void)n; (void)m; (void)t; (void)b; (void)c;
+    (void)u; (void)n; (void)m; (void)b;
+    arrivedAs = t;
+    arrivedWith = c;
     return 0;
 }
 static int onState(void* u, short n, short m, int flags, unsigned char lt, unsigned char rt, short lx, short ly,
@@ -95,6 +110,8 @@ static void step(void) {
     c->predictedDisplayTime = nowT;
     xrDefaultPlacement(&distance, &width, &curvature);
     xrUpdateInput(c, distance, width, 0.0f, 0, 1, 0, 0, out);
+    mouseX += (long)out[IN_MOUSE_DX];
+    mouseY += (long)out[IN_MOUSE_DY];
 }
 
 static void rest(void) {
@@ -111,6 +128,10 @@ static void setUp(void) {
     c->scrollAction = STICK;
     c->hapticAction = HAPTIC;
     c->hapticBound = 1;
+    c->aimSpaces[HAND_RIGHT] = RIGHT_AIM;
+    c->stickTouchAction = TOUCH;
+    c->stickTouchBound = 1;
+    c->onFrame[HAND_RIGHT] = 1;
     c->handPaths[HAND_LEFT] = 1;
     c->handPaths[HAND_RIGHT] = 2;
     c->locateSpace = fakeLocate;
@@ -171,6 +192,105 @@ static void tuned(void) {
     rest();
 }
 
+// ---- gyro_mouse ----------------------------------------------------------------------------------------
+
+static void turn(int frames, float dyaw, float dpitch) {
+    mouseX = mouseY = 0;
+    while (frames-- > 0) {
+        yaw += dyaw;
+        pitch += dpitch;
+        step();
+    }
+}
+static void apply(int mode, int gyro, int ratchet) {
+    c->padMode = 0;   // the pad taken off and put back, as a session does it
+    step();
+    st.gyro_mouse = mode;
+    st.pad_gyro = gyro;
+    st.pad_gyro_ratchet = ratchet;
+    xrApplySettings(c, &st);
+    c->padMode = 1;
+    rest();
+    rest();
+}
+
+static void gyroMouseWired(void) {
+    settings_defaults(&st);
+    apply(GYRO_MOUSE_OFF, PAD_GYRO_OFF, PAD_GYRO_RATCHET_ALWAYS);
+    int plainType = arrivedAs, plainCaps = arrivedWith;
+    turn(20, -0.5f, 0.2f);
+    CHECK(mouseX == 0 && mouseY == 0);   // off, the default
+
+    // on: 10 pixels a degree, right and up; the gamepad goes on beside it
+    apply(GYRO_MOUSE_ON, PAD_GYRO_OFF, PAD_GYRO_RATCHET_ALWAYS);
+    hand[1].trigger = 1.0f;
+    hand[0].x = 1.0f;
+    turn(20, -0.5f, 0.2f);
+    CHECK(mouseX >= 95 && mouseX <= 100 && mouseY <= -38 && mouseY >= -40);
+    CHECK(sent.rt == 255 && sent.lx == 32766);
+    rest();
+    st.gyro_mouse_speed = 200;
+    apply(GYRO_MOUSE_ON, PAD_GYRO_OFF, PAD_GYRO_RATCHET_ALWAYS);
+    turn(20, -0.5f, 0.0f);
+    CHECK(mouseX >= 192 && mouseX <= 200);
+    st.gyro_mouse_speed = 100;
+
+    // a panel up stops it, and what was pressed on it has to be let go before it starts again
+    apply(GYRO_MOUSE_ON, PAD_GYRO_OFF, PAD_GYRO_RATCHET_ALWAYS);
+    c->cogOpen = 1;
+    turn(20, -0.5f, 0.0f);
+    CHECK(mouseX == 0);
+    hand[1].trigger = 1.0f;
+    step();
+    c->cogOpen = 0;
+    turn(20, -0.5f, 0.0f);
+    CHECK(mouseX == 0);
+    hand[1].trigger = 0.0f;
+    step();
+    turn(20, -0.5f, 0.0f);
+    CHECK(mouseX > 90);
+    // nor as the pointer
+    c->padMode = 0;
+    turn(20, -0.5f, 0.0f);
+    CHECK(mouseX == 0);
+
+    // while the left trigger is held
+    apply(GYRO_MOUSE_TRIGGER, PAD_GYRO_OFF, PAD_GYRO_RATCHET_ALWAYS);
+    turn(20, -0.5f, 0.0f);
+    CHECK(mouseX == 0);
+    hand[0].trigger = 1.0f;
+    turn(21, -0.5f, 0.0f);
+    CHECK(mouseX >= 95 && mouseX <= 100 && sent.lt == 255);
+    rest();
+
+    // pad_gyro_ratchet: only with the thumb on the stick
+    apply(GYRO_MOUSE_ON, PAD_GYRO_OFF, PAD_GYRO_RATCHET_STICK_TOUCH);
+    turn(20, 0.5f, 0.0f);
+    CHECK(mouseX == 0);
+    thumb = 1;
+    turn(21, -0.5f, 0.0f);
+    CHECK(mouseX >= 95 && mouseX <= 100);
+    thumb = 0;
+
+    // with pad_gyro on as well the mouse has it: the pad arrives as the plain one, and says so once
+    apply(GYRO_MOUSE_OFF, PAD_GYRO_CONTROLLER, PAD_GYRO_RATCHET_ALWAYS);
+    CHECK(arrivedAs != plainType || arrivedWith != plainCaps);
+    apply(GYRO_MOUSE_ON, PAD_GYRO_CONTROLLER, PAD_GYRO_RATCHET_ALWAYS);
+    CHECK(arrivedAs == plainType && arrivedWith == plainCaps && c->gyroMouseWins == 1);
+    turn(20, -0.5f, 0.0f);
+    CHECK(mouseX > 90);
+    // recentred under it: that turn is not the hand's
+    c->headAimRecentring = 1;
+    c->headAimRecentreAt = nowT + FRAME_NS;
+    turn(1, -15.0f, 0.0f);
+    CHECK(mouseX == 0);
+    turn(1, 0.0f, 0.0f);
+    turn(20, -0.5f, 0.0f);
+    CHECK(mouseX > 90);
+    apply(GYRO_MOUSE_OFF, PAD_GYRO_OFF, PAD_GYRO_RATCHET_ALWAYS);
+    CHECK(c->gyroMouseWins == 0);
+}
+
 int main(void) {
     s = scene_new();
     c = s->ctx;
@@ -226,6 +346,8 @@ int main(void) {
     rumbleHostCallback(0, 0, 0);
     step();
     CHECK(stops[1] == 1);
+
+    gyroMouseWired();
 
     xrPadBridgeStop();
     scene_free(s);

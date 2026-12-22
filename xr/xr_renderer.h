@@ -66,6 +66,7 @@
 #include "xr_clickhold.h"
 #include "xr_pressfix.h"
 #include "xr_gamepad.h"
+#include "xr_gyromouse.h"
 #include "xr_bindrun.h"
 #include "xr_scroll.h"
 #include "xr_lightgun.h"
@@ -1281,6 +1282,15 @@ typedef struct XrCtx {
     // samples went out
     int padGyroSource;
     int padGyroRatchet;
+    // Native (1.6.0): the right controller's turn as the PC's mouse (xr_gyromouse.h), which has the
+    // gyro to itself: whether pad_gyro has been said to give way to it. And whether this frame is one
+    // the local space was recentred under
+    int gyroMouseMode;
+    int gyroMouseSpeed;
+    GyroMouse gyroMouse;
+    int gyroMouseWins;
+    int gyroMouseArmed;
+    int spaceRecentred;
     XrQuaternionf padGyroPrev;
     int64_t padGyroPrevNs;
     int padGyroPrevWho;

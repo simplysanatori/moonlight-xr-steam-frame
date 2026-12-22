@@ -557,6 +557,8 @@ int xrGazeValid(const XrCtx* ctx);
 void xrSetMouseMode(XrCtx* ctx, int mode);
 // Native (1.6.0): [vr] mouse_speed, percent of what MOUSE_MODE_RELATIVE sends (MOUSE_SPEED_MIN..MAX)
 void xrSetMouseSpeed(XrCtx* ctx, int percent);
+// Native (1.6.0): [vr] gyro_mouse (GYRO_MOUSE_) and gyro_mouse_speed. While it is on pad_gyro is off
+void xrSetGyroMouse(XrCtx* ctx, int mode, int speed);
 // Native (1.6.0): [vr] pad_deadzone_*, pad_trigger_*, pad_curve_* and pad_rumble_*, from the next frame
 void xrSetPadTune(XrCtx* ctx, const PadTune* tune);
 // The ray's smoothed point on the picture (u, v across it) from hand to the host's slots in out, as
