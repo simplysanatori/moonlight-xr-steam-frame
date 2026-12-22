@@ -31,6 +31,31 @@ void vrkb_init(VrKeyboard* k, VrKeyboardSink sink) {
     k->sink = sink;
     k->held = 0;
     k->heldKey = 0;
+    memset(k->under, 0, sizeof(k->under));
+}
+
+// A key is up: the last one before it still down, under[0], is the held one again
+static void letKey(VrKeyboard* k, int vk) {
+    int all[VRKB_UNDER + 1] = { k->heldKey, k->under[0], k->under[1], k->under[2] };
+    int out[VRKB_UNDER + 1] = { 0 };
+    for (int i = 0, n = 0; i <= VRKB_UNDER; i++) {
+        if (all[i] != 0 && all[i] != vk) out[n++] = all[i];
+    }
+    k->heldKey = out[0];
+    memcpy(k->under, out + 1, sizeof(k->under));
+}
+
+// A key goes down over the ones that are. More than there are sources to hold
+// means an up was lost, so the oldest is let go
+static void holdKey(VrKeyboard* k, int vk, char modifiers) {
+    letKey(k, vk);
+    int oldest = k->under[VRKB_UNDER - 1];
+    if (oldest != 0) {
+        k->sink.key(k->sink.user, (short)oldest, KEY_ACTION_UP, modifiers);
+    }
+    memmove(k->under + 1, k->under, sizeof(k->under) - sizeof(k->under[0]));
+    k->under[0] = k->heldKey;
+    k->heldKey = vk;
 }
 
 static void press(VrKeyboard* k, short keyCode, char modifiers) {
@@ -74,9 +99,10 @@ void vrkb_hold(VrKeyboard* k, int mods) {
 }
 
 void vrkb_release_all(VrKeyboard* k) {
-    if (k->heldKey != 0) {
-        k->sink.key(k->sink.user, (short)k->heldKey, KEY_ACTION_UP, modifierByte(k->held));
-        k->heldKey = 0;
+    while (k->heldKey != 0) {
+        int vk = k->heldKey;
+        k->sink.key(k->sink.user, (short)vk, KEY_ACTION_UP, modifierByte(k->held));
+        letKey(k, vk);
     }
     vrkb_hold(k, 0);
 }
@@ -206,15 +232,12 @@ void vrkb_type(VrKeyboard* k, int code, int mods) {
         short vk = (short)(code - KB_CODE_VK);
         if (flags & KBF_FLAG_UP) {
             k->sink.key(k->sink.user, vk, KEY_ACTION_UP, modifierByte(mods));
-            if (k->heldKey == vk) k->heldKey = 0;
+            letKey(k, vk);
         } else {
             vrkb_hold(k, k->held | mods);
-            // A key repeating is another down; a different key lets the old one go
-            if (k->heldKey != 0 && k->heldKey != vk) {
-                k->sink.key(k->sink.user, (short)k->heldKey, KEY_ACTION_UP, modifierByte(mods));
-            }
+            // A key repeating is another down
+            holdKey(k, vk, modifierByte(mods));
             k->sink.key(k->sink.user, vk, KEY_ACTION_DOWN, modifierByte(mods));
-            k->heldKey = vk;
         }
         return;
     }
