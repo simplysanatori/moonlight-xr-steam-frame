@@ -388,7 +388,7 @@ The bar sits under the screen and shows its buttons only while the ray is over i
 | Cog | Opens the cog menu. |
 | Keyboard | Opens or closes the headset keyboard. |
 | Ray | Shows or hides the controller ray for this session only. The cog's Ray row is the saved one. |
-| 3D | Only shown when the depth model is ready, or when the 3D source is SBS or Top-bottom. Turns 3D on or off. With the PC's own pair it reads **SBS** or **TB** while on. |
+| 3D | Only shown when the depth model is ready, or when the 3D source is SBS or Top-bottom. Turns 3D on or off. With the PC's own pair it reads **SBS** or **TB** while on. Hold it for half a second to pick Depth model, SBS, Top-bottom or Off. |
 | Host | Opens the PC Keys sheet: Esc, Win, Alt+Enter and the other keys that are awkward to reach, plus your own macros. A button can open it too: `app:host` in `bindings.ini`. See [PC Keys](#pc-keys). |
 
 ### Finding the bar
