@@ -201,10 +201,11 @@ void xrSteamFrame(XrCtx* ctx, int64_t now, XrPosef head, int headOk, int allowed
         trackedHand(ctx, &w, dt, &h);
     }
     else if (src == SC_SRC_GYRO) {
-        // The hand it has already, else one with no controller in it, the right first
-        hand = s->hand[HAND_RIGHT].on ? HAND_RIGHT : s->hand[HAND_LEFT].on ? HAND_LEFT
-                : (runtimeKind(ctx, HAND_RIGHT) == PROFILE_CONTROLLER
-                   && runtimeKind(ctx, HAND_LEFT) != PROFILE_CONTROLLER) ? HAND_LEFT : HAND_RIGHT;
+        // The hand it has already while no controller of the runtime's comes to it, else one with none in
+        // it, the right first. With both there (put down, as like as not) it is the right one's place
+        int had = s->hand[HAND_LEFT].on ? HAND_LEFT : HAND_RIGHT;
+        hand = runtimeKind(ctx, had) != PROFILE_CONTROLLER ? had
+                : runtimeKind(ctx, 1 - had) != PROFILE_CONTROLLER ? 1 - had : HAND_RIGHT;
         int view = (pk.buttonFlags & BACK_FLAG) != 0;
         if (!s->centred || (view && !s->viewWas)) {
             scRecentre(&s->arm, &s->aim, v.q, head, pictureDistance(ctx, head));

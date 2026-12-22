@@ -399,6 +399,30 @@ static void gyroTest(Scene* s) {
     g_frame[HAND_RIGHT].there = 1;
     live(c, 3, 0.0f);
     CHECK(c->steam.hand[HAND_LEFT].on && !c->steam.hand[HAND_RIGHT].on);
+    CHECK(c->profileKind[HAND_RIGHT] == PROFILE_CONTROLLER);
+    // A there is the right button, once, and up again
+    live(c, 40, 0.0f);
+    g_frame[HAND_RIGHT].yaw = 2.0f;   // the other's ray is out of the way
+    live(c, 40, 0.0f);
+    padIn(A_FLAG, 0);
+    int downs = 0, was = c->buttonsDown;
+    for (int i = 0; i < 10; i++) {
+        live(c, 1, 0.0f);
+        downs += (c->buttonsDown & ~was) == VR_BUTTON_RIGHT;
+        was = c->buttonsDown;
+    }
+    CHECK(downs == 1 && was == VR_BUTTON_RIGHT);
+    padIn(0, 0);
+    live(c, 3, 0.0f);
+    CHECK(c->buttonsDown == 0);
+    // The Frame's left controller picked up as well, the right one gone: it moves over
+    c->steam.runtime[HAND_LEFT].kind = PROFILE_CONTROLLER;   // as refreshInputSource keeps it
+    c->profileKind[HAND_RIGHT] = PROFILE_NONE;
+    g_frame[HAND_RIGHT].there = 0;
+    live(c, 2, 0.0f);
+    CHECK(c->steam.hand[HAND_RIGHT].on && !c->steam.hand[HAND_LEFT].on);
+    CHECK(c->profileKind[HAND_LEFT] == PROFILE_CONTROLLER);
+    c->profileKind[HAND_LEFT] = PROFILE_NONE;
     // Tracked beats it, on the hand SteamVR gives
     c->profileKind[HAND_RIGHT] = PROFILE_NONE;
     g_frame[HAND_RIGHT].there = 0;
