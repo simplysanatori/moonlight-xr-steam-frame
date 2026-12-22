@@ -1217,6 +1217,7 @@ typedef struct XrCtx {
     // nothing sends it to the host yet)
     int padMode;
     float padDeadzone;
+    PadTune padTune;   // native (1.6.0): each hand's own
     int padShortcut;
     // PAD_GRIP_ : what the grips are on the pad (the pad_grip setting)
     int padGripMode;

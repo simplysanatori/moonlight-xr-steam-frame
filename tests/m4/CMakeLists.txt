@@ -81,13 +81,15 @@ target_link_options(test_m4_beamline PRIVATE -Wl,--allow-multiple-definition)
 mlxr_link_openxr(test_m4_beamline)
 add_test(NAME m4_beamline COMMAND test_m4_beamline)
 
-# Native (1.6.0): typing with both hands, with the same seam
-add_executable(test_m4_typing test_typing.c)
-target_link_libraries(test_m4_typing PRIVATE m4_scene mlxr_launcher mlxr_stream)
-target_compile_options(test_m4_typing PRIVATE -Werror)
-target_link_options(test_m4_typing PRIVATE -Wl,--allow-multiple-definition)
-mlxr_link_openxr(test_m4_typing)
-add_test(NAME m4_typing COMMAND test_m4_typing)
+# Native (1.6.0): typing with both hands, and gamepad mode's tuning, with the same seam
+foreach(t typing padtune)
+  add_executable(test_m4_${t} test_${t}.c)
+  target_link_libraries(test_m4_${t} PRIVATE m4_scene mlxr_launcher mlxr_stream)
+  target_compile_options(test_m4_${t} PRIVATE -Werror)
+  target_link_options(test_m4_${t} PRIVATE -Wl,--allow-multiple-definition)
+  mlxr_link_openxr(test_m4_${t})
+  add_test(NAME m4_${t} COMMAND test_m4_${t})
+endforeach()
 
 # Native (lane layer-gate): a 144 Hz session through the input code and xrBuildLayers, checked for
 # degenerate layers, the 16 layer cap, and the beam's index and the count holding still.

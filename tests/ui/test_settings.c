@@ -146,7 +146,7 @@ static const char* const README_KEYS[] = {
     // VR Settings
     "pointer", "pointer_sleep", "show_ray", "controller_model", "head_aim",
     "head_aim_sensitivity", "head_aim_deadzone", "gamepad_toggle", "pad_grip", "rumble_mix", "rumble_intensity", "click_sound", "gaze",
-    "notices", "click_steadiness", "scroll_speed", "lightgun", "lightgun_reload", "lightgun_recoil", "pad_gyro", "pad_gyro_ratchet", "head_look", "head_look_px_deg", "opentrack", "opentrack_host", "opentrack_port", "pointer_source", "head_dwell_ms", "mouse_mode", "mouse_speed", "mouse_switching", "steam_controller_pointer", "back_as_guide", "hand_tracking", "passthrough", "environment", "depth_source", "env_res",
+    "notices", "click_steadiness", "scroll_speed", "lightgun", "lightgun_reload", "lightgun_recoil", "pad_gyro", "pad_gyro_ratchet", "head_look", "head_look_px_deg", "opentrack", "opentrack_host", "opentrack_port", "pointer_source", "head_dwell_ms", "mouse_mode", "mouse_speed", "pad_deadzone_left", "pad_deadzone_right", "pad_trigger_left", "pad_trigger_right", "pad_curve_left", "pad_curve_right", "pad_rumble_left", "pad_rumble_right", "mouse_switching", "steam_controller_pointer", "back_as_guide", "hand_tracking", "passthrough", "environment", "depth_source", "env_res",
     "picture_brightness", "picture_contrast", "picture_gamma", "picture_saturation",
     // VR Debugging
     "depth_rate", "depth_debug", "eye_swap", "file_log",
@@ -1101,6 +1101,21 @@ static void test_mouse_mode_back_as_guide(void) {
     CHECK(text != NULL && strstr(text, "\n#mouse_mode = absolute\n") != NULL);
     CHECK(text != NULL && strstr(text, "\n#back_as_guide = false\n") != NULL);
     free(text);
+}
+
+// Native (1.6.0): each controller's own tuning
+static void test_pad_tune(void) {
+    Settings s;
+    SettingsLoadInfo info;
+    settings_defaults(&s);
+    CHECK(s.pad_deadzone_left == -1 && s.pad_deadzone_right == -1 && s.pad_trigger_left == 0 && s.pad_trigger_right == 0);
+    CHECK(s.pad_curve_left == 0 && s.pad_curve_right == 0 && s.pad_rumble_left == 100 && s.pad_rumble_right == 100);
+    settings_from_text(&s, "[vr]\npad_deadzone_left = 12\npad_deadzone_right = 0\npad_trigger_right = 40\n"
+                       "pad_curve_left = precise\npad_curve_right = fast\npad_rumble_left = 25\n", &info);
+    CHECK(info.bad == 0 && s.pad_deadzone_left == 12 && s.pad_deadzone_right == 0 && s.pad_trigger_right == 40);
+    CHECK(s.pad_curve_left == 1 && s.pad_curve_right == 2 && s.pad_rumble_left == 25 && s.pad_rumble_right == 100);
+    settings_from_text(&s, "[vr]\npad_deadzone_left = 99\npad_deadzone_right = -9\npad_trigger_left = 100\npad_rumble_left = -5\n", &info);
+    CHECK(s.pad_deadzone_left == 30 && s.pad_deadzone_right == -1 && s.pad_trigger_left == 90 && s.pad_rumble_left == 0);
 }
 
 // Native (1.6.0): the mouse's speed
@@ -2461,6 +2476,7 @@ int main(void) {
     test_assist_dwell_style();
     test_mouse_mode_back_as_guide();
     test_mouse_speed();
+    test_pad_tune();
     test_controller_model();
     test_cog_tab();
     test_stereo_source();

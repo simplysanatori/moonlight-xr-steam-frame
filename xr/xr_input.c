@@ -5308,7 +5308,7 @@ static void bindPadStep(XrCtx* ctx, int startOk, int appsOnly, int64_t now, PadS
     for (int h = 0; h < HAND_COUNT; h++) {
         const XrBindAction* a = &t->single[BIND_SRC_TRIGGER(h)];
         if (analogue & XR_BIND_BIT(BIND_SRC_TRIGGER(h))) {
-            int v = padTrigger(seen[h].trigger);
+            int v = padTriggerTuned(&ctx->padTune, h, seen[h].trigger);
             int* side = (a->code & PAD_HELD_LT) ? &s->leftTrigger : &s->rightTrigger;
             if (v > *side) {
                 *side = v;
@@ -5319,7 +5319,7 @@ static void bindPadStep(XrCtx* ctx, int startOk, int appsOnly, int64_t now, PadS
             bindStickTilt(t, h, &seen[h], pad == 0 ? XR_BIND_STICK_PAD_LEFT : XR_BIND_STICK_PAD_RIGHT,
                           &x, &y);
             int px = 0, py = 0;
-            padStick(x, y, ctx->padDeadzone, &px, &py);
+            padStickTuned(&ctx->padTune, h, x, y, ctx->padDeadzone, &px, &py);
             // Two sticks on one: the one pushed further
             if (abs(px) + abs(py) > abs(sticks[pad][0]) + abs(sticks[pad][1])) {
                 sticks[pad][0] = px;
@@ -6046,6 +6046,12 @@ void xrSetMouseMode(XrCtx* ctx, int mode) {
 }
 
 // Native (1.6.0): see xr_native.h
+void xrSetPadTune(XrCtx* ctx, const PadTune* tune) {
+    ctx->padTune = *tune;
+    padTuneClamp(&ctx->padTune);
+}
+
+// Native (1.6.0): see xr_native.h
 void xrSetMouseSpeed(XrCtx* ctx, int percent) {
     ctx->mouseSpeed = mouseSpeedClamp(percent);
 }
@@ -6308,7 +6314,8 @@ static void updateRumble(XrCtx* ctx, int live) {
     int action[HAND_COUNT];
     float amp[HAND_COUNT];
     for (int h = 0; h < HAND_COUNT; h++) {
-        on[h] = live && ctx->padAttached && ctx->profileKind[h] == PROFILE_CONTROLLER;
+        on[h] = live && ctx->padAttached && ctx->profileKind[h] == PROFILE_CONTROLLER
+                && ctx->padTune.rumble[h] > 0;
     }
     // Native: the host's rumble arrives on moonlight-common-c's thread into
     // input/rumble (upstream: XrRenderer.setRumble's lock and handshake); the
@@ -6317,7 +6324,7 @@ static void updateRumble(XrCtx* ctx, int live) {
     rumblePoll(rumbleGlobal(), on, nowNs(), rq);
     for (int h = 0; h < HAND_COUNT; h++) {
         action[h] = rq[h].action;
-        amp[h] = rq[h].amplitude;
+        amp[h] = rq[h].amplitude * ((float)ctx->padTune.rumble[h] / 100.0f);
     }
     for (int h = 0; h < HAND_COUNT; h++) {
         if (action[h] != PAD_RUMBLE_KEEP) {
@@ -6440,8 +6447,8 @@ static void updatePad(XrCtx* ctx, float* out) {
     }
 
     PadState s;
-    padMapGrips(&seen[HAND_LEFT], &seen[HAND_RIGHT], ctx->padGrip, startOk, ctx->padDeadzone,
-                ctx->padGripMode, &s);
+    padMapTuned(&ctx->padTune, &seen[HAND_LEFT], &seen[HAND_RIGHT], ctx->padGrip, startOk,
+                ctx->padDeadzone, ctx->padGripMode, &s);
     int plugged = padPlugged(ctx);
     // Native (lane wave2-bind-wire): the bindings' keys and app commands, and
     // the pad itself from them once they are not the defaults

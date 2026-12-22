@@ -170,6 +170,7 @@ void xrCtxDefaults(XrCtx* ctx, int videoWidth, int videoHeight, int fps) {
     assistPlayReset(&ctx->assistPlay);
     gazeFallReset(&ctx->gazeFall);
     ctx->padDeadzone = PAD_STICK_DEADZONE_DEFAULT;
+    padTuneInit(&ctx->padTune);
     ctx->padShortcut = PAD_SHORTCUT_MENU_GRIP;
     padToggleReset(&ctx->padToggle);
     padChordReset(&ctx->padChord, 0);
@@ -394,6 +395,10 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     // default of 7 percent, the preference upstream hands down
     xrSetGamepad(ctx, s->gamepad_toggle, padDeadzonePercentFromLauncher(gamepadsGetDeadzone()));
     xrSetPadGrip(ctx, s->pad_grip);
+    // Native (1.6.0): each controller's own tuning
+    PadTune tune = { { s->pad_deadzone_left, s->pad_deadzone_right }, { s->pad_trigger_left, s->pad_trigger_right },
+                     { s->pad_curve_left, s->pad_curve_right }, { s->pad_rumble_left, s->pad_rumble_right } };
+    xrSetPadTune(ctx, &tune);
     xrSetClickSteadiness(ctx, s->click_steadiness);
     ctx->mouseSwitch = s->mouse_switching;   // native (lane laser-mouse): from the next frame
     xrSteamSetting(ctx, s->steam_controller_pointer);   // native (lane steam-controller)

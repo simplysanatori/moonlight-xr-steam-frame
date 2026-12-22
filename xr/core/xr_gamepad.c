@@ -142,6 +142,68 @@ void padMapGrips(const PadHand* left, const PadHand* right, const int gripDown[2
     padStick(right->stickX, right->stickY, stickDeadzone, &out->rightX, &out->rightY);
 }
 
+void padTuneInit(PadTune* t) {
+    for (int h = 0; h < 2; h++) {
+        t->zone[h] = PAD_ZONE_SHARED;
+        t->trigger[h] = 0;
+        t->curve[h] = PAD_CURVE_LINEAR;
+        t->rumble[h] = 100;
+    }
+}
+
+static int held(int value, int low, int high) {
+    return value < low ? low : (value > high ? high : value);
+}
+
+void padTuneClamp(PadTune* t) {
+    for (int h = 0; h < 2; h++) {
+        t->zone[h] = held(t->zone[h], PAD_ZONE_SHARED, PAD_ZONE_MAX);
+        t->trigger[h] = held(t->trigger[h], 0, PAD_TRIGGER_START_MAX);
+        if (t->curve[h] < 0 || t->curve[h] >= PAD_CURVE_COUNT) {
+            t->curve[h] = PAD_CURVE_LINEAR;
+        }
+        t->rumble[h] = held(t->rumble[h], 0, 100);
+    }
+}
+
+void padStickTuned(const PadTune* t, int hand, float x, float y, float deadzone, int* outX, int* outY) {
+    if (t->zone[hand] != PAD_ZONE_SHARED) {
+        deadzone = (float)t->zone[hand] / 100.0f;
+    }
+    if (t->curve[hand] == PAD_CURVE_LINEAR) {
+        padStick(x, y, deadzone, outX, outY);
+        return;
+    }
+    x = clampUnit(x);
+    y = clampUnit(y);
+    float r = sqrtf(x * x + y * y);
+    if (r <= deadzone) {
+        *outX = 0;
+        *outY = 0;
+        return;
+    }
+    // The way it points is kept, how far is bent
+    float tilt = r < 1.0f ? r : 1.0f;
+    float scale = t->curve[hand] == PAD_CURVE_PRECISE ? tilt : 2.0f - tilt;
+    padStick(x * scale, y * scale, 0.0f, outX, outY);
+}
+
+int padTriggerTuned(const PadTune* t, int hand, float value) {
+    if (t->trigger[hand] > 0 && !(value > (float)t->trigger[hand] / 100.0f)) {
+        return 0;
+    }
+    return padTrigger(value);
+}
+
+void padMapTuned(const PadTune* t, const PadHand* left, const PadHand* right, const int gripDown[2],
+                 int startOk, float stickDeadzone, int gripMode, PadState* out) {
+    padMapGrips(left, right, gripDown, startOk, stickDeadzone, gripMode, out);
+    out->leftTrigger = padTriggerTuned(t, 0, left->trigger);
+    out->rightTrigger = padTriggerTuned(t, 1, right->trigger);
+    padStickTuned(t, 0, left->stickX, left->stickY, stickDeadzone, &out->leftX, &out->leftY);
+    padStickTuned(t, 1, right->stickX, right->stickY, stickDeadzone, &out->rightX, &out->rightY);
+}
+
 void padRest(PadState* s) {
     s->buttons = 0;
     s->leftTrigger = 0;

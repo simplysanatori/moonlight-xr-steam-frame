@@ -150,6 +150,11 @@ typedef struct Settings {
     int steam_controller_pointer;   // native (lane steam-controller): SC_POINTER_OFF, TRACKED, GYRO (config.ini only)
     int back_as_guide;     // native: PLAN 4b.10, gamepad mode's Back (View) button is Guide
     int mouse_speed;       // native (1.6.0): percent of the motion MOUSE_MODE_RELATIVE sends (MOUSE_SPEED_MIN..MAX)
+    // Native (1.6.0): each controller's own tuning in gamepad mode (xr_gamepad.h PadTune)
+    int pad_deadzone_left, pad_deadzone_right;   // percent, PAD_ZONE_SHARED the one both sticks have
+    int pad_trigger_left, pad_trigger_right;     // percent in before the trigger counts
+    int pad_curve_left, pad_curve_right;         // PAD_CURVE_LINEAR, PRECISE, FAST
+    int pad_rumble_left, pad_rumble_right;       // percent, on top of rumble_intensity
     int scroll_speed;      // native: the thumbstick's wheel, percent of 7.5 notches a second (SCROLL_SPEED_MIN..MAX)
     int gaze;
     int hand_tracking;

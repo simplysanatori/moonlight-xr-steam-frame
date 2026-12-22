@@ -22,6 +22,7 @@
 #include "xr_access.h"
 #include "xr_radial.h"
 #include "xr_headaim.h"
+#include "xr_gamepad.h"
 #include "xr_padgyro.h"
 #include "xr_padmouse.h"
 #include "xr_steamctl.h"
@@ -74,6 +75,8 @@ static const char* const PACING_NAMES[] = { "latency", "balanced", "cap-fps", "s
 static const char* const TOGGLE_NAMES[] = { "menu_grip", "sticks", "triggers_grips" };
 static const char* const RUMBLEMIX_NAMES[] = { "both", "split" };
 static const char* const PADGRIP_NAMES[] = { "bumpers", "none", "stick_clicks" };
+static const char* const PADCURVE_NAMES[] = { "linear", "precise", "fast" };
+_Static_assert(sizeof(PADCURVE_NAMES) / sizeof(PADCURVE_NAMES[0]) == PAD_CURVE_COUNT, "pad_curve names follow PAD_CURVE_");
 static const char* const PADMOUSECHORD_NAMES[] = { "start_hold", "start_back", "off" };
 static const char* const PADMOUSESCROLL_NAMES[] = { "right", "left", "none" };
 static const char* const PADARB_NAMES[] = { "pointer", "also_gamepad", "sleep" };
@@ -268,6 +271,14 @@ static const SettingDesc TABLE[] = {
     DI("vr", "picture_saturation", picture_saturation, PICTURE_SATURATION_MIN, PICTURE_SATURATION_MAX, PICTURE_SATURATION_DEFAULT, "seekbar_vr_picture_saturation: percent, 0..200"),
     // Native (1.6.0)
     DI("vr", "mouse_speed", mouse_speed, MOUSE_SPEED_MIN, MOUSE_SPEED_MAX, MOUSE_SPEED_DEFAULT, "native: percent, how fast the ray moves the PC's mouse with mouse_mode = relative (100 follows the ray's point across the picture)"),
+    DI("vr", "pad_deadzone_left", pad_deadzone_left, PAD_ZONE_SHARED, PAD_ZONE_MAX, PAD_ZONE_SHARED, "native: percent of the left stick's tilt that counts as none in gamepad mode; -1 uses the one dead zone both sticks have (Adjust analog stick dead zone in the launcher)"),
+    DI("vr", "pad_deadzone_right", pad_deadzone_right, PAD_ZONE_SHARED, PAD_ZONE_MAX, PAD_ZONE_SHARED, "native: percent of the right stick's tilt that counts as none in gamepad mode; -1 uses the one dead zone both sticks have (Adjust analog stick dead zone in the launcher)"),
+    DI("vr", "pad_trigger_left", pad_trigger_left, 0, PAD_TRIGGER_START_MAX, 0, "native: percent the left trigger is pulled before it counts in gamepad mode; up to 13 is the gamepad's own"),
+    DI("vr", "pad_trigger_right", pad_trigger_right, 0, PAD_TRIGGER_START_MAX, 0, "native: percent the right trigger is pulled before it counts in gamepad mode; up to 13 is the gamepad's own"),
+    DE("vr", "pad_curve_left", pad_curve_left, PADCURVE_NAMES, PAD_CURVE_LINEAR, "native: how the left stick answers in gamepad mode: linear, precise (less for a small tilt) or fast (more for a small tilt)"),
+    DE("vr", "pad_curve_right", pad_curve_right, PADCURVE_NAMES, PAD_CURVE_LINEAR, "native: how the right stick answers in gamepad mode: linear, precise (less for a small tilt) or fast (more for a small tilt)"),
+    DI("vr", "pad_rumble_left", pad_rumble_left, 0, 100, 100, "native: percent, the left controller's share of the host's rumble, on top of rumble_intensity"),
+    DI("vr", "pad_rumble_right", pad_rumble_right, 0, 100, 100, "native: percent, the right controller's share of the host's rumble, on top of rumble_intensity"),
     // debug
     DI("debug", "depth_rate", depth_rate, DEPTH_RATE_MIN, DEPTH_RATE_MAX, DEPTH_RATE_DEFAULT, "seekbar_vr_inference_cadence: the most depth maps made per second (the 3D picture follows the video; fewer saves the CPU)"),
     DI("debug", "depth_threads", depth_threads, DEPTH_THREADS_MIN, DEPTH_THREADS_MAX, DEPTH_THREADS_DEFAULT, "native: the CPU threads the depth model runs on in 3D, 1..4; 2 as Moonlight XR runs it, 3 makes each depth map a few milliseconds sooner (up to about 10) for another core's worth of CPU (the MLXR_DEPTH_THREADS variable overrides it); read when the model starts"),

@@ -4,6 +4,7 @@
 // two chord shortcuts, both stick clicks or both triggers with both grips,
 // held back from the pad while they form, and the host's rumble on the two
 // controllers
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -1017,7 +1018,101 @@ static void testTheRumbleOffThePad(void) {
     CHECK(action[0] == PAD_RUMBLE_KEEP && action[1] == PAD_RUMBLE_KEEP);
 }
 
+// Native (1.6.0): each hand's own tuning
+static int rnd(void) {
+    static unsigned seed = 11;
+    seed = seed * 1103515245u + 12345u;
+    return (int)((seed >> 16) & 0x7fff);
+}
+
+static void testTheTuningLeftAlone(void) {
+    // At the defaults the pad is padMapGrips's to the last unit, whatever the controls read
+    PadTune t;
+    padTuneInit(&t);
+    PadTune same = t;
+    padTuneClamp(&same);
+    CHECK(memcmp(&t, &same, sizeof(t)) == 0);
+    static const float zones[] = { 0.0f, 0.01f, 0.07f, 0.13f, 0.2f };
+    int odd = 0;
+    for (int i = 0; i < 200000; i++) {
+        PadHand hand[2];
+        memset(hand, 0, sizeof(hand));
+        for (int h = 0; h < 2; h++) {
+            // a little past the ends too
+            float reach = i % 3 == 0 ? 0.25f : 1.1f;
+            hand[h].stickX = ((float)rnd() / 16383.5f - 1.0f) * reach;
+            hand[h].stickY = ((float)rnd() / 16383.5f - 1.0f) * reach;
+            hand[h].trigger = (float)rnd() / 32767.0f * (i % 3 == 1 ? 0.2f : 1.1f);
+            hand[h].lower = rnd() & 1;
+            hand[h].menu = rnd() & 1;
+            hand[h].frame = i & 1;
+        }
+        int grips[2] = { rnd() & 1, rnd() & 1 };
+        PadState a, b;
+        memset(&a, 0, sizeof(a));
+        memset(&b, 0, sizeof(b));
+        float zone = zones[i % 5];
+        padMapGrips(&hand[0], &hand[1], grips, 1, zone, i % 3, &a);
+        padMapTuned(&t, &hand[0], &hand[1], grips, 1, zone, i % 3, &b);
+        odd += memcmp(&a, &b, sizeof(a)) != 0;
+    }
+    CHECK(odd == 0);
+    // the edges themselves, and nonsense
+    static const float edge[] = { 0.07f, 0.13f, 0.1300001f, 1.0f, -1.0f, 0.0f, NAN };
+    for (int i = 0; i < 7; i++) {
+        int x, y, tx, ty;
+        padStick(edge[i], 0.0f, 0.07f, &x, &y);
+        padStickTuned(&t, 1, edge[i], 0.0f, 0.07f, &tx, &ty);
+        CHECK(x == tx && y == ty && padTriggerTuned(&t, 0, edge[i]) == padTrigger(edge[i]));
+    }
+}
+
+static void testTheTuning(void) {
+    PadTune t;
+    padTuneInit(&t);
+    t.zone[0] = 25;
+    t.zone[1] = 0;
+    t.trigger[0] = 40;
+    t.trigger[1] = 5;
+    t.curve[1] = PAD_CURVE_PRECISE;
+    int x, y;
+    // the left's own zone, and the shared one says nothing about it
+    padStickTuned(&t, 0, 0.24f, 0.0f, 0.07f, &x, &y);
+    CHECK(x == 0);
+    padStickTuned(&t, 0, 0.5f, 0.0f, 0.07f, &x, &y);
+    CHECK(x == 16383 && y == 0);
+    // the triggers start where they are told, never before the pad's own 13 percent, and go on as they read
+    CHECK(padTriggerTuned(&t, 0, 0.40f) == 0 && padTriggerTuned(&t, 0, 0.5f) == 127 && padTriggerTuned(&t, 0, 1.0f) == 255);
+    CHECK(padTriggerTuned(&t, 1, 0.10f) == 0 && padTriggerTuned(&t, 1, 0.2f) == padTrigger(0.2f));
+    CHECK(padTriggerTuned(&t, 0, NAN) == 0);
+    // precise: the tilt squared, the way it points kept, full tilt still full
+    padStickTuned(&t, 1, 0.3f, 0.4f, 0.07f, &x, &y);
+    CHECK(x >= 4913 && x <= 4916 && y >= 6551 && y <= 6554);
+    padStickTuned(&t, 1, 0.0f, 0.02f, 0.07f, &x, &y);
+    CHECK(y > 0);
+    padStickTuned(&t, 1, -1.0f, 0.0f, 0.07f, &x, &y);
+    CHECK(x == -PAD_STICK_FULL);
+    // fast: further early, never past full, never back down on the way
+    t.curve[0] = PAD_CURVE_FAST;
+    padStickTuned(&t, 0, 0.5f, 0.0f, 0.07f, &x, &y);
+    CHECK(x == 24574 || x == 24575);
+    int last = 0, back = 0;
+    for (int i = 26; i <= 100; i++) {
+        padStickTuned(&t, 0, (float)i / 100.0f, 0.0f, 0.07f, &x, &y);
+        back += x < last;
+        last = x;
+    }
+    CHECK(back == 0 && last == PAD_STICK_FULL);
+    PadTune wild = { { -7, 99 }, { -1, 300 }, { 7, -1 }, { -4, 900 } };
+    padTuneClamp(&wild);
+    CHECK(wild.zone[0] == -1 && wild.zone[1] == 30 && wild.trigger[0] == 0 && wild.trigger[1] == 90
+          && wild.curve[0] == PAD_CURVE_LINEAR && wild.curve[1] == PAD_CURVE_LINEAR && wild.rumble[0] == 0
+          && wild.rumble[1] == 100);
+}
+
 int main(void) {
+    testTheTuningLeftAlone();
+    testTheTuning();
     testTheBits();
     testTheButtons();
     testTheGrips();
