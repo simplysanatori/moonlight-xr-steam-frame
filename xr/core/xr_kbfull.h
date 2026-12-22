@@ -9,12 +9,20 @@
 // is tapped again; tapping a lit one-shot cancels it. Any other key goes down
 // when pressed, repeats while held (after kbfRepeatDelayNs, then 30 a second)
 // and goes up when let go, like a physical key.
+//
+// Native (1.6.0): each source that points (a hand, the eyes, the mouse) holds a
+// key of its own, so two hands type over each other. A one-shot modifier goes
+// with the first key after it and is up again before the next one goes down. A
+// modifier one hand holds while the other types is held like a real one: it
+// stays down for every key and comes up when it is let go, neither lit nor
+// locked after.
 
 #ifndef XR_KBFULL_H
 #define XR_KBFULL_H
 
 #include <stdint.h>
 
+#include "xr_keys.h"
 #include "xr_shared.h"
 
 // The two layouts, as keyboard_layout in config.ini
@@ -120,17 +128,22 @@ typedef struct {
     int mods;
 } KbfEvent;
 
-typedef struct KbFull {
-    int oneshot;       // KBF_ bits lit for the next key
-    int locked;        // KBF_ bits locked down
-    int caps;          // Caps Lock as we believe the host has it
-    // The key under the trigger, or -1, and who is holding it
-    int held;
-    int hand;
+// What one source holds
+typedef struct {
+    int key;           // the key under its trigger, or -1
     int64_t pressNs;
     int64_t nextRepeatNs;
     int longDone;      // the hold already locked it
     int wasState;      // a modifier's state when it was pressed: 0 off, 1 one-shot, 2 locked
+    int chorded;       // a modifier another source typed with while it was held
+    int spent;         // the one-shot modifiers that went with this key
+} KbfHold;
+
+typedef struct KbFull {
+    int oneshot;       // KBF_ bits lit for the next key
+    int locked;        // KBF_ bits locked down
+    int caps;          // Caps Lock as we believe the host has it
+    KbfHold hold[KB_SOURCES];
     int64_t holdNs;
 } KbFull;
 
@@ -142,16 +155,30 @@ void kbfInit(KbFull* k);
 void kbfSetHoldMs(KbFull* k, int ms);
 // The modifiers down on the host: one-shot and locked
 int kbfDownMods(const KbFull* k);
-// A press on a key. Fills ev for a key going down or the layout key.
-void kbfPress(KbFull* k, int key, int hand, int64_t now, KbfEvent* ev);
-// The trigger let go of the held key
-void kbfRelease(KbFull* k, int64_t now, KbfEvent* ev);
-// Once a frame while a key is held: promotes a held modifier to locked, and
-// repeats a held key
-void kbfTick(KbFull* k, int64_t now, KbfEvent* ev);
-// Lets go of everything: the held key comes up (ev), and the one-shot and
-// locked modifiers are cleared (the caller sends the new down mask). Caps
-// stays: it is the host's.
-void kbfReleaseAll(KbFull* k, KbfEvent* ev);
+// The key a source holds, or -1
+int kbfHeld(const KbFull* k, int src);
+// Whether any source holds a key that is down on the host (a modifier is not one)
+int kbfKeysDown(const KbFull* k);
+// The one-shot modifiers that have gone with a key still down come up, so the
+// next key goes without them. Returns 1 if there were any, and the caller sends
+// the new down mask before that key.
+int kbfDropSpent(KbFull* k);
+// A press on a key by a source (0 to KB_SOURCES - 1), which has to have let go
+// of its last one. Fills ev for a key going down or the layout key.
+void kbfPress(KbFull* k, int key, int src, int64_t now, KbfEvent* ev);
+// The source's trigger let go of its key. A key two sources hold comes up with
+// the last of them.
+void kbfRelease(KbFull* k, int src, int64_t now, KbfEvent* ev);
+// The source went away with its key held: the key comes up, and a modifier goes
+// with it rather than staying lit or locked by a press nobody finished
+void kbfAway(KbFull* k, int src, int64_t now, KbfEvent* ev);
+// Once a frame while the source holds a key: promotes a held modifier to
+// locked, and repeats a held key
+void kbfTick(KbFull* k, int src, int64_t now, KbfEvent* ev);
+// Lets go of everything, a held key a call (ev): returns 1 while another is
+// still down, to be called again. With the last one the one-shot and locked
+// modifiers are cleared (the caller sends the new down mask). Caps stays: it is
+// the host's.
+int kbfReleaseAll(KbFull* k, KbfEvent* ev);
 
 #endif

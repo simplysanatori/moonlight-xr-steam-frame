@@ -1,6 +1,8 @@
 // The keyboard's sheets and its held modifiers. See xr_keys.h.
 #include "xr_keys.h"
 
+#include <string.h>
+
 int kbModifierBit(int code) {
     switch (code) {
         case KB_CODE_CTRL:
@@ -61,9 +63,7 @@ float kbMainV(float v) {
 // ---- sticky modifiers ------------------------------------------------------------------------
 
 void kbStickyInit(KbSticky* s) {
-    s->locked = 0;
-    s->holdBit = 0;
-    s->holdStartNs = 0;
+    memset(s, 0, sizeof(*s));
 }
 
 int kbStickyBit(int code) {
@@ -81,9 +81,32 @@ int kbStickyBit(int code) {
     }
 }
 
-int kbStickyPress(KbSticky* s, int code, long long nowNs) {
+static void unlockHold(KbSticky* s, KbStickyHold* h) {
+    if (h->locked) {
+        s->locked &= ~h->bit;
+        h->locked = 0;
+    }
+}
+
+int kbStickyPress(KbSticky* s, int src, int code, long long nowNs) {
+    static const KbStickyHold none;
     int bit = kbStickyBit(code);
-    s->holdBit = 0;
+    if (src < 0 || src >= KB_SOURCES) {
+        return 0;
+    }
+    s->hold[src] = none;
+    for (int i = 0; i < KB_SOURCES; i++) {
+        KbStickyHold* h = &s->hold[i];
+        if (bit == 0 && code > 0 && h->bit != 0) {
+            // Typed with it held: held like a real one, whether or not the
+            // hold had got as far as the lock
+            h->chorded = 1;
+            unlockHold(s, h);
+        }
+        else if (bit != 0 && h->bit == bit) {
+            *h = none;   // the same key again, which this press has
+        }
+    }
     if (bit == 0) {
         return 0;
     }
@@ -91,34 +114,56 @@ int kbStickyPress(KbSticky* s, int code, long long nowNs) {
         s->locked &= ~bit;
         return 1;
     }
-    s->holdBit = bit;
-    s->holdStartNs = nowNs;
+    s->hold[src].bit = bit;
+    s->hold[src].startNs = nowNs;
     return 0;
 }
 
-int kbStickyTick(KbSticky* s, int down, long long nowNs, long long holdNs) {
-    if (s->holdBit == 0) {
+void kbStickyAway(KbSticky* s, int src) {
+    if (src >= 0 && src < KB_SOURCES && s->hold[src].bit != 0) {
+        s->hold[src].chorded = 1;
+        unlockHold(s, &s->hold[src]);
+    }
+}
+
+int kbStickyTick(KbSticky* s, int src, int down, long long nowNs, long long holdNs, int* up) {
+    *up = 0;
+    if (src < 0 || src >= KB_SOURCES || s->hold[src].bit == 0) {
         return 0;
     }
+    KbStickyHold* h = &s->hold[src];
     if (!down) {
-        s->holdBit = 0;
+        if (h->chorded) {
+            *up = h->bit;
+        }
+        h->bit = 0;
+        h->locked = 0;
+        h->chorded = 0;
         return 0;
     }
-    if (nowNs - s->holdStartNs < holdNs) {
+    if (h->locked || h->chorded || nowNs - h->startNs < holdNs) {
         return 0;
     }
-    int bit = s->holdBit;
-    s->locked |= bit;
-    s->holdBit = 0;
-    return bit;
+    h->locked = 1;
+    s->locked |= h->bit;
+    return h->bit;
+}
+
+// What stays lit through a key: locked, or held while another source types
+static int stickyHeld(const KbSticky* s) {
+    int bits = s->locked;
+    for (int i = 0; i < KB_SOURCES; i++) {
+        bits |= s->hold[i].chorded ? s->hold[i].bit : 0;
+    }
+    return bits;
 }
 
 int kbStickyMods(const KbSticky* s, int mods) {
-    return mods | (s->locked & ~KB_STICKY_SHIFT);
+    return mods | (stickyHeld(s) & ~KB_STICKY_SHIFT);
 }
 
 int kbStickySheet(const KbSticky* s, int sheet) {
-    if ((s->locked & KB_STICKY_SHIFT) && sheet == KB_STATE_LOWER) {
+    if ((stickyHeld(s) & KB_STICKY_SHIFT) && sheet == KB_STATE_LOWER) {
         return KB_STATE_UPPER;
     }
     return sheet;

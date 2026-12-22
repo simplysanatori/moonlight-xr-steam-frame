@@ -58,27 +58,50 @@ float kbMainV(float v);
 // mask can go to the panel as the Full keyboard's does).
 #define KB_STICKY_SHIFT 0x01
 
+//
+// Native (1.6.0): a hold for each source that presses keys. A modifier one
+// hand holds while the other types stays lit for every key and goes out when
+// it is let go, and does not lock.
+// The sources that press keys: the two hands, the eyes and the free mouse
+// (SRC_COUNT)
+#define KB_SOURCES 4
+
+typedef struct {
+    // The bit of the modifier under this source's trigger, or 0
+    int bit;
+    long long startNs;
+    // This hold locked it; another source typed with it held
+    int locked;
+    int chorded;
+} KbStickyHold;
+
 typedef struct {
     // KB_MOD_ bits and KB_STICKY_SHIFT locked
     int locked;
-    // The bit of the key under the trigger, or 0
-    int holdBit;
-    long long holdStartNs;
+    KbStickyHold hold[KB_SOURCES];
 } KbSticky;
 
 void kbStickyInit(KbSticky* s);
 // The bit a key code locks, or 0
 int kbStickyBit(int code);
-// A press on a key with this code. A tap on a locked modifier lets it go and
+// A press on a key with this code by a source. A tap on a locked modifier lets it go and
 // returns 1 (the press that follows, kbPress, puts out the light); a press on
 // one that is not locked starts its hold clock. Other keys do nothing.
-int kbStickyPress(KbSticky* s, int code, long long nowNs);
-// Once a frame while the keyboard is up; down is whether the trigger is still
-// on the key pressed. Returns the bit that just locked, or 0.
-int kbStickyTick(KbSticky* s, int down, long long nowNs, long long holdNs);
-// The lit modifiers once a press has been applied: those locked stay lit
+// A key that types takes the modifiers the other sources hold (kbStickyMods
+// and kbStickySheet have them from here on).
+int kbStickyPress(KbSticky* s, int src, int code, long long nowNs);
+// Once a frame for each source while the keyboard is up; down is whether its
+// trigger is still on the key pressed. Returns the bit that just locked, or 0,
+// and in *up the bit of a modifier held for another's keys and now let go,
+// which goes out.
+int kbStickyTick(KbSticky* s, int src, int down, long long nowNs, long long holdNs, int* up);
+// The source went away: what it holds goes out at the next tick, not locked
+void kbStickyAway(KbSticky* s, int src);
+// The lit modifiers once a press has been applied: those locked, or held for
+// another's keys, stay lit
 int kbStickyMods(const KbSticky* s, int mods);
-// The sheet once a press has been applied: a locked Shift keeps the capitals
+// The sheet once a press has been applied: a Shift locked or held so keeps the
+// capitals
 int kbStickySheet(const KbSticky* s, int sheet);
 
 #endif

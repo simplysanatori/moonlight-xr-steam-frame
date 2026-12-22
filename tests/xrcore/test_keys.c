@@ -162,6 +162,7 @@ static void testMedia(void) {
 static void testSticky(void) {
     const long long HOLD = 500000000LL;
     KbSticky s;
+    int up = 0;
     kbStickyInit(&s);
     CHECK(kbStickyBit(KB_CODE_CTRL) == KB_MOD_CTRL && kbStickyBit(KB_CODE_ALT) == KB_MOD_ALT
           && kbStickyBit(KB_CODE_WIN) == KB_MOD_WIN && kbStickyBit(KB_CODE_SHIFT) == KB_STICKY_SHIFT
@@ -170,10 +171,10 @@ static void testSticky(void) {
 
     // A tap: lit by kbPress as ever, never locked
     KbPress p = kbPress(KB_STATE_FN, 0, KB_CODE_CTRL);
-    CHECK(kbStickyPress(&s, KB_CODE_CTRL, 0) == 0 && p.mods == KB_MOD_CTRL);
-    CHECK(kbStickyTick(&s, 1, HOLD / 2, HOLD) == 0);
-    CHECK(kbStickyTick(&s, 0, HOLD / 2 + 1, HOLD) == 0);     // let go before the hold time
-    CHECK(kbStickyTick(&s, 1, 10 * HOLD, HOLD) == 0 && s.locked == 0);
+    CHECK(kbStickyPress(&s, 0, KB_CODE_CTRL, 0) == 0 && p.mods == KB_MOD_CTRL);
+    CHECK(kbStickyTick(&s, 0, 1, HOLD / 2, HOLD, &up) == 0);
+    CHECK(kbStickyTick(&s, 0, 0, HOLD / 2 + 1, HOLD, &up) == 0);     // let go before the hold time
+    CHECK(kbStickyTick(&s, 0, 1, 10 * HOLD, HOLD, &up) == 0 && s.locked == 0);
     CHECK(kbStickyMods(&s, p.mods) == KB_MOD_CTRL);
     // ...and goes out with the next key
     p = kbPress(KB_STATE_LOWER, p.mods, 'c');
@@ -182,11 +183,11 @@ static void testSticky(void) {
     // A hold: locks at the hold time, not before, and says which bit
     kbStickyInit(&s);
     p = kbPress(KB_STATE_FN, 0, KB_CODE_CTRL);
-    kbStickyPress(&s, KB_CODE_CTRL, 1000);
-    CHECK(kbStickyTick(&s, 1, 1000 + HOLD - 1, HOLD) == 0);
-    CHECK(kbStickyTick(&s, 1, 1000 + HOLD, HOLD) == KB_MOD_CTRL);
+    kbStickyPress(&s, 0, KB_CODE_CTRL, 1000);
+    CHECK(kbStickyTick(&s, 0, 1, 1000 + HOLD - 1, HOLD, &up) == 0);
+    CHECK(kbStickyTick(&s, 0, 1, 1000 + HOLD, HOLD, &up) == KB_MOD_CTRL);
     CHECK(s.locked == KB_MOD_CTRL);
-    CHECK(kbStickyTick(&s, 1, 1000 + 2 * HOLD, HOLD) == 0);   // once
+    CHECK(kbStickyTick(&s, 0, 1, 1000 + 2 * HOLD, HOLD, &up) == 0);   // once
     // it stays lit through the keys typed after it, Ctrl+C then Ctrl+V
     for (int i = 0; i < 2; i++) {
         p = kbPress(KB_STATE_LOWER, kbStickyMods(&s, p.mods), i ? 'v' : 'c');
@@ -195,7 +196,7 @@ static void testSticky(void) {
         CHECK(p.mods == KB_MOD_CTRL);
     }
     // a tap on it lets it go, and kbPress puts the light out
-    CHECK(kbStickyPress(&s, KB_CODE_CTRL, 5 * HOLD) == 1 && s.locked == 0);
+    CHECK(kbStickyPress(&s, 0, KB_CODE_CTRL, 5 * HOLD) == 1 && s.locked == 0);
     p = kbPress(KB_STATE_FN, p.mods, KB_CODE_CTRL);
     CHECK(p.mods == 0 && kbStickyMods(&s, p.mods) == 0);
 
@@ -203,39 +204,75 @@ static void testSticky(void) {
     kbStickyInit(&s);
     p = kbPress(KB_STATE_FN, 0, KB_CODE_ALT);                 // tapped before: lit
     p = kbPress(KB_STATE_FN, p.mods, KB_CODE_ALT);            // pressed again: kbPress puts it out
-    kbStickyPress(&s, KB_CODE_ALT, 0);
+    kbStickyPress(&s, 0, KB_CODE_ALT, 0);
     CHECK(p.mods == 0);
-    CHECK(kbStickyTick(&s, 1, HOLD, HOLD) == KB_MOD_ALT);
+    CHECK(kbStickyTick(&s, 0, 1, HOLD, HOLD, &up) == KB_MOD_ALT);
     CHECK(kbStickyMods(&s, p.mods) == KB_MOD_ALT);            // locked, so lit again
 
     // Two at once, and each its own
-    kbStickyPress(&s, KB_CODE_WIN, 0);
-    CHECK(kbStickyTick(&s, 1, HOLD, HOLD) == KB_MOD_WIN);
+    kbStickyPress(&s, 0, KB_CODE_WIN, 0);
+    CHECK(kbStickyTick(&s, 0, 1, HOLD, HOLD, &up) == KB_MOD_WIN);
     CHECK(kbStickyMods(&s, 0) == (KB_MOD_ALT | KB_MOD_WIN));
-    CHECK(kbStickyPress(&s, KB_CODE_ALT, 2 * HOLD) == 1);
+    CHECK(kbStickyPress(&s, 0, KB_CODE_ALT, 2 * HOLD) == 1);
     CHECK(kbStickyMods(&s, 0) == KB_MOD_WIN);
 
     // A press on another key drops the hold in progress
     kbStickyInit(&s);
-    kbStickyPress(&s, KB_CODE_CTRL, 0);
-    kbStickyPress(&s, 'x', 10);
-    CHECK(kbStickyTick(&s, 1, 10 * HOLD, HOLD) == 0 && s.locked == 0);
+    kbStickyPress(&s, 0, KB_CODE_CTRL, 0);
+    kbStickyPress(&s, 0, 'x', 10);
+    CHECK(kbStickyTick(&s, 0, 1, 10 * HOLD, HOLD, &up) == 0 && s.locked == 0);
 
     // Shift: the capitals sheet stays through the keys typed
     kbStickyInit(&s);
     p = kbPress(KB_STATE_LOWER, 0, KB_CODE_SHIFT);
-    kbStickyPress(&s, KB_CODE_SHIFT, 0);
+    kbStickyPress(&s, 0, KB_CODE_SHIFT, 0);
     CHECK(p.sheet == KB_STATE_UPPER);
-    CHECK(kbStickyTick(&s, 1, HOLD, HOLD) == KB_STICKY_SHIFT);
+    CHECK(kbStickyTick(&s, 0, 1, HOLD, HOLD, &up) == KB_STICKY_SHIFT);
     CHECK(kbStickyMods(&s, 0) == 0);                          // a sheet, not a lit modifier
     p = kbPress(KB_STATE_UPPER, 0, 'Q');
     CHECK(p.sheet == KB_STATE_LOWER && kbStickySheet(&s, p.sheet) == KB_STATE_UPPER);
     CHECK(kbStickySheet(&s, KB_STATE_SYMBOLS) == KB_STATE_SYMBOLS);   // only the lower sheet is lifted
     CHECK(kbStickySheet(&s, KB_STATE_FN) == KB_STATE_FN);
     // a tap on it ends it
-    CHECK(kbStickyPress(&s, KB_CODE_SHIFT, 3 * HOLD) == 1 && s.locked == 0);
+    CHECK(kbStickyPress(&s, 0, KB_CODE_SHIFT, 3 * HOLD) == 1 && s.locked == 0);
     p = kbPress(KB_STATE_UPPER, 0, KB_CODE_SHIFT);
     CHECK(p.sheet == KB_STATE_LOWER && kbStickySheet(&s, p.sheet) == KB_STATE_LOWER);
+}
+
+// One hand holds a modifier while the other types: lit for every key, never locked, out with the hand
+static void testStickyHands(void) {
+    const long long HOLD = 500000000LL;
+    KbSticky s;
+    int up = 0;
+    kbStickyInit(&s);
+    KbPress p = kbPress(KB_STATE_FN, 0, KB_CODE_CTRL);
+    kbStickyPress(&s, 0, KB_CODE_CTRL, 0);
+    for (int i = 0; i < 2; i++) {
+        kbStickyPress(&s, 1, 'c', 10);
+        p = kbPress(KB_STATE_LOWER, kbStickyMods(&s, p.mods), 'c');
+        CHECK(p.codeMods == KB_MOD_CTRL);
+        p.mods = kbStickyMods(&s, p.mods);
+        CHECK(p.mods == KB_MOD_CTRL);
+    }
+    CHECK(kbStickyTick(&s, 0, 1, 3 * HOLD, HOLD, &up) == 0 && s.locked == 0 && up == 0);
+    CHECK(kbStickyTick(&s, 0, 0, 3 * HOLD, HOLD, &up) == 0 && up == KB_MOD_CTRL);
+    CHECK(kbStickyMods(&s, 0) == 0);
+    CHECK(kbStickyTick(&s, 0, 0, 3 * HOLD, HOLD, &up) == 0 && up == 0);   // once
+
+    // Shift, locked by the hold before the other hand typed
+    kbStickyPress(&s, 0, KB_CODE_SHIFT, 0);
+    CHECK(kbStickyTick(&s, 0, 1, HOLD, HOLD, &up) == KB_STICKY_SHIFT);
+    kbStickyPress(&s, 1, 'Q', 2 * HOLD);
+    CHECK(s.locked == 0 && kbStickySheet(&s, KB_STATE_LOWER) == KB_STATE_UPPER);
+    kbStickyTick(&s, 0, 0, 3 * HOLD, HOLD, &up);
+    CHECK(up == KB_STICKY_SHIFT && kbStickySheet(&s, KB_STATE_LOWER) == KB_STATE_LOWER);
+
+    // The hand holding a lock goes away: not locked
+    kbStickyPress(&s, 0, KB_CODE_ALT, 0);
+    kbStickyTick(&s, 0, 1, HOLD, HOLD, &up);
+    kbStickyAway(&s, 0);
+    kbStickyTick(&s, 0, 0, HOLD, HOLD, &up);
+    CHECK(s.locked == 0 && up == KB_MOD_ALT);
 }
 
 int main(void) {
@@ -244,5 +281,6 @@ int main(void) {
     testCodes();
     testMedia();
     testSticky();
+    testStickyHands();
     return checksDone("xr_keys");
 }

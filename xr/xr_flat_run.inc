@@ -1074,10 +1074,10 @@ static void flatKbRelease(FlatUi* u, int64_t nowNsV) {
         flatSetMenu(u, FLATUI_CLOSED, 0, "(Hide)");
         return;
     }
-    int key = u->kb.held;
+    int key = kbfHeld(&u->kb, 0);
     if (key < 0) return;
     KbfEvent ev;
-    kbfRelease(&u->kb, nowNsV, &ev);
+    kbfRelease(&u->kb, 0, nowNsV, &ev);
     flatKbEmit(u, &ev, key);
     flatKbMods(u);
 }
@@ -1085,7 +1085,7 @@ static void flatKbRelease(FlatUi* u, int64_t nowNsV) {
 // Everything the keyboard holds let go (it hides, the menu opens over it, Flat ends)
 static void flatKbLetGo(FlatUi* u) {
     KbfEvent ev;
-    int key = u->kb.held;
+    int key = kbfHeld(&u->kb, 0);
     int composing = u->compose.active;
     u->compose.active = 0; // a key held while composing went nowhere: its up goes nowhere either
     kbfReleaseAll(&u->kb, &ev);
@@ -1953,7 +1953,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
                 u.kbFocus = key;
                 u.r[FLAT_R_KB].dirty = 1;
             }
-            if (we.buttonDown[1] && key >= 0 && u.kb.held < 0) {
+            if (we.buttonDown[1] && key >= 0 && kbfHeld(&u.kb, 0) < 0) {
                 u.kbFocus = key;
                 u.kbMouseHeld = 1;
                 flatKbPress(&u, key, nowNs());
@@ -2056,10 +2056,10 @@ int xr_flat_run(const XrAppConfig* cfg) {
         if (!switched && flatPad(&u, cfg, &ev, now) == XR_APP_SWITCH_VR) switched = 1;
         if (switched) continue; // the loop's top takes it
         // The keyboard's held key repeats and a held modifier locks (the headset's Full keyboard's rules)
-        if (u.menu.page == FLATUI_KEYBOARD && u.kb.held >= 0) {
+        if (u.menu.page == FLATUI_KEYBOARD && kbfHeld(&u.kb, 0) >= 0) {
             KbfEvent kev;
-            int key = u.kb.held, before = kbfDownMods(&u.kb);
-            kbfTick(&u.kb, nowNs(), &kev);
+            int key = kbfHeld(&u.kb, 0), before = kbfDownMods(&u.kb);
+            kbfTick(&u.kb, 0, nowNs(), &kev);
             flatKbEmit(&u, &kev, key);
             if (kbfDownMods(&u.kb) != before || kev.kind != KBF_EV_NONE) flatKbMods(&u);
         }

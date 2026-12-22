@@ -3258,6 +3258,17 @@ static int onPanelAt(const InputFrame* f, int src, XrPosef pose, float w, float 
             && u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f;
 }
 
+// How long after its last key a hand still counts as typing, for the pointer
+#define KB_TYPING_NS 1000000000LL
+// How long a key pressed waits for its turn to go to the host
+#define KB_WAIT_NS 250000000LL
+
+// Whether a source's ray is on the keyboard, and not on the report sheet over it
+static int onKeys(XrCtx* ctx, const InputFrame* f, int h) {
+    return ctx->kbOpen && f->hovers[h] == HOVER_KBPANEL
+            && !(ctx->reportOpen && onPanelAt(f, h, ctx->reportPose, ctx->reportW, ctx->reportH));
+}
+
 // Chooses the source doing the pointing, and what it is over
 static void pickPointingSource(XrCtx* ctx, InputFrame* f) {
     // The hand holding the trigger wins, so a drag is never stolen by the other
@@ -3321,6 +3332,19 @@ static void pickPointingSource(XrCtx* ctx, InputFrame* f) {
             // Hands and eyes have no rest clock of their own
             in->awake[h] = 1;
             in->pressed[h] = ctx->triggerDown[h];
+        }
+    }
+    // Native (1.6.0): with both hands typing, a press on a key is typed where
+    // it is (typeKeys) and takes no pointer from the hand that typed a moment
+    // ago, or the beam would jump from hand to hand with every key. Once that
+    // one has rested, a press brings the pointer over as anywhere else.
+    int typing = ctx->pick.has ? ctx->pick.prev : -1;
+    if (typing >= 0 && typing < HAND_COUNT && in->hover[typing] == PICK_ON && onKeys(ctx, f, typing)
+            && ctx->kbTypedNs[typing] != 0 && f->now - ctx->kbTypedNs[typing] < KB_TYPING_NS) {
+        for (int h = 0; h < in->count; h++) {
+            if (h != typing && onKeys(ctx, f, h)) {
+                in->edge[h] = in->pressed[h] = in->awake[h] = 0;
+            }
         }
     }
     if (ctx->mouse.points) {
@@ -3591,10 +3615,10 @@ static void openReport(XrCtx* ctx, InputFrame* f) {
 // frame, which is as fast as anyone presses them. Into the report sheet
 // nothing is held, since nothing there would act on Ctrl, Alt or Win and the
 // host must not be left holding one.
-static void pressKey(XrCtx* ctx, InputFrame* f, int key, int intoReport) {
+static void pressKey(XrCtx* ctx, InputFrame* f, int key, int intoReport, int h) {
     ctx->kbDiagKeys++;   // native (owner's request): for the click line
     // Native: a Full keyboard key, or the key that flips the layout
-    if (xrKeyboardPress(ctx, f->out, key, f->hand, f->now)) {
+    if (xrKeyboardPress(ctx, f->out, key, h, f->now)) {
         return;
     }
     int code = ctx->kbCodes[ctx->kbState][key];
@@ -3616,6 +3640,49 @@ static void pressKey(XrCtx* ctx, InputFrame* f, int key, int intoReport) {
     if (press.hide) {
         ctx->kbOpen = 0;
         LOGI("keyboard closed");
+    }
+}
+
+// Native (1.6.0), after Moonlight XR's typeWithHands: every source that may
+// point types with its own ray, whichever the pointer is with. The press is the
+// key's until it is let go, so a trigger held on one never clicks the PC from
+// where the other hand points. One key goes to the host a frame: a press that
+// finds the slot taken, or its hand's last key not up yet, waits for the next.
+// The eyes type only while the pointer is theirs, and then alone: either
+// hand's press is theirs as well.
+static void typeKeys(XrCtx* ctx, InputFrame* f, int intoReport) {
+    for (int h = 0; h < SRC_COUNT; h++) {
+        if (f->now - ctx->kbTypedNs[h] > KB_WAIT_NS) {
+            ctx->kbWait[h] = 0;   // something else was up in the meantime
+        }
+        ctx->kbTypes[h] = ctx->kbTypes[h] && ctx->triggerDown[h];
+        // (While something is carried the other hand presses nothing)
+        if (ctx->triggerEdge[h] && canPoint(ctx, f, h) && onKeys(ctx, f, h)
+                && (h == f->hand || (h != SRC_GAZE && f->hand != SRC_GAZE && ctx->grabMode == GRAB_NONE))) {
+            int key = kbKeyAt(ctx, f->hitU[h], f->hitV[h]);
+            if (key >= 0) {
+                ctx->kbWait[h] = key + 1;
+                ctx->kbTypes[h] = 1;
+                swallowTrigger(ctx, h);
+            }
+        }
+        if (ctx->kbTypes[h]) {
+            ctx->kbTypedNs[h] = f->now;
+        }
+    }
+    for (int h = 0; h < SRC_COUNT; h++) {
+        int key = ctx->kbWait[h] - 1;
+        if (key < 0 || xrKeyboardBusy(ctx, f->out, key, h)) {
+            continue;
+        }
+        int layout = ctx->kbLayoutShown;
+        ctx->kbWait[h] = 0;
+        ctx->clickPending = 1;
+        pressKey(ctx, f, key, intoReport, h);
+        if (!ctx->kbOpen || ctx->kbLayoutShown != layout) {
+            // The keys the others pressed are not there any more
+            memset(ctx->kbWait, 0, sizeof(ctx->kbWait));
+        }
     }
 }
 
@@ -4061,13 +4128,11 @@ static void updateReport(XrCtx* ctx, InputFrame* f) {
             int key = kbKeyAt(ctx, f->hitU[h], f->hitV[h]);
             ctx->kbHoverKey = key;
             ctx->kbKeyDown = key >= 0 && ctx->triggerDown[h];
-            if (key >= 0 && ctx->triggerEdge[h]) {
-                ctx->clickPending = 1;
-                pressKey(ctx, f, key, 1);
-                swallowTrigger(ctx, h);
-            }
             break;
         }
+    }
+    if (ctx->reportOpen) {
+        typeKeys(ctx, f, 1);
     }
 
     // Anywhere else a press does nothing, and reaches nothing behind
@@ -4365,16 +4430,14 @@ static void updateStereoPick(XrCtx* ctx, InputFrame* f) {
 }
 
 // Lights whichever piece of furniture the ray is on, and acts on a press there.
-// A press on any of them, a key included, ticks.
+// A press on any of them ticks, a key's in typeKeys.
 static void updateFurniture(XrCtx* ctx, InputFrame* f) {
     int pressed = f->hand >= 0 && ctx->triggerEdge[f->hand];
     if (pressed && (f->hover == HOVER_ENVBUTTON || f->hover == HOVER_COGBUTTON
             || f->hover == HOVER_KBBUTTON || f->hover == HOVER_EXITBUTTON
             || f->hover == HOVER_STEREOBUTTON || f->hover == HOVER_RAYBUTTON
             || f->hover == HOVER_AIMBUTTON || f->hover == HOVER_PADBUTTON
-            || f->hover == HOVER_HOSTBUTTON || f->hover == HOVER_HEREBUTTON
-            || (f->hover == HOVER_KBPANEL
-                && kbKeyAt(ctx, f->hitU[f->hand], f->hitV[f->hand]) >= 0))) {
+            || f->hover == HOVER_HOSTBUTTON || f->hover == HOVER_HEREBUTTON)) {
         ctx->clickPending = 1;
     }
     if (f->hover == HOVER_ENVBUTTON) {
@@ -4487,9 +4550,9 @@ static void updateFurniture(XrCtx* ctx, InputFrame* f) {
         int key = kbKeyAt(ctx, f->hitU[f->hand], f->hitV[f->hand]);
         ctx->kbHoverKey = key;
         ctx->kbKeyDown = key >= 0 && ctx->triggerDown[f->hand];
-        if (key >= 0 && ctx->triggerEdge[f->hand]) {
-            pressKey(ctx, f, key, 0);
-        }
+    }
+    if (ctx->kbOpen) {
+        typeKeys(ctx, f, 0);
     }
 }
 
@@ -6966,6 +7029,12 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
     InputFrame f;
     beginPointerFrame(ctx, &f, out, headLocked, now);
     pointerPass(ctx, &f);
+    for (int h = 0; h < HAND_COUNT; h++) {
+        // Native (1.6.0): off the air its trigger reads as let go at once, though
+        // its last pose is held a moment longer
+        ctx->kbHandGone[h] = !f.aimValid[h]
+                || (ctx->aimSrc[h] == AIM_HELD && !ctx->rayRow.hand[h].active);
+    }
     ctx->statsOver = f.hand >= 0 && f.hand < SRC_COUNT && f.onStats[f.hand];
     clearHotState(ctx);
     updateHintOpening(ctx, &f);

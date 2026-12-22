@@ -1523,6 +1523,14 @@ typedef struct XrCtx {
     int kbMap;
     int kbLayoutShown;
     KbFull kbFull;
+    // Native (1.6.0): both hands type (typeKeys, xr_input.c). By source: the key
+    // whose press waits for the key slot, plus one (0 none); its trigger went
+    // down on a key and still is, and when that last was so; and its ray has
+    // gone, so what it holds is let go
+    int kbWait[SRC_COUNT];
+    int kbTypes[SRC_COUNT];
+    int64_t kbTypedNs[SRC_COUNT];
+    int kbHandGone[SRC_COUNT];
     XrPosef kbPose;
     float kbW, kbH;
     // Native (owner's request): the keyboard once its move bar has moved it.
@@ -1625,9 +1633,8 @@ typedef struct XrCtx {
     XrHostCompose hostCompose;
     int hostActKind, hostActArg;
     char hostActText[XR_COMPOSE_MAX];
-    // Native: the Compact keyboard's locked modifiers, and the hand holding the key
+    // Native: the Compact keyboard's locked modifiers, and what each hand holds
     KbSticky kbSticky;
-    int kbStickyHand;
 
     float panelCurve;
     float prefCurvature;
