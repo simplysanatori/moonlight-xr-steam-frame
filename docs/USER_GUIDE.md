@@ -802,7 +802,7 @@ Turn it on:
 | `[TAB]` | Top-bottom, full-size |
 | `[HTAB]` | Top-bottom, half-size |
 
-For example `Trine 5 [HSBS]`. Your own 3D source isn't changed. If the app or its PC has a stream profile, the profile's 3D source is used instead of the tag.
+For example `Trine 5 [HSBS]`. Your own 3D source isn't changed. If the app or its PC has a stream profile set to SBS or Top-bottom, that is used instead of the tag.
 
 With the 3D switched off, you see the left eye's half on its own, as a flat picture.
 

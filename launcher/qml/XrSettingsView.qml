@@ -1451,7 +1451,7 @@ Flickable {
         VrSwitch {
             key: "stream.lower_bitrate_offer"
             title: qsTr("Offer a lower bitrate")
-            tip: qsTr("Offers a lower video bitrate when the connection can't keep up.")
+            tip: qsTr("When a dropped stream can't reconnect, offers to try again at a lower bitrate.")
         }
 
         // Native (lane wave1-burst): the cap on the headset's full-frame requests after lost video. Pressing

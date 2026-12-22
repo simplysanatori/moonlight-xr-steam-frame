@@ -1,7 +1,7 @@
 // Native (lane sbs-ipd): the 3D a stream starts with, from a tag in the PC app's name. "[SBS]" is a side by side
 // pair with a full size picture per eye, "[HSBS]" a half size one, "[TAB]" and "[HTAB]" the same top and bottom;
 // any case, brackets and all. A tag is for its stream only: it is never written into the settings. A settings
-// profile with a 3D source of its own wins over it, and it wins over the settings.
+// profile set to the PC's own pair (sbs or top-bottom) wins over it, and it wins over the settings.
 //
 // What the user changes in the headset during such a stream holds until the stream ends (a reconnect and the flat
 // window do not end it), and is kept in the settings the way a profile's keys are (launcher mlxrprofiles.cpp,
