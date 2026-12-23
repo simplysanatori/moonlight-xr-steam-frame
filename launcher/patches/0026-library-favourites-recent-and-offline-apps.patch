@@ -8,7 +8,7 @@ Moonlight XR Native (lane library-160). The app grid shows favourites first, the
  app/app.pro                   |   2 +
  app/backend/boxartmanager.cpp |   7 +-
  app/backend/boxartmanager.h   |   2 +-
- app/gui/AppView.qml           | 165 +++++++++++++++++++++++++++++++++++++++++-
+ app/gui/AppView.qml           | 167 +++++++++++++++++++++++++++++++++++++++++-
  app/gui/PcView.qml            |  11 +++
  app/gui/appmodel.cpp          | 131 +++++++++++++++++++++++++++------
  app/gui/appmodel.h            |  29 ++++++++
@@ -16,7 +16,7 @@ Moonlight XR Native (lane library-160). The app grid shows favourites first, the
  app/gui/computermodel.h       |   3 +-
  app/qml.qrc                   |   2 +
  app/streaming/session.cpp     |   2 +
- 11 files changed, 334 insertions(+), 27 deletions(-)
+ 11 files changed, 336 insertions(+), 27 deletions(-)
 
 diff --git a/app/app.pro b/app/app.pro
 index c7e25d0..57c2fed 100644
@@ -77,7 +77,7 @@ index 96ac47e..84b8061 100644
      static
      void
 diff --git a/app/gui/AppView.qml b/app/gui/AppView.qml
-index d484e76..0cffebc 100644
+index d484e76..b074763 100644
 --- a/app/gui/AppView.qml
 +++ b/app/gui/AppView.qml
 @@ -59,6 +59,8 @@ CenteredGridView {
@@ -89,7 +89,7 @@ index d484e76..0cffebc 100644
          appModel.computerLost.disconnect(computerLost)
          activated = false
      }
-@@ -70,6 +72,69 @@ CenteredGridView {
+@@ -70,6 +72,71 @@ CenteredGridView {
          return model
      }
  
@@ -134,6 +134,7 @@ index d484e76..0cffebc 100644
 +        // The highlighted app may have moved out of sight
 +        function onRearranged() {
 +            Qt.callLater(function() {
++                forceLayout()   // currentIndex follows the app here
 +                if (currentIndex >= 0) {
 +                    positionViewAtIndex(currentIndex, GridView.Contain)
 +                }
@@ -144,6 +145,7 @@ index d484e76..0cffebc 100644
 +    // tests/launcher (MLXR_LAUNCHER_INVOKE)
 +    function logApps()
 +    {
++        forceLayout()
 +        var apps = []
 +        for (var i = 0; i < count; i++) {
 +            var m = appModel.index(i, 0)
@@ -159,7 +161,7 @@ index d484e76..0cffebc 100644
      model: appModel
  
      delegate: NavigableItemDelegate {
-@@ -78,6 +143,7 @@ CenteredGridView {
+@@ -78,6 +145,7 @@ CenteredGridView {
  
          property alias appContextMenu: appContextMenuLoader.item
          property alias appNameText: appNameTextLoader.item
@@ -167,7 +169,7 @@ index d484e76..0cffebc 100644
  
          // Dim the app if it's hidden
          opacity: model.hidden ? 0.4 : 1.0
-@@ -182,6 +248,30 @@ CenteredGridView {
+@@ -182,6 +250,30 @@ CenteredGridView {
              }
          }
  
@@ -198,7 +200,7 @@ index d484e76..0cffebc 100644
          Loader {
              id: appNameTextLoader
              active: appIcon.isPlaceholder
-@@ -209,8 +299,26 @@ CenteredGridView {
+@@ -209,8 +301,26 @@ CenteredGridView {
              }
          }
  
@@ -225,7 +227,7 @@ index d484e76..0cffebc 100644
              var runningId = appModel.getRunningAppId()
              if (runningId !== 0 && runningId !== model.appid) {
                  if (quitExistingApp) {
-@@ -322,13 +430,13 @@ CenteredGridView {
+@@ -322,13 +432,13 @@ CenteredGridView {
                      parentMenu: appContextMenu
                      text: qsTr("Start in VR")
                      visible: SystemProperties.nativeVrHandoff && MlxrPrefs.flatWindowOn
@@ -241,7 +243,7 @@ index d484e76..0cffebc 100644
                  }
                  NavigableMenuItem {
                      parentMenu: appContextMenu
-@@ -336,6 +444,20 @@ CenteredGridView {
+@@ -336,6 +446,20 @@ CenteredGridView {
                      onTriggered: doQuitGame()
                      visible: model.running
                  }
@@ -262,7 +264,7 @@ index d484e76..0cffebc 100644
                  NavigableMenuItem {
                      parentMenu: appContextMenu
                      checkable: true
-@@ -406,5 +528,44 @@ CenteredGridView {
+@@ -406,5 +530,44 @@ CenteredGridView {
          onAccepted: quitApp()
      }
  
