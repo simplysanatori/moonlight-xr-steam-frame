@@ -996,6 +996,21 @@ static void lettingGo(Scene* s) {
     CHECK(out[IN_BUTTONS] == (float)VR_BUTTON_LEFT);
     trigger(0);
     steps(s, 5);
+
+    // A recentre with panels up brings them round with the picture
+    setUp(s, 3.6f, 3.0f, 0.0f);
+    float side[10] = { 2.0f, 0.0f, -2.0f, 0.0f, -0.38268343f, 0.0f, 0.92387953f, 3.6f, 2.5f, -1.0f };
+    xrSetScreenPose(c, side);
+    c->cogOpen = c->exitConfirmOpen = 1;
+    c->cogPose = cogPanelPose(c, &c->cogW, &c->cogH);
+    c->exitPose = exitPromptPose(c, &c->exitW, &c->exitH);
+    recentreScreen(c);
+    float w, h;
+    XrPosef cog = cogPanelPose(c, &w, &h), quit = exitPromptPose(c, &w, &h);
+    CHECK(fabsf(c->cogPose.position.x - cog.position.x) < 1e-4f && fabsf(c->cogPose.position.z - cog.position.z) < 1e-4f);
+    CHECK(fabsf(c->exitPose.position.x - quit.position.x) < 1e-4f
+          && fabsf(c->exitPose.position.z - quit.position.z) < 1e-4f);
+    c->cogOpen = c->exitConfirmOpen = 0;
 }
 
 int main(void) {

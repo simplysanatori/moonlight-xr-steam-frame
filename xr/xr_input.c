@@ -1125,6 +1125,36 @@ int updatePlacement(XrCtx* ctx, float distance, float quadWidth, float curvature
     return reseeded;
 }
 
+// Native, after Moonlight XR's: what is up stands where it opened, off a screen that has just come round, so it
+// comes round too
+static void replacePanels(XrCtx* ctx) {
+    if (ctx->cogOpen) {
+        ctx->cogPose = cogPanelPose(ctx, &ctx->cogW, &ctx->cogH);
+    }
+    if (ctx->kbOpen) {
+        kbPlace(ctx);
+    }
+    if (ctx->exitConfirmOpen) {
+        ctx->exitPose = ctx->lowerKbps != 0 ? lowerOfferPose(ctx, &ctx->exitW, &ctx->exitH)
+                                            : exitPromptPose(ctx, &ctx->exitW, &ctx->exitH);
+    }
+    if (ctx->reportOpen) {
+        ctx->reportPose = reportSheetPose(ctx, &ctx->reportW, &ctx->reportH);
+    }
+    if (ctx->hintOpen) {
+        ctx->hintPose = handHintPose(ctx, &ctx->hintW, &ctx->hintH);
+    }
+    if (ctx->kofiOpen) {
+        ctx->kofiPose = kofiSheetPose(ctx, &ctx->kofiW, &ctx->kofiH);
+    }
+    if (ctx->hostOpen) {
+        ctx->hostPose = hostSheetPose(ctx, &ctx->hostW, &ctx->hostH);
+    }
+    if (ctx->stereoPickOpen) {
+        ctx->stereoPickPose = stereoPickPose(ctx, &ctx->stereoPickW, &ctx->stereoPickH);
+    }
+}
+
 // Recentring is the user saying where forward is. The screen comes round to
 // straight ahead of the new forward, and how far away, how big and how curved
 // it is stay as they were set. A room hangs its own picture on its wall, so
@@ -1141,6 +1171,7 @@ void recentreScreen(XrCtx* ctx) {
         // Native (lane screens-160): the arrangement comes round as one
         xrSplitRecentre(ctx, 0.0f);
         resetKeyboardPlacement(ctx);
+        replacePanels(ctx);
         LOGEV("recentred: the split's screens turned to straight ahead");
         return;
     }
@@ -1158,6 +1189,7 @@ void recentreScreen(XrCtx* ctx) {
     }
     // Native (owner's request): the keyboard goes back under the screen too
     resetKeyboardPlacement(ctx);
+    replacePanels(ctx);
     Vec3 back = { 0.0f, 0.0f, 1.0f };
     Vec3 fwd = quatRotate(was.orientation, back);
     XrVector3f p = pose->position;
@@ -5138,6 +5170,7 @@ static void bindRecentre(XrCtx* ctx) {
         XrPosef* pose = ctx->roomHoldingScreen ? &ctx->savedScreenPose : &ctx->screenPose;
         *pose = poseRecentredTo(*pose, yaw);
     }
+    replacePanels(ctx);
     LOGEV("recentred from a binding, to the head's heading %.1f deg",
           yaw * 180.0f / (float)M_PI);
 }
