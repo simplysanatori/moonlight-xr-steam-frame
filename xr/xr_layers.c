@@ -1416,7 +1416,7 @@ static void addPointerLayers(XrCtx* ctx, const FrameView* view, FrameLayers* lay
     // places are held as they stand with the pointer on the panel: the dwell's mark with the head or
     // the eyes pointing, the beam with a controller, and the dot
     if (xrEyeCalUp(ctx)) {
-        int hands = ctx->pointerSource == POINTER_SOURCE_CONTROLLER || ctx->padMode;
+        int hands = ctx->pointerSource == POINTER_SOURCE_CONTROLLER || ctx->padMode || ctx->motion.live;
         if (!hands) {
             holdPlace(ctx, layers, &layers->dwellMark, view->space, view->screenPose);
         }
@@ -1455,7 +1455,7 @@ static void addPointerLayers(XrCtx* ctx, const FrameView* view, FrameLayers* lay
             holdPlace(ctx, layers, &layers->dwellMark, view->space, view->screenPose);
         }
     }
-    else if (ctx->pointerSource != POINTER_SOURCE_CONTROLLER && !ctx->padMode) {
+    else if (ctx->pointerSource != POINTER_SOURCE_CONTROLLER && !ctx->padMode && !ctx->motion.live) {
         // Native (lane beam-streak): with the head or the eyes pointing, the dwell's mark comes and
         // goes with each dwell, so its place is held for the dot behind it
         holdPlace(ctx, layers, &layers->dwellMark, view->space, view->screenPose);
@@ -1492,7 +1492,7 @@ static void addPointerLayers(XrCtx* ctx, const FrameView* view, FrameLayers* lay
                       length);
             pushLayer(ctx, layers, &layers->beam);
         }
-        else if (ctx->pointerSource == POINTER_SOURCE_CONTROLLER || ctx->padMode) {
+        else if (ctx->pointerSource == POINTER_SOURCE_CONTROLLER || ctx->padMode || ctx->motion.live) {
             // Native (lane beam-streak): a beam too short to draw, or cut away, keeps its place for the
             // dot. Not with the head or the eyes pointing, which never draw one (the dwell's mark has
             // that place).

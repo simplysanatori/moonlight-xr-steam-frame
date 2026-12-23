@@ -532,11 +532,31 @@ static int pressZone(XrCtx* ctx, int zone, int* tick) {
     return zone;
 }
 
+int xrHostKeyHeld(int mods) {
+    return (mods & (KBF_FLAG_DOWN | KBF_FLAG_UP | KBF_FLAG_CHORD | KBF_FLAG_HOLD | KBF_FLAG_LET)) != 0;
+}
+
+// The next key of the sequence into the key slot, if it is free
+static void runStep(XrCtx* ctx, float* out, int64_t now) {
+    if (!xrHostRunBusy(&ctx->hostRun) || out == NULL || out[IN_KEY] >= 0.0f) {
+        return;
+    }
+    XrHostEmit e;
+    if (!xrHostRunStep(&ctx->hostRun, (long long)now, &e)) {
+        return;
+    }
+    static const int FLAGS[5] = { KBF_FLAG_CHORD, KBF_FLAG_DOWN, KBF_FLAG_UP, KBF_FLAG_HOLD,
+                                  KBF_FLAG_LET };
+    out[IN_KEY] = (float)(KB_CODE_VK + e.vk);
+    out[IN_KEY_MODS] = (float)((e.mods & KBF_MOD_MASK) | FLAGS[e.kind]);
+}
+
 void xrHostFrame(XrCtx* ctx, float* out, int64_t now, int live) {
     if (!live || ctx->launcher != LAUNCHER_NONE) {
-        // Nothing reaches the host: drop the sequence (what it holds is let
-        // go of when the stream ends) and the chord
-        xrHostRunInit(&ctx->hostRun);
+        // Nothing more is typed: the chord is dropped, and the sequence but for what it holds,
+        // which comes up a key a frame. The stream may well go on (SteamVR's menu)
+        xrHostRunAbort(&ctx->hostRun);
+        runStep(ctx, out, now);
         xrHostChordStop(&ctx->hostChord);
         xrHostComposeStop(&ctx->hostCompose);
         ctx->hostActKind = XR_HOSTACT_NONE;
@@ -554,15 +574,5 @@ void xrHostFrame(XrCtx* ctx, float* out, int64_t now, int live) {
     if (ctx->hostEditStep != XR_HOSTEDIT_NONE && !ctx->hostChord.active && !ctx->hostCompose.active) {
         editShow(ctx);
     }
-    if (!xrHostRunBusy(&ctx->hostRun) || out == NULL || out[IN_KEY] >= 0.0f) {
-        return;
-    }
-    XrHostEmit e;
-    if (!xrHostRunStep(&ctx->hostRun, (long long)now, &e)) {
-        return;
-    }
-    static const int FLAGS[5] = { KBF_FLAG_CHORD, KBF_FLAG_DOWN, KBF_FLAG_UP, KBF_FLAG_HOLD,
-                                  KBF_FLAG_LET };
-    out[IN_KEY] = (float)(KB_CODE_VK + e.vk);
-    out[IN_KEY_MODS] = (float)((e.mods & KBF_MOD_MASK) | FLAGS[e.kind]);
+    runStep(ctx, out, now);
 }

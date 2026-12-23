@@ -90,6 +90,7 @@ static void hostText(void* user, const char* t) {
 #define NOTE_MAX 64
 static int note[NOTE_MAX], noteLen;
 
+static int heldMods;
 static void step(void) {
     float out[IN_SLOTS], distance, width, curvature;
     nowT += FRAME_NS;
@@ -99,14 +100,18 @@ static void step(void) {
     // where a key goes, in the order of the session's dispatchInput
     if (out[IN_KEY] >= 0.0f) {
         int code = (int)out[IN_KEY];
-        if (out[IN_REPORT_ZONE] >= 0.0f) {
+        if (xrHostKeyHeld((int)out[IN_KEY_MODS])) {
+            vrkb_type(&kb, code, (int)out[IN_KEY_MODS]);
+        }
+        else if (out[IN_REPORT_ZONE] >= 0.0f) {
             if (noteLen < NOTE_MAX) note[noteLen++] = code;
         }
         else if (!xrHostComposeFeed(c, code)) {
             vrkb_type(&kb, code, (int)out[IN_KEY_MODS]);
         }
     }
-    vrkb_hold(&kb, (int)out[IN_KB_MODS]);
+    int mods = c->hostCompose.active ? 0 : (int)out[IN_KB_MODS];
+    if (mods != heldMods) vrkb_hold(&kb, heldMods = mods);   // on a change only, as dispatchInput
     buttonsSeen |= (int)out[IN_BUTTONS];
     if (c->beamVisible && c->beamHand != lastHand) {
         if (c->beamHand == flipFrom && frameNo - flipFrame < 10) flips++;
@@ -178,6 +183,7 @@ static void setUp(int layout) {
     aim(R, layout == KB_LAYOUT_FULL ? 'K' : 'k');
     VrKeyboardSink sink = { NULL, hostKey, hostText };
     vrkb_init(&kb, sink);
+    heldMods = 0;
     steps(200);
     typed[0] = '\0';
     buttonsSeen = flips = changes = 0;
@@ -499,6 +505,40 @@ static void compactFocus(void) {
     CHECK(is("") && c->kbMods == 0);
 }
 
+static void macro(void) {
+    XrMacros m;
+    xrMacrosParse(&m, "A = down:ctrl down:w wait:1000 up:w up:ctrl\n");
+    CHECK(xrHostRunStart(&c->hostRun, &m.macro[0].seq));
+    steps(20);
+    CHECK(is("+A2 +57 "));
+}
+
+// What is down on the PC comes up there, with a text field open and with the focus gone
+static void heldPast(void) {
+    XrSessionState focused = XR_SESSION_STATE_FOCUSED;
+    setUp(KB_LAYOUT_COMPACT);
+    macro();
+    c->sessionState = XR_SESSION_STATE_VISIBLE; steps(6);
+    CHECK(is("-57 -A2 "));
+    c->sessionState = focused; steps(300);
+    CHECK(is(""));
+
+    macro();
+    xrHostComposeStart(&c->hostCompose);
+    steps(300);
+    CHECK(is("-57 -A2 ") && c->hostCompose.active && c->hostCompose.len == 0);
+    xrHostComposeStop(&c->hostCompose);
+
+    setUp(KB_LAYOUT_FULL);
+    pull(L, 1); steps(5);
+    CHECK(is("+44 "));
+    xrHostComposeStart(&c->hostCompose);
+    steps(6);
+    CHECK(is("-44 ") && c->hostCompose.active && c->hostCompose.len == 0);
+    pull(L, 0); steps(4);
+    xrHostComposeStop(&c->hostCompose);
+}
+
 int main(void) {
     s = scene_new();
     c = s->ctx;
@@ -507,6 +547,7 @@ int main(void) {
     holding();
     dwell();
     compactFocus();
+    heldPast();
     scene_free(s);
     return checksDone("typing");
 }

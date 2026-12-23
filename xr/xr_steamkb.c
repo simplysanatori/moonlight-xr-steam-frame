@@ -362,5 +362,10 @@ void xrSteamKbDestroy(XrCtx* ctx) {
         if (waitpid(s->pid, NULL, WNOHANG) != 0) s->pid = 0;
         else usleep(10000);
     }
+    if (s->pid > 0) {
+        LOGW("steam keyboard: its helper does not end, stopping it");
+        kill(s->pid, SIGKILL);
+        waitpid(s->pid, NULL, 0);
+    }
     s->pid = 0;
 }

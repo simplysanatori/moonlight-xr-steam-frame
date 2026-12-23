@@ -122,6 +122,7 @@ void xrAuxButtonFrame(XrCtx* ctx, int64_t now, int focused, int streaming) {
                     : !focused ? "the session lost focus"
                     : !streaming ? "no stream"
                     : ctx->padMode ? "gamepad mode"
+                    : ctx->motion.live ? "motion aim"
                     : now < ctx->auxEscapeUntilNs ? "held 3 s" : NULL;
     if (why != NULL) {
         xrAuxButtonRelease(ctx, why);
@@ -256,7 +257,7 @@ void xrAssistClickRead(XrCtx* ctx, int64_t now) {
     int down = st.isActive && st.currentState;
     if (down != ctx->assistClickLast) {
         ctx->assistClickLast = down;
-        if (ctx->pointerSource != POINTER_SOURCE_CONTROLLER && !ctx->padMode) {
+        if (ctx->pointerSource != POINTER_SOURCE_CONTROLLER && !ctx->padMode && !ctx->motion.live) {
             edge(ctx, down, now);
         }
     }

@@ -436,7 +436,8 @@ int xrStatsHistoryOn(XrCtx* ctx) {
 }
 
 int xrStatsKeys(XrCtx* ctx) {
-    if (ctx->statsStyle != STATS_STYLE_GRAPHS || ctx->statsPosition == STATS_POS_WRIST || ctx->padMode) {
+    if (ctx->statsStyle != STATS_STYLE_GRAPHS || ctx->statsPosition == STATS_POS_WRIST || ctx->padMode
+            || ctx->motion.live) {
         return 0;
     }
     return diagViewKeys(&ctx->diagView, &ctx->diag, xrStatsHistoryOn(ctx));

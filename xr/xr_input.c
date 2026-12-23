@@ -2160,7 +2160,7 @@ typedef struct {
 // Native (lane motionaim-160): whether the controllers are the game's rather than the pointer's, as the
 // gamepad or as motion aim
 static int controllersAway(XrCtx* ctx) {
-    return ctx->padMode || ctx->motion.live;
+    return ctx->padMode != 0 || ctx->motion.live != 0;
 }
 
 // Native (lane wave4-headinput, PLAN 6.5): head Point mode. The gaze source's
@@ -4670,7 +4670,7 @@ static void stepStereoHold(XrCtx* ctx, InputFrame* f) {
         return;
     }
     if (!barRowCanShow(ctx) || !ctx->stereoButtonReady || ctx->grabMode != GRAB_NONE
-            || ctx->stereoLive != ctx->stereoHold.live || ctx->padMode != ctx->stereoHold.pad
+            || ctx->stereoLive != ctx->stereoHold.live || controllersAway(ctx) != ctx->stereoHold.pad
             || ctx->handsLocked != ctx->stereoHold.locked || ctx->mouse.points != (src == SRC_MOUSE)) {
         ctx->stereoHold.on = 0;
         LOGI("the 3D button's press dropped");
@@ -4805,7 +4805,7 @@ static void updateFurniture(XrCtx* ctx, InputFrame* f) {
             ctx->stereoHold.late = 0;
             ctx->stereoHold.since = f->now;
             ctx->stereoHold.live = ctx->stereoLive;
-            ctx->stereoHold.pad = ctx->padMode;
+            ctx->stereoHold.pad = controllersAway(ctx);
             ctx->stereoHold.locked = ctx->handsLocked;
             swallowTrigger(ctx, f->hand);
         }

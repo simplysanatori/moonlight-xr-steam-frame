@@ -2555,7 +2555,11 @@ static void dispatchInput(Host* h, XrUiEvents* ev) {
     }
     int key = (int)in[IN_KEY];
     if (key >= 0) {
-        if (in[IN_REPORT_ZONE] >= 0.0f) {
+        if (xrHostKeyHeld((int)in[IN_KEY_MODS])) {
+            // A text field open or not: the PC has the key down, or it is a macro's
+            if (hk->key) hk->key(hk->user, key, (int)in[IN_KEY_MODS]);
+        }
+        else if (in[IN_REPORT_ZONE] >= 0.0f) {
             xrPanelsReportKey(ctx, key);
         }
         else if (xrHostComposeFeed(ctx, key)) {

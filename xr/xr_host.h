@@ -61,5 +61,8 @@ int xrHostEditChord(XrCtx* ctx, int vk, int mods);
 // Once an input pass: lets the sequence playing put its next event in the key
 // slot of out. live is 0 when nothing is being read, which lets go of it.
 void xrHostFrame(XrCtx* ctx, float* out, int64_t now, int live);
+// Whether the key slot has a Full keyboard key's down or up, or a macro's key (the mods of the slot): it is
+// the PC's whatever text field is open. A key typed on the Compact keyboard is neither.
+int xrHostKeyHeld(int mods);
 
 #endif
