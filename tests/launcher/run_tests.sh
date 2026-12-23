@@ -2321,10 +2321,11 @@ PY
           echo "gui rc $?"
           cp "$FAKE_LOG" "$e2e/onstart.log"
           # lane library-160: the PC sleeps (the fake host is stopped), an app of its saved list is picked, the PC answers
-          # 3 s later and the app starts
+          # 3 s after the wake and the app starts
           sed -i 's/^on_start=.*/on_start=none/' "$ECONF"
           kill -STOP "$FHPID"; : > "$FAKE_LOG"
-          ( sleep 5; kill -CONT "$FHPID" ) &
+          : > "$e2e/wake.out"
+          ( for _ in $(seq 300); do grep -q 'MLXR_LAUNCHER_LIBRARY: wake' "$e2e/wake.out" && break; sleep 0.2; done; sleep 3; kill -CONT "$FHPID" ) &
           FAKE_MODE=stream FAKE_SLEEP=1 MLXR_LAUNCHER_WAKE=0 MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=apps:0 MLXR_LAUNCHER_INVOKE='logApps;select:1;press;acceptWake' \
               MLXR_LAUNCHER_SCREENSHOT="$SHOTS/wake-wait.png@3500,$SHOTS/wake-after.png@20000" "$RUN" > "$e2e/wake.out" 2>&1
           cp "$FAKE_LOG" "$e2e/wake.log"
