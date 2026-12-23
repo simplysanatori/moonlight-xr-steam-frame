@@ -14,9 +14,10 @@
 #include <time.h>
 #include <unistd.h>
 
+static XrResult syncSays = XR_SUCCESS;
 XrResult XRAPI_CALL xrSyncActions(XrSession session, const XrActionsSyncInfo* info) {
     (void)session; (void)info;
-    return XR_SUCCESS;
+    return syncSays;
 }
 
 #define FRAME_NS 6944444LL
@@ -917,6 +918,26 @@ static void beams(Scene* s) {
     useGun(s->ctx, 0, 0);
 }
 
+// ---- what is let go, and what never reaches the PC ----
+static void lettingGo(Scene* s) {
+    XrCtx* c = s->ctx;
+
+    // The controllers cannot be read: a hold of the bar ends there, as with the focus gone
+    setUp(s, 3.6f, 3.0f, 0.0f);
+    c->kbOpen = 0;
+    hand[1].pose = aimAt(RIGHT, barPoint(c));
+    steps(s, 20);
+    trigger(1);
+    steps(s, 5);
+    CHECK(c->grabMode == GRAB_MOVE);
+    syncSays = XR_ERROR_RUNTIME_FAILURE;
+    step(s);
+    CHECK(c->grabMode == GRAB_NONE && out[IN_BUTTONS] == 0.0f);
+    syncSays = XR_SUCCESS;
+    trigger(0);
+    steps(s, 5);
+}
+
 int main(void) {
     setenv("XR_LOADER_DEBUG", "none", 1);
     Scene* s = scene_new();
@@ -926,6 +947,7 @@ int main(void) {
     twoHandsOnPanel(s);
     stereoButton(s);
     beams(s);
+    lettingGo(s);
     scene_free(s);
     return checksDone("m4 grabpath");
 }

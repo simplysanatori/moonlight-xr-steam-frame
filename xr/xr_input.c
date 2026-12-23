@@ -7305,8 +7305,10 @@ void xrUpdateInput(XrCtx* ctx, float distance, float quadWidth, float curvature,
     XrActionsSyncInfo sync = { XR_TYPE_ACTIONS_SYNC_INFO };
     sync.countActiveActionSets = 1;
     sync.activeActionSets = &active;
-    if (XR_FAILED(xrSyncActions(ctx->session, &sync))) {
-        ctx->buttonsDown = 0;
+    // Native, after Moonlight XR's: XR_SESSION_NOT_FOCUSED is no failure, but it reads nothing either
+    if (xrSyncActions(ctx->session, &sync) != XR_SUCCESS) {
+        out[IN_MOUSE_DX] = out[IN_MOUSE_DY] = 0.0f;
+        releaseInput(ctx, out);
         restPad(ctx, "the controllers could not be read");
         updateRumble(ctx, 0);
         handBack(ctx, out);
