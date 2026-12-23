@@ -10,7 +10,7 @@ target_include_directories(test_kb_layout PRIVATE ${KB_INCLUDES})
 target_compile_options(test_kb_layout PRIVATE -Werror)
 add_test(NAME keyboard_layout COMMAND test_kb_layout)
 
-# AZERTY and QWERTZ (config.ini keyboard_keymap): the host's French and German layouts against both keyboards
+# The key maps (config.ini keyboard_keymap): the host's layouts against both keyboards
 add_executable(test_kb_keymap test_kb_keymap.c)
 target_link_libraries(test_kb_keymap PRIVATE mlxr_ui mlxr_stream mlxr_xrcore m)
 target_include_directories(test_kb_keymap PRIVATE ${KB_INCLUDES})
@@ -22,6 +22,13 @@ target_link_libraries(test_kb_rules PRIVATE mlxr_stream mlxr_xrcore m)
 target_include_directories(test_kb_rules PRIVATE ${KB_INCLUDES})
 target_compile_options(test_kb_rules PRIVATE -Werror)
 add_test(NAME keyboard_rules COMMAND test_kb_rules)
+
+# Accented letters and repeating keys on the Compact keyboard (xr_kbhold.h)
+add_executable(test_kb_hold test_kb_hold.c)
+target_link_libraries(test_kb_hold PRIVATE mlxr_ui mlxr_xrcore m)
+target_include_directories(test_kb_hold PRIVATE ${KB_INCLUDES})
+target_compile_options(test_kb_hold PRIVATE -Werror)
+add_test(NAME keyboard_hold COMMAND test_kb_hold)
 
 add_executable(test_kb_input test_kb_input.c)
 target_link_libraries(test_kb_input PRIVATE m4_scene)

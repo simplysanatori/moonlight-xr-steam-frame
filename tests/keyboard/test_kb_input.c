@@ -183,9 +183,10 @@ int main(void) {
     CHECK(xrKeyboardPress(c, out, lk, 0, 0) == 1);
     CHECK(c->kbLayout == KB_LAYOUT_COMPACT && c->kbKeyCount == 44 + KB_MEDIA_KEYS && (int)out[IN_SETTING_VALUE] == 0);
     CHECK_NEAR(c->kbW, compactW, 1e-4);
-    // a Compact letter is left to pressKey
+    // a Compact letter is left to pressKey, one with accented forms waits for its trigger
     fresh(out);
-    CHECK(xrKeyboardPress(c, out, 12, 0, 0) == 0);
+    CHECK(xrKeyboardPress(c, out, 11, 0, 0) == 0 && c->kbHold.code == 0);
+    CHECK(xrKeyboardPress(c, out, 12, 0, 0) == 1 && c->kbHold.code == 'e' && out[IN_KEY] < 0.0f);
     xrKeyboardSetLayout(c, out, KB_LAYOUT_FULL);
 
     // ---- a Full key as events -------------------------------------------------------
@@ -379,7 +380,7 @@ int main(void) {
         s->settings.keyboard_layout = KB_LAYOUT_FULL;
         xrApplySettings(c, &s->settings);
         openKeyboard(s);
-        CHECK(xrKeyboardLayout(c) == KB_LAYOUT_FULL && c->kbKeyCount == KBF_KEY_COUNT_MAX);
+        CHECK(xrKeyboardLayout(c) == KB_LAYOUT_FULL && c->kbKeyCount == kbfKeyCountFor(map));
         const float* iso = &c->kbKeyRects[KBF_ISO_KEY * 4];
         CHECK(kbKeyAt(c, (iso[0] + iso[2]) * 0.5f, (iso[1] + iso[3]) * 0.5f) == KBF_ISO_KEY);
         CHECK(rayKey(c, (iso[0] + iso[2]) * 0.5f, (iso[1] + iso[3]) * 0.5f) == KBF_ISO_KEY);

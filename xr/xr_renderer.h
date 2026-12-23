@@ -50,6 +50,7 @@
 #include "xr_grade.h"
 #include "xr_keys.h"
 #include "xr_kbfull.h"
+#include "xr_kbhold.h"
 #include "xr_hostkeys.h"
 #include "xr_cards.h"
 #include "xr_splash.h"
@@ -259,7 +260,7 @@ static inline float nativePointerTunable(const char* env, float def) {
 #define COG_ROLL_SNAP 0.0873f
 
 #define KB_WIDTH_FRAC 0.55f
-#define KB_MAX_KEYS 96
+#define KB_MAX_KEYS (KBF_KEY_COUNT_MAX + 1)
 // Native: the Compact keyboard's layout chip is hit-tested as this key index, past its 44
 #define KB_KEY_LAYOUT (KB_MAX_KEYS - 1)
 
@@ -1705,6 +1706,10 @@ typedef struct XrCtx {
     char hostActText[XR_COMPOSE_MAX];
     // Native: the Compact keyboard's locked modifiers, and what each hand holds
     KbSticky kbSticky;
+    // Native (1.6.0): its letters that wait for the accented forms, its repeating
+    // keys, and the key under the ray of each source, plus one, this pass
+    KbHold kbHold;
+    int kbAt[SRC_COUNT];
 
     float panelCurve;
     float prefCurvature;

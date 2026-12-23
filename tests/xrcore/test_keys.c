@@ -275,12 +275,38 @@ static void testStickyHands(void) {
     CHECK(s.locked == 0 && up == KB_MOD_ALT);
 }
 
+// Shift tapped twice locks the capitals (1.6.0), and once more lets them go
+static void testDoubleShift(void) {
+    KbSticky s;
+    int up;
+    const long long HOLD = 500000000LL, T = 1000000000LL;
+    kbStickyInit(&s);
+    #define TAP(src, code, at) kbStickyDouble(&s, src, code, kbStickyPress(&s, src, code, at), at)
+    CHECK(TAP(0, KB_CODE_SHIFT, T) == 0 && s.locked == 0);
+    kbStickyTick(&s, 0, 0, T + 1, HOLD, &up);
+    CHECK(TAP(1, KB_CODE_SHIFT, T + KB_DOUBLE_TAP_NS - 1) == 1 && s.locked == KB_STICKY_SHIFT);   // either hand
+    CHECK(kbStickyTick(&s, 1, 1, T + 9 * HOLD, HOLD, &up) == 0 && up == 0);
+    kbStickyTick(&s, 1, 0, T + 9 * HOLD, HOLD, &up);
+    CHECK(s.locked == KB_STICKY_SHIFT && kbStickySheet(&s, KB_STATE_LOWER) == KB_STATE_UPPER);
+    CHECK(TAP(0, 'A', T + 9 * HOLD) == 0 && s.locked == KB_STICKY_SHIFT);
+    CHECK(TAP(0, KB_CODE_SHIFT, T + 10 * HOLD) == 0 && s.locked == 0);
+    CHECK(TAP(0, KB_CODE_SHIFT, T + 10 * HOLD + 1) == 0 && s.locked == 0);   // that one was not half of a pair
+    // Too slow, or with a key between: two taps
+    kbStickyInit(&s);
+    CHECK(TAP(0, KB_CODE_SHIFT, T) == 0 && TAP(0, KB_CODE_SHIFT, T + KB_DOUBLE_TAP_NS) == 0 && s.locked == 0);
+    kbStickyInit(&s);
+    CHECK(TAP(0, KB_CODE_SHIFT, T) == 0 && TAP(1, 'A', T + 1) == 0 && TAP(0, KB_CODE_SHIFT, T + 2) == 0 && s.locked == 0);
+    CHECK(TAP(0, KB_CODE_CTRL, T + 3) == 0 && TAP(0, KB_CODE_CTRL, T + 4) == 0 && s.locked == 0);
+    #undef TAP
+}
+
 int main(void) {
     testSheets();
     testModifiers();
     testCodes();
     testMedia();
     testSticky();
+    testDoubleShift();
     testStickyHands();
     return checksDone("xr_keys");
 }

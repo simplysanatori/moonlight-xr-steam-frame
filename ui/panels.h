@@ -161,6 +161,9 @@ typedef struct {
     // modifiers lit so far, which the space bar says
     int kb_chord;
     int kb_chord_mods;
+    // Native (1.6.0): the letter whose accented forms the Compact keyboard's number
+    // row shows (0 none), and the key the first of them is on (xr_kbhold.h)
+    int kb_accent, kb_accent_first;
     // Native: the Host sheet (UI_PANEL_HOST). host_macros is how many of the
     // user's macros there are (names in host_macro, at most XR_HOST_MACRO_SLOTS
     // shown); host_confirm is the cell waiting for a yes, or -1 for none
@@ -372,9 +375,13 @@ int ui_kb_key_count(void);
 void ui_kb_key_rect(int index, float rect[4]);
 int ui_kb_key_code(int sheet, int index);
 const char* ui_kb_key_label(int sheet, int index);   // English label or the character
-// The same on a key map (KB_MAP_*: QWERTY, AZERTY, QWERTZ); the two above are QWERTY's
+// The same on a key map (KB_MAP_*); the two above are QWERTY's
 int ui_kb_map_key_code(int map, int sheet, int index);
 const char* ui_kb_map_key_label(int map, int sheet, int index);
+// What the app does once at start for the Korean key map: the shared font (text.h
+// ui_font_default) gets the system's Noto Sans CJK for the jamo unless it has them, and
+// kbfSetHangulFont is told. Returns 1 with them, 0 without; msg gets a line for the log.
+int ui_kb_hangul_start(char* msg, size_t cap);
 // The Compact keyboard's chip (in the half key of room beside the home row)
 void ui_kb_layout_chip_rect(float rect[4]);
 

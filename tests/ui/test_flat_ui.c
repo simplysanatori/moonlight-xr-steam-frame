@@ -505,6 +505,7 @@ static void testKeyboardLayout(void) {
     for (int map = 0; map < KB_MAP_COUNT; map++) {
         for (int i = 0; i < kbfKeyCountFor(map); i++) {
             int x, y;
+            if (map == KB_MAP_KOREAN && i == KBF_ISO_KEY) continue;   // no key there on Korean
             keyMid(&l, map, i, &x, &y);
             CHECK(flatui_kb_key_at(&l, map, x, y) == i);
         }
@@ -550,7 +551,8 @@ static void testKeyboardLayout(void) {
                 }
             }
         }
-        CHECK(qt == n);
+        // (the ISO key's index has no key on Korean)
+        CHECK(qt == n - (map == KB_MAP_KOREAN) && !(map == KB_MAP_KOREAN && seen[KBF_ISO_KEY]));
     }
 }
 

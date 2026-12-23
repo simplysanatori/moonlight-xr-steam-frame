@@ -272,7 +272,7 @@ The Frame's video is 8-bit SDR and the stream never goes above the headset's rat
 | Mouse mode (Input) | Absolute, Relative | Absolute. See [Relative mouse](#relative-mouse). |
 | Head turns the game's camera (first-person games), Head camera speed (Input) | on, off; 4 to 30 px a degree | off, 8. See [Head-look](#head-look-experimental). |
 | Pointer, Dwell click, Dwell click style, Dot size (Accessibility) | Controller, Head, Eyes (experimental); Off, 0.6, 0.9, 1.2, 1.5 s; Simple, Radial menu; 50 to 300 % | Controller, Off, Simple, 100 %. See [Accessibility](#accessibility). Pointing at a row (or giving it a gamepad's focus) shows what it does. |
-| Headset keyboard layout | QWERTY (US), AZERTY (French), QWERTZ (German) | QWERTY. The PC must be on the same Windows layout, see [AZERTY and QWERTZ](#azerty-and-qwertz). |
+| Headset keyboard layout | QWERTY (US), AZERTY (French), QWERTZ (German), Russian, Ukrainian, Korean | QWERTY. The PC must be on the same Windows layout, see [Keyboard layouts](#azerty-and-qwertz). |
 | Enable rumble | on, off | on. Gamepads and the headset controllers. |
 | Enable forward/back mouse buttons | on, off | on |
 | Check the PC before streaming (Host) | on, off | on. See [Check before a stream](#check-before-a-stream). |
@@ -883,7 +883,7 @@ The bar is hidden until the ray is over it. With **Ray** set to **Off** (no beam
 
 | Device | Notes |
 | --- | --- |
-| Headset keyboard | The bar's Keyboard button. **Compact** has letter, symbol and function sheets. **Full** is a tenkeyless layout. On both, tap a modifier (Shift, Ctrl, Alt, Win) for one key press, hold it half a second to lock it (a locked key turns blue; tap it again to let it go). On Compact, a locked Shift keeps the capitals on. The key at the right switches between the layouts. Under the keys, on both layouts, every sheet and every keyboard map, a row of media keys: previous, play/pause, next, mute, volume down and volume up. They press the PC's own media keys, so they change the PC's volume and the PC's player, not the stream's. Hide, the bar button or a press elsewhere closes it. |
+| Headset keyboard | The bar's Keyboard button. **Compact** has letter, symbol and function sheets. **Full** is a tenkeyless layout. On both, tap a modifier (Shift, Ctrl, Alt, Win) for one key press, hold it half a second to lock it (a locked key turns blue; tap it again to let it go). On Compact, a locked Shift keeps the capitals on, and pressing Shift twice locks it too. Backspace, Space, Delete, the arrows, Home, End, Page Up and Page Down repeat while held. Hold a letter on Compact for its [accented forms](#accented-letters). The key at the right switches between the layouts. Under the keys, on both layouts, every sheet and every keyboard map, a row of media keys: previous, play/pause, next, mute, volume down and volume up. They press the PC's own media keys, so they change the PC's volume and the PC's player, not the stream's. Hide, the bar button or a press elsewhere closes it. |
 | Bluetooth keyboard | Pair it in SteamOS. Keys go to the PC while the stream is in front. The app takes the keyboard for itself during the stream. |
 | Bluetooth mouse | Same as the keyboard. While you use the mouse, the controller ray does not move the cursor. Hold the middle button for 3 seconds for the free pointer ([below](#a-mouse-in-the-headset)). |
 | Bluetooth gamepad | Pair it in SteamOS. It shows up as a gamepad on the PC; once you use it the Frame controllers' gamepad steps aside ([below](#frame-controllers-and-a-gamepad-together)). The Steam Virtual Gamepad copy of the same pad is ignored. Hold Start for a second and it becomes the PC's mouse ([below](#a-gamepad-as-the-pcs-mouse)). Start+Select+L1+R1 disconnects. |
@@ -938,16 +938,30 @@ The card is a flat drawing of the gamepad, picked from the type the pad announce
 
 **Gamepad card in the headset** on the flat window's Settings page (pressing the row steps it), or `pad_card` in `config.ini`, decides when it shows (the cog has no row for it: its Controls tab has no room for it): `auto` (default) shows it when you use the gamepad and takes it away 4 seconds after the last input; `on` keeps it up for as long as the gamepad counts as in use (20 seconds after its last input); `off` never shows it. It is for physical gamepads only: the Frame controllers in gamepad mode do not get one.
 
-### AZERTY and QWERTZ
+<a id="accented-letters"></a>
+### Accented letters
 
-The headset keyboard can show French (AZERTY) or German (QWERTZ) letters. Pick it in the launcher's Settings page under Input settings ("Headset keyboard layout"), or set `[vr] keyboard_keymap` in `config.ini` to `qwerty` (the default), `azerty` or `qwertz`.
+On the Compact keyboard, hold a letter for half a second. Its accented forms take the place of the number row, with the plain letter first. Slide to one and let go, or let go and press one. Backspace puts the row away. The letters are a c d e g i l n o r s t u y z, in capitals too.
+
+Those letters are typed when you let go of the trigger, so that holding one doesn't type it first. The others are typed as you press. With Ctrl, Alt or Win on, every letter goes as you press.
+
+The accented letters go to the PC as text, so they work on any Windows layout. Some games and sign-in screens ignore text sent this way. The Full keyboard has no accented forms: its keys stay down while you hold them, which games need.
+
+<a id="azerty-and-qwertz"></a>
+### Keyboard layouts
+
+The headset keyboard can show French (AZERTY), German (QWERTZ), Russian, Ukrainian or Korean letters. Pick it in the launcher's Settings page under Input settings ("Headset keyboard layout"), or set `[vr] keyboard_keymap` in `config.ini` to `qwerty` (the default), `azerty`, `qwertz`, `russian`, `ukrainian` or `korean`.
 
 **The PC has to be on the matching Windows keyboard layout.** The keys do not send letters. Like a real keyboard, each one sends the position of a key on a US keyboard, and Windows turns that position into a character with the layout the PC is set to. This is the same for a Bluetooth keyboard. With AZERTY picked and the PC on a US layout, the key labelled "a" types "q". Pick the layout here that is active on the PC (Windows: Settings, Time & language, Language & region, Typing, and the language bar). The keyboard cannot see the PC's layout, so it does not switch by itself.
 
 - **AZERTY** matches Windows "French (France)". The number row shows `& é " ' ( - è _ ç à`, and the Shift sheet shows the digits. The Compact keyboard has `ù` on the symbols sheet and the letter `m` at the end of the bottom letter row. The `^` key of the Full keyboard is a dead key, as on a real French keyboard.
 - **QWERTZ** matches Windows "German (Germany)". The Compact keyboard has `ä ö ü ß` and the capitals on the symbols sheet, and the brackets `[ ] { } \ |`, `<` and `>` on the Fn sheet. `^` and the acute accent are dead keys on the Full keyboard, as on a real German keyboard: press a letter after them, or space for the accent alone.
+- **Russian** matches Windows "Russian". The Compact keyboard has the digits on the symbols sheet, because the letters need the number row.
+- **Ukrainian** matches Windows "Ukrainian (Enhanced)". The older "Ukrainian" layout has other characters on the key left of 1. The digits are on the symbols sheet here too.
+- **Korean** matches Windows "Korean" with the Microsoft IME, which puts the syllables together on the PC. The **한/영** key (beside Esc on Full, on the Fn sheet on Compact) switches between Hangul and English. The Korean letters need the Noto Sans CJK font on the headset. Without it the keys say the US letters, type the same, and the 한/영 key says **Han**.
+- For Japanese, stay on QWERTY and type romaji: the PC's Japanese IME turns it into kana and kanji.
 - The Full keyboard grows the extra key that French and German keyboards have beside the left Shift (`<` and `>`), so the left Shift is shorter. For the characters on AltGr (`@`, `#`, `{`, `[`, `|`, `\`, `€`), tap the right Alt: Windows reads it as AltGr on these layouts. The Compact keyboard types those characters as text, which works on any layout.
-- The report sheet's note field always shows the QWERTY keys.
+- The report sheet's note field and **Send text to PC** always show the QWERTY keys in the headset.
 
 <a id="host-keys-for-the-pc"></a>
 ## PC Keys
@@ -1054,7 +1068,7 @@ Press **Start+Select+L1+R1** on a controller: Moonlight's disconnect chord opens
 
 #### The keyboard
 
-The headset's Full keyboard, with the letters **Headset keyboard layout** chose (QWERTY, AZERTY or QWERTZ; the PC must be on the matching Windows layout). The picture stays where it is and shows through the keyboard, and the pointer over the picture is still the PC's. Point and click a key, or move with the D-pad or the left stick and press A. Every key goes to the PC as a real key press. Shift, Ctrl, Alt and Win light for the next key (hold one to keep it down, tap it again to let go); Caps toggles. **Hide** (or B) puts it away; Start+Select+L1+R1 opens the Quick Menu. With the laser pointing at the window (no grip), the right controller's **Y** shows or hides it too.
+The headset's Full keyboard, with the letters **Headset keyboard layout** chose (the PC must be on the matching Windows layout). The picture stays where it is and shows through the keyboard, and the pointer over the picture is still the PC's. Point and click a key, or move with the D-pad or the left stick and press A. Every key goes to the PC as a real key press. Shift, Ctrl, Alt and Win light for the next key (hold one to keep it down, tap it again to let go); Caps toggles. **Hide** (or B) puts it away; Start+Select+L1+R1 opens the Quick Menu. With the laser pointing at the window (no grip), the right controller's **Y** shows or hides it too.
 
 ### Mouse, controllers and keyboard in Flat
 
@@ -1325,7 +1339,7 @@ A crash waits in `~/.local/state/moonlight-xr` until you answer the offer, for 7
 | `[vr] click_steadiness` | `off`, `normal`, `steady` | `normal`. The Controls tab's Click steadiness row. |
 | `[vr] keyboard_hold_ms` | 200 to 1500 | 500 |
 | `[ui] language` | `auto`, `en`, `cs`, `da`, `de`, `es`, `fi`, `fr`, `it`, `nb`, `nl`, `pl`, `pt-BR`, `sv`, `tr`, `ru`, `uk`, `ja`, `ko`, `zh-CN`, `zh-TW` | `auto`. The headset's language, read at start; see [Language](#language). |
-| `[vr] keyboard_keymap` | `qwerty`, `azerty` (French), `qwertz` (German). What the headset keyboard's keys say. The PC must be on the matching Windows layout. | `qwerty` |
+| `[vr] keyboard_keymap` | `qwerty`, `azerty` (French), `qwertz` (German), `russian`, `ukrainian`, `korean`. What the headset keyboard's keys say. The PC must be on the matching Windows layout. | `qwerty` |
 | `[vr] depth_source` | `zipdepth` (ZipDepth Full), `zipdepth-light` (ZipDepth Light), `off` | `zipdepth` (1.4.0's `zipdepth-int8` reads as `zipdepth-light`; `midas` is gone and a file that still says it gets `zipdepth`) |
 | `[3d] stereo_source` | `depth`, `sbs`, `top-bottom` | `depth`. The 3D tab's 3D source row (Depth model, SBS, Top-bottom). See [SBS 3D](#sbs-3d). |
 | `[3d] sbs_full` | `true`, `false` | `false`. The PC's pair has a full-size picture per eye (3840x1080 side by side, 1920x2160 top-bottom). |

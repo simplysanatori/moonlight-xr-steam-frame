@@ -184,6 +184,7 @@ static int64_t flatNowMs(void) { return nowNs() / 1000000; }
 
 static int flatKbMap(const FlatUi* u) {
     int m = u->cfg && u->cfg->settings ? u->cfg->settings->keyboard_keymap : KB_MAP_QWERTY;
+    if (m == KB_MAP_KOREAN && u->compose.active) return KB_MAP_QWERTY;   // "Send to PC" takes no jamo: no input method here
     return m >= 0 && m < KB_MAP_COUNT ? m : KB_MAP_QWERTY;
 }
 
@@ -1778,6 +1779,11 @@ int xr_flat_run(const XrAppConfig* cfg) {
     u.hostSeen = ~0u;
     u.refreshHz = 60;
     kbfInit(&u.kb);
+    if (flatKbMap(&u) == KB_MAP_KOREAN && !kbfHangulFont()) {   // a flat start never ran VR's settings, which do this
+        char msg[640];
+        ui_kb_hangul_start(msg, sizeof(msg));
+        LOGI("%s", msg);
+    }
     flatClickInit(&u);
     if (cfg->settings) kbfSetHoldMs(&u.kb, cfg->settings->keyboard_hold_ms); // the headset's hold time for a lock
     mlxr_slow_init(&u.slow);

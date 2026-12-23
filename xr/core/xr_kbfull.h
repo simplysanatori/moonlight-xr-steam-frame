@@ -73,15 +73,25 @@
 #define KB_MAP_QWERTY 0
 #define KB_MAP_AZERTY 1
 #define KB_MAP_QWERTZ 2
-#define KB_MAP_COUNT 3
+// Native (1.6.0): Windows' "Russian", "Ukrainian (Enhanced)" and "Korean". On a
+// Korean PC the letters are the US ones and the PC's input method makes Hangul of
+// them, so these keys only say which jamo each is; the keyboard grows a key for
+// VK_HANGUL, which switches the input method between Hangul and English.
+#define KB_MAP_RUSSIAN 3
+#define KB_MAP_UKRAINIAN 4
+#define KB_MAP_KOREAN 5
+#define KB_MAP_COUNT 6
+#define KBF_VK_HANGUL 0x15
 // Native (PLAN 3.11): the media keys row follows the 88, on every map: previous
 // track, play/pause, next track, mute, volume down, volume up (xr_keys.h
-// kbMedia*). Under them the ISO key, where a map has one.
+// kbMedia*). Under them the ISO key, where a map has one, and the Hangul key
+// (between Esc and F1) on Korean, where the ISO key's index has no key.
 #define KBF_MEDIA_FIRST KBF_KEY_COUNT
 #define KBF_MEDIA_COUNT 6
 #define KBF_KEY_COUNT_ALL (KBF_KEY_COUNT + KBF_MEDIA_COUNT)
 #define KBF_ISO_KEY KBF_KEY_COUNT_ALL
-#define KBF_KEY_COUNT_MAX (KBF_KEY_COUNT_ALL + 1)
+#define KBF_HANGUL_KEY (KBF_ISO_KEY + 1)
+#define KBF_KEY_COUNT_MAX (KBF_KEY_COUNT_ALL + 2)
 
 // What a key does
 enum { KBF_NORMAL = 0, KBF_MOD, KBF_CAPS, KBF_LAYOUT };
@@ -102,10 +112,16 @@ typedef struct {
 
 const KbfKey* kbfKey(int index);
 // The keys the Full keyboard has on a map: KBF_KEY_COUNT_ALL (the 88 and the
-// media keys), and the ISO key too on AZERTY and QWERTZ. Out of range gives
-// QWERTY.
+// media keys), the ISO key too on AZERTY, QWERTZ and Ukrainian, and on Korean up
+// to the Hangul key. Out of range gives QWERTY.
 int kbfKeyCountFor(int map);
-// The key's rectangle on the panel (0..1: x0, y0, x1, y1)
+// Whether the font has the Korean letters (ui_kb_hangul_start says so once at the
+// start). Until then the Korean keyboard's keys say the US letters of their
+// positions, as a Korean keyboard's do beside the jamo, and type the same.
+void kbfSetHangulFont(int has);
+int kbfHangulFont(void);
+// The key's rectangle on the panel (0..1: x0, y0, x1, y1), or zeros for one the
+// map does not have
 void kbfKeyRect(int index, float r[4]);
 void kbfKeyRectFor(int map, int index, float r[4]);
 // The key code the panel's tables carry: KB_CODE_VK + vk, or KB_CODE_LAYOUT

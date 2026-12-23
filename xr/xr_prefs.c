@@ -117,6 +117,7 @@ void xrCtxDefaults(XrCtx* ctx, int videoWidth, int videoHeight, int fps) {
     ctx->toastDrawnKind = -1;
     ctx->kbHoverKey = -1;
     kbfInit(&ctx->kbFull);
+    kbHoldInit(&ctx->kbHold);
     ctx->kbLayoutShown = -1;
     ctx->pickerHover = -1;
     ctx->pickerPick = -1;
@@ -320,6 +321,11 @@ static void applyLanguageOnce(const Settings* s) {
         LOGI("%s, %s", msg, s->language == 0 ? "auto: the locale" : "from [ui] language");
     } else {
         LOGW("%s", msg);
+    }
+    if (s->keyboard_keymap == KB_MAP_KOREAN) {
+        int has = ui_kb_hangul_start(msg, sizeof msg);
+        if (has) LOGI("%s", msg);
+        else LOGW("%s", msg);
     }
 }
 

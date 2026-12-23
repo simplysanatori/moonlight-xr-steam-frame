@@ -789,6 +789,8 @@ static void buildView(XrCtx* ctx, const Settings* live, UiView* v) {
     v->kb_locked = v->kb_layout == KB_LAYOUT_FULL ? ctx->kbFull.locked : ctx->kbSticky.locked;
     v->kb_chord = ctx->hostChord.active;
     v->kb_chord_mods = ctx->hostChord.mods;
+    v->kb_accent = ctx->kbHold.row;
+    v->kb_accent_first = ctx->kbHold.rowFirst;
     v->kb_compose = ctx->hostCompose.active;
     if (ctx->hostCompose.active) {
         xrHostComposeTail(ctx->hostCompose.text, 14, v->kb_compose_text, sizeof(v->kb_compose_text));
@@ -934,13 +936,14 @@ static void updateKeyboard(XrCtx* ctx, XrPanels* p, const UiView* base) {
         return;
     }
     struct {
-        int k[11];
+        int k[13];
         char tail[sizeof(base->kb_compose_text)];
     } k;
     memset(&k, 0, sizeof(k));
-    int keys[11] = { ctx->kbState, ctx->kbMods, ctx->kbLayoutShown, ctx->kbFull.oneshot,
+    int keys[13] = { ctx->kbState, ctx->kbMods, ctx->kbLayoutShown, ctx->kbFull.oneshot,
                      ctx->kbFull.locked, ctx->kbFull.caps, ctx->reportOpen, ctx->kbSticky.locked,
-                     ctx->hostChord.active, ctx->hostChord.mods, ctx->hostCompose.active };
+                     ctx->hostChord.active, ctx->hostChord.mods, ctx->hostCompose.active,
+                     ctx->kbHold.row, ctx->kbHold.rowFirst };
     memcpy(k.k, keys, sizeof(keys));
     snprintf(k.tail, sizeof(k.tail), "%s", base->kb_compose_text);   // what "Send text to PC" has typed
     if (!keyChanged(p, UI_PANEL_KEYBOARD, &k, sizeof(k))) {

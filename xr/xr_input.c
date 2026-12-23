@@ -3776,6 +3776,7 @@ static void openReport(XrCtx* ctx, InputFrame* f) {
     ctx->kbOpen = 1;
     ctx->kbState = KB_STATE_LOWER;
     ctx->kbMods = 0;
+    kbHoldInit(&ctx->kbHold);
     kbPlace(ctx);
     f->out[IN_REPORT] = (float)REPORT_OPENED;
     LOGEV("report sheet open");
@@ -3842,6 +3843,7 @@ static void typeKeys(XrCtx* ctx, InputFrame* f, int intoReport) {
         if (ctx->kbTypes[h]) {
             ctx->kbTypedNs[h] = f->now;
         }
+        ctx->kbAt[h] = h == ctx->kbHold.rowSrc && onKeys(ctx, f, h) ? kbKeyAt(ctx, f->hitU[h], f->hitV[h]) + 1 : 0;
     }
     for (int h = 0; h < SRC_COUNT; h++) {
         int key = ctx->kbWait[h] - 1;

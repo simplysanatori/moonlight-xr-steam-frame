@@ -14,6 +14,8 @@
 #include <unistd.h>
 #include "check.h"
 #include "scene.h"
+#include "xr_dwell.h"
+#include "xr_host.h"
 #include "xr_keyboard.h"
 #include "../../stream/vr_keyboard.h"
 
@@ -84,13 +86,26 @@ static void hostText(void* user, const char* t) {
     strncat(typed, " ", sizeof(typed) - strlen(typed) - 1);
 }
 
+// The codes the report's note was given
+#define NOTE_MAX 64
+static int note[NOTE_MAX], noteLen;
+
 static void step(void) {
     float out[IN_SLOTS], distance, width, curvature;
     nowT += FRAME_NS;
     c->predictedDisplayTime = nowT;
     xrDefaultPlacement(&distance, &width, &curvature);
     xrUpdateInput(c, distance, width, 0.0f, 0, 1, 0, 0, out);
-    if (out[IN_KEY] >= 0.0f) vrkb_type(&kb, (int)out[IN_KEY], (int)out[IN_KEY_MODS]);
+    // where a key goes, in the order of the session's dispatchInput
+    if (out[IN_KEY] >= 0.0f) {
+        int code = (int)out[IN_KEY];
+        if (out[IN_REPORT_ZONE] >= 0.0f) {
+            if (noteLen < NOTE_MAX) note[noteLen++] = code;
+        }
+        else if (!xrHostComposeFeed(c, code)) {
+            vrkb_type(&kb, code, (int)out[IN_KEY_MODS]);
+        }
+    }
     vrkb_hold(&kb, (int)out[IN_KB_MODS]);
     buttonsSeen |= (int)out[IN_BUTTONS];
     if (c->beamVisible && c->beamHand != lastHand) {
@@ -308,8 +323,164 @@ static void compact(void) {
     CHECK(c->reportOpen && c->kbOpen);
     pull(L, 1); steps(4); pull(R, 1); steps(4); pull(L, 0); steps(4); pull(R, 0); steps(4);
     pull(L, 1); pull(R, 1); steps(4); pull(L, 0); pull(R, 0); steps(4);
-    CHECK(is("+44 -44 +4B -4B +44 -44 +4B -4B "));
+    CHECK(is("") && noteLen == 4 && note[0] == 'd' && note[1] == 'k' && note[2] == 'd' && note[3] == 'k');
+    // What is held there is the note's as well: a form picked, and Backspace over and over
+    noteLen = 0;
+    aim(L, 'e'); aim(R, 8); steps(20);
+    pull(L, 1); steps(4); pull(L, 0); steps(4);
+    pull(L, 1); steps(100); aim(L, '4'); steps(20); pull(L, 0); steps(4);
+    CHECK(noteLen == 2 && note[0] == 'e' && note[1] == 0xE9);
+    pull(R, 1); steps(100); pull(R, 0); steps(4);
+    CHECK(noteLen > 5 && note[2] == 8 && note[noteLen - 1] == 8);
+    CHECK(is("") && c->kbMods == 0);
     CHECK(flips == 0 && buttonsSeen == 0);
+}
+
+static void tap(int h, int code) { aim(h, code); steps(20); pull(h, 1); steps(4); pull(h, 0); steps(4); }
+
+// Holding a key on the Compact keyboard (xr_kbhold.h)
+static void holding(void) {
+    setUp(KB_LAYOUT_COMPACT);
+    // A letter with no accented forms goes as it is pressed, one with them as it is let go, in the same frame
+    aim(L, 'w'); aim(R, 'e'); steps(20);
+    pull(L, 1); step();
+    CHECK(is("+57 -57 "));
+    pull(L, 0); steps(4);
+    pull(R, 1); steps(10);
+    CHECK(is(""));
+    pull(R, 0); step();
+    CHECK(is("+45 -45 "));
+    // ... or before the other hand's key, and then once
+    pull(R, 1); steps(4); pull(L, 1); steps(4);
+    CHECK(is("+45 -45 +57 -57 "));
+    steps(200); pull(R, 0); pull(L, 0); steps(4);
+    CHECK(is("") && c->kbHold.row == 0);
+
+    // Held: the forms, and nothing typed until one is picked; then it is text, and the row the digits again
+    pull(R, 1); steps(100);
+    CHECK(is("") && c->kbHold.row == 'e' && c->kbHold.rowFirst == 2);
+    aim(R, '4'); steps(20);
+    pull(R, 0); steps(4);
+    CHECK(is("é ") && c->kbHold.row == 0);
+    aim(R, 'e'); steps(20); pull(R, 1); steps(100); pull(R, 0); steps(20);
+    CHECK(is("") && c->kbHold.row == 'e');
+    tap(L, '5');
+    CHECK(is("è "));
+    tap(L, '5');
+    CHECK(is("+35 -35 "));
+    // A capital, from a Shift tapped once
+    tap(L, KB_CODE_SHIFT);
+    aim(R, 'E'); steps(20); pull(R, 1); steps(100); pull(R, 0); steps(4);
+    CHECK(c->kbState == KB_STATE_LOWER);
+    tap(L, '4');
+    CHECK(is("É "));
+    // With Ctrl it is a shortcut: at once, and no forms
+    c->kbState = KB_STATE_FN;
+    tap(L, KB_CODE_CTRL);
+    c->kbState = KB_STATE_LOWER;
+    aim(R, 'c'); steps(20); pull(R, 1); steps(3);
+    CHECK(is("+A2 +43 -43 -A2 "));
+    steps(150); pull(R, 0); steps(4);
+    CHECK(is("") && c->kbHold.row == 0);
+    // Its ray gone mid press: typed, as a press always was
+    aim(R, 'e'); steps(20); pull(R, 1); steps(4); hand[R].live = 0; steps(60);
+    CHECK(is("+45 -45 "));
+    hand[R].live = 1; pull(R, 0); steps(60);
+
+    // Backspace repeats like the Full keyboard's keys, and Ctrl stays down for all of it
+    c->kbState = KB_STATE_FN;
+    tap(L, KB_CODE_CTRL);
+    c->kbState = KB_STATE_LOWER;
+    aim(R, 8); steps(20);
+    typed[0] = 0;
+    pull(R, 1); steps(60);
+    CHECK(is("+8 -8 "));
+    steps(144);
+    int n = 0;
+    for (const char* p = typed; (p = strstr(p, "+8 -8 ")) != NULL; p++) n++;
+    CHECK(n >= 27 && n <= 31 && strstr(typed, "A2") == NULL);
+    typed[0] = 0;
+    pull(R, 0); steps(40);
+    CHECK(is("-A2 ") && c->kbMods == 0);
+    // Repeating under one hand, the other types on
+    aim(L, 'w'); steps(20);
+    pull(R, 1); steps(80); typed[0] = 0;
+    pull(L, 1); steps(8); pull(L, 0); steps(4);
+    CHECK(strstr(typed, "+57 -57 ") != NULL && strstr(typed, "+8 -8 ") != NULL);
+    pull(R, 0); steps(4); typed[0] = 0;
+
+    // Shift twice: capitals until it is tapped again
+    tap(L, 'w'); typed[0] = 0;
+    aim(L, KB_CODE_SHIFT); aim(R, 'k'); steps(20);
+    for (int i = 0; i < 2; i++) { pull(L, 1); steps(4); pull(L, 0); steps(10); }
+    CHECK(c->kbState == KB_STATE_UPPER && c->kbSticky.locked == KB_STICKY_SHIFT);
+    for (int i = 0; i < 2; i++) { pull(R, 1); steps(4); pull(R, 0); steps(4); }
+    CHECK(is("+10 +4B -4B -10 +10 +4B -4B -10 ") && c->kbState == KB_STATE_UPPER);
+    pull(L, 1); steps(4); pull(L, 0); steps(4);
+    CHECK(c->kbState == KB_STATE_LOWER && c->kbSticky.locked == 0);
+
+    // Send keys takes the letter's key at once, held or not
+    xrHostChordStart(&c->hostChord);
+    tap(R, 'e');
+    steps(4);
+    CHECK(is("+45 -45 ") && !c->hostChord.active && c->kbHold.code == 0);
+    // Send text to PC has the accents, and its Backspace repeats
+    xrHostComposeStart(&c->hostCompose);
+    steps(4);
+    c->kbPose = kbPanelPose(c, &c->kbW, &c->kbH);
+    aim(R, 'e'); steps(20); pull(R, 1); steps(100); pull(R, 0); steps(4);
+    aim(R, '4'); steps(20); pull(R, 1); step();
+    CHECK(strcmp(c->hostCompose.text, "é") == 0);
+    pull(R, 0); steps(4);
+    tap(R, 'e');
+    CHECK(strcmp(c->hostCompose.text, "ée") == 0);
+    aim(R, 32); steps(20); pull(R, 1); steps(100); pull(R, 0); steps(4);
+    CHECK(strncmp(c->hostCompose.text, "ée   ", 6) == 0);
+    aim(R, 8); steps(20); pull(R, 1); steps(200); pull(R, 0); steps(4);
+    CHECK(c->hostCompose.len == 0 && c->hostCompose.active && is(""));
+    xrHostComposeStop(&c->hostCompose);
+
+    // The keyboard put away with a letter held: no forms when it comes back
+    aim(R, 'e'); steps(20); pull(R, 1); steps(100);
+    c->kbOpen = 0; steps(4); c->kbOpen = 1; steps(4);
+    CHECK(c->kbHold.row == 0);
+    pull(R, 0); steps(4);
+    // No accented forms on the Cyrillic and Korean letters, so none of them waits
+    for (int map = KB_MAP_RUSSIAN; map <= KB_MAP_KOREAN; map++) {
+        c->kbMap = map;
+        steps(4);
+        typed[0] = 0;
+        aim(R, 'e'); steps(20); pull(R, 1); step();
+        CHECK(is("+45 -45 "));
+        steps(100); pull(R, 0); steps(4);
+        CHECK(is("") && c->kbHold.row == 0);
+    }
+    c->kbMap = KB_MAP_QWERTY;
+    CHECK(buttonsSeen == 0);
+}
+
+// A dwell's click (the head, the eyes) is DWELL_PRESS_NS long: a tap, never a hold
+static void dwell(void) {
+    setUp(KB_LAYOUT_COMPACT);
+    float out[IN_SLOTS] = { 0 };
+    int e = 12, back = 37;
+    CHECK(c->kbCodes[KB_STATE_LOWER][e] == 'e' && c->kbCodes[KB_STATE_LOWER][back] == 8);
+    out[IN_KEY] = -1.0f;
+    c->triggerDown[SRC_GAZE] = 1;
+    CHECK(xrKeyboardPress(c, out, e, SRC_GAZE, nowT) == 1);
+    xrKeyboardFrame(c, out, nowT + DWELL_PRESS_NS - 1, 1);
+    CHECK(out[IN_KEY] < 0.0f);
+    c->triggerDown[SRC_GAZE] = 0;
+    xrKeyboardFrame(c, out, nowT + DWELL_PRESS_NS, 1);
+    CHECK((int)out[IN_KEY] == 'e' && c->kbHold.row == 0);
+    out[IN_KEY] = -1.0f;
+    c->triggerDown[SRC_GAZE] = 1;
+    CHECK(xrKeyboardPress(c, out, back, SRC_GAZE, nowT) == 1 && (int)out[IN_KEY] == 8);
+    c->triggerDown[SRC_GAZE] = 0;
+    out[IN_KEY] = -1.0f;
+    xrKeyboardFrame(c, out, nowT + DWELL_PRESS_NS, 1);
+    xrKeyboardFrame(c, out, nowT + KBF_REPEAT_DELAY_NS * 2, 1);
+    CHECK(out[IN_KEY] < 0.0f);
 }
 
 int main(void) {
@@ -317,6 +488,8 @@ int main(void) {
     c = s->ctx;
     full();
     compact();
+    holding();
+    dwell();
     scene_free(s);
     return checksDone("typing");
 }
