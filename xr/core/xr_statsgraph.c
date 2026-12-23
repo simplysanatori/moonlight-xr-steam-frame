@@ -174,10 +174,17 @@ void statsGraphDiag(StatsGraph* g, const DiagRing* d, int paused, int ago, int n
         g->lane[l].now = network ? netOf(at, l) : laneOf(&at->load, l);
     }
     g->samples = 0;
+    // The window can hold one more second than the lanes have room for: the newest are kept
+    int inWindow = 0;
+    for (int k = 0; k < d->count; k++) {
+        float age = diagRingAge(d, k) - right;
+        inWindow += age >= 0.0f && age <= STATS_GRAPH_HISTORY_S;
+    }
+    int skip = inWindow - SYS_HISTORY;
     for (int k = d->count - 1; k >= 0; k--) {
         const DiagSample* s = diagRingAt(d, k);
         float age = diagRingAge(d, k) - right;
-        if (age < 0.0f || age > STATS_GRAPH_HISTORY_S || g->samples == SYS_HISTORY) {
+        if (age < 0.0f || age > STATS_GRAPH_HISTORY_S || skip-- > 0) {
             continue;
         }
         g->age[g->samples] = age;

@@ -2838,7 +2838,7 @@ static void diagNet(Host* h, const MlxrHudCum* prev, const MlxrHudCum* cum, doub
     // Only between two readings of one connection: its first is of part of a second
     if (prev->valid && cum->frames >= prev->frames && cum->lost >= prev->lost && secs > 0.0) {
         uint64_t frames = cum->frames - prev->frames, lost = cum->lost - prev->lost;
-        n->recvFps = (float)((double)frames / secs);
+        if (prev->frames > 0) n->recvFps = (float)((double)frames / secs);   // the first picture's second is a part of one
         if (frames + lost > 0) n->load.lossPct = (float)(100.0 * (double)lost / (double)(frames + lost));
         if (!h->fig.decodeUnknown) n->decodeMs = (float)h->fig.decodeMs;
     }

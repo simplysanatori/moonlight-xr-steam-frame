@@ -1,6 +1,7 @@
 // The stream test's packet counter (stream/commonc_rtpcount.inc): lost, late and doubled packets. GPLv3.
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "../../stream/commonc_rtpcount.inc"
 
@@ -29,5 +30,14 @@ int main(void) {
     RUN("older than the first", 2, 2, 10, 9, 11);
     RUN("round the end of the numbers", 4, 4, 65534, 65535, 0, 1);
     RUN("a hole of 100", 102, 2, 10, 111);
+    // every tenth packet 100 places late, over the end of the numbers, and one that never comes
+    static uint16_t late[2200];
+    int n = 0;
+    for (int i = 0; i < 2000; i++) {
+        if (i % 10 != 0 && i != 777) late[n++] = (uint16_t)(64000 + i);
+        if (i >= 100 && (i - 100) % 10 == 0) late[n++] = (uint16_t)(64000 + i - 100);
+    }
+    // the first ten late ones of the end are still on their way: 1900 to 1990; and packet 0 came before the count began
+    run("late by 100", late, n, 1999, 1999 - 10 - 1);
     return bad != 0;
 }

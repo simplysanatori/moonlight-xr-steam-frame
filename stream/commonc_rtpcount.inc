@@ -5,13 +5,14 @@
 static int mlxrCountOn;
 static int mlxrCountSeen;
 static uint16_t mlxrCountHighest;
-static uint64_t mlxrCountMask;   /* the 64 numbers up to the highest, a bit for each that came */
+#define MLXR_COUNT_WINDOW 1024      /* a packet later than this many counts as lost */
+static uint64_t mlxrCountCame[MLXR_COUNT_WINDOW / 64];   /* a bit for each that came, by its number's low bits */
 static uint64_t mlxrCountExpected, mlxrCountReceived;
 
 void mlxrVideoPacketCount(int on) {
     __atomic_store_n(&mlxrCountOn, 0, __ATOMIC_RELEASE);
     mlxrCountSeen = 0;
-    mlxrCountMask = 0;
+    memset(mlxrCountCame, 0, sizeof(mlxrCountCame));
     __atomic_store_n(&mlxrCountExpected, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&mlxrCountReceived, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&mlxrCountOn, on ? 1 : 0, __ATOMIC_RELEASE);
@@ -31,15 +32,19 @@ static void mlxrCountPacket(uint16_t seq) {
      * would hide a lost one (after Moonlight XR's rtp_gaps.h) */
     uint16_t ahead = (uint16_t)(seq - mlxrCountHighest);
     if (ahead != 0 && ahead < 0x8000) {
-        mlxrCountMask = ahead < 64 ? mlxrCountMask << ahead : 0;
+        for (int i = 0; i < ahead && i < MLXR_COUNT_WINDOW; i++) {
+            uint16_t at = (uint16_t)(seq - i) % MLXR_COUNT_WINDOW;
+            mlxrCountCame[at / 64] &= ~((uint64_t)1 << at % 64);
+        }
         mlxrCountHighest = seq;
         __atomic_fetch_add(&mlxrCountExpected, ahead, __ATOMIC_RELAXED);
     }
     uint16_t behind = (uint16_t)(mlxrCountHighest - seq);
-    if (behind >= 64 || behind >= __atomic_load_n(&mlxrCountExpected, __ATOMIC_RELAXED)
-            || (mlxrCountMask >> behind & 1)) {
+    uint16_t at = seq % MLXR_COUNT_WINDOW;
+    if (behind >= MLXR_COUNT_WINDOW || behind >= __atomic_load_n(&mlxrCountExpected, __ATOMIC_RELAXED)
+            || (mlxrCountCame[at / 64] >> at % 64 & 1)) {
         return;
     }
-    mlxrCountMask |= (uint64_t)1 << behind;
+    mlxrCountCame[at / 64] |= (uint64_t)1 << at % 64;
     __atomic_fetch_add(&mlxrCountReceived, 1, __ATOMIC_RELAXED);
 }

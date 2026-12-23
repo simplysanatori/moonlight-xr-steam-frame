@@ -55,7 +55,10 @@ void xrLookStart(Settings* s) {
         snprintf(host, sizeof(host), "%s", pc);
         snprintf(app, sizeof(app), "%s", name);
     }
-    if (over) return;
+    if (over) {
+        settings_look_begin(s, 0);   // the last app's may still be in force
+        return;
+    }
     settings_look_begin(s, settings_app_hash(host, app));
     if (s->look_app && settings_look_find(s, s->look_app)) LOGEV("look kept for this app in force from the start");
 }

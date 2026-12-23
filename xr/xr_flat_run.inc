@@ -1163,6 +1163,7 @@ static void flatStatsStep(FlatUi* u, int dir) {
     flatui_stats_set(c, &s->stats, &s->stats_style);
     // as the headset's own save: the real widths written are at the picture shown now
     if (u->picW > 0 && u->picH > 0) settings_screen_picture_now(s, u->picW, u->picH);
+    settings_look_keep(s);   // native (lane perapp-160): with a look in force the change is the app's
     int r = settings_save(s, u->cfg->settingsPath);
     LOGEV("flat: stats %s from the Quick Menu (config.ini %s)", c == 0 ? "off" : c == 1 ? "full" : c == 2 ? "compact" : "minimal",
           r == 0 ? "saved" : "not saved");
@@ -1180,6 +1181,7 @@ static void flatPicSave(FlatUi* u, const char* why) {
     u->picSaveAtMs = 0;
     if (!s) return;
     if (u->picW > 0 && u->picH > 0) settings_screen_picture_now(s, u->picW, u->picH);
+    settings_look_keep(s);   // native (lane perapp-160): with a look in force the change is the app's
     int r = settings_save(s, u->cfg->settingsPath);
     LOGEV("flat: picture settings %s (config.ini %s): brightness %d, contrast %d, gamma %d, saturation %d, sharpen %d, "
           "HDR brightness %d, black level %d, HDR saturation %d", why, r == 0 ? "saved" : "not saved",
