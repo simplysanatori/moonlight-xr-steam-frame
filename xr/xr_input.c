@@ -7911,7 +7911,7 @@ static void motionFrame(XrCtx* ctx, int64_t now, float* out) {
         .streaming = ctx->streaming && ctx->launcher == LAUNCHER_NONE,
         .panel = panelUp(ctx) || xrEyeCalUp(ctx),
         .grab = ctx->grabMode != GRAB_NONE,
-        .worn = !ctx->userAway,
+        .worn = !ctx->headsetOff,
         .controller = ctx->profileKind[HAND_RIGHT] == PROFILE_CONTROLLER && !ctx->steam.hand[HAND_RIGHT].on,
     };
     int live = motionAimLive(m, &gate);

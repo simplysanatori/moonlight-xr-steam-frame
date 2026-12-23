@@ -2082,7 +2082,7 @@ static void pollEvents(XrCtx* ctx, const XrAppHooks* hk) {
                 // Native (lane wave3-session): the headset off or on
                 const XrEventDataUserPresenceChangedEXT* up = (const XrEventDataUserPresenceChangedEXT*)&event;
                 LOGEV("user presence: headset %s", up->isUserPresent ? "on" : "off");
-                ctx->userAway = !up->isUserPresent;   // native (lane motionaim-160)
+                ctx->headsetOff = !up->isUserPresent;
                 if (hk->presence) hk->presence(hk->user, up->isUserPresent ? 1 : 0);
                 break;
             }

@@ -1261,6 +1261,7 @@ typedef struct XrCtx {
     // Gamepad mode (M3: the pad's state is worked out as upstream does, but
     // nothing sends it to the host yet)
     int padMode;
+    int headsetOff;   // native: XR_EXT_user_presence says nobody wears it, so nothing is read
     float padDeadzone;
     PadTune padTune;   // native (1.6.0): each hand's own
     int padShortcut;
@@ -1334,11 +1335,10 @@ typedef struct XrCtx {
     GyroMouse gyroMouse;
     int gyroMouseWins;
     int gyroMouseArmed;
-    // Native (lane motionaim-160): motion aim (xr_motionaim.h), whether left View is its own rather than
-    // the mode shortcut's, and the headset off (XR_EXT_user_presence)
+    // Native (lane motionaim-160): motion aim (xr_motionaim.h), and whether left View is its own rather
+    // than the mode shortcut's
     MotionAim motion;
     int padStartOk;
-    int userAway;
     int spaceRecentred;
     XrQuaternionf padGyroPrev;
     int64_t padGyroPrevNs;

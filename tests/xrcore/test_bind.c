@@ -585,6 +585,19 @@ static void testRoundTrip(void) {
     }
     CHECK(xrBindSerialize(&g_set2, g_text2, sizeof(g_text2)) == len);
     CHECK(strcmp(g_text, g_text2) == 0);
+
+    // Native (lane motionaim-160): and motion aim's lines
+    static const char MOTION[] = "[motion]\nright.x = key:V\nleft.grip+right.a = app:aimfine\n"
+                                 "[app \"X\"]\npointer.right.x = key:F\nmotion.right.x = mouse:x1\n";
+    CHECK(xrBindParse(&g_set, MOTION, NULL) == 0 && g_set.ruleCount == 4);
+    xrBindSerialize(&g_set, g_text, sizeof(g_text));
+    CHECK(strstr(g_text, "[motion]\nright.x = key:V\n") != NULL && strstr(g_text, "\nmotion.right.x = mouse:x1") != NULL);
+    CHECK(xrBindParse(&g_set2, g_text, NULL) == 0 && g_set2.ruleCount == 4);
+    for (int mode = 0; mode < XR_BIND_MODES; mode++) {
+        xrBindResolve(&g_set, mode, "X", &want[0]);
+        xrBindResolve(&g_set2, mode, "X", &got[0]);
+        CHECK(tablesSameActions(&got[0], &want[0]));
+    }
 }
 
 static void testSourcesDown(void) {

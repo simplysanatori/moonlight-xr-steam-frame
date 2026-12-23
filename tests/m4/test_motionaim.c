@@ -285,10 +285,10 @@ static void stopsForAll(void) {
     lost = 0;
     waits();
     // the headset off
-    c->userAway = 1;
+    c->headsetOff = 1;
     step();
     stopped();
-    c->userAway = 0;
+    c->headsetOff = 0;
     waits();
     // SteamVR's own menu
     c->sessionState = XR_SESSION_STATE_VISIBLE;
@@ -360,9 +360,21 @@ static void waysInAndOut(void) {
     CHECK(cogApplyOption(c, COG_OPTION_MOTION_AIM, 1) == SETTING_MOTION_AIM);
     CHECK(c->motion.on && c->motion.setting && !c->motion.live);
     CHECK(cogOptionValue(c, COG_OPTION_GAMEPAD, 0) == -1);
+    // Drawn: neither mode's cell is lit, nor the bar's Gamepad button; and the notice once it starts
+    c->cogTab = COG_TAB_CONTROLS;
+    scene_frame(s, NULL);
+    const UiView* v = xrPanelsLastView(c);
+    CHECK(ui_cog_option_cell(v, COG_OPTION_GAMEPAD) == -1 && ui_cog_option_cell(v, COG_OPTION_MOTION_AIM) == 1);
     c->cogOpen = 0;
     hold(3);
     CHECK(c->motion.live);
+    memset(&c->notices, 0, sizeof(c->notices));
+    noticePush(&c->notices, TOAST_MOTION_AIM, 0);
+    step();
+    CHECK(c->notices.current.kind == TOAST_MOTION_AIM);
+    xrPanelsToast(c, TOAST_MOTION_AIM, 0);   // as the session does with IN_TOAST
+    scene_frame(s, NULL);
+    CHECK(c->toastDrawnKind == TOAST_MOTION_AIM);
     play();
 }
 
