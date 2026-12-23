@@ -2250,7 +2250,7 @@ PY
     expect "app grid: by name with no stars and nothing played, and the list of a PC that is offline stays" \
         "$(grep MLXR_LAUNCHER_LIBRARY "$t/lib1.out")" "apps=Assassin's Creed Origins|Desktop current="
     lgrid lib2 'select:1;toggleFavourite;logApps' "$SHOTS/apps-favourite.png"
-    expect "app grid: a favourite comes first" "$(grep MLXR_LAUNCHER_LIBRARY "$t/lib2.out")" "apps=Desktop*|Assassin's Creed Origins "
+    expect "app grid: a favourite comes first, and stays highlighted" "$(grep MLXR_LAUNCHER_LIBRARY "$t/lib2.out")" "apps=Desktop*|Assassin's Creed Origins current=0 "
     lgrid lib3 'select:0;logApps;toggleFavourite'
     expect "app grid: the star is kept" "$(grep MLXR_LAUNCHER_LIBRARY "$t/lib3.out")" "apps=Desktop*|Assassin's Creed Origins "
     lgrid lib4 'logApps'
