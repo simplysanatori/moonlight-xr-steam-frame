@@ -364,9 +364,7 @@ XrPosef kbPanelPose(XrCtx* ctx, float* outWidth, float* outHeight) {
     float frameWidth = furnitureWidth(ctx);
     float width = frameWidth * KB_WIDTH_FRAC;
     // Native: the Full keyboard has more, smaller keys, so it hangs larger
-    if (xrKeyboardLayout(ctx) == KB_LAYOUT_FULL) {
-        width *= KB_FULL_SCALE;
-    }
+    width *= xrKeyboardScale(ctx);
     float height = width * (float)KB_TEX_H / (float)KB_TEX_W;
     *outWidth = width;
     *outHeight = height;
@@ -483,14 +481,11 @@ void statsPlace(XrCtx* ctx) {
 
 // Native (owner's request): the keyboard's move bar. The frame it is laid
 // out in is the keyboard panel's width as a share of the screen's frame
-// (KB_WIDTH_FRAC, KB_FULL_SCALE for the Full layout) turned back, so the pill
+// (KB_WIDTH_FRAC, xrKeyboardScale) turned back, so the pill
 // is as big as the picture's whatever the layout, and hangs the picture's
 // BAR_DROP_FRAC of that frame under the panel's bottom edge.
 void kbBarGeometry(XrCtx* ctx, float* outWidth, float* outHeight, float* outDrop) {
-    float share = KB_WIDTH_FRAC;
-    if (xrKeyboardLayout(ctx) == KB_LAYOUT_FULL) {
-        share *= KB_FULL_SCALE;
-    }
+    float share = KB_WIDTH_FRAC * xrKeyboardScale(ctx);
     float frame = ctx->kbW / share;
     *outWidth = frame * BAR_WIDTH_FRAC;
     *outHeight = frame * BAR_HEIGHT_FRAC;

@@ -1,5 +1,6 @@
 // Moonlight XR Native, tests/m4: the headset-free scene (see scene.h). GPLv3.
 #include "scene.h"
+#include "xr_keyboard.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,6 +36,7 @@ Scene* scene_new(void) {
 
 void scene_free(Scene* s) {
     xrPanelsDestroy(s->ctx);
+    xrKeyboardStop(s->ctx);
     xrAtlasDestroy(s->ctx);
     free(s->ctx);
     free(s);

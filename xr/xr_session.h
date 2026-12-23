@@ -79,8 +79,8 @@ typedef struct XrAppHooks {
     // extension. May be NULL. Must not block.
     void (*presence)(void* user, int present);
     // Native (lane wave4-apollo): a press on the Host sheet's PC page, on the frame loop, while a stream is up:
-    // action is XR_HOSTACT_PASTE, _COPY (text is what to set the host's clipboard to) or _CMD (arg is the
-    // number of the host command, its place in XrHostInfo.cmd). text is only good for the call. Must not
+    // action is XR_HOSTACT_PASTE, _COPY (text is what to set the host's clipboard to), _CMD (arg is the
+    // number of the host command, its place in XrHostInfo.cmd) or _TYPE (text the headset keyboard composed). text is only good for the call. Must not
     // block: it starts the work and says how it went through xr_app_notice. May be NULL.
     void (*hostAction)(void* user, int action, int arg, const char* text);
     // Native (lane flatvr-140): once per presenter run, when it first showed (flat 1: the flat window, 0: VR). May

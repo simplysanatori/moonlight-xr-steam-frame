@@ -439,6 +439,8 @@ MAP = [
     ("native_lower_try", NATIVE),
     ("native_lower_close", NATIVE),
     ("native_lower_trying", NATIVE),
+    # native (lane kana-160): the Japanese keyboard without Anthy on the headset
+    ("native_kana_no_convert", NATIVE),
 ]
 
 # Keys of lanes not merged into main yet, all written for this port: listed so that their merges

@@ -33,6 +33,7 @@
 #include "mlxr_log.h"
 #include "xr_native.h"
 #include "xr_host.h"
+#include "xr_keyboard.h"
 #include "xr_vk.h"
 #include "xr_world.h"
 #include "xr_depth.h"
@@ -2495,6 +2496,13 @@ static void dispatchInput(Host* h, XrUiEvents* ev) {
         }
     }
     ctx->bindKeyCount = 0;
+    // Native (1.6.0): what the Japanese layout committed, before a key pressed after it
+    if (ctx->kana.outLen > 0) {
+        if (!xrKeyboardKanaField(ctx) && streaming && hk->hostAction) {
+            hk->hostAction(hk->user, XR_HOSTACT_TYPE, 0, ctx->kana.out);
+        }
+        kanaTook(&ctx->kana);
+    }
     int key = (int)in[IN_KEY];
     if (key >= 0) {
         if (in[IN_REPORT_ZONE] >= 0.0f) {
@@ -4261,6 +4269,7 @@ fail:;
         curveDestroy(ctx, &curve);
         superDestroy(ctx, &ss);
         xrPanelsDestroy(ctx);
+        xrKeyboardStop(ctx);   // native (1.6.0)
         xrAtlasDestroy(ctx);
         if (ctx->passthroughSwapchain) xrDestroySwapchain(ctx->passthroughSwapchain);
         if (!keepCore && passes) mlxr_passes_destroy(passes);

@@ -1104,6 +1104,12 @@ static void hostActionHook(void* user, int action, int arg, const char* text) {
         xr_app_notice(note);
         return;
     }
+    if (action == XR_HOSTACT_TYPE) {
+        // Native (1.6.0): what the Japanese layout composed, all of it as text: as keys its Latin letters would
+        // go through an input method that is on at the PC
+        if (text) vrkb_type_text(&g_vrkb, text, strlen(text));
+        return;
+    }
     if (action != XR_HOSTACT_PASTE && action != XR_HOSTACT_COPY) return;
     if (!stream_running()) {
         xr_app_notice("Not streaming");

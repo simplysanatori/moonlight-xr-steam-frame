@@ -51,6 +51,7 @@
 #include "xr_keys.h"
 #include "xr_kbfull.h"
 #include "xr_kbhold.h"
+#include "xr_kanaconv.h"
 #include "xr_hostkeys.h"
 #include "xr_cards.h"
 #include "xr_splash.h"
@@ -1716,6 +1717,13 @@ typedef struct XrCtx {
     // keys, and the key under the ray of each source, plus one, this pass
     KbHold kbHold;
     int kbAt[SRC_COUNT];
+    // Native (1.6.0): the Japanese layout (xr_kana.h): what is composed on it, how it
+    // looked when the tables above were last filled, whether it was up last frame,
+    // and its conversion, NULL until it first comes up
+    XrKana kana;
+    KanaView kanaShown;
+    int kanaRev, kanaUp, kanaTold;
+    KanaConv* kanaConv;
 
     float panelCurve;
     float prefCurvature;

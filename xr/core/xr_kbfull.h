@@ -80,7 +80,10 @@
 #define KB_MAP_RUSSIAN 3
 #define KB_MAP_UKRAINIAN 4
 #define KB_MAP_KOREAN 5
-#define KB_MAP_COUNT 6
+// "japanese": the Compact keyboard is a kana one with its own conversion (xr_kana.h),
+// and types text. The Full one has the US keys.
+#define KB_MAP_JAPANESE 6
+#define KB_MAP_COUNT 7
 #define KBF_VK_HANGUL 0x15
 // Native (PLAN 3.11): the media keys row follows the 88, on every map: previous
 // track, play/pause, next track, mute, volume down, volume up (xr_keys.h

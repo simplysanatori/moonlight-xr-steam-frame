@@ -328,6 +328,11 @@ static void applyLanguageOnce(const Settings* s) {
         if (has) LOGI("%s", msg);
         else LOGW("%s", msg);
     }
+    if (s->keyboard_keymap == KB_MAP_JAPANESE) {
+        int has = ui_kb_japanese_start(msg, sizeof msg);
+        if (has) LOGI("%s", msg);
+        else LOGW("%s", msg);
+    }
 }
 
 void xrApplySettings(XrCtx* ctx, const Settings* s) {
