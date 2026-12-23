@@ -307,6 +307,7 @@ static int shapeSame(const XrCtx* ctx, const PictureShape* s) {
 void xrPictureEdgesFrom(XrCtx* ctx, const Settings* s) {
     ctx->pictureFade = ctx->split.live ? 0.0f   // native (lane screens-160): a split's screens have none
                      : (float)s->screen_edge_fade / 200.0f;   // 100: the two sides' fades meet in the middle
+    ctx->pictureCorner = (float)s->screen_corner_radius / 100.0f;   // native (lane looks-160): a split's screens too
     ctx->cropPct[0] = s->screen_crop_left;
     ctx->cropPct[1] = s->screen_crop_right;
     ctx->cropPct[2] = s->screen_crop_top;

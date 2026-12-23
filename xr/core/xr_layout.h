@@ -73,6 +73,8 @@
 // the 3 m picture, 15 px of a 2560 x 1440 desktop): the zone used to reach a quarter bracket in (48
 // px), the size of the Start button, and the trigger now takes hold of a corner instead of clicking
 #define CORNER_INSIDE 0.08f
+// Native (lane looks-160): how far along each edge a rounded corner's arc stands in from the square one, of its radius
+#define CORNER_ARC_IN 0.29289322f
 // The bar is small on purpose, so its hover zone is proportionally wider
 #define BAR_HOVER 2.0f
 
@@ -198,6 +200,9 @@ int buttonCellPut(unsigned char* atlas, int cell, const unsigned char* face);
 // what is behind them. Corners are numbered 0 top left, 1 top right, 2 bottom
 // left, 3 bottom right.
 int hoverTest(float u, float v, float width, float height, float cornerSide, int* corner);
+// Native (lane looks-160): whether a point of the picture is where a rounded corner (radius metres) shows nothing of
+// it, and which corner (0 top left, 1 top right, 2 bottom left, 3 bottom right)
+int cornerCutOff(float u, float v, float width, float height, float radius, int* corner);
 
 // Where the stand in screen hangs, square to the seat
 XrPosef standInPose(void);

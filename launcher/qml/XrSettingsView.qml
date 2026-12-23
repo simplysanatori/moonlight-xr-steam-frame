@@ -2810,6 +2810,17 @@ Flickable {
             suffix: "%"
         }
 
+        // Native (lane looks-160)
+        VrSlider {
+            key: "screen.corner_radius"
+            title: qsTr("Rounded corners")
+            tip: qsTr("Rounds off the picture's corners; 0% is off.")
+            from: 0
+            to: 25
+            stepSize: 1
+            suffix: "%"
+        }
+
         // Native (lane wave4b-zoom, PLAN 4b.6): the zoom a stream starts at; pressing the row steps it
         PrefRow {
             objectName: "zoomRow"

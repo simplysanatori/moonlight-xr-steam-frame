@@ -2343,6 +2343,17 @@ static int furnitureHover(XrCtx* ctx, int hover, float u, float v, const BarFram
     return hover;
 }
 
+// Native (lane looks-160): what of a picture the point is on. Where a rounded corner has cut the picture away it is the
+// corner's zone, which sends the PC its pointer as at a square corner.
+static int pictureHover(const XrCtx* ctx, float u, float v, float width, float height, float side, int* corner) {
+    int hover = hoverTest(u, v, width, height, side, corner);
+    if (hover == HOVER_SCREEN && side > 0.0f && ctx->launcher == LAUNCHER_NONE
+            && cornerCutOff(u, v, width, height, ctx->pictureCorner * fminf(width, height), corner)) {
+        return HOVER_CORNER;
+    }
+    return hover;
+}
+
 // In a room the picture is on the room's wall and the bar hangs under it in
 // the same plane, larger than the picture's own share would make it. The
 // picture keeps what lands on it, then the buttons take theirs, then the
@@ -2357,8 +2368,8 @@ static void roomHover(XrCtx* ctx, InputFrame* f, int h) {
     int picture = HOVER_NONE;
     if (screenProject(f->aimPoses[h], f->screenPose, ctx->screenWidth, f->height,
                       f->radius, f->curved, &pu, &pv)) {
-        picture = hoverTest(pu, pv, ctx->screenWidth, f->height, f->cornerSide,
-                            &f->corners[h]);
+        picture = pictureHover(ctx, pu, pv, ctx->screenWidth, f->height, f->cornerSide,
+                               &f->corners[h]);
     }
     if (picture == HOVER_SCREEN) {
         f->hovers[h] = picture;
@@ -2457,7 +2468,7 @@ static void splitHover(XrCtx* ctx, InputFrame* f, int h) {
         bar.pose = at.pose;
         bar.height = at.height;
         bar.width = fmaxf(at.width, at.height * 16.0f / 9.0f);
-        int hover = hoverTest(u, v, at.width, at.height, side * bar.width, &corner);
+        int hover = pictureHover(ctx, u, v, at.width, at.height, side * bar.width, &corner);
         float bu = 0.5f + (u - 0.5f) * at.width / bar.width;
         if (hover != HOVER_SCREEN && hover != HOVER_CORNER) {
             // The row is as wide as a 16:9 screen's, which a narrow one is not
@@ -2574,8 +2585,8 @@ static void hoverSource(XrCtx* ctx, InputFrame* f, int h) {
         int screenBack = 0;
         if (screenProjectTwoSided(f->aimPoses[h], f->screenPose, ctx->screenWidth, f->height,
                                   f->radius, f->curved, &f->hitU[h], &f->hitV[h], &screenBack)) {
-            int hover = hoverTest(f->hitU[h], f->hitV[h], ctx->screenWidth, f->height,
-                                  f->cornerSide, &f->corners[h]);
+            int hover = pictureHover(ctx, f->hitU[h], f->hitV[h], ctx->screenWidth, f->height,
+                                     f->cornerSide, &f->corners[h]);
             if (screenBack) {
                 // From behind a spun-around screen, keep only the move bar grabbable
                 if (hover == HOVER_BAR && barRowCanShow(ctx)) {

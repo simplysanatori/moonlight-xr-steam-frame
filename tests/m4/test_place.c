@@ -1221,7 +1221,45 @@ static void edgeFade(void) {
     scene_free(s);
 }
 
+// Native (lane looks-160): [screen] corner_radius, the same way, and with it the corner the ray is on where nothing
+// of the picture is left, and its bracket in on the arc
+static void corners(void) {
+    Scene* s = scene_new();
+    XrCtx* c = s->ctx;
+    CHECK(s->settings.screen_corner_radius == 0 && c->pictureCorner == 0.0f);
+    scene_frame(s, NULL);
+    uint32_t layers = s->out.count;
+    const XrCompositionLayerQuad* q = pictureQuad(s);
+    CHECK(q != NULL && q->layerFlags == 0);
+    s->settings.screen_corner_radius = 25;
+    xrLayoutFrame(c, &s->settings, 1000000000LL);
+    CHECK_NEAR(c->pictureCorner, 0.25, 1e-6);
+    CHECK(c->pictureFade == 0.0f);
+    c->pictureFaded = 1;
+    scene_frame(s, NULL);
+    q = pictureQuad(s);
+    CHECK(q != NULL && q->layerFlags == XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT);
+    CHECK(s->out.count == layers);
+    float h = xrScreenHeight(c), r = 0.25f * h;
+    for (int k = 0; k < 4; k++) {
+        // 0.2 of the radius in from two edges is outside the arc, 0.4 inside it
+        for (int in = 0; in < 2; in++) {
+            float d = (in ? 0.4f : 0.2f) * r, u = d / c->screenWidth, v = d / h;
+            Vec3 at = screenPoint(k & 1 ? 1.0f - u : u, k & 2 ? 1.0f - v : v, c->screenPose, c->screenWidth, h, 0.0f, 0);
+            XrPosef aim = c->screenPose;
+            Vec3 off = quatRotate(c->screenPose.orientation, (Vec3){ 0.0f, 0.0f, 1.0f });
+            aim.position = (XrVector3f){ at.x + off.x, at.y + off.y, at.z + off.z };
+            int corner = -1;
+            int hover = xrHoverAt(c, aim, NULL, NULL, &corner);
+            CHECK(hover == (in ? HOVER_SCREEN : HOVER_CORNER));
+            CHECK(in || corner == k);
+        }
+    }
+    scene_free(s);
+}
+
 int main(void) {
+    corners();
     rowsAreCells();
     pairSwitch();
     crop();

@@ -13,7 +13,7 @@
 // side's xr_math), converted to Vulkan clip space as in room.vert.
 layout(push_constant) uniform PC {
     mat4 mvp;       // viewProj * model, GL clip conventions
-    vec4 shape;     // width m, height m, radius m (0 flat), segments
+    vec4 shape;     // width m, height m, radius m (0 flat), segments (their fraction panel.frag's)
     vec4 uvRect;    // region of the texture: x0, y0, w, h (v = 0 is the top)
     vec4 color;     // multiplier, premultiplied (rgb * a, a)
     vec4 picture;   // panel.frag's; w (native, lane gpu-144): the hole, see below; under 0 panel.frag's

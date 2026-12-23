@@ -846,8 +846,13 @@ static void videoHeader(const MlxrVideo* v, float out[8]) {
     out[7] = 1.0f / th;
 }
 
+// Native (lane looks-160): what common.glsl's edgeAlpha takes for the fade: its share, or under 0 a split's screens
+static float edgeShare(float feather, float corner, int split) {
+    return corner > 0.0f && split > 0 ? -(float)split : feather;
+}
+
 void mlxr_pass_warp(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, const MlxrWarpParams* w) {
-    int fade = w->feather > 0.0f;
+    int fade = w->feather > 0.0f || w->corner > 0.0f;
     VkPipeline pipe = pipeline(p, fade ? MLXR_PASS_WARP_FADE : MLXR_PASS_WARP, w->video.kind, t->format,
                                VK_FORMAT_UNDEFINED);
     if (!pipe) return;
@@ -873,7 +878,7 @@ void mlxr_pass_warp(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, con
         for (int i = 0; i < 4; i++) pc[16 + i] = whole ? (i < 2 ? 0.0f : 1.0f) : w->fadeRect[i];
         pc[20] = pc[18] * (float)t->rect.extent.width;
         pc[21] = pc[19] * (float)t->rect.extent.height;
-        pc[23] = w->feather;
+        pc[23] = edgeShare(w->feather, w->corner, w->cornerSplit);
     }
     // The four switches as bits of one number (warp.frag's WARP_ flags), which
     // frees the push block's last three floats for the zoom's rectangle
@@ -899,7 +904,7 @@ void mlxr_pass_warp(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, con
     pc[27] = zoomed ? w->zoomSize : 1.0f;
     pc[28] = w->sharpen;
     pc[29] = (float)w->split;
-    pc[30] = (float)w->half;
+    pc[30] = fade ? w->corner : (float)w->half;   // native (lane looks-160): nothing is split with a fade
     pc[31] = w->shift;
     beginRender(p, cmd, t, 1, VK_NULL_HANDLE, t->clear);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
@@ -1248,7 +1253,8 @@ void mlxr_pass_model(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, co
 }
 
 void mlxr_pass_supersample(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, const MlxrSupersampleParams* s) {
-    VkPipeline pipe = pipeline(p, s->feather > 0.0f ? MLXR_PASS_SUPERSAMPLE_FADE : MLXR_PASS_SUPERSAMPLE, 0, t->format,
+    int fade = s->feather > 0.0f || s->corner > 0.0f;
+    VkPipeline pipe = pipeline(p, fade ? MLXR_PASS_SUPERSAMPLE_FADE : MLXR_PASS_SUPERSAMPLE, 0, t->format,
                                VK_FORMAT_UNDEFINED);
     if (!pipe) return;
     VkPipelineLayout layout = p->layout[PL_TEX];
@@ -1257,7 +1263,8 @@ void mlxr_pass_supersample(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget*
     pc[4] = (float)t->rect.extent.width;
     pc[5] = (float)t->rect.extent.height;
     pc[6] = (float)(s->taps < 1 ? 1 : s->taps);
-    pc[7] = s->feather;
+    pc[7] = edgeShare(s->feather, s->corner, s->cornerSplit);
+    if (fade) pc[6] += s->corner;   // native (lane looks-160): the taps are whole
     beginRender(p, cmd, t, 1, VK_NULL_HANDLE, t->clear);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
     pushTex(p, cmd, layout, s->src);
@@ -1289,7 +1296,9 @@ static void panelDraws(MlxrPasses* p, VkCommandBuffer cmd, VkPipelineLayout layo
     pc[28] = pp->pictureFilter ? 1.0f : 0.0f;
     pc[29] = pp->pictureFilter ? pp->sharpen : 0.0f;
     pc[30] = pp->pictureFilter ? pp->sharpenReach : 0.0f;
-    pc[31] = pp->feather > 0.0f ? -pp->feather : packHole(pp->holeU, pp->holeV);
+    int fade = pp->feather > 0.0f || pp->corner > 0.0f;
+    pc[31] = fade ? -pp->feather : packHole(pp->holeU, pp->holeV);
+    if (fade) pc[19] += pp->corner;   // native (lane looks-160): the segments are whole
     // With a hole, three rows of quads a segment (panel.vert)
     uint32_t verts = (uint32_t)segments * (pc[31] > 0.0f ? 18u : 6u);
     for (int e = 0; e < eyes; e++) {
@@ -1304,8 +1313,8 @@ static void panelDraws(MlxrPasses* p, VkCommandBuffer cmd, VkPipelineLayout layo
 void mlxr_pass_panel(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, const MlxrPanelParams* pp) {
     // Native (lane gpu-144): chained, into the rendering left open (whose depth the pipeline names)
     VkFormat depth = beginOrJoin(p, cmd, t, 0, VK_NULL_HANDLE, VK_FORMAT_UNDEFINED, t->clear, 0);
-    VkPipeline pipe = pipelineAt(p, pp->feather > 0.0f ? MLXR_PASS_PANEL_FADE : MLXR_PASS_PANEL, 0, t->format,
-                                 depth, 1);
+    VkPipeline pipe = pipelineAt(p, pp->feather > 0.0f || pp->corner > 0.0f ? MLXR_PASS_PANEL_FADE : MLXR_PASS_PANEL, 0,
+                                 t->format, depth, 1);
     if (!pipe) {
         endUnlessChained(p, cmd, t);
         return;

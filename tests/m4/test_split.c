@@ -214,6 +214,39 @@ static void pointAt(Scene* s, Vec3 at, int frames) {
     for (int i = 0; i < frames; i++) frame(s);
 }
 
+// ---- rounded corners (lane looks-160) ----
+
+static void rounded(void) {
+    Scene* s = wide(3440, 1440);
+    XrCtx* c = s->ctx;
+    const XrCompositionLayerQuad* q[8];
+    split(s, SPLIT_THREE);
+    CHECK(videos(s, q) == 3);
+    for (int k = 0; k < 3; k++) CHECK(q[k]->layerFlags == 0);
+    // blended once the image has them (recordWarp says so), and no layer more
+    uint32_t layers = s->out.count;
+    s->settings.screen_corner_radius = 20;
+    c->pictureFaded = 1;
+    frame(s);
+    CHECK_NEAR(c->pictureCorner, 0.2, 1e-6);
+    CHECK(c->pictureFade == 0.0f && s->out.count == layers && videos(s, q) == 3);
+    for (int k = 0; k < 3; k++) CHECK(q[k]->layerFlags == XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT);
+    // the ray where a screen's own corner is cut away has the corner, and the PC's pointer still goes there
+    for (int i = 0; i < 3; i++) {
+        SplitPlace p;
+        xrSplitPlace(c, i, &p);
+        float r = 0.2f * fminf(p.width, p.height);
+        for (int in = 0; in < 2; in++) {
+            float d = (in ? 0.4f : 0.2f) * r;
+            pointAt(s, onScreen(c, i, 0.5f, 0.5f), 2);
+            pointAt(s, onScreen(c, i, d / p.width, d / p.height), 40);
+            CHECK(c->hoverKind == (in ? HOVER_SCREEN : HOVER_CORNER) && xrSplitSelected(c) == i);
+            CHECK(g_out[IN_HIT] != 0.0f);
+        }
+    }
+    scene_free(s);
+}
+
 static void pixels(void) {
     Scene* s = wide(3440, 1440);
     XrCtx* c = s->ctx;
@@ -787,6 +820,7 @@ int main(void) {
     cuts(2563, 1081, 0, 0);
     cuts(3440, 1440, 7, 5);
     pixels();
+    rounded();
     handles();
     untouched();
     waits();

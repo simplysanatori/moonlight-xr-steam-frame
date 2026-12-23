@@ -425,8 +425,9 @@ void picture() {
 void main() {
     picture();
     // Native (lane picture-160): the flat 2D picture's edge fade, which has no disparity: dispA is what is shown of
-    // the target (the crop), x0, y0, w, h in its uv, and dispB.xy its size in pixels, w the fade's share
+    // the target (the crop), x0, y0, w, h in its uv, and dispB.xy its size in pixels, w the fade's share; extra.z the
+    // corners' radius
     if (EDGE_FADE) {
-        fragColor *= edgeFadeAt((v_screen - pc.dispA.xy) / pc.dispA.zw, pc.dispB.xy, pc.dispB.w);
+        fragColor *= edgeAlpha((v_screen - pc.dispA.xy) / pc.dispA.zw, pc.dispB.xy, pc.dispB.w, pc.extra.z, 1.0);
     }
 }

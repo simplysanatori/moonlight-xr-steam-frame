@@ -164,7 +164,7 @@ void xrBringBackFromSettings(XrCtx* ctx, const Settings* s);
 // when the zoom or the pan moved. The change is kept (and put in the app's
 // layout) by xrLayoutFrame.
 int xrZoomStep(XrCtx* ctx, int dir);
-// Native (lane picture-160): the settings' crop and edge fade into the context, every frame (xrLayoutFrame): the
+// Native (lane picture-160): the settings' crop, edge fade and corners into the context, every frame (xrLayoutFrame): the
 // next picture drawn takes them (xrPictureShape), and a still one is drawn again
 void xrPictureEdgesFrom(XrCtx* ctx, const Settings* s);
 // (xrZoomRect and xrZoomPointer, the part shown and the pointer through it, are in xr_renderer.h)

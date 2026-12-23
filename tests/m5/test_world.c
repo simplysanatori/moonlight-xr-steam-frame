@@ -1820,6 +1820,16 @@ static void edgeFadeGroup(void) {
     c->pictureFade = 0.5f;
     xrPictureOpaque(c, 3.2f, 1.8f, &w, &h);
     CHECK(w > 0.0f && h < 1e-6f);
+    // Native (lane looks-160): the box inside rounded corners, each of its own on their arcs; the further in of the two
+    c->pictureFade = 0.0f;
+    c->pictureCorner = 0.2f;
+    xrPictureOpaque(c, 3.2f, 1.8f, &w, &h);
+    float r = 0.2f * 1.8f, in = r - (3.2f - w) * 0.5f;
+    CHECK(w < 3.2f && fabsf((3.2f - w) - (1.8f - h)) < 1e-5f && in * in * 2.0f <= r * r && in * in * 2.0f > 0.95f * r * r);
+    c->pictureFade = 0.1f;
+    xrPictureOpaque(c, 3.2f, 1.8f, &w, &h);
+    CHECK_NEAR(w, 3.2 - 0.36, 1e-5);
+    c->pictureCorner = 0.0f;
 
     m5_frame(&g, c, NULL, NULL);
     m5_video(&g, c, &video, 1920, 1080, twoColour);

@@ -55,7 +55,9 @@ void xrPictureDraw(const XrCtx* ctx, float rect[4]) {
 }
 
 void xrPictureOpaque(const XrCtx* ctx, float w, float h, float* innerW, float* innerH) {
-    float cut = ctx->pictureFade > 0.0f ? 2.0f * ctx->pictureFade * fminf(w, h) : 0.0f;
+    // Native (lane looks-160): and a box inside the rounded corners, 1 - 1/sqrt(2) of their radius in
+    float share = fmaxf(ctx->pictureFade, 0.3f * ctx->pictureCorner);
+    float cut = share > 0.0f ? 2.0f * share * fminf(w, h) : 0.0f;
     *innerW = fmaxf(w - cut, 0.0f);
     *innerH = fmaxf(h - cut, 0.0f);
 }

@@ -29,6 +29,19 @@ int barRowHolds(float u, float v, float width, float height) {
     return x > left && x < right && y < -height * 0.5f && -y < below;
 }
 
+int cornerCutOff(float u, float v, float width, float height, float radius, int* corner) {
+    if (radius <= 0.0f || u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f) {
+        return 0;
+    }
+    int right = u > 0.5f, bottom = v > 0.5f;
+    float x = radius - (right ? 1.0f - u : u) * width, y = radius - (bottom ? 1.0f - v : v) * height;
+    if (x <= 0.0f || y <= 0.0f || x * x + y * y <= radius * radius) {
+        return 0;
+    }
+    *corner = (bottom ? 2 : 0) + right;
+    return 1;
+}
+
 int hoverTest(float u, float v, float width, float height, float cornerSide, int* corner) {
     if (cornerSide > 0.0f) {
         // Centred where the bracket is drawn, which is a half bracket outside

@@ -225,6 +225,10 @@ typedef struct MlxrWarpParams {
     // what is shown of the target, x0, y0, w, h in its uv, all 0 for all of it.
     float feather;
     float fadeRect[4];
+    // Native (lane looks-160): and its corners' radius, a share of the short side under 1 (0 square), with or without
+    // a fade. cornerSplit 1, 2 or 3 (xr_split.h's modes) rounds each screen of a split, which has no fade.
+    float corner;
+    int cornerSplit;
 } MlxrWarpParams;
 #define MLXR_SPLIT_NONE 0
 #define MLXR_SPLIT_SBS 1
@@ -398,6 +402,8 @@ typedef struct MlxrSupersampleParams {
     float srcRect[4];      // region of src in uv
     int taps;
     float feather;         // native (lane picture-160): as MlxrWarpParams', at the target's edges
+    float corner;          // native (lane looks-160): as MlxrWarpParams'
+    int cornerSplit;
 } MlxrSupersampleParams;
 void mlxr_pass_supersample(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, const MlxrSupersampleParams* s);
 
@@ -426,6 +432,7 @@ typedef struct MlxrPanelParams {
     // segments; 0 for none. The glow under the picture's opaque middle, which would never be seen.
     float holeU, holeV;
     float feather;         // native (lane picture-160): as MlxrWarpParams', at the surface's edges; no hole with it
+    float corner;          // native (lane looks-160): as MlxrWarpParams', of the surface; no hole with it either
 } MlxrPanelParams;
 void mlxr_pass_panel(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, const MlxrPanelParams* pp);
 
