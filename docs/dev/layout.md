@@ -22,10 +22,20 @@ PLAN Wave 3 rows 3.1, 3.2, 3.3 and 3.12, and wave 4b row 4b.6 (zoom and pan, at 
 - A new identity first writes what was pending for the old app, then puts the new app's layout in force (settings, then the context the way a session start does, the 3D state through `setStereoLive`). An app with no layout keeps what is in force.
 - The layout in force is compared with the last one seen each frame; a change must sit for 750 ms before it is stored (a drag is one write). Forget (`SETTING_FORGET_LAYOUT`) drops the entry and does not store again until something changes. `per_app = false` stops both storing and putting back.
 
+## An app's look (`[screen] per_app_look`)
+
+- `LOOK_KEYS` in `ui/settings.c` is the one list of what an app keeps. A setting added there is kept, put back, read, written and backed up with the rest. If the context has a copy of it that is not refreshed from the settings each frame, `xrLookIntoContext` (`xr/xr_place.c`) has to set it too.
+- It is an overlay. While an app's look is in force (`Settings.look_app`) the settings hold its values and `look_general` what they are everywhere else; `settings_to_text` writes the general ones to the settings' own keys. So a stream profile's values in `config.ini` stay as the flat window wrote them and it can put them back.
+- Only what was changed is kept, a bit for each (`AppLook.has`). `saveSettings` calls `settings_look_keep`, which compares with the values last seen; nothing runs per frame but one comparison of hashes.
+- Order for each setting: the app's look, the stream profile, the general settings. The 3D source: a profile on sbs or top-bottom means the tag is not read, and then the look's source wins over the profile's; with no such profile a tag wins at the stream's start, over the look; with no tag the look, then the general setting. In a tagged stream a source picked that is not the tag's goes into the look, as it went into the settings.
+- Depth and convergence are in `AppLayout` too. While a look is in force the layout leaves both alone, so an app that had them in its layout only is at the general ones; its layout keeps them for when `per_app_look` is off.
+- The names come early (`MLXR_STREAM_PC`, `MLXR_STREAM_APP`, from the flat window or a fresh process) so that `xrLookStart` has the look in force before the session makes its first frame. Without them it comes with the stream's identity.
+- The section is named `screen.look.<hash>` because versions without it take any `screen.` section for a layout, fail to read the hash and skip its keys.
+
 ## Settings and rows
 
 - `head_locked` stays 0/1 for every consumer; `head_follow` is the third cell (`SETTING_HEAD_LOCK` carries the cell 0, 1 or 2). `settings_clamp` drops `head_follow` when `head_locked` is on.
-- Screen tab rows 8..10 are cells: Preset (Desk, Couch, Cinema, Bring here), Remember per app (Off, On, Forget) and Angular-size lock (Off, On). New setting ids: `SETTING_PER_APP`, `SETTING_FORGET_LAYOUT`, `SETTING_ANGULAR_LOCK` (`xr_native.h`).
+- Screen tab rows of cells that are not options: Preset (Desk, Couch, Cinema, Bring here), Remember per app (Off, On, Forget) and Angular-size lock (Off, On). Look per app is an option row (`COG_OPTION_PER_APP_LOOK`), greyed while Remember per app is off. New setting ids: `SETTING_PER_APP`, `SETTING_FORGET_LAYOUT`, `SETTING_ANGULAR_LOCK` (`xr_native.h`).
 
 ## Headset checks (not done in CI)
 

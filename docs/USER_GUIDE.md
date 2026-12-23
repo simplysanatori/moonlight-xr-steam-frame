@@ -228,7 +228,7 @@ The **Profiles** row (or **Stream settings profile...** in an app's menu) opens 
 - Select a profile for **Use for** (the PC or app chosen below), **Rename...**, **Duplicate**, **Update from the settings in force now**, **Load into the Settings page** (its values become the page's own, saved), or **Delete...**.
 - **PC**, **App** and **Profile for ...** choose which profile a PC uses for every app, or one app uses. **Default (the Settings page's settings)** takes it away. An app's own profile wins over its PC's. The **In use** list shows every PC and app that has one; select a line to change it. Opened from an app's menu, the page starts on that PC and app.
 
-When a stream starts, the profile of the app, or else of its PC, is in force for that stream: the flat window passes its values to the VR client, and writes the headset's settings it holds into `config.ini` for the stream. When the stream ends, the Settings page's own values are back and `config.ini` is as it was; a headset setting you changed in the cog during the stream keeps your change. If the flat window is closed or killed during a stream, `config.ini` is put back the next time it starts. `moonlight-launcher.log` has `MLXR_LAUNCHER_PROFILE: using <name> for <PC> / <app>` for each stream. A PC and an app are matched by name, case ignored, as the headset matches its per-app bindings. A stream started from the command line (`moonlight-xr-launcher stream PC App`) uses the profile too, over the command line's own options.
+When a stream starts, the profile of the app, or else of its PC, is in force for that stream: the flat window passes its values to the VR client, and writes the headset's settings it holds into `config.ini` for the stream. When the stream ends, the Settings page's own values are back and `config.ini` is as it was; a headset setting you changed in the cog during the stream keeps your change. If the flat window is closed or killed during a stream, `config.ini` is put back the next time it starts. `moonlight-launcher.log` has `MLXR_LAUNCHER_PROFILE: using <name> for <PC> / <app>` for each stream. With **Look per app** on, what you changed in the headset for that app comes first, then its profile, then the Settings page: a profile's 3D depth isn't used in an app whose depth you set yourself, and the rest of the profile is. A PC and an app are matched by name, case ignored, as the headset matches its per-app bindings. A stream started from the command line (`moonlight-xr-launcher stream PC App`) uses the profile too, over the command line's own options.
 
 ### Video settings
 
@@ -285,7 +285,7 @@ The Frame's video is 8-bit SDR and the stream never goes above the headset's rat
 | App to open on start (General) | the apps of your PCs | Shown with On start set to An app. |
 | Check for updates (General) | on, off | on. See [Updates](#updates). |
 | Controls card on the next stream (General) | on, off | off. Brings back the [first-run card](#the-first-run-card). |
-| Back up settings (General) | Press | Saves this page's settings, the headset's `config.ini`, your bindings and your stream profiles to one file in Documents. Pairing keys and PCs aren't in it, so pair again on a new Frame. |
+| Back up settings (General) | Press | Saves this page's settings, the headset's `config.ini`, the look of each app, your bindings and your stream profiles to one file in Documents. Pairing keys and PCs aren't in it, so pair again on a new Frame. |
 | Restore settings (General) | A backup in Documents | Saves your current settings to Documents first. It can't run during a stream. |
 | Disconnect when the headset is off (General) | Never, 15 s, 30 s, 1 min, 2 min, 5 min (press to step) | 1 min. See [Ending a stream](#ending-a-stream). |
 | Disconnect when idle (General) | Never, 10 min, 30 min, 60 min, 120 min (press to step) | Never. |
@@ -339,6 +339,7 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | (none) | 0 to 800 cm; WIDTHxHEIGHT | Written by the headset. `width_cm` is the picture's real width, which older versions read too. `size_cm` (and `back_size_cm`, and `size_cm` in each app's layout) keeps the Size beside it, for the picture `size_shape` names. If `width_cm` no longer agrees with it, because an older version saved the file or you changed the width, the width wins. The Size is held so the picture is never wider than 8 m or narrower than 80 cm, what `width_cm` holds, so every start shows the same screen. | `[screen] size_cm`, `back_size_cm`, `size_shape` |
 | Zoom (UI) | 100 to 400 % (press to step) | 100 %. The zoom a stream starts at. | `[display] zoom` |
 | Remember per app (UI) | on, off | on. An app without its own place starts from the rows above. | `[screen] per_app` |
+| Look per app (UI) | on, off | off. What you change in the headset is kept for that app only. See [Look per app](#look-per-app). Greyed with Remember per app off. | `[screen] per_app_look` |
 | Angular-size lock (UI) | on, off | on. The screen looks the same size when you push it away or pull it closer. | `[screen] angular_lock` |
 | Head locked, Follow after turning (UI) | Off, On, Follow; 10 to 60° | Off, 25°. The cog's Head locked row; Follow after turning is greyed unless it is Follow. | `[display] head_locked`, `head_follow`, `follow_leash_deg` |
 | Notices (UI) | All, Important, Off (press to step) | All | `[vr] notices` |
@@ -444,12 +445,28 @@ Tabs, the same everywhere: **Screen**, **Room**, **Picture**, **3D**, **Controls
 | Size | 0.8 to 8 m wide | 3 m. The width of a 16:9 picture: a wider picture (21:9, 32:9) keeps that height and is wider, up to 8 m, a 4:3 one narrower. In a room that allows it, Size sets the room's screen size. `config.ini` keeps the real width in `width_cm`, with the Size beside it, so you can go back to an older version and forward again and the screen stays the same. |
 | Preset | Desk, Couch, Cinema, Bring here | Desk is 1.2 m away and 1.6 m wide, Couch 2.5 m and 2.6 m, Cinema 4 m and 5 m. A preset sets only the distance and the width: the way the screen sits, its tilt, roll and curve stay as they were. **Bring here** puts the screen where you are looking, as far from you as it was and the same size. It does nothing in a room or with Head locked on. |
 | Head locked | Off, On, Follow | Off. On: the screen is fixed to your head. Follow: the screen stays where it is until your head has turned more than the leash (25° by default, `follow_leash_deg`) away from it, in yaw or in pitch, then it eases after where you look over about half a second and stays there. See [Follow and comfort](#follow-and-comfort). |
-| Remember per app | Off, On, Forget | On. Each PC and app keeps its own placement, head lock and 3D state, and gets them back the next time it streams. An app that has none starts from what is in force. **Forget** drops what is kept for the app now streaming. |
+| Remember per app | Off, On, Forget | On. Each PC and app keeps its own placement, head lock and 3D state, and gets them back the next time it streams. An app that has none starts from what is in force. **Forget** drops what is kept for the app now streaming, its look too. |
+| Look per app | Off, On | Off. The picture, glow, room, seat and 3D you change are kept for that app only. See [Look per app](#look-per-app). Greyed with Remember per app off. |
 | Angular-size lock | Off, On | On. Pushing or pulling the held screen with the thumbstick resizes it with its distance, so it keeps the same size in your view. Off, a pushed screen gets smaller as it goes away. |
 
-In a room, only **Remember per app** and **Size** work (Size not in Grand Cinema, whose screen has a fixed size). The other rows are greyed and read "set by the room".
+In a room, only **Remember per app**, **Look per app**, **Match rate in VR** and **Size** work (Size not in Grand Cinema, whose screen has a fixed size). The other rows are greyed and read "set by the room".
 
 **Reset** puts the screen back to the defaults.
+
+#### Look per app
+
+With this on, a change you make in the headset during a stream is saved for that app and nowhere else. It covers:
+
+- Brightness, contrast, gamma and saturation
+- Glow, Glow level and Glow spread, and the glow in each room
+- The room (or passthrough, or the void) and the seat
+- 3D source, Depth model, the depth preset, Depth and Convergence
+
+Anything you didn't change in that app follows your general settings, so an app you never touched looks like the rest. The app's own values win over a stream profile, and a profile wins over the general settings. A 3D tag in the app's name still picks the 3D source when the stream starts, over the app's own.
+
+Crop and Edge fade are only on the flat window's Settings page, so they are for every app. To set one for a single app, add it to the app's `[screen.look.<hash>]` section in `config.ini`, for example `edge_fade = 20`.
+
+Switch it off and every app uses the general settings again. The saved looks stay in `config.ini` for when you switch it back on. **Forget** drops the one of the app now streaming.
 
 The Screen tab's Bring here also works from a controller button: bind `app:bringhere` in `bindings.ini` (see [Changing the buttons](#changing-the-buttons)). Desk, Couch and Cinema have no binding.
 
@@ -1282,6 +1299,7 @@ A crash waits in `~/.local/state/moonlight-xr` until you answer the offer, for 7
 | `[display] zoom` | 100 to 400 | 100. Zoom in percent: 100 the whole picture, 400 a quarter of it across and down. See [Zoom and pan](#zoom-and-pan). Kept for each PC and app with the layout. |
 | `[display] zoom_x`, `zoom_y` | 0 to 100 | 50. Where the zoomed part is centred, in percent across and down the picture; held where the part still fits. |
 | `[screen] per_app` | `true`, `false` | `true`. Remember the layout per PC and app. |
+| `[screen] per_app_look` | `true`, `false` | `false`. Each PC and app also keeps its own look, in a `[screen.look.<hash>]` section with only the settings changed in that app. Needs `per_app`. Up to 32 are kept, the oldest dropped. |
 | `[screen] angular_lock` | `true`, `false` | `true`. Pushing or pulling the held screen keeps its size in your view. |
 | `[screen.<hash>]` | the `[screen]` keys, `head_locked`, `head_follow`, `stereo`, `separation`, `convergence`, `zoom`, `zoom_x`, `zoom_y` | One section for each remembered PC and app, named by a hash of their names. The program writes them (up to 32, the oldest dropped); delete a section to forget the app. |
 | `[vr] gamepad_toggle` | `menu_grip` (left View + left grip), `sticks` (click both sticks), `triggers_grips` (both triggers and both grips) | `menu_grip` |
