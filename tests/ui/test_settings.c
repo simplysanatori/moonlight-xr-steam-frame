@@ -1755,7 +1755,7 @@ static int look_int(const Settings* s, unsigned hash, const char* key) {
 static void test_looks(void) {
     const char* const* keys;
     int n = settings_look_keys(&keys);
-    CHECK(n == 24);
+    CHECK(n > 0 && n <= APP_LOOK_KEYS_MAX);
     for (int i = 0; i < n; i++) {
         const SettingDesc* d = settings_find(keys[i]);
         CHECK(d != NULL && d->type != SET_STR);

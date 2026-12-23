@@ -449,7 +449,7 @@ Tabs, the same everywhere: **Screen**, **Room**, **Picture**, **3D**, **Controls
 | Look per app | Off, On | Off. The picture, glow, room, seat and 3D you change are kept for that app only. See [Look per app](#look-per-app). Greyed with Remember per app off. |
 | Angular-size lock | Off, On | On. Pushing or pulling the held screen with the thumbstick resizes it with its distance, so it keeps the same size in your view. Off, a pushed screen gets smaller as it goes away. |
 
-In a room, only **Remember per app**, **Look per app**, **Match rate in VR** and **Size** work (Size not in Grand Cinema, whose screen has a fixed size). The other rows are greyed and read "set by the room".
+In a room, only **Remember per app**, **Look per app** and **Size** work (Size not in Grand Cinema, whose screen has a fixed size). The other rows are greyed and read "set by the room".
 
 **Reset** puts the screen back to the defaults.
 

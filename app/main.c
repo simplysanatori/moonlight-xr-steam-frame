@@ -1757,10 +1757,7 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
         stream_stop();
         xr_app_release_video();
         stream_close_video();
-        if (!reconnect) {
-            xrStream3dEnd();
-            xrStreamIdentityEnd();
-        }
+        if (!reconnect) xrStream3dEnd();
         setLastError("The stream could not connect (check the host's firewall and ports)");
         return -1;
     }
@@ -2288,6 +2285,7 @@ static void* worker(void* arg) {
             g_endedSay = 0;
             int ok = n->haveId && launchStream(n, c.pc, c.appId, c.quitFirst, 0) == 0;
             if (ok) hostAppStart(n, c.pc, c.appId); // native (1.3.4)
+            else xrStreamIdentityEnd();   // native (lane perapp-160): back in the list, whose look is the general one
             if (ok) {
                 // A stream begun by the user: the idle clock starts now
                 pthread_mutex_lock(&g_presLock);
