@@ -410,6 +410,8 @@ typedef struct XrSplit {
     int singleDirty;                // the single screen's place was not when the split came up
     XrPosef pose;
     float width, radius, size, kept[2];
+    float curve;                    // native (lane looks-160): [screen] split_curve, 0..1, of every screen
+    int curveDirty;                 // not written to config.ini yet
 } XrSplit;
 
 typedef struct XrCtx {

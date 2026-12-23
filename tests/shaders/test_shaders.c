@@ -15,6 +15,7 @@
 #include "xr_glow.h"
 #include "xr_grade.h"
 #include "xr_math.h"
+#include "xr_split.h"
 
 static Vkh vk;
 static MlxrPasses* P;
@@ -4738,6 +4739,165 @@ static void testText(void) {
     free(txSrc);
 }
 
+// ---- a curved split's cost (lane looks-160, not a ctest) ----
+// The curved single screen's passes at 3440x1440 and its eye pass (one eye, 3408x3408), and a split's screens drawn in
+// that same pass. A flat single screen and a flat split have no eye pass at all.
+typedef struct {
+    Video* vd;
+    VkhImage pic;
+    VkImageView l0;
+    uint32_t mips;
+    Target eye;
+    int count;
+    MlxrPanelParams pp[SPLIT_MAX];
+} SplitBench;
+
+static void sbWarp(VkCommandBuffer cmd, void* u) {
+    SplitBench* b = u;
+    MlxrWarpParams w = warpDefaults(&b->vd->yuv);
+    MlxrTarget t;
+    memset(&t, 0, sizeof(t));
+    t.view = b->l0;
+    t.format = UNORM;
+    t.rect.extent = (VkExtent2D){b->vd->yuv.width, b->vd->yuv.height};
+    mlxr_barrier(cmd, b->pic.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, COLOR_ATT);
+    mlxr_pass_warp(P, cmd, &t, &w);
+    mlxr_record_mips(cmd, b->pic.image, t.rect.extent.width, t.rect.extent.height, b->mips);
+}
+
+static void sbPanels(VkCommandBuffer cmd, void* u) {
+    SplitBench* b = u;
+    for (int i = 0; i < b->count; i++) {
+        MlxrTarget t = b->eye.t;
+        t.clear = i == 0;
+        mlxr_pass_panel(P, cmd, &t, &b->pp[i]);
+    }
+}
+
+static void sbPanel(SplitBench* b, int i, XrPosef pose, float width, float height, float radius, float u0, float uw) {
+    float proj[16], view[16], model[16], vp[16];
+    XrFovf fov = {-atanf(TX_TAN), atanf(TX_TAN), atanf(TX_TAN), -atanf(TX_TAN)};
+    XrPosef eye;
+    memset(&eye, 0, sizeof(eye));
+    eye.orientation.w = 1.0f;
+    projectionFromFov(proj, fov, 0.05f, 100.0f);
+    viewFromPose(view, eye);
+    Vec3 x = quatRotate(pose.orientation, (Vec3){1, 0, 0}), y = quatRotate(pose.orientation, (Vec3){0, 1, 0});
+    Vec3 z = quatRotate(pose.orientation, (Vec3){0, 0, 1});
+    const float m[16] = {x.x, x.y, x.z, 0, y.x, y.y, y.z, 0, z.x, z.y, z.z, 0, pose.position.x, pose.position.y, pose.position.z, 1};
+    memcpy(model, m, sizeof(model));
+    matMul(vp, proj, view);
+    MlxrPanelParams* pp = &b->pp[i];
+    memset(pp, 0, sizeof(*pp));
+    pp->src = b->pic.view;
+    pp->eyes = 1;
+    matMul(pp->mvp[0], vp, model);
+    pp->eyeRect[0] = b->eye.t.rect;
+    pp->uvRect[0][0] = u0;
+    pp->uvRect[0][2] = uw;
+    pp->uvRect[0][3] = 1.0f;
+    float fit = cylinderFit(width, radius);
+    pp->width = width * fit;
+    pp->height = height * fit;
+    pp->radius = radius;
+    pp->segments = 96;
+    pp->color[0] = pp->color[1] = pp->color[2] = pp->color[3] = 1.0f;
+    pp->pictureFilter = 1;
+}
+
+// What the eye pass shades, in share of one eye's image: what its time goes with, whatever else the GPU does
+static float sbShaded(SplitBench* b) {
+    uint8_t* px = malloc((size_t)TX_EYE * TX_EYE * 4);
+    uint64_t n = 0;
+    int count = b->count;
+    MlxrPanelParams all[SPLIT_MAX];
+    memcpy(all, b->pp, sizeof(all));
+    b->count = 1;
+    for (int i = 0; i < count; i++) {   // one by one, so two over each other count twice
+        b->pp[0] = all[i];
+        VkCommandBuffer cmd = vkh_begin(&vk);
+        vkh_layout(&vk, &b->eye.img, COLOR_ATT);
+        sbPanels(cmd, b);
+        vkh_submit(&vk);
+        vkh_read(&vk, &b->eye.img, px);
+        for (size_t k = 0; k < (size_t)TX_EYE * TX_EYE; k++) n += px[k * 4 + 3] > 127;
+    }
+    memcpy(b->pp, all, sizeof(all));
+    b->count = count;
+    free(px);
+    return (float)((double)n / ((double)TX_EYE * TX_EYE));
+}
+
+static float sbCost(SplitBench* b, int timed) {
+    if (!timed) return 100.0f * sbShaded(b);
+    vkh_begin(&vk);
+    vkh_layout(&vk, &b->eye.img, COLOR_ATT);
+    vkh_submit(&vk);
+    timeIt(sbPanels, b, 5);
+    return timeIt(sbPanels, b, 31);
+}
+
+static void testSplitBench(void) {
+    const int W = 3440, H = 1440;
+    const float aspect = (float)W / (float)H;
+    const int timed = getenv("MLXR_BENCH_TIME") != NULL;   // milliseconds, on a machine that does nothing else
+    SplitBench b;
+    memset(&b, 0, sizeof(b));
+    Video vd;
+    videoMake(&vd, W, H, fillEdges);
+    b.vd = &vd;
+    b.mips = 4;
+    vkh_image_mips(&vk, W, H, UNORM, b.mips, &b.pic, &b.l0);
+    timeIt(sbWarp, &b, 21);
+    if (timed) note("warp and mips, the same for one curved screen or several: %.3f ms", timeIt(sbWarp, &b, 31));
+    targetMake(&b.eye, TX_EYE, TX_EYE, UNORM);
+    VkCommandBuffer cmd = vkh_begin(&vk);
+    mlxr_barrier(cmd, b.pic.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, SHADER_READ);
+    vkh_submit(&vk);
+    XrPosef front;
+    memset(&front, 0, sizeof(front));
+    front.orientation.w = 1.0f;
+    static const float CURVES[] = { 0.3f, 0.6f, 1.0f };
+    // the default single screen, and the one the Frame's eye pass was timed with (notes/perf/bench)
+    static const float SINGLES[2][2] = { { 3.0f, 3.0f }, { 4.57f, 6.12f } };
+    for (int c = 0; c < 3; c++) {
+        float curve = CURVES[c], single[2], split[SPLIT_MODES], same = 0.0f;
+        b.count = 1;
+        for (int i = 0; i < 2; i++) {
+            float d = SINGLES[i][0], w = SINGLES[i][1];
+            front.position.z = -d;
+            sbPanel(&b, 0, front, w, w / aspect, d * (1.0f + 3.0f * (1.0f - curve)), 0.0f, 1.0f);
+            single[i] = sbCost(&b, timed);
+        }
+        for (int mode = SPLIT_TWO; mode < SPLIT_MODES; mode++) {
+            SplitLayout l;
+            splitArrange(&l, mode, aspect, curve);
+            b.count = splitCount(mode);
+            for (int i = 0; i < b.count; i++) {
+                int x, w;
+                splitRegion(mode, i, W, &x, &w);
+                sbPanel(&b, i, l.at[i].pose, l.at[i].height * (float)w / (float)H, l.at[i].height,
+                        splitRadius(l.at[i].pose, curve), (float)x / W, (float)w / W);
+            }
+            split[mode] = sbCost(&b, timed);
+        }
+        // one curved screen as wide and as high as the three
+        SplitLayout l;
+        splitArrange(&l, SPLIT_THREE, aspect, curve);
+        b.count = 1;
+        front.position.z = -2.4f;
+        sbPanel(&b, 0, front, l.at[0].height * aspect, l.at[0].height, 2.4f, 0.0f, 1.0f);
+        same = sbCost(&b, timed);
+        note("curve %3.0f %%, one eye, %s: single 3 m at 3 m %.3f, 6.12 m at 4.57 m %.3f; two %.3f, three %.3f, wide centre %.3f; "
+             "single as large as three %.3f", curve * 100, timed ? "ms" : "% of the image shaded", single[0], single[1], split[1],
+             split[2], split[3], same);
+    }
+    vkDestroyImageView(vk.device, b.l0, NULL);
+    vkh_image_free(&vk, &b.pic);
+    targetFree(&b.eye);
+    videoFree(&vd);
+}
+
 int main(int argc, char** argv) {
     const char* group = argc > 1 ? argv[1] : "all";
     if (argc > 2) outDir = argv[2];
@@ -4792,11 +4952,12 @@ int main(int argc, char** argv) {
                  {"text", testText},
                  {"edge_fade", testEdgeFade},
                  {"corners", testCorners},
+                 {"split_bench", testSplitBench},
                  {"bench", testBench}};
     int ran = 0;
     for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
         // The bench only runs when asked for by name
-        if (strcmp(group, tests[i].name) && (strcmp(group, "all") || !strcmp(tests[i].name, "bench"))) continue;
+        if (strcmp(group, tests[i].name) && (strcmp(group, "all") || strstr(tests[i].name, "bench"))) continue;
         int c0 = checks, f0 = failed;
         printf("%s\n", tests[i].name);
         tests[i].fn();

@@ -252,6 +252,7 @@ typedef struct Settings {
     int screen_edge_fade;       // and how far its edges fade into what is behind it, percent
     int screen_corner_radius;   // native (lane looks-160): how far its corners are rounded, percent of the short side
     int screen_split;           // native (lane screens-160): xr_split.h SPLIT_OFF, TWO, THREE, WIDE
+    int screen_split_curve;     // native (lane looks-160): each of its screens' curve, percent
     char split_two[160], split_three[160], split_wide[160];   // where each split's screens are (splitFormat, SPLIT_TEXT_MAX), "" as they start
     int angular_lock;         // native: pushing or pulling the held screen keeps its size in the view
 

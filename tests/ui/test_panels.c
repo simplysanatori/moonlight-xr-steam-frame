@@ -388,7 +388,7 @@ static void test_cog_rows_present(void) {
         CHECK(ui_cog_option_cell(&v, COG_OPTION_SPLIT) == split);
         free(g.base);
         CHECK(ui_cog_row_live(&v, COG_TAB_SCREEN, COG_SCREEN_ROW_PRESET) == !split);
-        CHECK(ui_cog_row_live(&v, COG_TAB_SCREEN, COG_SLIDER_CURVE) == (!split && v.curve_ok));
+        CHECK(ui_cog_row_live(&v, COG_TAB_SCREEN, COG_SLIDER_CURVE) == (v.curve_ok != 0));
         CHECK(ui_cog_row_live(&v, COG_TAB_SCREEN, COG_SLIDER_SIZE));
     }
     CHECK(strcmp(ui_str(UIS_ROW_SPLIT), "Split screen") == 0);

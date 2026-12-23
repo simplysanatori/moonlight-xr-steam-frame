@@ -35,8 +35,21 @@ float splitLocalU(int mode, int i, int pictureW, float u) {
     return (u * (float)pictureW - (float)x) / (float)w;
 }
 
+#define CURVE_LEAST 0.01f        // flat under it, as the single screen (xrPictureCurved)
+#define CURVE_NEAREST_M 0.3f
+
+static float radiusAt(float distance, float curve) {
+    float d = distance > CURVE_NEAREST_M ? distance : CURVE_NEAREST_M;
+    return d * (1.0f + 3.0f * (1.0f - fminf(curve, 1.0f)));
+}
+
+float splitRadius(XrPosef pose, float curve) {
+    XrVector3f p = pose.position;
+    return curve > CURVE_LEAST ? radiusAt(sqrtf(p.x * p.x + p.y * p.y + p.z * p.z), curve) : 0.0f;
+}
+
 // The seat is the middle of a circle this far round, and the screens' edges
-// are on it: flat screens side by side that touch, whatever their widths.
+// are on it: screens side by side that touch, whatever their widths and curve.
 // The width they take of it is Moonlight XR's.
 #define ARRANGE_RADIUS_M 2.4f
 #define ARRANGE_SPAN_TWO 1.48f
@@ -51,7 +64,23 @@ static XrPosef facing(float yaw, float distance) {
     return p;
 }
 
-void splitArrange(SplitLayout* layout, int mode, float aspect) {
+// How far off a curved screen's middle is for its edges to be on the circle, and half the angle it takes of it. The
+// edges come toward the seat from the tangent there, so it is further off than a flat one, up to on the circle
+// itself with the most curve.
+static float curvedReach(float width, float curve, float* half) {
+    float lo = CURVE_NEAREST_M, hi = ARRANGE_RADIUS_M, x = 0.0f, z = 0.0f;
+    for (int i = 0; i < 32; i++) {
+        float d = 0.5f * (lo + hi), r = radiusAt(d, curve), a = 0.5f * width / r;
+        x = r * sinf(a);
+        z = d - r * (1.0f - cosf(a));
+        if (x * x + z * z > ARRANGE_RADIUS_M * ARRANGE_RADIUS_M) hi = d;
+        else lo = d;
+    }
+    *half = atan2f(x, z);
+    return 0.5f * (lo + hi);
+}
+
+void splitArrange(SplitLayout* layout, int mode, float aspect, float curve) {
     memset(layout, 0, sizeof(*layout));
     int count = splitCount(mode);
     layout->selected = count == 3 ? 1 : 0;
@@ -62,17 +91,21 @@ void splitArrange(SplitLayout* layout, int mode, float aspect) {
     if (total > ARRANGE_HEIGHT_MAX_M * aspect) {
         total = ARRANGE_HEIGHT_MAX_M * aspect;
     }
-    float half[SPLIT_MAX], sum = 0.0f;
+    float half[SPLIT_MAX], reach[SPLIT_MAX], sum = 0.0f;
     for (int i = 0; i < count; i++) {
         // In twelfths, which both thirds and quarters are whole in
         int x, w;
         splitRegion(mode, i, 12, &x, &w);
         half[i] = asinf(total * (float)w / 12.0f / (2.0f * ARRANGE_RADIUS_M));
+        reach[i] = ARRANGE_RADIUS_M * cosf(half[i]);
+        if (curve > CURVE_LEAST) {
+            reach[i] = curvedReach(total * (float)w / 12.0f, curve, &half[i]);
+        }
         sum += 2.0f * half[i];
     }
     float left = sum * 0.5f;
     for (int i = 0; i < count; i++) {
-        layout->at[i].pose = facing(left - half[i], ARRANGE_RADIUS_M * cosf(half[i]));
+        layout->at[i].pose = facing(left - half[i], reach[i]);
         layout->at[i].height = total / aspect;
         left -= 2.0f * half[i];
     }
@@ -132,7 +165,7 @@ int splitHit(const SplitPlace* places, const int* order, int count, XrPosef aim,
     for (int k = count - 1; k >= 0; k--) {
         const SplitPlace* p = &places[order[k]];
         float pu, pv;
-        if (screenProject(aim, p->pose, p->width, p->height, 0.0f, 0, &pu, &pv)
+        if (screenProject(aim, p->pose, p->width, p->height, p->radius, p->radius > 0.0f, &pu, &pv)
                 && pu >= 0.0f && pu <= 1.0f && pv >= 0.0f && pv <= 1.0f) {
             *u = pu;
             *v = pv;

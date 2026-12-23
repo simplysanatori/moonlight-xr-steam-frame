@@ -25,6 +25,7 @@ static Vec3 g_target = { 0.0f, 0.0f, -2.0f };
 static float g_pull, g_grip;
 static int64_t g_now = 1000000000LL;
 static float g_out[IN_SLOTS];
+static int g_curve;       // [screen] split_curve of the scenes made, percent
 static int g_saves;       // of the single screen's place, as the session would
 
 static XrPosef aimAt(Vec3 from, Vec3 target) {
@@ -84,6 +85,7 @@ static Scene* wide(int w, int h) {
     s->settings.screen_height_cm = 20;
     s->settings.screen_tilt_deg = 4;
     s->settings.screen_curve = 30;
+    s->settings.screen_split_curve = g_curve;
     s->settings.glow = 0;
     xrApplySettings(c, &s->settings);
     xrPictureShape(c, w, h);
@@ -131,7 +133,13 @@ static int videos(const Scene* s, const XrCompositionLayerQuad* out[8]) {
 static Vec3 onScreen(XrCtx* c, int i, float u, float v) {
     SplitPlace p;
     xrSplitPlace(c, i, &p);
-    Vec3 local = { (u - 0.5f) * p.width, (0.5f - v) * p.height, 0.0f };
+    // where panel.vert puts it on a curve, as wide as it is drawn
+    float w = p.width, h = p.height;
+    Vec3 local = { (u - 0.5f) * w, (0.5f - v) * h, 0.0f };
+    if (p.radius > 0.0f) {
+        float fit = cylinderFit(w, p.radius), a = (u - 0.5f) * w * fit / p.radius;
+        local = (Vec3){ p.radius * sinf(a), (0.5f - v) * h * fit, p.radius - p.radius * cosf(a) };
+    }
     Vec3 off = quatRotate(p.pose.orientation, local);
     return (Vec3){ p.pose.position.x + off.x, p.pose.position.y + off.y, p.pose.position.z + off.z };
 }
@@ -307,7 +315,8 @@ static void pixels(void) {
     pointAt(s, onScreen(c, 0, 0.5f, 0.5f), 60);
     CHECK_NEAR(g_out[IN_U] * c->videoWidth, 3440 / 6.0, 2.0);
     const XrCompositionLayerQuad* q[8];
-    CHECK(videos(s, q) == 3 && q[2]->subImage.imageRect.offset.x == 0);
+    CHECK(g_curve ? videos(s, q) == 0 : videos(s, q) == 3 && q[2]->subImage.imageRect.offset.x == 0);
+    CHECK(c->split.order[2] == 0);
     scene_free(s);
 }
 
@@ -316,8 +325,9 @@ static void pixels(void) {
 static Vec3 underScreen(XrCtx* c, int i) {
     SplitPlace p;
     xrSplitPlace(c, i, &p);
-    float across = fmaxf(p.width, p.height * 16.0f / 9.0f);
-    return onScreen(c, i, 0.5f, 1.0f + BAR_DROP_FRAC * across / p.height);
+    BarFrame bar = xrSplitBar(&p);
+    CHECK(bar.curved == (g_curve != 0));
+    return onScreen(c, i, 0.5f, 1.0f + BAR_DROP_FRAC * bar.width / bar.height);
 }
 
 static void handles(void) {
@@ -362,7 +372,7 @@ static void handles(void) {
             float size;
             BarFrame frameOf = barFrame(c);
             barSlotPlacement(BAR_SLOT_HOST, frameOf.width, frameOf.height, &local, &size);
-            Vec3 host = onScreen(c, i, 0.5f + local.x / was[i].width, 0.5f - local.y / was[i].height);
+            Vec3 host = onScreen(c, i, 0.5f + local.x / (was[i].width * frameOf.height / was[i].height), 0.5f - local.y / frameOf.height);
             pointAt(s, host, 2);
             CHECK(c->hoverKind == HOVER_HOSTBUTTON && xrSplitSelected(c) == i && g_out[IN_HIT] == 0.0f);
             for (int k = 0; k < splitCount(mode); k++) xrSplitPlace(c, k, &was[k]);
@@ -440,6 +450,77 @@ static void track(Scene* s, int row, float pu) {
     for (int i = 0; i < 3; i++) frame(s);
     c->cogOpen = 0;
     frame(s);
+}
+
+// ---- the curve (lane looks-160) ----
+
+static void curved(void) {
+    static XrCompositionLayerProjection layer = { .type = XR_TYPE_COMPOSITION_LAYER_PROJECTION };
+    const XrCompositionLayerQuad* q[8];
+    g_curve = 0;
+    Scene* s = wide(3440, 1440);
+    XrCtx* c = s->ctx;
+    for (int mode = SPLIT_TWO; mode < SPLIT_MODES; mode++) {
+        int n = splitCount(mode);
+        split(s, mode);
+        xrSplitSetCurve(c, 0.0f);
+        frame(s);
+        uint32_t flat = s->out.count;
+        CHECK(videos(s, q) == n && !xrPictureProjected(c) && !xrPictureCurved(c) && !barFrame(c).curved);
+        for (int k = 0; k < n; k++) CHECK(q[k]->layerFlags == 0);
+        // One layer, the app's own, for all of them
+        xrSplitSetCurve(c, 0.6f);
+        s->curved = &layer;
+        frame(s);
+        CHECK(xrPictureProjected(c) && xrPictureCurved(c));
+        CHECK(videos(s, q) == 0 && s->out.count == flat - (uint32_t)n + 1 && s->out.order[0] == (const void*)&layer);
+        CHECK(s->settings.screen_split_curve == 60 && s->settings.screen_curve == 30);
+        // its radius follows a screen that is moved, by its slider or by anything else
+        SplitPlace at;
+        xrSplitSelect(c, 1);
+        c->screenPose.position.z *= 1.5f;
+        c->poseDirty = 1;
+        frame(s);
+        xrSplitPlace(c, 1, &at);
+        CHECK_NEAR(at.radius, splitRadius(c->screenPose, 0.6f), 1e-5);
+        CHECK_NEAR(c->screenRadius, at.radius, 1e-5);
+        CHECK_NEAR(barFrame(c).radius, at.radius, 1e-5);
+        // moved ones stay where they are when the curve changes, and Reset has the edges meet with it
+        xrSplitSetCurve(c, 0.2f);
+        frame(s);
+        SplitPlace now;
+        xrSplitPlace(c, 1, &now);
+        CHECK(poseSame(now.pose, at.pose, 1e-5f) && now.radius > at.radius);
+        xrSplitReset(c);
+        frame(s);
+        CHECK(s->settings.screen_split_curve == 20 && c->split.curve == 0.2f);
+        Vec3 a = onScreen(c, 0, 1.0f, 0.5f), b = onScreen(c, 1, 0.0f, 0.5f);
+        CHECK_NEAR(a.x, b.x, 3e-3);
+        CHECK_NEAR(a.z, b.z, 3e-3);
+        s->curved = NULL;
+    }
+    // The Curve row: the split's, once let go of, and the single screen's when it is back
+    Single was;
+    split(s, SPLIT_OFF);
+    frame(s);
+    was = singleOf(s);
+    split(s, SPLIT_THREE);
+    track(s, COG_SLIDER_CURVE, 0.8f);
+    CHECK(s->settings.screen_split_curve > 60 && s->settings.screen_split_curve < 95);
+    CHECK_NEAR(c->split.curve * 100.0f, s->settings.screen_split_curve, 0.51);
+    Settings live = s->settings;
+    xrSettingsFromCtx(c, &live);
+    CHECK(live.screen_curve == s->settings.screen_split_curve);
+    split(s, SPLIT_OFF);
+    frame(s);
+    sameSingle(s, &was, "the split's Curve");
+    // 3D or a room over it: the single screen's
+    split(s, SPLIT_TWO);
+    CHECK_NEAR(effectiveCurvature(c), c->split.curve, 1e-6);
+    xrSetEnvironment(c, ENV_CELL_HOME_THEATER);
+    frame(s);
+    CHECK(!c->split.live);
+    scene_free(s);
 }
 
 static void untouched(void) {
@@ -667,7 +748,7 @@ static void kept(void) {
     xrApplySettings(c, &s->settings);
     frame(s);
     SplitLayout start;
-    splitArrange(&start, SPLIT_TWO, 3440.0f / 1440.0f);
+    splitArrange(&start, SPLIT_TWO, 3440.0f / 1440.0f, 0.0f);
     xrSplitPlace(c, 1, &at);
     CHECK(c->split.live == SPLIT_TWO && poseSame(at.pose, start.at[1].pose, 1e-5f));
     scene_free(s);
@@ -819,9 +900,15 @@ int main(void) {
     cuts(3440, 1440, 0, 0);
     cuts(2563, 1081, 0, 0);
     cuts(3440, 1440, 7, 5);
-    pixels();
+    static const int CURVES[] = { 0, 30, 100 };
+    for (int k = 0; k < 3; k++) {
+        g_curve = CURVES[k];
+        pixels();
+        handles();
+    }
+    g_curve = 0;
     rounded();
-    handles();
+    curved();
     untouched();
     waits();
     kept();

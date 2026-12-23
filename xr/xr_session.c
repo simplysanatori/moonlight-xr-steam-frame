@@ -1098,6 +1098,14 @@ static uint64_t curveStateKey(XrCtx* ctx, const XrCurve* cv, XrPosef picturePose
     MIX(ctx->glowDrawnLevel); MIX(ctx->glowDrawnShape.scaleX); MIX(ctx->glowDrawnShape.scaleY);
     MIX(ctx->glowEasedNs); // native (issue #7): the glow, drawn again
     MIX(ctx->zoomPct); MIX(ctx->zoomX); MIX(ctx->zoomY); MIX(ctx->launcher);
+    // Native (lane looks-160): and where a split's screens are, back to front
+    for (int k = 0; ctx->split.live && k < splitCount(ctx->split.live); k++) {
+        SplitPlace at;
+        xrSplitPlace(ctx, ctx->split.order[k], &at);
+        MIX(ctx->split.live); MIX(ctx->split.order[k]); MIX(at.width); MIX(at.height); MIX(at.radius);
+        MIX(at.pose.position.x); MIX(at.pose.position.y); MIX(at.pose.position.z);
+        MIX(at.pose.orientation.x); MIX(at.pose.orientation.y); MIX(at.pose.orientation.z); MIX(at.pose.orientation.w);
+    }
     int glow = xrWorldGlowShown(ctx), roomOn = roomEffective(ctx), reduced = xrRoomReduced(ctx);
     MIX(glow); MIX(roomOn); MIX(reduced);
 #undef MIX
@@ -1133,6 +1141,35 @@ static int curveReusable(XrCtx* ctx, const XrCurve* cv, uint64_t key, const XrVi
         if (memcmp(&views[e].fov, &cv->drawnViews[e].fov, sizeof(XrFovf)) != 0) return 0;
     }
     return 1;
+}
+
+// Native (lane looks-160): the surfaces the picture is on: the one, or a split's screens back to front, each a part
+// of the same image. A split is never in a room nor locked to the head, so its places are the layer's own space.
+static int curveSurfaces(XrCtx* ctx, const MlxrPanelParams* whole, const XrView* views, MlxrPanelParams out[SPLIT_MAX]) {
+    if (!ctx->split.live) {
+        out[0] = *whole;
+        return 1;
+    }
+    int count = splitCount(ctx->split.live);
+    for (int k = 0; k < count; k++) {
+        int i = ctx->split.order[k], x, w;
+        SplitPlace at;
+        xrSplitPlace(ctx, i, &at);
+        splitRegion(ctx->split.live, i, ctx->videoWidth, &x, &w);
+        float fit = cylinderFit(at.width, at.radius);
+        MlxrPanelParams* p = &out[k];
+        *p = *whole;
+        p->width = at.width * fit;
+        p->height = at.height * fit;
+        p->radius = at.radius;
+        p->feather = 0.0f;
+        for (int e = 0; e < ROOM_EYES; e++) {
+            xrCurveMvp(views[e].fov, views[e].pose, at.pose, p->mvp[e]);
+            p->uvRect[e][0] += whole->uvRect[e][2] * (float)x / (float)ctx->videoWidth;
+            p->uvRect[e][2] = whole->uvRect[e][2] * (float)w / (float)ctx->videoWidth;
+        }
+    }
+    return count;
 }
 
 // One display frame of the curved picture: both eyes drawn from where they
@@ -1263,6 +1300,8 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
         // Native (lane eye-swapchains): each view its own swapchain's image
         xrProjectionEye(&cv->eyes[e], &views[e], cv->swapchain[e], cv->eyeW, cv->eyeH);
     }
+    MlxrPanelParams surfaces[SPLIT_MAX];
+    int surfaceCount = curveSurfaces(ctx, &pp, views, surfaces);
     // Native (lane gpu-144): the picture's opaque middle (inside its filter's reach), which the room is not shaded behind (MLXR_ROOM_OCCLUDE)
     XrOccluder occ;
     memset(&occ, 0, sizeof(occ));
@@ -1363,14 +1402,18 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
         ctx->screenPose = picturePose;
         // M5: the glow round a curved picture, upstream's glow cylinder drawn
         // into this layer under the picture (no cylinder layers on SteamVR)
-        if (xrWorldGlowShown(ctx)) {
+        if (xrWorldGlowShown(ctx) && !ctx->split.live) {
             // Native: flat in 3D, the glow quad's image drawn here as well
             if (xrPictureCurved(ctx)) xrWorldCurvedGlow(ctx, &et, views);
             else xrWorldFlatGlowInto(ctx, &et, views);
             if (!onepass) xrEyesBarrier(cmd, &et);
             et.clear = 0;
         }
-        xrEyesPanel(ctx, cmd, &et, &pp, src);
+        for (int i = 0; i < surfaceCount; i++) {
+            if (i > 0 && !onepass) xrEyesBarrier(cmd, &et);
+            xrEyesPanel(ctx, cmd, &et, &surfaces[i], src);
+            if (i + 1 < surfaceCount) et.clear = 0;
+        }
         ctx->screenPose = heldPose;
         if (!onepass) xrGpuTimeEnd(ctx, GPU_CURVE);
         // Native: the models last, over the picture, as their own layer was
@@ -2883,7 +2926,7 @@ static void perfRow(Host* h, int64_t now, uint64_t videoFrames) {
     r.load = ctx->sysNow;
     framesSince(h, &h->perfFrames, &r.frames);
     r.haveView = 1;
-    r.curve = xrPictureCurved(ctx) ? s->screen_curve : 0;
+    r.curve = !xrPictureCurved(ctx) ? 0 : ctx->split.live ? s->screen_split_curve : s->screen_curve;
     int glowOn = 0;
     float glowLevel = 0.0f;
     ambiEffective(ctx, &glowOn, &glowLevel);

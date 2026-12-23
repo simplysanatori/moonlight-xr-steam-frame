@@ -13,6 +13,7 @@ static void places(const SplitLayout* l, int mode, int w, int h, SplitPlace out[
         out[i].pose = l->at[i].pose;
         out[i].height = l->at[i].height;
         out[i].width = l->at[i].height * (float)pw / (float)h;
+        out[i].radius = 0.0f;
     }
 }
 
@@ -50,7 +51,7 @@ static void arrangement(void) {
     for (int m = SPLIT_TWO; m < SPLIT_MODES; m++) {
         SplitLayout l;
         SplitPlace p[SPLIT_MAX];
-        splitArrange(&l, m, 3600.0f / 1440.0f);
+        splitArrange(&l, m, 3600.0f / 1440.0f, 0.0f);
         places(&l, m, 3600, 1440, p);
         int n = splitCount(m);
         CHECK(l.selected == (n == 3 ? 1 : 0));
@@ -73,14 +74,61 @@ static void arrangement(void) {
             CHECK_NEAR(vecDot(back, in), 1.0, 1e-4);
         }
         // A 16:9 picture is held to its height
-        splitArrange(&l, m, 16.0f / 9.0f);
+        splitArrange(&l, m, 16.0f / 9.0f, 0.0f);
         CHECK(l.at[0].height <= 1.9001f);
+    }
+}
+
+// Native (lane looks-160): with a curve the edges still meet, on the same circle, and a point on a screen is hit where
+// it is drawn
+static void bent(void) {
+    static const float CURVES[] = { 0.02f, 0.3f, 0.7f, 1.0f };
+    CHECK(splitRadius((XrPosef){ { 0, 0, 0, 1 }, { 0, 0, -2 } }, 0.0f) == 0.0f);
+    CHECK_NEAR(splitRadius((XrPosef){ { 0, 0, 0, 1 }, { 0, 0, -2 } }, 1.0f), 2.0, 1e-6);
+    CHECK_NEAR(splitRadius((XrPosef){ { 0, 0, 0, 1 }, { 0, 0, -2 } }, 0.5f), 5.0, 1e-6);
+    CHECK(splitRadius((XrPosef){ { 0, 0, 0, 1 }, { 0, 0, 0 } }, 1.0f) > 0.0f);
+    for (int m = SPLIT_TWO; m < SPLIT_MODES; m++) {
+        for (int c = 0; c < 4; c++) {
+            SplitLayout l;
+            SplitPlace p[SPLIT_MAX];
+            splitArrange(&l, m, 3600.0f / 1440.0f, CURVES[c]);
+            places(&l, m, 3600, 1440, p);
+            int n = splitCount(m), order[SPLIT_MAX];
+            splitOrder(&l, m, order);
+            for (int i = 0; i < n; i++) p[i].radius = splitRadius(p[i].pose, CURVES[c]);
+            CHECK_NEAR(splitHeading(&l, m), 0.0, 1e-4);
+            for (int i = 0; i < n; i++) {
+                Vec3 a = screenPoint(1.0f, 0.0f, p[i].pose, p[i].width, p[i].height, p[i].radius, 1);
+                CHECK_NEAR(hypotf(a.x, a.z), 2.4, 2e-3);
+                if (i + 1 < n) {
+                    Vec3 b = screenPoint(0.0f, 0.0f, p[i + 1].pose, p[i + 1].width, p[i + 1].height, p[i + 1].radius, 1);
+                    CHECK_NEAR(a.x, b.x, 2e-3);
+                    CHECK_NEAR(a.y, b.y, 2e-3);
+                    CHECK_NEAR(a.z, b.z, 2e-3);
+                }
+                for (int k = 0; k < 9; k++) {
+                    float u0 = 0.02f + 0.48f * (float)(k % 3), v0 = 0.02f + 0.48f * (float)(k / 3), u, v;
+                    Vec3 at = screenPoint(u0, v0, p[i].pose, p[i].width, p[i].height, p[i].radius, 1);
+                    Vec3 f = vecNorm(at);
+                    XrPosef aim = { { 0, 0, 0, 1 }, { 0, 0, 0 } };
+                    aim.orientation = quatNorm((XrQuaternionf){ f.y, -f.x, 0.0f, 1.0f - f.z });
+                    CHECK(splitHit(p, order, n, aim, &u, &v) == i);
+                    CHECK_NEAR(u, u0, 1e-3);
+                    CHECK_NEAR(v, v0, 1e-3);
+                }
+            }
+        }
+        // The most curve is the circle itself
+        SplitLayout l;
+        splitArrange(&l, m, 3600.0f / 1440.0f, 1.0f);
+        XrVector3f at = l.at[0].pose.position;
+        CHECK_NEAR(hypotf(at.x, at.z), 2.4, 2e-3);
     }
 }
 
 static void recentre(void) {
     SplitLayout l, was;
-    splitArrange(&l, SPLIT_THREE, ASPECT);
+    splitArrange(&l, SPLIT_THREE, ASPECT, 0.0f);
     l.at[2].pose.position.y = 0.4f;
     was = l;
     splitRecentre(&l, SPLIT_THREE, 0.7f);
@@ -111,7 +159,7 @@ static void hits(void) {
     SplitPlace p[SPLIT_MAX];
     int order[SPLIT_MAX];
     float u = -1, v = -1;
-    splitArrange(&l, SPLIT_WIDE, ASPECT);
+    splitArrange(&l, SPLIT_WIDE, ASPECT, 0.0f);
     places(&l, SPLIT_WIDE, 3440, 1440, p);
     splitOrder(&l, SPLIT_WIDE, order);
     // The side ones are further round the circle's chord, so further out
@@ -132,7 +180,7 @@ static void hits(void) {
     CHECK(order[2] == 0);
     CHECK(splitHit(p, order, 3, towards(0, 0, -1), &u, &v) == 0);
     // Level screens stay left to right
-    splitArrange(&l, SPLIT_THREE, ASPECT);
+    splitArrange(&l, SPLIT_THREE, ASPECT, 0.0f);
     l.at[1].pose.position.z += 0.002f;
     splitOrder(&l, SPLIT_THREE, order);
     CHECK(order[0] == 0 && order[1] == 1 && order[2] == 2);
@@ -142,7 +190,7 @@ static void text(void) {
     char t[SPLIT_TEXT_MAX], again[SPLIT_TEXT_MAX];
     for (int m = SPLIT_TWO; m < SPLIT_MODES; m++) {
         SplitLayout l, r;
-        splitArrange(&l, m, ASPECT);
+        splitArrange(&l, m, ASPECT, 0.0f);
         l.at[1].pose.position = (XrVector3f){ 0.321f, -0.456f, -3.21f };
         l.at[1].pose.orientation = quatMul(quatMul(axisAngleQuat((Vec3){ 0, 1, 0 }, -2.0f), axisAngleQuat((Vec3){ 1, 0, 0 }, 0.6f)),
                                            axisAngleQuat((Vec3){ 0, 0, 1 }, -1.1f));
@@ -183,6 +231,7 @@ static void text(void) {
 int main(void) {
     cuts();
     arrangement();
+    bent();
     recentre();
     hits();
     text();
