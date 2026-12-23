@@ -3776,6 +3776,7 @@ static void openReport(XrCtx* ctx, InputFrame* f) {
     ctx->kbOpen = 1;
     ctx->kbState = KB_STATE_LOWER;
     ctx->kbMods = 0;
+    kbHoldInit(&ctx->kbHold);
     kbPlace(ctx);
     f->out[IN_REPORT] = (float)REPORT_OPENED;
     LOGEV("report sheet open");

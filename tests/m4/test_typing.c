@@ -15,6 +15,7 @@
 #include "check.h"
 #include "scene.h"
 #include "xr_dwell.h"
+#include "xr_host.h"
 #include "xr_keyboard.h"
 #include "../../stream/vr_keyboard.h"
 
@@ -85,13 +86,26 @@ static void hostText(void* user, const char* t) {
     strncat(typed, " ", sizeof(typed) - strlen(typed) - 1);
 }
 
+// The codes the report's note was given
+#define NOTE_MAX 64
+static int note[NOTE_MAX], noteLen;
+
 static void step(void) {
     float out[IN_SLOTS], distance, width, curvature;
     nowT += FRAME_NS;
     c->predictedDisplayTime = nowT;
     xrDefaultPlacement(&distance, &width, &curvature);
     xrUpdateInput(c, distance, width, 0.0f, 0, 1, 0, 0, out);
-    if (out[IN_KEY] >= 0.0f) vrkb_type(&kb, (int)out[IN_KEY], (int)out[IN_KEY_MODS]);
+    // where a key goes, in the order of the session's dispatchInput
+    if (out[IN_KEY] >= 0.0f) {
+        int code = (int)out[IN_KEY];
+        if (out[IN_REPORT_ZONE] >= 0.0f) {
+            if (noteLen < NOTE_MAX) note[noteLen++] = code;
+        }
+        else if (!xrHostComposeFeed(c, code)) {
+            vrkb_type(&kb, code, (int)out[IN_KEY_MODS]);
+        }
+    }
     vrkb_hold(&kb, (int)out[IN_KB_MODS]);
     buttonsSeen |= (int)out[IN_BUTTONS];
     if (c->beamVisible && c->beamHand != lastHand) {
@@ -309,7 +323,16 @@ static void compact(void) {
     CHECK(c->reportOpen && c->kbOpen);
     pull(L, 1); steps(4); pull(R, 1); steps(4); pull(L, 0); steps(4); pull(R, 0); steps(4);
     pull(L, 1); pull(R, 1); steps(4); pull(L, 0); pull(R, 0); steps(4);
-    CHECK(is("+44 -44 +4B -4B +44 -44 +4B -4B "));
+    CHECK(is("") && noteLen == 4 && note[0] == 'd' && note[1] == 'k' && note[2] == 'd' && note[3] == 'k');
+    // What is held there is the note's as well: a form picked, and Backspace over and over
+    noteLen = 0;
+    aim(L, 'e'); aim(R, 8); steps(20);
+    pull(L, 1); steps(4); pull(L, 0); steps(4);
+    pull(L, 1); steps(100); aim(L, '4'); steps(20); pull(L, 0); steps(4);
+    CHECK(noteLen == 2 && note[0] == 'e' && note[1] == 0xE9);
+    pull(R, 1); steps(100); pull(R, 0); steps(4);
+    CHECK(noteLen > 5 && note[2] == 8 && note[noteLen - 1] == 8);
+    CHECK(is("") && c->kbMods == 0);
     CHECK(flips == 0 && buttonsSeen == 0);
 }
 
@@ -407,12 +430,15 @@ static void holding(void) {
     c->kbPose = kbPanelPose(c, &c->kbW, &c->kbH);
     aim(R, 'e'); steps(20); pull(R, 1); steps(100); pull(R, 0); steps(4);
     aim(R, '4'); steps(20); pull(R, 1); step();
-    CHECK(is("é "));   // (this test hands the key slot straight to the PC; dispatchInput gives it the field)
+    CHECK(strcmp(c->hostCompose.text, "é") == 0);
     pull(R, 0); steps(4);
-    aim(R, 8); steps(20); pull(R, 1); steps(100); pull(R, 0); steps(4);
-    CHECK(strncmp(typed, "+8 -8 +8 -8 ", 12) == 0);
+    tap(R, 'e');
+    CHECK(strcmp(c->hostCompose.text, "ée") == 0);
+    aim(R, 32); steps(20); pull(R, 1); steps(100); pull(R, 0); steps(4);
+    CHECK(strncmp(c->hostCompose.text, "ée   ", 6) == 0);
+    aim(R, 8); steps(20); pull(R, 1); steps(200); pull(R, 0); steps(4);
+    CHECK(c->hostCompose.len == 0 && c->hostCompose.active && is(""));
     xrHostComposeStop(&c->hostCompose);
-    typed[0] = 0;
 
     // The keyboard put away with a letter held: no forms when it comes back
     aim(R, 'e'); steps(20); pull(R, 1); steps(100);

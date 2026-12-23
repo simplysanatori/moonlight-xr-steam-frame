@@ -148,15 +148,20 @@ static const char* typed(int map, int code) {
 // ---- helpers -----------------------------------------------------------------------------------
 
 static UiFont* g_font;
+static int g_system;   // the jamo are the system font's own, not taken for granted
 
 static void glyphs(const char* label, const char* where) {
     if (!label || label[0] == '@') return;
     const char* end = label + strlen(label);
     for (const char* p = label; p < end;) {
         uint32_t cp;
-        p += ui_utf8_decode(p, end, &cp);
-        // (the jamo come from the system's font, which ui_kb_hangul_start has checked)
-        int has = ui_font_has(g_font, UI_WEIGHT_REGULAR, cp) || (kbfHangulFont() && cp >= 0x3131);
+        char one[5] = "";
+        int len = ui_utf8_decode(p, end, &cp);
+        memcpy(one, p, (size_t)len);
+        p += len;
+        // (the jamo come from the system's font, where there is one)
+        int has = ui_font_has(g_font, UI_WEIGHT_REGULAR, cp)
+                || (kbfHangulFont() && cp >= 0x3131 && (!g_system || ui_font_covers(ui_font_default(), UI_WEIGHT_REGULAR, one, NULL)));
         CHECK(has);
         if (!has) fprintf(stderr, "no glyph for U+%04X in %s \"%s\"\n", cp, where, label);
     }
@@ -573,6 +578,11 @@ int main(void) {
     int has = ui_kb_hangul_start(msg, sizeof msg);
     printf("%s\n", msg);
     CHECK(has == kbfHangulFont());
+    if (has) {
+        g_system = 1;
+        testCompact(KB_MAP_KOREAN);
+        testFull(KB_MAP_KOREAN);
+    }
     testCompactReach();
     testShiftSheet();
     testPanels();
