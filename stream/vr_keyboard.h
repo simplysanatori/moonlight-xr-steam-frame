@@ -20,6 +20,9 @@ typedef struct VrKeyboard {
     int heldKey; // the last Full keyboard key sent down and not yet up (its VK), or 0
     // Native (1.6.0): the keys still down from before it, since each hand holds its own
     int under[VRKB_UNDER];
+    // Native (lane hosttext-160): a character vrkb_type would send as text goes as keys: those of a US
+    // keyboard, the accented letters with the Compose key ([vr] accent_keys). 0 after vrkb_init
+    int compose;
 } VrKeyboard;
 
 void vrkb_init(VrKeyboard* k, VrKeyboardSink sink);
@@ -46,3 +49,8 @@ void vrkb_release_all(VrKeyboard* k);
 size_t vrkb_type_text(VrKeyboard* k, const char* utf8, size_t maxBytes);
 // The US layout's virtual key for punctuation with a key of its own, or 0
 short vrkb_punctuation_key(int code);
+// Native (lane hosttext-160): the two characters typed after the Compose key for an accented letter
+// (xr_kbhold.h), as a string. Returns 0 for a character that is not one
+int vrkb_compose_keys(int code, char out[3]);
+// The US layout's virtual key for a printable ASCII character but the space, and whether it needs Shift; or 0
+short vrkb_us_key(int code, int* shift);

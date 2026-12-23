@@ -1611,6 +1611,18 @@ static void test_stats_style(void) {
     settings_from_text(&back, text, NULL);
     CHECK(back.pc_keys_position == 2 && back.pc_keys_wrist == 1);
     free(text);
+    // native (lane hosttext-160): how accented letters reach the PC, as text until chosen
+    settings_defaults(&s);
+    CHECK(s.accent_keys == 0);
+    settings_from_text(&s, "[vr]\naccent_keys = compose\n", &info);
+    CHECK(info.bad == 0 && info.unknown == 0 && s.accent_keys == 1);
+    text = settings_to_text(&s);
+    settings_defaults(&back);
+    settings_from_text(&back, text, NULL);
+    CHECK(back.accent_keys == 1 && strstr(text, "\naccent_keys = compose\n") != NULL);
+    free(text);
+    settings_from_text(&s, "[vr]\naccent_keys = dead\n", &info);
+    CHECK(info.bad == 1);
 }
 
 // The Head locked row's third cell, the leash, the per app switch and the

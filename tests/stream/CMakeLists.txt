@@ -34,6 +34,16 @@ add_test(NAME stream_log_throttle COMMAND test_log_throttle)
 add_executable(test_vrkb_text test_vrkb_text.c)
 target_link_libraries(test_vrkb_text PRIVATE mlxr_stream)
 add_test(NAME stream_vrkb_text COMMAND test_vrkb_text)
+# Lane hosttext-160: accented letters and symbols as keys, through a real XKB keymap where libxkbcommon is
+add_executable(test_vrkb_compose test_vrkb_compose.c)
+target_link_libraries(test_vrkb_compose PRIVATE mlxr_stream mlxr_xrcore m)
+find_package(PkgConfig QUIET)
+pkg_check_modules(TEST_XKB QUIET IMPORTED_TARGET xkbcommon)
+if(TEST_XKB_FOUND)
+  target_link_libraries(test_vrkb_compose PRIVATE PkgConfig::TEST_XKB)
+  target_compile_definitions(test_vrkb_compose PRIVATE MLXR_TEST_XKB=1)
+endif()
+add_test(NAME stream_vrkb_compose COMMAND test_vrkb_compose)
 add_executable(test_servercmd test_servercmd.c)
 # stream_exec_server_cmd lives in session.c, which logs through xr/xr_log.c and starts the pad bridge
 # (xr/xr_pad_bridge.c): link mlxr_xr as test_evkbd does

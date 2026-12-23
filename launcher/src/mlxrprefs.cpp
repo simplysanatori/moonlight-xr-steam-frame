@@ -54,6 +54,7 @@ const VrKey kVrKeys[] = {
     { "vr.pointer_dot", 'b', 1, 0, 1, nullptr },
     { "vr.keyboard_layout", 'e', 0, 0, 1, "compact|full" },
     { "vr.keyboard_hold_ms", 'i', 500, 200, 1500, nullptr },
+    { "vr.accent_keys", 'e', 0, 0, 1, "text|compose" },   // Native (lane hosttext-160)
     { "vr.head_aim", 'b', 0, 0, 1, nullptr },
     { "vr.head_aim_sensitivity", 'i', 8, 1, 30, nullptr },
     { "vr.head_aim_deadzone", 'i', 2, 0, 20, nullptr },
