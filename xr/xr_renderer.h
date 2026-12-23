@@ -70,6 +70,7 @@
 #include "xr_pressfix.h"
 #include "xr_gamepad.h"
 #include "xr_gyromouse.h"
+#include "xr_motionaim.h"
 #include "xr_bindrun.h"
 #include "xr_scroll.h"
 #include "xr_lightgun.h"
@@ -1335,6 +1336,10 @@ typedef struct XrCtx {
     GyroMouse gyroMouse;
     int gyroMouseWins;
     int gyroMouseArmed;
+    // Native (lane motionaim-160): motion aim (xr_motionaim.h), and whether left View is its own rather
+    // than the mode shortcut's
+    MotionAim motion;
+    int padStartOk;
     int spaceRecentred;
     XrQuaternionf padGyroPrev;
     int64_t padGyroPrevNs;

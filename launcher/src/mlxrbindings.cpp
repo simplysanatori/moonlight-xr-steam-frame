@@ -52,7 +52,7 @@ static const char* const kWheel[] = { "up", "down", "left", "right" };
 static const char* const kPad[] = { "a", "b", "x", "y", "lb", "rb", "lt", "rt", "ls", "rs", "start", "back", "guide",
                                     "dpad_up", "dpad_down", "dpad_left", "dpad_right" };
 static const char* const kStick[] = { "scroll", "mouse", "wasd", "arrows", "dpad", "pad_left", "pad_right" };
-static const char* const kApp[] = { "keyboard", "ray", "recentre", "cog", "3d", "gamepad", "bringhere", "host", "zoomin", "zoomout", "zoomreset", "lookhold" };
+static const char* const kApp[] = { "keyboard", "ray", "recentre", "cog", "3d", "gamepad", "bringhere", "host", "zoomin", "zoomout", "zoomreset", "lookhold", "aimfine" };
 
 // The chords the core refuses in every mode (docs/dev/bindings.md "Never bindable"); selfCheck() asks the
 // core that it still does
@@ -79,7 +79,7 @@ static int bitCount(quint64 m)
 
 static QString modeWord(int mode)
 {
-    return mode == XR_BIND_MODE_GAMEPAD ? QStringLiteral("gamepad") : QStringLiteral("pointer");
+    return QString::fromLatin1(xrBindModeName(mode));
 }
 
 // "right.x" or "left.view+right.menu" -> the controls as bits
@@ -136,7 +136,7 @@ static int appIndexOf(const XrBindSet& s, const QString& app)
     return -1;
 }
 
-// The file's rule for exactly this control or chord in this scope (app "" = the [pointer]/[gamepad] sections)
+// The file's rule for exactly this control or chord in this scope (app "" = the modes' own sections)
 static int findRuleIdx(const XrBindSet& s, const QString& app, int mode, quint64 bits)
 {
     int idx = -1;
@@ -530,7 +530,7 @@ QString MlxrBindings::commit(std::unique_ptr<State> next, const QString& what)
 
 QString MlxrBindings::setRule(const QString& app, int mode, quint64 bits, const QString& actionText)
 {
-    if (mode != XR_BIND_MODE_POINTER && mode != XR_BIND_MODE_GAMEPAD) {
+    if (mode < 0 || mode >= XR_BIND_MODES) {
         return tr("Unknown mode.");
     }
     if (d->loadResult < 0) {
@@ -695,15 +695,16 @@ QString MlxrBindings::resetAll(const QString& app)
 }
 
 // Test hook, MLXR_LAUNCHER_BIND_OPS: edits made at start, "~" between them, "|" between fields:
-//   set|<app or ->|<pointer|gamepad>|<control or chord>|<action>
-//   reset|<app or ->|<pointer|gamepad>|<control or chord>
+//   set|<app or ->|<pointer|gamepad|motion>|<control or chord>|<action>
+//   reset|<app or ->|<pointer|gamepad|motion>|<control or chord>
 //   resetall|<app or ->
 void MlxrBindings::runOps(const QString& script)
 {
     for (const QString& op : script.split('~', Qt::SkipEmptyParts)) {
         const QStringList f = op.split('|');
         const QString app = f.size() > 1 && f[1] != "-" ? f[1] : QString();
-        const int mode = f.size() > 2 && f[2] == "gamepad" ? XR_BIND_MODE_GAMEPAD : XR_BIND_MODE_POINTER;
+        const int mode = f.size() > 2 && f[2] == "gamepad" ? XR_BIND_MODE_GAMEPAD
+                         : f.size() > 2 && f[2] == "motion" ? XR_BIND_MODE_MOTION : XR_BIND_MODE_POINTER;
         QString r;
         if (f[0] == "set" && f.size() >= 5) {
             r = setBinding(app, mode, f[3], f[4]);

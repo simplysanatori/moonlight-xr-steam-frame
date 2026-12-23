@@ -24,6 +24,7 @@
 #include "xr_headaim.h"
 #include "xr_gamepad.h"
 #include "xr_gyromouse.h"
+#include "xr_motionaim.h"
 #include "xr_padgyro.h"
 #include "xr_padmouse.h"
 #include "xr_steamctl.h"
@@ -291,6 +292,9 @@ static const SettingDesc TABLE[] = {
     DI("vr", "gyro_mouse_speed", gyro_mouse_speed, GYRO_MOUSE_SPEED_MIN, GYRO_MOUSE_SPEED_MAX, GYRO_MOUSE_SPEED_DEFAULT, "native: percent, how far gyro_mouse moves the mouse (100 is 10 pixels a degree)"),
     DE("vr", "pad_trackpad", pad_trackpad, PADTRACKPAD_NAMES, 0, "native: what a gamepad's trackpad does: gamepad (the PC gets it as part of the gamepad) or mouse (it moves, clicks and scrolls the PC's mouse like a laptop's trackpad, and the PC gets no trackpad from it; on a Steam Controller this is the right pad)"),
     DE("vr", "pc_keys_position", pc_keys_position, PC_KEYS_POS_NAMES, 0, "native: Controls tab PC Keys position: panel (the sheet the bar opens) or wrist (on the left controller too, up while that wrist faces you, pressed with the right controller's ray)"),
+    // Native (lane motionaim-160)
+    DB("vr", "motion_aim", motion_aim, 0, "native: Controls tab Motion aim: turning the right controller moves the PC's mouse and the buttons press keys (bindings.ini [motion]). A session starts in it, and the gamepad mode shortcut goes between it and the pointer"),
+    DI("vr", "motion_aim_speed", motion_aim_speed, MOTION_AIM_SPEED_MIN, MOTION_AIM_SPEED_MAX, MOTION_AIM_SPEED_DEFAULT, "native: percent, how far motion_aim moves the mouse (100 is 10 pixels a degree)"),
     // debug
     DI("debug", "depth_rate", depth_rate, DEPTH_RATE_MIN, DEPTH_RATE_MAX, DEPTH_RATE_DEFAULT, "seekbar_vr_inference_cadence: the most depth maps made per second (the 3D picture follows the video; fewer saves the CPU)"),
     DI("debug", "depth_threads", depth_threads, DEPTH_THREADS_MIN, DEPTH_THREADS_MAX, DEPTH_THREADS_DEFAULT, "native: the CPU threads the depth model runs on in 3D, 1..4; 2 as Moonlight XR runs it, 3 makes each depth map a few milliseconds sooner (up to about 10) for another core's worth of CPU (the MLXR_DEPTH_THREADS variable overrides it); read when the model starts"),
@@ -1652,6 +1656,7 @@ int settings_option_cell(const Settings* s, const SessionToggles* t, int option)
     case COG_OPTION_SUPERSAMPLE: return clamp_int(s->supersampling, 0, 2);
     case COG_OPTION_STATS: return s->stats ? 1 + clamp_int(s->stats_style, 0, COG_STATS_CELLS - 2) : 0;
     case COG_OPTION_STATS_POS: return clamp_int(s->stats_position, 0, COG_STATS_POS_CELLS - 1);   // native (lane stats-view)
+    case COG_OPTION_MOTION_AIM: return s->motion_aim != 0;   // native (lane motionaim-160)
     case COG_OPTION_PC_KEYS_POS: return clamp_int(s->pc_keys_position, 0, COG_PC_KEYS_POS_CELLS - 1);   // native (lane deck-160)
     case COG_OPTION_MOUSE_MODE: return s->mouse_mode == MOUSE_MODE_RELATIVE;
     case COG_OPTION_HEAD_LOCK: return settings_head_lock_cell(s);

@@ -23,7 +23,7 @@
 #define DWELL_HOLD_AFTER_NS 50000000LL
 
 static int pointing(const XrCtx* ctx) {
-    return ctx->pointerSource != POINTER_SOURCE_CONTROLLER && !ctx->padMode;
+    return ctx->pointerSource != POINTER_SOURCE_CONTROLLER && !ctx->padMode && !ctx->motion.live;
 }
 
 static void holdAt(XrCtx* ctx, float u, float v, int64_t until) {

@@ -121,6 +121,7 @@ const char* const kProfileVrIds[] = {
     "vr.pad_deadzone_left", "vr.pad_deadzone_right", "vr.pad_trigger_left", "vr.pad_trigger_right",
     "vr.pad_curve_left", "vr.pad_curve_right", "vr.pad_rumble_left", "vr.pad_rumble_right",
     "vr.gyro_mouse", "vr.gyro_mouse_speed", "vr.pad_trackpad", "stream.lower_bitrate_offer",
+    "vr.motion_aim", "vr.motion_aim_speed",
 };
 
 // A saved or typed value of one of those as the VR client reads it; false when it is not one it takes

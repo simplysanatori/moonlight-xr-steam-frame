@@ -168,8 +168,11 @@ int xrBindSourceIsStick(int src);
 #define XR_BIND_APP_ZOOMRESET 10
 // Native (lane wave4-headinput, PLAN 4.4): held, head-look pauses (a mouse
 // lifted off the desk); nothing happens on the press itself
+// Native (lane motionaim-160): and motion aim, the hand brought back without moving the mouse
 #define XR_BIND_APP_LOOKHOLD 11
-#define XR_BIND_APP_COUNT 12
+// Native (lane motionaim-160): held, motion aim is slower
+#define XR_BIND_APP_AIMFINE 12
+#define XR_BIND_APP_COUNT 13
 
 typedef struct {
     // XR_BIND_ACT_
@@ -201,7 +204,12 @@ int xrBindHostButton(int mouseCode);
 // ---- the modes and the file ----------------------------------------------------------------
 #define XR_BIND_MODE_POINTER 0
 #define XR_BIND_MODE_GAMEPAD 1
-#define XR_BIND_MODES 2
+// Native (lane motionaim-160): motion aim (xr_motionaim.h), the controls as keys and mouse buttons
+#define XR_BIND_MODE_MOTION 2
+#define XR_BIND_MODES 3
+
+// The file's word for a mode: "pointer", "gamepad", "motion"
+const char* xrBindModeName(int mode);
 
 // Where a resolved binding came from
 #define XR_BIND_FROM_DEFAULT 0
@@ -219,7 +227,7 @@ int xrBindHostButton(int mouseCode);
 
 // One line of the file
 typedef struct {
-    // -1 for [pointer] or [gamepad], else the app's index
+    // -1 for a mode's own section ([pointer]), else the app's index
     int app;
     int mode;
     // One control, or a chord's

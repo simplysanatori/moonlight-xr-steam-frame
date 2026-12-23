@@ -1,5 +1,5 @@
 // Moonlight XR Native launcher (lane wave2-bind-editor): the Controller bindings page, reached from the
-// Settings page. One row per control of the Frame's two controllers for pointer mode and for gamepad mode,
+// Settings page. One row per control of the Frame's two controllers for pointer mode, gamepad mode and motion aim,
 // for every app or for one app of a PC's app list ([app "Name"] sections). A row opens an editor under it
 // (what the control does: a key, a mouse button, a wheel notch, a pad button, a stick use, one of our own
 // commands, or nothing). The file is ~/.config/moonlight-xr/bindings.ini; reading it, checking an edit
@@ -28,7 +28,7 @@ Flickable {
     readonly property color panelColor: "#303030"
 
     // ---- what the page shows ----
-    // 0 pointer mode, 1 gamepad mode (the core's XR_BIND_MODE_)
+    // 0 pointer mode, 1 gamepad mode, 2 motion aim (the core's XR_BIND_MODE_)
     property int mode: 0
     // false: the [pointer] and [gamepad] sections, every app. true: one app's lines over them
     property bool perApp: false
@@ -262,7 +262,8 @@ Flickable {
                      "host": qsTr("Open or close the PC Keys sheet"),
                      "zoomin": qsTr("Zoom in on the pointer"), "zoomout": qsTr("Zoom out"),
                      "zoomreset": qsTr("Zoom back to the whole picture"),
-                     "lookhold": qsTr("Hold to pause head-look") }
+                     "lookhold": bindPage.mode === 2 ? qsTr("Hold to bring the hand back") : qsTr("Hold to pause head-look"),
+                     "aimfine": qsTr("Hold for finer motion aim") }
         }
         var m = maps[kind]
         return m && m[value] !== undefined ? m[value] : value
@@ -361,7 +362,7 @@ Flickable {
             var all = MlxrBindings.choices(kind), out = []
             for (var i = 0; i < all.length; i++) {
                 // the pad's own sticks are for gamepad mode only
-                if (kind === "stick" && bindPage.mode === 0 && all[i].indexOf("pad_") === 0) continue
+                if (kind === "stick" && bindPage.mode !== 1 && all[i].indexOf("pad_") === 0) continue
                 out.push(all[i])
             }
             return out
@@ -665,7 +666,7 @@ Flickable {
 
         Cat { text: qsTr("Controller bindings") }
         Note {
-            text: qsTr("What each button on the Frame's two controllers does, in pointer mode and in gamepad mode, for every app or for one app. " +
+            text: qsTr("What each button on the Frame's two controllers does, in pointer mode, gamepad mode and motion aim, for every app or for one app. " +
                        "Changes are saved to %1 as you make them and take effect when the next stream starts. " +
                        "Your comments and the rest of the file are kept; only the lines you change are rewritten.").arg(MlxrBindings.path)
         }
@@ -888,13 +889,25 @@ Flickable {
                     bindPage.pendingChord = ""
                 }
             }
+            Chip {
+                objectName: "modeMotion"
+                text: qsTr("Motion aim")
+                on: bindPage.mode === 2
+                onClicked: {
+                    bindPage.mode = 2
+                    bindPage.openSource = ""
+                    bindPage.pendingChord = ""
+                }
+            }
         }
         Note {
             Layout.topMargin: 6
             visible: !bindPage.perApp || bindPage.chosenApp !== ""
             text: bindPage.mode === 0
                   ? qsTr("Pointer mode: the ray points at the PC's screen and the buttons click, scroll and type.")
-                  : qsTr("Gamepad mode: the two controllers act as one Xbox pad on the PC.")
+                  : bindPage.mode === 1
+                  ? qsTr("Gamepad mode: the two controllers act as one Xbox pad on the PC.")
+                  : qsTr("Motion aim: the right controller's turn moves the PC's mouse and the buttons press keys.")
         }
 
         GridLayout {

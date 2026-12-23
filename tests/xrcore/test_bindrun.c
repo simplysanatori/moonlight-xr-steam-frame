@@ -12,7 +12,7 @@
 
 #define S(name) XR_BIND_BIT(XR_BIND_SRC_##name)
 
-static XrBindSet g_set;
+static XrBindSet g_set, g_set2;
 static XrBindEdges g_e;
 
 static const char* SAMPLE =
@@ -200,6 +200,17 @@ static void testSticks(void) {
     xrBindResolve(NULL, XR_BIND_MODE_POINTER, NULL, &def);
     xrBindTableExpandSticks(&def);
     CHECK(def.single[XR_BIND_SRC_LEFT_STICK_UP].kind == XR_BIND_ACT_NONE);
+    // Native (lane motionaim-160): motion aim's W A S D, and its d-pad for want of a pad the arrow keys
+    XrBindTable m;
+    xrBindResolve(NULL, XR_BIND_MODE_MOTION, NULL, &m);
+    xrBindTableExpandSticks(&m);
+    CHECK(m.single[XR_BIND_SRC_LEFT_STICK_UP].kind == XR_BIND_ACT_KEY && m.single[XR_BIND_SRC_LEFT_STICK_UP].code == 'W'
+          && m.single[XR_BIND_SRC_LEFT_STICK_LEFT].code == 'A');
+    CHECK(hostButtonsFor(&m, S(RIGHT_TRIGGER)) == 1 && hostButtonsFor(&m, S(LEFT_TRIGGER)) == 3);
+    CHECK(xrBindParse(&g_set2, "[motion]\nleft.stick = stick:dpad\n", NULL) == 0);
+    xrBindResolve(&g_set2, XR_BIND_MODE_MOTION, NULL, &m);
+    xrBindTableExpandSticks(&m);
+    CHECK(m.single[XR_BIND_SRC_LEFT_STICK_UP].code == 0x26);
     // In gamepad mode dpad is the pad's d-pad
     XrBindTable g;
     xrBindResolve(&g_set, XR_BIND_MODE_GAMEPAD, NULL, &g);

@@ -109,6 +109,9 @@
     /* native (lane deck-160): the PC Keys position row, whose other choice is STATS_WRIST (PROPOSED text) */ \
     X(ROW_PC_KEYS_POS, "native_row_pc_keys_position", "PC Keys position") \
     X(PC_KEYS_PANEL, "native_pc_keys_panel", "Panel") \
+    /* native (lane motionaim-160): the Motion aim rows, whose name is the mode's notice too (PROPOSED text) */ \
+    X(ROW_MOTION_AIM, "native_row_motion_aim", "Motion aim") \
+    X(ROW_MOTION_SPEED, "native_row_motion_aim_speed", "Motion aim speed") \
     X(STEADY, "vr_panel_steady", "Steady") \
     X(NOTICE_CELL_ALL, "vr_panel_notices_all", "All") \
     X(NOTICE_CELL_IMPORTANT, "vr_panel_notices_important", "Important") \

@@ -2,15 +2,15 @@
 
 > The headset reads `bindings.ini` each time a stream starts, so a change takes effect at the next stream start. A line it cannot use is left out, `moonlight.log` says which and why, and the headset shows "bindings.ini: N errors, see log".
 
-You can change what each Frame controller button does, for pointer mode, for gamepad mode, and for one PC app at a time, in `~/.config/moonlight-xr/bindings.ini`, from the launcher's **Controller bindings** page or by editing the file. The file is written the first time either one runs, with every default listed and commented out. The format is in [dev/bindings.md](dev/bindings.md).
+You can change what each Frame controller button does, for pointer mode, for gamepad mode, for motion aim, and for one PC app at a time, in `~/.config/moonlight-xr/bindings.ini`, from the launcher's **Controller bindings** page or by editing the file. The file is written the first time either one runs, with every default listed and commented out. The format is in [dev/bindings.md](dev/bindings.md).
 
 ## The Controller bindings page (launcher)
 
 Settings, Input Settings, **Controller bindings**. It is part of the flat launcher (not the headset).
 
-- **Every app / One app.** Every app edits the `[pointer]` and `[gamepad]` sections. One app lists the apps of the PC you pick (plus any app already in your file, marked with a dot, and a name you type) and edits that app's `[app "Name"]` lines, which go over the Every app ones for that app only.
-- **Pointer mode / Gamepad mode**, then one row per control, left controller and right controller side by side: what it does now, and where that comes from (default, set in your file, set for this app, from Every app). Press a row to open its editor.
-- **The editor.** Pick what the control does: Nothing, a Key (modifiers Ctrl, Shift, Alt, Win, then the key from the list of every key name), a Mouse button, a Wheel notch, a Pad button (gamepad mode), an App command, or for a whole stick a Stick use. The change is saved at once. You can also type the action as the file writes it. **Reset row** takes your line out so the layer below shows through; **Reset all** (press twice) takes out every line of the list you are looking at (both modes; for an app, only that app's lines).
+- **Every app / One app.** Every app edits the `[pointer]`, `[gamepad]` and `[motion]` sections. One app lists the apps of the PC you pick (plus any app already in your file, marked with a dot, and a name you type) and edits that app's `[app "Name"]` lines, which go over the Every app ones for that app only.
+- **Pointer mode / Gamepad mode / Motion aim**, then one row per control, left controller and right controller side by side: what it does now, and where that comes from (default, set in your file, set for this app, from Every app). Press a row to open its editor.
+- **The editor.** Pick what the control does: Nothing, a Key (modifiers Ctrl, Shift, Alt, Win, then the key from the list of every key name), a Mouse button, a Wheel notch, a Pad button (gamepad mode), an App command, or for a whole stick a Stick use. The change is saved at once. You can also type the action as the file writes it. **Reset row** takes your line out so the layer below shows through; **Reset all** (press twice) takes out every line of the list you are looking at (every mode; for an app, only that app's lines).
 - **Chords.** The chords in force are listed and edited like rows; type a new one (`left.view+right.menu`) to add it. Setting a default chord to Nothing switches it off.
 - **Touch sensors** are listed greyed: the headset does not read them yet.
 - **Reserved chords** are shown read only (the pointer/gamepad switch shortcuts and the disconnect chord).

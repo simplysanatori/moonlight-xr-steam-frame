@@ -2119,6 +2119,12 @@ typedef struct {
     PickIn pick;
 } InputFrame;
 
+// Native (lane motionaim-160): whether the controllers are the game's rather than the pointer's, as the
+// gamepad or as motion aim
+static int controllersAway(XrCtx* ctx) {
+    return ctx->padMode || ctx->motion.live;
+}
+
 // Native (lane wave4-headinput, PLAN 6.5): head Point mode. The gaze source's
 // slot carries the view's own ray instead of the eyes', One Euro filtered as a
 // controller's is; the controllers only click (either trigger) and never point,
@@ -2130,7 +2136,7 @@ typedef struct {
 // everything here holds for it, the dwell click included.
 static int headPointing(XrCtx* ctx) {
     return (ctx->pointerSource == POINTER_SOURCE_HEAD || ctx->pointerSource == POINTER_SOURCE_GAZE)
-            && ctx->viewSpace != XR_NULL_HANDLE && !ctx->padMode;
+            && ctx->viewSpace != XR_NULL_HANDLE && !controllersAway(ctx);
 }
 
 // Native (lane a11y-tab): whether the gaze action is driven, for the eye gaze log line
@@ -2154,7 +2160,7 @@ static int gazeActionActive(XrCtx* ctx) {
 // controller in it. Hands that are tracked instead point as they always do.
 static int padHand(XrCtx* ctx, int h) {
     // Native (lane deck-160): but for the right one's ray while it is on the PC Keys sheet on the wrist
-    return ctx->padMode && ctx->profileKind[h] == PROFILE_CONTROLLER && !(h == HAND_RIGHT && ctx->keysWoken);
+    return controllersAway(ctx) && ctx->profileKind[h] == PROFILE_CONTROLLER && !(h == HAND_RIGHT && ctx->keysWoken);
 }
 
 // Native (owner's report): the eyes with nothing to press with. In gamepad mode the
@@ -5047,7 +5053,7 @@ static void beamToFurniture(XrCtx* ctx, InputFrame* f) {
 #define BIND_SRC_STICK(h) ((h) == HAND_LEFT ? XR_BIND_SRC_LEFT_STICK : XR_BIND_SRC_RIGHT_STICK)
 #define BIND_SRC_CLICK(h) ((h) == HAND_LEFT ? XR_BIND_SRC_LEFT_STICK_CLICK : XR_BIND_SRC_RIGHT_STICK_CLICK)
 
-// The tables for both modes from the file and the host app
+// The tables for every mode from the file and the host app
 static void bindResolve(XrCtx* ctx) {
     const XrBindSet* set = ctx->bindLoaded ? &ctx->bindSet : NULL;
     for (int m = 0; m < XR_BIND_MODES; m++) {
@@ -5078,9 +5084,9 @@ static void bindLogTables(XrCtx* ctx, const char* why) {
         LOGI("bindings%s%s%s: the defaults", why, ctx->bindApp[0] ? " for " : "", ctx->bindApp);
         return;
     }
-    LOGI("bindings%s%s%s: pointer mode %s; gamepad mode %s", why, ctx->bindApp[0] ? " for " : "",
-         ctx->bindApp, modes[0][0] ? modes[0] : "as the defaults",
-         modes[1][0] ? modes[1] : "as the defaults");
+    LOGI("bindings%s%s%s: pointer mode %s; gamepad mode %s; motion aim %s", why,
+         ctx->bindApp[0] ? " for " : "", ctx->bindApp, modes[0][0] ? modes[0] : "as the defaults",
+         modes[1][0] ? modes[1] : "as the defaults", modes[2][0] ? modes[2] : "as the defaults");
 }
 
 int xrBindLoad(XrCtx* ctx, const char* path) {
@@ -5344,7 +5350,7 @@ static float clampUnit(float v) {
     return v < -1.0f ? -1.0f : (v > 1.0f ? 1.0f : v);
 }
 
-// stick:mouse, either mode: the host's mouse moved by the stick
+// stick:mouse, any mode: the host's mouse moved by the stick
 static void bindStickMouse(XrCtx* ctx, const XrBindTable* t, float dt) {
     for (int h = 0; h < HAND_COUNT; h++) {
         float x = 0.0f, y = 0.0f;
@@ -5434,6 +5440,29 @@ static void bindPointerStep(XrCtx* ctx, const InputFrame* f, float* out) {
     bindStickMouse(ctx, t, f->dt);
 }
 
+// The seconds since the last frame that read the sticks here, for the two modes that
+// have the controllers to themselves
+static float bindPadSeconds(XrCtx* ctx, int64_t now) {
+    float dt = ctx->bindPadNs != 0 ? (float)(now - ctx->bindPadNs) / 1e9f : 0.0f;
+    ctx->bindPadNs = now;
+    return dt > 0.1f ? 0.1f : dt;
+}
+
+// Their stick:mouse, and stick:scroll, which scrolls wherever the cursor was left
+static void bindPadSticks(XrCtx* ctx, const XrBindTable* t, float dt) {
+    bindStickMouse(ctx, t, dt);
+    float sx = 0.0f, sy = 0.0f;
+    for (int h = 0; h < HAND_COUNT; h++) {
+        bindStickTilt(t, h, &ctx->padSeen[h], XR_BIND_STICK_SCROLL, &sx, &sy);
+    }
+    int wv = 0, wh = 0;
+    scrollAccStep(&ctx->padScroll, clampUnit(sx), clampUnit(sy), dt,
+                  scrollNotchesPerSec(ctx->scrollSpeed, SCROLL_CLICKS_PER_SEC), SCROLL_DEADZONE,
+                  &wv, &wh);
+    ctx->bindWheelV += wv;
+    ctx->bindWheelH += wh;
+}
+
 // Whether a control is part of any chord in t
 static int bindInChord(const XrBindTable* t, int src) {
     for (int i = 0; i < t->chordCount; i++) {
@@ -5455,11 +5484,7 @@ static void bindPadStep(XrCtx* ctx, int startOk, int appsOnly, int64_t now, PadS
     }
     const XrBindTable* t = &ctx->bindRunTable[XR_BIND_MODE_GAMEPAD];
     const PadHand* seen = ctx->padSeen;
-    float dt = ctx->bindPadNs != 0 ? (float)(now - ctx->bindPadNs) / 1e9f : 0.0f;
-    ctx->bindPadNs = now;
-    if (dt > 0.1f) {
-        dt = 0.1f;
-    }
+    float dt = bindPadSeconds(ctx, now);
     uint64_t down = bindControlsDown(ctx);
     // The menu button is the switch's while it is held with the left grip
     if (!startOk) {
@@ -5493,18 +5518,7 @@ static void bindPadStep(XrCtx* ctx, int startOk, int appsOnly, int64_t now, PadS
         scrollAccReset(&ctx->padScroll);
         return;
     }
-    bindStickMouse(ctx, t, dt);
-    // stick:scroll in gamepad mode scrolls wherever the cursor was left
-    float sx = 0.0f, sy = 0.0f;
-    for (int h = 0; h < HAND_COUNT; h++) {
-        bindStickTilt(t, h, &seen[h], XR_BIND_STICK_SCROLL, &sx, &sy);
-    }
-    int wv = 0, wh = 0;
-    scrollAccStep(&ctx->padScroll, clampUnit(sx), clampUnit(sy), dt,
-                  scrollNotchesPerSec(ctx->scrollSpeed, SCROLL_CLICKS_PER_SEC), SCROLL_DEADZONE,
-                  &wv, &wh);
-    ctx->bindWheelV += wv;
-    ctx->bindWheelH += wh;
+    bindPadSticks(ctx, t, dt);
     if (!ctx->bindPadCustom) {
         return;
     }
@@ -6031,7 +6045,7 @@ static void updateScroll(XrCtx* ctx, InputFrame* f, int hit) {
     // The sticks are the pad's in gamepad mode, and pressed in for the
     // gamepad shortcut they scroll nothing
     float x = 0.0f, y = 0.0f;
-    if (!ctx->padMode && !chordHasStickClick(ctx)) {
+    if (!controllersAway(ctx) && !chordHasStickClick(ctx)) {
         const XrBindTable* t = &ctx->bindRunTable[XR_BIND_MODE_POINTER];
         // Native (lane pointer-clicks): pressing a stick in tilts it, which
         // must not scroll the page under the click
@@ -6162,7 +6176,8 @@ static void updateHeadAim(XrCtx* ctx, int headLocked, float* out) {
     int active = who != HEAD_MOUSE_OFF;
     int paused = !ctx->sessionRunning || ctx->sessionState != XR_SESSION_STATE_FOCUSED || ctx->headsetOff
             || ctx->splash.phase != SPLASH_GONE || !ctx->placementValid || panelUp(ctx)
-            || (who == HEAD_MOUSE_LOOK && ctx->headLookHold);
+            || (who == HEAD_MOUSE_LOOK && ctx->headLookHold)
+            || ctx->motion.live;   // native (lane motionaim-160): one thing turns the mouse
     int tracked = 0;
     float yaw = 0.0f;
     float pitch = 0.0f;
@@ -6450,6 +6465,9 @@ static int padPlugged(XrCtx* ctx) {
 }
 
 static void gyroMouseFrame(XrCtx* ctx, int live);
+// Native (lane motionaim-160): motion aim's part of updatePad and restPad
+static void motionFrame(XrCtx* ctx, int64_t now, float* out);
+static void motionRest(XrCtx* ctx);
 
 // The pad as it goes to Java: at rest unless live, with anything still held
 // from before it was live kept off until let go, and the comings and goings
@@ -6504,6 +6522,7 @@ static void restPad(XrCtx* ctx, const char* why) {
     padChordReset(&ctx->padChord, ctx->padChord.parts);
     padGuideReset(&ctx->padGuide);
     settlePad(ctx, padPlugged(ctx), 0, &s, why);
+    motionRest(ctx);
     // Native (lane wave2-bind-wire): and the bindings let go of their keys
     bindRest(ctx, NULL);
 }
@@ -6673,7 +6692,7 @@ static void updatePad(XrCtx* ctx, float* out) {
     xrGrabKeepSticks(ctx, raw, seen);
     // Native (lane deck-160): the right trigger is the PC Keys sheet's on the wrist, or the game's, never both
     if (ctx->pcKeysPosition == PC_KEYS_WRIST
-            && wristKeysHold(&ctx->keysPress, ctx->keysOver, raw[HAND_RIGHT].trigger) && ctx->padMode) {
+            && wristKeysHold(&ctx->keysPress, ctx->keysOver, raw[HAND_RIGHT].trigger) && controllersAway(ctx)) {
         seen[HAND_RIGHT].trigger = 0.0f;
     }
     for (int h = 0; h < HAND_COUNT; h++) {
@@ -6695,8 +6714,20 @@ static void updatePad(XrCtx* ctx, float* out) {
             && padToggleStep(&ctx->padToggle, raw[HAND_LEFT].menu, ctx->padGrip[HAND_LEFT], now,
                              &startOk);
     if (menuGrip || chord == PAD_CHORD_FIRED) {
-        setPadMode(ctx, !ctx->padMode, padShortcutName(ctx->padShortcut));
+        // Native (lane motionaim-160): the pointer's other mode is motion aim while that is on
+        int next = motionAimShortcut(ctx->padMode ? XR_BIND_MODE_GAMEPAD
+                                     : ctx->motion.on ? XR_BIND_MODE_MOTION : XR_BIND_MODE_POINTER,
+                                     ctx->motion.setting);
+        if (next == XR_BIND_MODE_MOTION) {
+            xrMotionAimSet(ctx, 1, padShortcutName(ctx->padShortcut));
+            ctx->padPutAway = 1;
+        }
+        else {
+            setPadMode(ctx, next == XR_BIND_MODE_GAMEPAD, padShortcutName(ctx->padShortcut));
+        }
     }
+    ctx->padStartOk = startOk;
+    motionFrame(ctx, now, out);
 
     PadState s;
     padMapTuned(&ctx->padTune, &seen[HAND_LEFT], &seen[HAND_RIGHT], ctx->padGrip, startOk,
@@ -6807,7 +6838,7 @@ static void handBack(XrCtx* ctx, float* out) {
         ctx->bindWheelH = 0;
         ctx->bindMouseDX = 0;
         ctx->bindMouseDY = 0;
-        if (ctx->padMode && ctx->bindPadMouse != 0) {
+        if (controllersAway(ctx) && ctx->bindPadMouse != 0) {
             out[IN_BUTTONS] = (float)((int)out[IN_BUTTONS] | ctx->bindPadMouse);
         }
         out[IN_PAD] = ctx->padAttached ? 1.0f : 0.0f;
@@ -7133,7 +7164,7 @@ static void wristKeysPlace(XrCtx* ctx, InputFrame* f) {
     ctx->keysNear = near;
     ctx->keysPose = ctx->keysWrist.pose;
     f->keysUp = wristKeysUp(ctx) && !ctx->keysPress.elsewhere && intoFrame(&f->xform, &ctx->keysPose);
-    ctx->keysWoken = f->keysUp && ctx->padMode;
+    ctx->keysWoken = f->keysUp && controllersAway(ctx);
 }
 
 // After the rays are read: off the sheet the right controller is the pad's again, and a trigger pulled on the
@@ -7363,7 +7394,7 @@ void xrUpdateInput(XrCtx* ctx, float distance, float quadWidth, float curvature,
     if (!pointerEnabled) {
         // The pointer is switched off in the settings, so only the pad and
         // the switch to it are read
-        if (!ctx->padMode) {
+        if (!controllersAway(ctx)) {
             bindRest(ctx, out);
         }
         releaseInput(ctx, out);
@@ -7379,7 +7410,7 @@ void xrUpdateInput(XrCtx* ctx, float distance, float quadWidth, float curvature,
             : actionBool(ctx, ctx->toggleAction, -1);
     // Native (lane pointer-clicks): a stick click is a right click now, so it
     // no longer switches the pointer off (MLXR_STICK_RIGHT_CLICK=0 gives that back)
-    if (toggle && !ctx->togglePrev && !ctx->padMode && !ctx->stickRightClick) {
+    if (toggle && !ctx->togglePrev && !controllersAway(ctx) && !ctx->stickRightClick) {
         ctx->pointerOn = !ctx->pointerOn;
         LOGI("pointer %s", ctx->pointerOn ? "on" : "off");
     }
@@ -7476,7 +7507,7 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
     logInputSnapshot(ctx, &f);
     // Native (lane wave2-bind-wire): pointer mode's bindings, once the panels
     // have taken their presses. Native (lane eye-calibration): none while a calibration runs.
-    if (!ctx->padMode && !xrEyeCalUp(ctx)) {
+    if (!controllersAway(ctx) && !xrEyeCalUp(ctx)) {
         bindPointerStep(ctx, &f, out);
     }
     xrEyeCalSave(ctx, out);
@@ -7555,7 +7586,9 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
     // The bar, the button and the picker all sit off the picture, so pointing
     // at them must not drag the host cursor to the edge
     int hit = (f.hover == HOVER_SCREEN || f.hover == HOVER_CORNER)
-            && (f.hand != SRC_GAZE || headPointing(ctx));
+            && (f.hand != SRC_GAZE || headPointing(ctx))
+            // Native (lane motionaim-160): a ray back for a panel must not turn the game
+            && (!ctx->motion.on || ctx->launcher != LAUNCHER_NONE || f.hand == SRC_MOUSE);
     if ((f.hover == HOVER_BAR || f.hover == HOVER_ENVBUTTON || f.hover == HOVER_PICKER
             || f.hover == HOVER_HINT || f.hover == HOVER_HALO || f.hover == HOVER_COGBUTTON
             || f.hover == HOVER_COGPANEL || f.hover == HOVER_KBBUTTON
@@ -7822,6 +7855,27 @@ void xrPadGyroFrame(XrCtx* ctx, int plugged, int live, int64_t now) {
     }
 }
 
+// Every control let go, as read as well as with a shortcut's presses held back
+static int controlsNeutral(XrCtx* ctx) {
+    int neutral = 1;
+    for (int h = 0; h < HAND_COUNT; h++) {
+        neutral = neutral && gyroMouseNeutral(&ctx->padRead[h]) && gyroMouseNeutral(&ctx->padSeen[h]);
+    }
+    return neutral;
+}
+
+// Where the right controller aims, or 0 while that is not known or the space has just moved under it
+static int rightAimAngles(XrCtx* ctx, float* yaw, float* pitch) {
+    GyroSample s;
+    *yaw = *pitch = 0.0f;
+    if (ctx->spaceRecentred || ctx->profileKind[HAND_RIGHT] != PROFILE_CONTROLLER
+            || !locateGyro(ctx, ctx->aimSpaces[HAND_RIGHT], 1, &s)) {
+        return 0;
+    }
+    headAimAngles(s.q, yaw, pitch);
+    return 1;
+}
+
 // Native (1.6.0): the right controller's turn as the PC's mouse. It goes out with the bindings' own
 // mouse motion (handBack), which gamepad mode has already.
 static void gyroMouseFrame(XrCtx* ctx, int live) {
@@ -7830,20 +7884,10 @@ static void gyroMouseFrame(XrCtx* ctx, int live) {
         ctx->gyroMouseArmed = 0;
         return;
     }
-    int neutral = 1;
-    for (int h = 0; h < HAND_COUNT; h++) {
-        // As read as well as with a shortcut's presses held back
-        neutral = neutral && gyroMouseNeutral(&ctx->padRead[h]) && gyroMouseNeutral(&ctx->padSeen[h]);
-    }
-    GyroSample s;
-    float yaw = 0.0f, pitch = 0.0f;
-    int tracked = !ctx->spaceRecentred && ctx->profileKind[HAND_RIGHT] == PROFILE_CONTROLLER
-            && locateGyro(ctx, ctx->aimSpaces[HAND_RIGHT], 1, &s);
-    if (tracked) {
-        headAimAngles(s.q, &yaw, &pitch);
-    }
+    float yaw, pitch;
+    int tracked = rightAimAngles(ctx, &yaw, &pitch);
     int dx, dy;
-    gyroMouseStep(&ctx->gyroMouse, ctx->gyroMouseMode, ctx->gyroMouseSpeed, neutral, tracked, yaw, pitch,
+    gyroMouseStep(&ctx->gyroMouse, ctx->gyroMouseMode, ctx->gyroMouseSpeed, controlsNeutral(ctx), tracked, yaw, pitch,
                   ctx->padSeen[HAND_LEFT].trigger, padGyroRatchetOpen(ctx, "mouse"),
                   ctx->predictedDisplayTime, &dx, &dy);
     ctx->bindMouseDX += dx;
@@ -7866,4 +7910,115 @@ void xrSetGyroMouse(XrCtx* ctx, int mode, int speed) {
         LOGEV("gyro mouse %s, %d%%", when[ctx->gyroMouseMode], ctx->gyroMouseSpeed);
     }
     padGyroOrMouse(ctx);
+}
+
+// ---- Native (lane motionaim-160): motion aim (xr_motionaim.h) ---------------------------------------
+
+// The mode on or off for the session. A trigger held as it goes off is dealt with by motionFrame, once
+// the controllers are the pointer's again.
+int xrMotionAimSet(XrCtx* ctx, int on, const char* from) {
+    if (ctx == NULL || ctx->motion.on == (on != 0)) {
+        return 0;
+    }
+    ctx->motion.on = on != 0;
+    ctx->motion.said = 0;
+    if (on) {
+        ctx->padMode = 0;
+    }
+    else {
+        noticePush(&ctx->notices, TOAST_POINTER_MODE, 0);
+    }
+    LOGEV("controllers: %s from %s", on ? "motion aim" : "pointer mode", from);
+    return 1;
+}
+
+void xrSetMotionAim(XrCtx* ctx, int setting, int speed) {
+    if (ctx == NULL) {
+        return;
+    }
+    ctx->motion.speed = motionAimSpeedClamp(speed);
+    int was = ctx->motion.setting;
+    ctx->motion.setting = setting != 0;
+    if (ctx->motion.setting != was) {
+        xrMotionAimSet(ctx, ctx->motion.setting, "the settings");
+    }
+}
+
+static void motionRest(XrCtx* ctx) {
+    motionAimLive(&ctx->motion, &(MotionAimGate){ 0 });
+}
+
+// Its frame, once the controllers are read and the mode shortcut has had its say
+static void motionFrame(XrCtx* ctx, int64_t now, float* out) {
+    MotionAim* m = &ctx->motion;
+    int was = m->live;
+    if (!m->on && !was) {
+        return;
+    }
+    const MotionAimGate gate = {
+        .gamepad = ctx->padMode,
+        .streaming = ctx->streaming && ctx->launcher == LAUNCHER_NONE,
+        .panel = panelUp(ctx) || xrEyeCalUp(ctx),
+        .grab = ctx->grabMode != GRAB_NONE,
+        .worn = !ctx->headsetOff,
+        .controller = ctx->profileKind[HAND_RIGHT] == PROFILE_CONTROLLER && !ctx->steam.hand[HAND_RIGHT].on,
+    };
+    int live = motionAimLive(m, &gate);
+    if (!live && !was) {
+        return;
+    }
+    uint64_t down = bindControlsDown(ctx);
+    if (!live) {
+        bindLetGo(ctx, down, out);
+        // A trigger still held is no press on what has the ray now
+        for (int h = 0; h < HAND_COUNT && !ctx->padMode; h++) {
+            if (ctx->profileKind[h] == PROFILE_CONTROLLER && ctx->padRead[h].trigger >= PRESS_ON) {
+                ctx->triggerDown[h] = 1;
+                ctx->triggerSwallowed[h] = 1;
+            }
+        }
+        LOGI("motion aim stopped");
+        return;
+    }
+    if (!m->said) {
+        m->said = 1;
+        noticePush(&ctx->notices, TOAST_MOTION_AIM, 0);
+    }
+    if (!ctx->bindReady) {
+        bindResolve(ctx);
+    }
+    const XrBindTable* t = &ctx->bindRunTable[XR_BIND_MODE_MOTION];
+    float dt = bindPadSeconds(ctx, now);
+    // The menu button is the switch's while it is held with the left grip
+    if (!ctx->padStartOk) {
+        down &= ~XR_BIND_BIT(XR_BIND_SRC_LEFT_VIEW);
+    }
+    bindModeFrame(ctx, XR_BIND_MODE_MOTION, down, out);
+    ctx->bindAppsOnly = 0;
+    float yaw, pitch;
+    int wasReady = m->ready;
+    int tracked = rightAimAngles(ctx, &yaw, &pitch);
+    if (!motionAimReady(m, controlsNeutral(ctx), tracked)) {
+        bindLetGo(ctx, down, out);
+        return;
+    }
+    if (!wasReady) {
+        LOGI("motion aim ready: the controls have been let go");
+    }
+    XrBindEdges e;
+    xrBindRunStep(&ctx->bindRun, t, down, &e);
+    // The ray on the PC Keys sheet on the wrist is not aiming either
+    int hold = ctx->keysWoken, fine = 0;
+    for (int i = 0; i < e.heldCount; i++) {
+        hold |= e.held[i].kind == XR_BIND_ACT_APP && e.held[i].code == XR_BIND_APP_LOOKHOLD;
+        fine |= e.held[i].kind == XR_BIND_ACT_APP && e.held[i].code == XR_BIND_APP_AIMFINE;
+    }
+    ctx->bindMouse = 0;
+    ctx->bindPadMouse = xrBindEdgesMouse(&e);
+    bindApply(ctx, &e, 0, out);
+    bindPadSticks(ctx, t, dt);
+    int dx, dy;
+    motionAimTurn(m, hold, fine, yaw, pitch, ctx->predictedDisplayTime, &dx, &dy);
+    ctx->bindMouseDX += dx;
+    ctx->bindMouseDY += dy;
 }

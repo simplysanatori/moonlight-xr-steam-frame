@@ -7,6 +7,7 @@
 
 #include "xr_access.h"
 #include "xr_layout.h"
+#include "xr_motionaim.h"
 #include "xr_shared.h"
 
 // Native (lane bar-glare): whether a point on a frame that size, u and v
@@ -636,6 +637,8 @@ static const CogRow CONTROLS_ROWS[COG_CONTROLS_ROW_COUNT] = {
     [COG_CONTROLS_ROW_HEAD_AIM] = OPTION(COG_OPTION_HEAD_AIM, COG_HEAD_AIM_CELLS),
     [COG_CONTROLS_ROW_AIM_SENSITIVITY] = TRACK(HEAD_AIM_SENSITIVITY_MAX - HEAD_AIM_SENSITIVITY_MIN),
     [COG_CONTROLS_ROW_AIM_DEADZONE] = TRACK(HEAD_AIM_DEADZONE_MAX - HEAD_AIM_DEADZONE_MIN),
+    [COG_CONTROLS_ROW_MOTION_AIM] = OPTION(COG_OPTION_MOTION_AIM, COG_MOTION_AIM_CELLS),   // native (lane motionaim-160)
+    [COG_CONTROLS_ROW_MOTION_SPEED] = TRACK((MOTION_AIM_SPEED_MAX - MOTION_AIM_SPEED_MIN) / MOTION_AIM_SPEED_STEP),
 };
 
 // Native (lane a11y-tab, a11y-2, eye-calibration)
@@ -667,7 +670,7 @@ static const CogTab TABS[COG_TAB_COUNT] = {
     [COG_TAB_3D] = { DEPTH_ROWS, COG_ROW3D_COUNT, COG_3D_ROW_V0, COG_3D_ROW_STEP, COG_3D_ROW_HALF, COG_3D_CELL_HALF,
                      0.06f, 1 },
     [COG_TAB_CONTROLS] = { CONTROLS_ROWS, COG_CONTROLS_ROW_COUNT, COG_CONTROLS_ROW_V0, COG_CONTROLS_ROW_STEP,
-                           COG_CONTROLS_ROW_HALF, COG_CONTROLS_CELL_HALF, 0.056f, 0 },
+                           COG_CONTROLS_ROW_HALF, COG_CONTROLS_CELL_HALF, 0.05f, 0 },
     [COG_TAB_ACCESS] = { ACCESS_ROWS, COG_ACCESS_ROW_COUNT, COG_ACCESS_ROW_V0, COG_ACCESS_ROW_STEP, COG_ACCESS_ROW_HALF,
                          COG_ACCESS_CELL_HALF, 0.056f, 0 },
     [COG_TAB_ABOUT] = { NULL, 0, 0.2f, 0.1f, 0.05f, 0.045f, 0.06f, 0 },
@@ -781,7 +784,7 @@ int cogRowWhy(const CogState* state, int tab, int row) {
                 : state->stereoOk ? COG_DEAD_NO_DEPTH : COG_DEAD_NO_3D;
     }
     if (tab == COG_TAB_CONTROLS) {
-        if (row >= COG_CONTROLS_ROW_HEAD_AIM) {
+        if (row >= COG_CONTROLS_ROW_HEAD_AIM && row <= COG_CONTROLS_ROW_AIM_DEADZONE) {
             return state->inRoom ? COG_DEAD_NOT_IN_ROOM : state->headLocked ? COG_LIVE : COG_DEAD_HEAD_LOCK;
         }
         if (state->gun && (row == COG_CONTROLS_ROW_SLEEP || row == COG_CONTROLS_ROW_STEADY)) {

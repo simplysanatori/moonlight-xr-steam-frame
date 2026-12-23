@@ -90,6 +90,10 @@
 #define SETTING_PC_KEYS_POS 79
 // Native (lane screens-160): the Picture tab's Split screen row, its cell (SPLIT_), [screen] split
 #define SETTING_SPLIT 80
+// Native (lane motionaim-160): the Controls tab's Motion aim row, its cell (0 Off, 1 On), and Motion aim speed
+// (percent), [vr] motion_aim and motion_aim_speed
+#define SETTING_MOTION_AIM 81
+#define SETTING_MOTION_AIM_SPEED 82
 // Not upstream's: the knob's name for xr_display.c's log lines
 #define PROP_REFRESH "the refresh knob"
 
@@ -594,6 +598,10 @@ void xrSetMouseMode(XrCtx* ctx, int mode);
 void xrSetMouseSpeed(XrCtx* ctx, int percent);
 // Native (1.6.0): [vr] gyro_mouse (GYRO_MOUSE_) and gyro_mouse_speed. While it is on pad_gyro is off
 void xrSetGyroMouse(XrCtx* ctx, int mode, int speed);
+// Native (lane motionaim-160): [vr] motion_aim and motion_aim_speed (percent). Turned on it is the mode
+// at once, turned off the pointer is. xrMotionAimSet is the mode alone, for the session; 0 for no change.
+void xrSetMotionAim(XrCtx* ctx, int setting, int speed);
+int xrMotionAimSet(XrCtx* ctx, int on, const char* from);
 // Native (1.6.0): [vr] pad_deadzone_*, pad_trigger_*, pad_curve_* and pad_rumble_*, from the next frame
 void xrSetPadTune(XrCtx* ctx, const PadTune* tune);
 // The ray's smoothed point on the picture (u, v across it) from hand to the host's slots in out, as

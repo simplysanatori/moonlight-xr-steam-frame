@@ -133,6 +133,8 @@ MAP = [
     ("native_stats_wrist", NATIVE),
     ("native_row_pc_keys_position", NATIVE),  # native (lane deck-160): the PC Keys position row
     ("native_pc_keys_panel", NATIVE),
+    ("native_row_motion_aim", NATIVE),  # native (lane motionaim-160): the Motion aim rows and notice
+    ("native_row_motion_aim_speed", NATIVE),
     ("vr_panel_steady", NATIVE),
     ("vr_panel_notices_all", NATIVE),
     ("vr_panel_notices_important", NATIVE),
