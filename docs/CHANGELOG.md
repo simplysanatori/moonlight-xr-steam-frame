@@ -1,5 +1,59 @@
 # Changelog
 
+## 1.6.0 (December 2026)
+
+Split screens, a stream test that finds settings for you, a much better keyboard, and motion aim.
+
+### Added
+
+- **Split screen:** Two, Three or Wide centre. Shows an ultrawide stream as separate screens you can place on their own.
+- **Test Stream** in a PC's menu: tries settings for about 90 seconds, then offers Lowest Latency, Balanced and Best Picture.
+- **Motion aim:** the right controller's turn moves the PC's mouse and the buttons press keys.
+- **Keyboard:** hold a letter for its accents. Russian, Ukrainian, Korean and Japanese layouts. Japanese converts to kanji in the headset.
+- **Keyboard:** Headset or Steam. Steam opens Steam's own keyboard.
+- **Accents and symbols:** Text or Compose key, for Linux PCs.
+- **PC Keys position:** Panel, On wrist or Floating. **PC Keys wrist:** Left or Right.
+- **PC Keys macros:** up to 32, and you can add, rename, move and remove them in the headset.
+- **Graphs** in Stats: frame time, GPU, CPU, GPU memory, temperature and network. Pause to look back up to five minutes, with a line on what caused a stutter.
+- **Stats position:** In front or On wrist.
+- **Look per app:** each app keeps its own picture, room and 3D settings.
+- **Favourites and recent apps** come first in the app list.
+- **View All Apps** for a PC that's asleep. Picking one wakes the PC and starts it.
+- **What's New** page.
+- **3D button:** hold it to pick Depth model, SBS, Top-bottom or Off.
+- **3D from the app's name:** add `[SBS]`, `[HSBS]`, `[TAB]` or `[HTAB]` to an app's name on the PC and it starts in 3D.
+- **Offer a lower bitrate** when a dropped stream can't reconnect.
+- **Seat** in the Room tab: Left, Middle or Right in the Home Theater, Front or Back in the Grand Cinema.
+- **Crop** for each edge of the picture, **Edge fade** and **Rounded corners**.
+- **Gamepad:** dead zone, trigger threshold, stick response and rumble strength for each hand.
+- **Gyro as mouse:** Off, On or While the left trigger is held.
+- **Gamepad trackpad:** Gamepad or Mouse.
+- **Mouse speed** for Relative mouse mode.
+- **Back up settings** and **Restore settings**.
+
+### Changed
+
+- You can type with both hands on the headset keyboard, and held keys repeat.
+- Press Shift twice for caps lock on the Compact keyboard.
+- Turning 3D off on an SBS or Top-bottom stream shows the whole PC picture.
+- Stats show the codec, 10-bit and HDR.
+- The stats log (`perf-*.csv`) has frame times, CPU, GPU, memory, power and temperatures.
+- Double clicks are easier to land on a big screen.
+- When the headset gets too hot, SBS and Top-bottom 3D stay on. They don't use the depth model.
+
+### Fixed
+
+- In the room grid, pointing between two rooms could draw a long line.
+- The bar's hidden buttons could catch the ray while the keyboard was open.
+- With two controllers pointing, a panel could switch between them.
+- Keys and mouse buttons could stay held on the PC after the headset came off.
+
+### Known issues
+
+- Hovering an icon can draw a line across your view.
+- Media keys do nothing on a Linux PC. On a Windows PC with Apollo, Vibepollo or Sunshine they can type a letter instead. If they do, turn off Always Send Scancodes on the PC.
+- Accents need **Accents and symbols** set to Compose key on most Linux PCs.
+
 ## 1.5.0 (December 2026)
 
 Sharper 3D on the headset's GPU, and microphone support.
