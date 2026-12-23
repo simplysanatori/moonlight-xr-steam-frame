@@ -23,7 +23,7 @@ pointer.right.trigger = mouse:left
 gamepad.right.grip = pad:rb
 ```
 
-- **Sections.** `[pointer]` and `[gamepad]` are the two modes for every app. `[app "Name"]` is one host app, its name matched case blind against `Settings.app` (the name the app list shows). Lines in an app section start with the mode: `pointer.` or `gamepad.`. A section may appear more than once; its lines add up.
+- **Sections.** `[pointer]`, `[gamepad]` and `[motion]` (motion aim) are the modes for every app. `[app "Name"]` is one host app, its name matched case blind against `Settings.app` (the name the app list shows). Lines in an app section start with the mode: `pointer.` or `gamepad.`. A section may appear more than once; its lines add up.
 - **Layering** (`xrBindResolve(set, mode, app)`): the defaults, then the mode's section, then the app's lines for that mode. A later layer replaces a control (or a chord with exactly the same controls); a chord bound to `none` is removed.
 - **Lines.** `control = action`, or a chord `control+control[+control[+control]] = action` (two to four controls, all held together). Spaces are free around `=` and `+`. Names are case blind. `#` or `;` starts a comment, also after a line. A UTF-8 byte order mark and `\r\n` line ends are accepted.
 
@@ -45,7 +45,7 @@ Written `left.trigger`, `right.a_touch` and so on. `left.stick` and `right.stick
 | `wheel:up\|down\|left\|right` | One wheel notch per press |
 | `pad:<button>` | `a b x y lb rb lt rt ls rs start back guide dpad_up dpad_down dpad_left dpad_right`. Gamepad mode only. Codes are the `PAD_` bits; `lt`/`rt` are `PAD_HELD_LT`/`RT` (a trigger bound to them stays analogue, a button pulls them full) |
 | `stick:<use>` | `scroll mouse wasd arrows dpad pad_left pad_right`, whole sticks only. `pad_left`/`pad_right` are gamepad mode only |
-| `app:<command>` | `keyboard` (show or hide), `ray` (step Off/Dot/Ray), `recentre` (what SteamVR's recentre does: the screen comes round to where you face), `cog` (open or close the cog panel), `3d` (on or off), `gamepad` (switch modes at once, no hold), `bringhere` (the screen comes to where you look, the same size and as far from you as it was; built in PLAN 3.1, `xrBringScreenHere` in `xr/xr_place.c`), `host` (open or close the Host sheet, keys for the PC), `zoomin` / `zoomout` (one zoom rung, aimed at the pointer) and `zoomreset` (the whole picture; PLAN 4b.6, `xrZoomStep` in `xr/xr_zoom.c`), `lookhold` (held, head-look pauses; nothing on the press. Lane wave4-headinput, PLAN 4.4: a grip bound to nothing pauses it too), `none` |
+| `app:<command>` | `keyboard` (show or hide), `ray` (step Off/Dot/Ray), `recentre` (what SteamVR's recentre does: the screen comes round to where you face), `cog` (open or close the cog panel), `3d` (on or off), `gamepad` (switch modes at once, no hold), `bringhere` (the screen comes to where you look, the same size and as far from you as it was; built in PLAN 3.1, `xrBringScreenHere` in `xr/xr_place.c`), `host` (open or close the Host sheet, keys for the PC), `zoomin` / `zoomout` (one zoom rung, aimed at the pointer) and `zoomreset` (the whole picture; PLAN 4b.6, `xrZoomStep` in `xr/xr_zoom.c`), `lookhold` (held, head-look pauses; nothing on the press. Lane wave4-headinput, PLAN 4.4: a grip bound to nothing pauses it too. In motion aim, the hand comes back without moving the mouse), `aimfine` (held, motion aim is slower), `none` |
 | `none` | Nothing |
 
 ### Never bindable (refused with an error, or kept working whatever is bound)
@@ -62,9 +62,9 @@ The parser is strict but never fatal: a bad line is left out with an error and e
 
 - an unknown section, control, action kind, key, mouse button, wheel direction, pad button, stick use or app command (each with the list of what is allowed);
 - a line before any section, without `=`, with nothing on one side, longer than 512 characters;
-- in an app section a line without `pointer.`/`gamepad.`, and that prefix outside one;
+- in an app section a line without `pointer.`/`gamepad.`/`motion.`, and that prefix outside one;
 - the same control or chord twice in one section and mode ("already bound on line N"; the first stands), a control twice in a chord, a chord of more than four or with a whole stick in it, more than 8 chords per section and mode, more than 256 lines or 32 apps;
-- `pad:` (and `stick:pad_left`/`pad_right`) in pointer mode, a `stick:` action on a button, a button action on a whole stick;
+- `pad:` (and `stick:pad_left`/`pad_right`) in pointer mode or motion aim, a `stick:` action on a button, a button action on a whole stick;
 - the reserved chords above, and `left.system`/`right.system`.
 
 ## The defaults
@@ -104,11 +104,12 @@ The whole default file (`xrBindDefaultText`; `test_bind.c` checks this block aga
 #   stick:scroll|mouse|wasd|arrows|dpad|pad_left|pad_right
 #                                                    a whole stick (left.stick, right.stick)
 #   app:keyboard|ray|recentre|cog|3d|gamepad|bringhere|host|zoomin|zoomout|zoomreset|lookhold
+#   app:aimfine                                      finer motion aim while held
 #   none                                             nothing
 #
-# [pointer] is pointer mode and [gamepad] gamepad mode, for every app. An
-# [app "Name"] section is for one host app (its name as the app list shows
-# it) and goes over those two; its lines say the mode first:
+# [pointer] is pointer mode, [gamepad] gamepad mode and [motion] motion aim,
+# for every app. An [app "Name"] section is for one host app (its name as
+# the app list shows it) and goes over those; its lines say the mode first:
 #   [app "Time Crisis 2"]
 #   pointer.right.x = mouse:right
 #   gamepad.left.grip = none
@@ -195,6 +196,44 @@ The whole default file (`xrBindDefaultText`; `test_bind.c` checks this block aga
 #right.x_touch = none
 #right.y_touch = none
 #left.view+right.menu = pad:guide         ; held a quarter second; gives way to the disconnect chord
+
+[motion]
+#left.trigger = mouse:right               ; right click
+#left.grip = app:aimfine                  ; hold for finer aim
+#left.bumper = key:tab
+#left.stick = stick:wasd                  ; W, A, S and D
+#left.stick_up = none
+#left.stick_down = none
+#left.stick_left = none
+#left.stick_right = none
+#left.stick_click = key:shift             ; sprint
+#left.view = key:esc                      ; held with the left grip: back to the pointer
+#left.dpad_up = key:1
+#left.dpad_down = key:3
+#left.dpad_left = key:4
+#left.dpad_right = key:2
+#left.trigger_touch = none
+#left.stick_touch = none
+#right.trigger = mouse:left               ; left click
+#right.grip = app:lookhold                ; hold to bring the hand back without moving the mouse
+#right.bumper = key:G
+#right.stick = none
+#right.stick_up = wheel:up
+#right.stick_down = wheel:down
+#right.stick_left = none
+#right.stick_right = none
+#right.stick_click = key:F
+#right.a = key:space                      ; jump
+#right.b = key:ctrl                       ; crouch
+#right.x = key:R                          ; reload
+#right.y = key:E                          ; use
+#right.menu = app:cog                     ; open the cog panel
+#right.trigger_touch = none
+#right.stick_touch = none
+#right.a_touch = none
+#right.b_touch = none
+#right.x_touch = none
+#right.y_touch = none
 ```
 <!-- bindings.ini default: end -->
 
@@ -238,6 +277,7 @@ Lane wave2-bind-wire. `xr/core/xr_bindrun.h` is the table at work frame to frame
 - **The host app.** `app/main.c` names the app when a stream starts (`xr_app_set_host_app`, the name from the app list, or `--app` when that is a name) and clears it when the stream stops; the frame loop hands it to `xrBindSetApp`, which lets go of whatever is held and resolves both tables again.
 - **Pointer mode** (`bindPointerStep`, after the panels have taken their presses): the controls are `xrBindSourcesDown` over the pad's view of the controllers (after the switch shortcut's hold-back), with the triggers replaced by `triggerDown` less `triggerSwallowed` (press stabilisation and presses spent on our UI), the grips taken out while a grab is on or the ray is on the move pill, a corner, the keyboard's bar or the stats window, and the stick clicks taken out while they are at their default and `MLXR_STICK_RIGHT_CLICK=0`. `xrBindEdgesMouse` replaces `pointerButtonMask` (a hand without a controller still pinches the left button); `dispatchInput` maps five bits through `xrBindHostButton`. Left View stays unbound.
 - **Gamepad mode** (`bindPadStep`, in `updatePad`): while the table is the defaults (`xrBindTableSame`), `padMapGrips` and `padGuideStep` make the pad exactly as before. Once it differs, the buttons come from the table (`xrBindEdgesPad`), a trigger on its own `pad:lt`/`pad:rt` stays analogue and a button on one pulls it all the way, sticks on `stick:pad_left`/`pad_right` go through `padStick`, grips at their default follow `pad_grip`, and the View+Menu Guide chord keeps its quarter-second hold through `padGuideStep` while it is still `pad:guide` over Back and Start (`xrBindTableGuideHold`); bound to anything else it fires at once. A panel up (or no controller held) lets go of everything and lets only `app:` commands through.
+- **Motion aim** (`motionFrame`, in `updatePad`; the state and the maths are `xr/core/xr_motionaim.h`): `[motion]` runs while `motionAimLive` says the controllers are the game's (`controllersAway`, which takes them off the pointer as gamepad mode does) and `motionAimReady` that every control has been let go since. Anything that stops it lets go of everything through `bindLetGo`. Its mouse buttons go out as gamepad mode's do (`bindPadMouse`), the turn on `bindMouseDX`/`DY`. A panel up has pointer mode's table again.
 - **Edges.** `key:` goes down and up through `XrAppHooks.bindKey` (`app/main.c` presses the modifier keys around it); `wheel:` adds a notch on the press; `app:` runs on the press (`keyboard`, `ray` steps Off/Dot/Ray and saves it as the Display tab does, `recentre` brings the screen round to the head's heading with `poseRecentredTo`, `cog`, `3d`, `gamepad`, `bringhere` through `xrBringScreenHere`, `host` opens or closes the Host sheet, `zoomin`, `zoomout` and `zoomreset` through `xrZoomStep(ctx, +1 / -1 / 0)`). Everything held is let go on a mode switch (the controls still down stay out until let go), focus loss, the pointer being switched off, a host app change, and in gamepad mode a panel.
 - **Sticks.** `stick:scroll` is the smooth wheel (`xr/core/xr_scroll.h`, both axes, `scroll_speed`); `stick:mouse` moves the host mouse; `wasd`, `arrows` and `dpad` are spread over the four directions where those are bound to nothing (`xrBindTableExpandSticks`); a direction bound to something of its own is taken out of the stick's scroll or pad stick.
 - **Reloads.** The file is read again whenever a stream starts (the host app is named), so a change made in the launcher's editor takes effect at the next stream start, as `docs/BINDINGS.md` says. A grip the file names (even `pad:lb`/`pad:rb`, as the editor writes) is the file's: `pad_grip` only applies to a grip left at its default.

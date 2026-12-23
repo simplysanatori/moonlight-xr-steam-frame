@@ -42,8 +42,12 @@ static const char* const WHEEL_NAMES[] = { "up", "down", "left", "right" };
 static const char* const STICK_NAMES[] = { "scroll", "mouse", "wasd", "arrows", "dpad",
                                            "pad_left", "pad_right" };
 static const char* const APP_NAMES[] = { "keyboard", "ray", "recentre", "cog", "3d", "gamepad",
-                                         "bringhere", "host", "zoomin", "zoomout", "zoomreset", "lookhold" };
+                                         "bringhere", "host", "zoomin", "zoomout", "zoomreset", "lookhold",
+                                         "aimfine" };
 _Static_assert(sizeof(APP_NAMES) / sizeof(APP_NAMES[0]) == XR_BIND_APP_COUNT, "an app name a code");
+
+static const char* const MODE_NAMES[] = { "pointer", "gamepad", "motion" };
+_Static_assert(sizeof(MODE_NAMES) / sizeof(MODE_NAMES[0]) == XR_BIND_MODES, "a name a mode");
 
 typedef struct {
     const char* name;
@@ -153,6 +157,10 @@ static int bitCount(uint64_t m) {
         n++;
     }
     return n;
+}
+
+const char* xrBindModeName(int mode) {
+    return MODE_NAMES[mode >= 0 && mode < XR_BIND_MODES ? mode : XR_BIND_MODE_POINTER];
 }
 
 const char* xrBindSourceName(int src) {
@@ -465,6 +473,7 @@ typedef struct {
 
 #define MODE_P XR_BIND_MODE_POINTER
 #define MODE_G XR_BIND_MODE_GAMEPAD
+#define MODE_M XR_BIND_MODE_MOTION
 #define GRAB_NOTE "over our UI it grabs, whatever it is bound to"
 
 // Today's fixed maps (USER_GUIDE.md "Controllers", xr_pressfix.c
@@ -515,6 +524,30 @@ static const DefaultBind DEFAULTS[] = {
     { MODE_G, B(RIGHT_MENU), XR_BIND_ACT_PAD, PAD_START, "Start" },
     { MODE_G, B(LEFT_VIEW) | B(RIGHT_MENU), XR_BIND_ACT_PAD, PAD_GUIDE,
       "held a quarter second; gives way to the disconnect chord" },
+
+    // Native (lane motionaim-160): the keys most first-person games start with
+    { MODE_M, B(LEFT_TRIGGER), XR_BIND_ACT_MOUSE, XR_BIND_MOUSE_RIGHT, "right click" },
+    { MODE_M, B(LEFT_GRIP), XR_BIND_ACT_APP, XR_BIND_APP_AIMFINE, "hold for finer aim" },
+    { MODE_M, B(LEFT_BUMPER), XR_BIND_ACT_KEY, 0x09, NULL },
+    { MODE_M, B(LEFT_STICK), XR_BIND_ACT_STICK, XR_BIND_STICK_WASD, "W, A, S and D" },
+    { MODE_M, B(LEFT_STICK_CLICK), XR_BIND_ACT_KEY, 0xA0, "sprint" },
+    { MODE_M, B(LEFT_VIEW), XR_BIND_ACT_KEY, 0x1B, "held with the left grip: back to the pointer" },
+    { MODE_M, B(LEFT_DPAD_UP), XR_BIND_ACT_KEY, '1', NULL },
+    { MODE_M, B(LEFT_DPAD_DOWN), XR_BIND_ACT_KEY, '3', NULL },
+    { MODE_M, B(LEFT_DPAD_LEFT), XR_BIND_ACT_KEY, '4', NULL },
+    { MODE_M, B(LEFT_DPAD_RIGHT), XR_BIND_ACT_KEY, '2', NULL },
+    { MODE_M, B(RIGHT_TRIGGER), XR_BIND_ACT_MOUSE, XR_BIND_MOUSE_LEFT, "left click" },
+    { MODE_M, B(RIGHT_GRIP), XR_BIND_ACT_APP, XR_BIND_APP_LOOKHOLD,
+      "hold to bring the hand back without moving the mouse" },
+    { MODE_M, B(RIGHT_BUMPER), XR_BIND_ACT_KEY, 'G', NULL },
+    { MODE_M, B(RIGHT_STICK_UP), XR_BIND_ACT_WHEEL, XR_BIND_WHEEL_UP, NULL },
+    { MODE_M, B(RIGHT_STICK_DOWN), XR_BIND_ACT_WHEEL, XR_BIND_WHEEL_DOWN, NULL },
+    { MODE_M, B(RIGHT_STICK_CLICK), XR_BIND_ACT_KEY, 'F', NULL },
+    { MODE_M, B(RIGHT_A), XR_BIND_ACT_KEY, 0x20, "jump" },
+    { MODE_M, B(RIGHT_B), XR_BIND_ACT_KEY, 0xA2, "crouch" },
+    { MODE_M, B(RIGHT_X), XR_BIND_ACT_KEY, 'R', "reload" },
+    { MODE_M, B(RIGHT_Y), XR_BIND_ACT_KEY, 'E', "use" },
+    { MODE_M, B(RIGHT_MENU), XR_BIND_ACT_APP, XR_BIND_APP_COG, "open the cog panel" },
 };
 #define DEFAULT_COUNT ((int)(sizeof(DEFAULTS) / sizeof(DEFAULTS[0])))
 
@@ -607,11 +640,12 @@ int xrBindDefaultText(char* out, size_t cap) {
         "#   stick:scroll|mouse|wasd|arrows|dpad|pad_left|pad_right\n"
         "#                                                    a whole stick (left.stick, right.stick)\n"
         "#   app:keyboard|ray|recentre|cog|3d|gamepad|bringhere|host|zoomin|zoomout|zoomreset|lookhold\n"
+        "#   app:aimfine                                      finer motion aim while held\n"
         "#   none                                             nothing\n"
         "#\n"
-        "# [pointer] is pointer mode and [gamepad] gamepad mode, for every app. An\n"
-        "# [app \"Name\"] section is for one host app (its name as the app list shows\n"
-        "# it) and goes over those two; its lines say the mode first:\n"
+        "# [pointer] is pointer mode, [gamepad] gamepad mode and [motion] motion aim,\n"
+        "# for every app. An [app \"Name\"] section is for one host app (its name as\n"
+        "# the app list shows it) and goes over those; its lines say the mode first:\n"
         "#   [app \"Time Crisis 2\"]\n"
         "#   pointer.right.x = mouse:right\n"
         "#   gamepad.left.grip = none\n"
@@ -622,7 +656,7 @@ int xrBindDefaultText(char* out, size_t cap) {
         "# with a grip in pointer mode, and the grips' grab while the ray is on our UI.\n"
         "# A line that is not right is left out and moonlight.log says which and why.\n");
     for (int mode = 0; mode < XR_BIND_MODES; mode++) {
-        put(&o, "\n[%s]\n", mode == XR_BIND_MODE_POINTER ? "pointer" : "gamepad");
+        put(&o, "\n[%s]\n", xrBindModeName(mode));
         for (int s = 0; s < XR_BIND_SRC_COUNT; s++) {
             defaultLine(&o, mode, XR_BIND_BIT(s), defaultFor(mode, XR_BIND_BIT(s)));
         }
@@ -640,7 +674,7 @@ static void ruleLine(Out* o, const XrBindRule* r) {
     sourcesText(r->sources, lhs, sizeof(lhs));
     xrBindActionFormat(&r->action, act, sizeof(act));
     if (r->app >= 0) {
-        put(o, "%s.%s = %s\n", r->mode == XR_BIND_MODE_POINTER ? "pointer" : "gamepad", lhs, act);
+        put(o, "%s.%s = %s\n", xrBindModeName(r->mode), lhs, act);
     }
     else {
         put(o, "%s = %s\n", lhs, act);
@@ -652,7 +686,7 @@ int xrBindSerialize(const XrBindSet* s, char* out, size_t cap) {
     outInit(&o, out, cap);
     put(&o, "# Moonlight XR controller bindings (docs/dev/bindings.md has the format)\n");
     for (int mode = 0; mode < XR_BIND_MODES; mode++) {
-        put(&o, "\n[%s]\n", mode == XR_BIND_MODE_POINTER ? "pointer" : "gamepad");
+        put(&o, "\n[%s]\n", xrBindModeName(mode));
         for (int i = 0; i < s->ruleCount; i++) {
             if (s->rules[i].app < 0 && s->rules[i].mode == mode) {
                 ruleLine(&o, &s->rules[i]);
@@ -749,8 +783,8 @@ static void readSection(Reader* r, char* buf, char* p) {
     int col = (int)(q - buf) + 1;
     r->section = SECTION_SKIP;
     char* close = NULL;
-    if (ieqn(q, wn, "pointer") || ieqn(q, wn, "gamepad")) {
-        int mode = ieqn(q, wn, "pointer") ? XR_BIND_MODE_POINTER : XR_BIND_MODE_GAMEPAD;
+    int mode = findName(MODE_NAMES, XR_BIND_MODES, q, wn);
+    if (mode >= 0) {
         close = skipSpace(w);
         if (*close != ']') {
             addError(r->errs, r->line, (int)(close - buf) + 1, "expected ']'");
@@ -805,7 +839,7 @@ static void readSection(Reader* r, char* buf, char* p) {
     }
     else {
         addError(r->errs, r->line, col,
-                 "unknown section '%.*s' ([pointer], [gamepad] or [app \"Name\"])", (int)wn, q);
+                 "unknown section '%.*s' ([pointer], [gamepad], [motion] or [app \"Name\"])", (int)wn, q);
         return;
     }
     char* rest = skipSpace(close + 1);
@@ -863,23 +897,21 @@ static void readBinding(Reader* r, char* buf, char* p) {
 
     int mode = r->mode;
     char* lhs = p;
-    // The first 8 bytes against the whole prefix; a shorter name differs at
-    // its end before anything past it is read
-    int hasPointer = ieqn(lhs, 8, "pointer.");
-    int hasGamepad = ieqn(lhs, 8, "gamepad.");
+    char* dot = strchr(lhs, '.');
+    int named = dot != NULL ? findName(MODE_NAMES, XR_BIND_MODES, lhs, (size_t)(dot - lhs)) : -1;
     if (r->app >= 0) {
-        if (!hasPointer && !hasGamepad) {
+        if (named < 0) {
             addError(r->errs, r->line, (int)(lhs - buf) + 1,
-                     "in an [app] section a line starts pointer. or gamepad. (pointer.right.x = ...)");
+                     "in an [app] section a line starts pointer., gamepad. or motion. (pointer.right.x = ...)");
             return;
         }
-        mode = hasPointer ? XR_BIND_MODE_POINTER : XR_BIND_MODE_GAMEPAD;
-        lhs += 8;
+        mode = named;
+        lhs = dot + 1;
     }
-    else if (hasPointer || hasGamepad) {
+    else if (named >= 0) {
         addError(r->errs, r->line, (int)(lhs - buf) + 1,
-                 "pointer. and gamepad. are for [app] sections; [%s] is one mode already",
-                 r->mode == XR_BIND_MODE_POINTER ? "pointer" : "gamepad");
+                 "pointer., gamepad. and motion. are for [app] sections; [%s] is one mode already",
+                 xrBindModeName(r->mode));
         return;
     }
 
@@ -958,7 +990,7 @@ static void readBinding(Reader* r, char* buf, char* p) {
         addError(r->errs, r->line, rcol, "stick: actions are for left.stick and right.stick");
         return;
     }
-    if (mode == XR_BIND_MODE_POINTER
+    if (mode != XR_BIND_MODE_GAMEPAD
             && (act.kind == XR_BIND_ACT_PAD
                 || (act.kind == XR_BIND_ACT_STICK
                     && (act.code == XR_BIND_STICK_PAD_LEFT || act.code == XR_BIND_STICK_PAD_RIGHT)))) {
@@ -1053,7 +1085,7 @@ int xrBindParse(XrBindSet* s, const char* text, XrBindErrors* errs) {
         }
         if (r.section == SECTION_NONE) {
             addError(r.errs, r.line, (int)(l - buf) + 1,
-                     "a binding before any section ([pointer], [gamepad] or [app \"Name\"])");
+                     "a binding before any section ([pointer], [gamepad], [motion] or [app \"Name\"])");
             continue;
         }
         readBinding(&r, buf, l);
@@ -1195,7 +1227,7 @@ static void setBinding(XrBindTable* t, uint64_t sources, const XrBindAction* a, 
 
 void xrBindResolve(const XrBindSet* s, int mode, const char* app, XrBindTable* out) {
     memset(out, 0, sizeof(*out));
-    if (mode != XR_BIND_MODE_GAMEPAD) {
+    if (mode < 0 || mode >= XR_BIND_MODES) {
         mode = XR_BIND_MODE_POINTER;
     }
     out->mode = mode;

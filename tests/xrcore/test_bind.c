@@ -80,7 +80,7 @@ static void testNames(void) {
         "mouse:x1", "mouse:x2", "wheel:up", "wheel:right", "pad:a", "pad:lt", "pad:guide",
         "pad:dpad_left", "stick:scroll", "stick:wasd", "stick:pad_right", "app:keyboard",
         "app:ray", "app:recentre", "app:cog", "app:3d", "app:gamepad", "app:bringhere", "app:host",
-        "app:zoomin", "app:zoomout", "app:zoomreset", "app:lookhold",
+        "app:zoomin", "app:zoomout", "app:zoomreset", "app:lookhold", "app:aimfine",
     };
     for (size_t i = 0; i < sizeof(TEXTS) / sizeof(TEXTS[0]); i++) {
         XrBindAction a, b;
@@ -452,8 +452,20 @@ static void testErrors(void) {
                 "at most 4", 0);
 
     // The mode prefix: needed in an [app] section, nowhere else
-    expectError("[app \"X\"]\nright.x = key:F\n", 2, 1, "pointer. or gamepad.", 0);
+    expectError("[app \"X\"]\nright.x = key:F\n", 2, 1, "pointer., gamepad. or motion.", 0);
     expectError("[pointer]\npointer.right.x = key:F\n", 2, 1, "[app] sections", 0);
+    expectError("[motion]\nmotion.right.x = key:F\n", 2, 1, "[app] sections", 0);
+    // Native (lane motionaim-160): motion aim's section, which takes what pointer mode's does and a grip in a chord
+    expectError("[motion]\nright.x = pad:a\n", 2, 11, "gamepad mode", 0);
+    expectError("[motion]\nleft.stick = stick:pad_left\n", 2, 14, "gamepad mode", 0);
+    expectError("[motion]\nleft.view+left.grip = key:A\n", 2, 1, "switch", 0);
+    CHECK(xrBindParse(&g_set, "[motion]\nleft.grip+right.a = key:A\n[app \"X\"]\nmotion.right.x = key:F\n", NULL) == 0);
+    xrBindResolve(&g_set, XR_BIND_MODE_MOTION, "X", &t);
+    CHECK(actIs(&t.single[XR_BIND_SRC_RIGHT_X], XR_BIND_ACT_KEY, 'F', 0) && t.chordCount == 1);
+    xrBindResolve(&g_set, XR_BIND_MODE_MOTION, NULL, &t);
+    CHECK(actIs(&t.single[XR_BIND_SRC_RIGHT_X], XR_BIND_ACT_KEY, 'R', 0));
+    xrBindResolve(&g_set, XR_BIND_MODE_POINTER, "X", &t);
+    CHECK(actIs(&t.single[XR_BIND_SRC_RIGHT_X], XR_BIND_ACT_APP, XR_BIND_APP_3D, 0) && t.chordCount == 0);
 
     // Lines that are not lines
     expectError("[pointer]\nright.x key:F\n", 2, 1, "control = action", 0);
@@ -511,9 +523,10 @@ static void uncomment(const char* in, char* out, size_t cap) {
 }
 
 static void testRoundTrip(void) {
-    XrBindTable want[2], got[2];
-    xrBindResolve(NULL, XR_BIND_MODE_POINTER, NULL, &want[0]);
-    xrBindResolve(NULL, XR_BIND_MODE_GAMEPAD, NULL, &want[1]);
+    XrBindTable want[XR_BIND_MODES], got[XR_BIND_MODES];
+    for (int m = 0; m < XR_BIND_MODES; m++) {
+        xrBindResolve(NULL, m, NULL, &want[m]);
+    }
 
     // The first run file changes nothing as written...
     int len = xrBindDefaultText(NULL, 0);
@@ -523,18 +536,18 @@ static void testRoundTrip(void) {
     XrBindErrors errs;
     CHECK(xrBindParse(&g_set, g_text, &errs) == 0);
     CHECK(g_set.ruleCount == 0);
-    // ...and uncommented it says exactly the defaults, every control in both modes
+    // ...and uncommented it says exactly the defaults, every control in every mode
     uncomment(g_text, g_text2, sizeof(g_text2));
     int n = xrBindParse(&g_set, g_text2, &errs);
     CHECK(n == 0);
     if (n > 0) {
         fprintf(stderr, "first error: %s\n", errs.errors[0].text);
     }
-    CHECK(g_set.ruleCount == 2 * XR_BIND_SRC_COUNT + 1);
-    xrBindResolve(&g_set, XR_BIND_MODE_POINTER, NULL, &got[0]);
-    xrBindResolve(&g_set, XR_BIND_MODE_GAMEPAD, NULL, &got[1]);
-    CHECK(tablesSameActions(&got[0], &want[0]));
-    CHECK(tablesSameActions(&got[1], &want[1]));
+    CHECK(g_set.ruleCount == XR_BIND_MODES * XR_BIND_SRC_COUNT + 1);
+    for (int m = 0; m < XR_BIND_MODES; m++) {
+        xrBindResolve(&g_set, m, NULL, &got[m]);
+        CHECK(tablesSameActions(&got[m], &want[m]));
+    }
     CHECK(got[0].from[XR_BIND_SRC_RIGHT_Y] == XR_BIND_FROM_MODE);
     // A short buffer is cut off and still a string
     char small[16];
@@ -551,7 +564,7 @@ static void testRoundTrip(void) {
     for (int i = 0; i < g_set.appCount && i < g_set2.appCount; i++) {
         CHECK(strcmp(g_set.apps[i], g_set2.apps[i]) == 0);
     }
-    // The order is [pointer], [gamepad], then the apps; each rule is found
+    // The order is [pointer], [gamepad], [motion], then the apps; each rule is found
     for (int i = 0; i < g_set.ruleCount; i++) {
         const XrBindRule* a = &g_set.rules[i];
         int found = 0;
