@@ -2047,7 +2047,7 @@ PY
     ini="$MLXR_CONFIG_DIR/config.ini"
     printf '[vr]\n# checkbox_vr_show_ray: show the controller ray [true | false] (default true)\n#show_ray = true\nnotices = off\n\n[screen]\ndistance_cm = 280\n' > "$ini"
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=vr.pointer_sleep,vr.passthrough,display.glow \
-        MLXR_LAUNCHER_INVOKE='confirmAnswer:1;vrPick:rayRow|1;vrPick:headLockRow|2;vrSet:vr.picture_contrast|120;vrSet:vr.picture_gamma|135;vrSet:vr.head_aim_sensitivity|99;vrSet:screen.width_cm|450;vrPick:vr.environment|3;vrPick:display.stats_style|1;vrPick:vr.depth_source|0;vrPick:vr.gamepad_toggle|2;pickOnStart:1;saveAll;setSearch:picture' \
+        MLXR_LAUNCHER_INVOKE='confirmAnswer:1;vrPick:rayRow|1;vrPick:headLockRow|2;vrSet:vr.picture_contrast|120;vrSet:vr.picture_gamma|135;vrSet:vr.head_aim_sensitivity|99;vrSet:screen.width_cm|450;vrPick:vr.environment|3;vrPick:display.stats_style|1;vrPick:display.stats_position|3;vrPick:vr.depth_source|0;vrPick:vr.gamepad_toggle|2;pickOnStart:1;saveAll;setSearch:picture' \
         MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-vrkeys.png@3000" "$RUN" >"$t/vrk.out" 2>&1
     grep -q "no clickable\|no function\|could not call\|vrPick: no row" "$t/vrk.out" && fail "config key rows: $(grep -E 'no clickable|no function|could not call|vrPick' "$t/vrk.out" | head -3)"
     uiout "$t/vrk.out" "config key rows"
@@ -2070,6 +2070,7 @@ PY
     expect "screen width" "$(sec screen)" "width_cm = 450"
     expect "a list row writes the VR client's name: environment" "$(sec vr)" "environment = home_theater"
     expect "stats style" "$(sec display)" "stats_style = hud"
+    expect "stats position: Both wrists" "$(sec display)" "stats_position = both"
     expect "gamepad mode shortcut" "$(sec vr)" "gamepad_toggle = triggers_grips"
     expect "depth model: ZipDepth Light at once, no question" "$(sec vr | grep -x 'depth_source = zipdepth-light')" "depth_source = zipdepth-light"
     expect "other keys untouched (notices)" "$(sec vr)" "notices = off"
@@ -2081,7 +2082,7 @@ PY
     if [ -n "${MLXR_SETTINGS_DUMP:-}" ] && [ -x "$MLXR_SETTINGS_DUMP" ]; then
         dump="$("$MLXR_SETTINGS_DUMP" "$ini")"
         for kv in "vr.show_ray = false" "vr.pointer_dot = true" "vr.pointer_sleep = false" "display.head_follow = true" "display.head_locked = false" "vr.passthrough = true" "display.glow = true" "vr.passthrough_glow_ok = true" "vr.picture_contrast = 120" "vr.picture_gamma = 135" \
-                  "vr.head_aim_sensitivity = 30" "screen.width_cm = 450" "vr.environment = home_theater" "display.stats_style = hud" \
+                  "vr.head_aim_sensitivity = 30" "screen.width_cm = 450" "vr.environment = home_theater" "display.stats_style = hud" "display.stats_position = both" \
                   "vr.gamepad_toggle = triggers_grips" "screen.distance_cm = 280" "vr.depth_source = zipdepth-light"; do
             expect "VR client reads $kv" "$dump" "$kv"
         done

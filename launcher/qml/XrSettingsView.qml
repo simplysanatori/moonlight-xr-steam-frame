@@ -2963,9 +2963,9 @@ Flickable {
         VrChoice {
             key: "display.stats_position"
             title: qsTr("Stats position")
-            tip: qsTr("Where the stats show in the headset: in front of you, or on your left wrist.")
-            values: ["front", "wrist"]
-            names: [qsTr("In front"), qsTr("On wrist")]
+            tip: qsTr("Where the stats show in the headset: in front of you, or on a wrist.")
+            values: ["front", "left", "right", "both"]
+            names: [qsTr("In front"), qsTr("Left wrist"), qsTr("Right wrist"), qsTr("Both wrists")]
         }
 
         VrChoice {

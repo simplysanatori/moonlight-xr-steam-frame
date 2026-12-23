@@ -131,7 +131,7 @@ _Static_assert(sizeof(COGTAB_NAMES) / sizeof(COGTAB_NAMES[0]) == COG_FILE_TABS, 
 static const char* const ACCENT_KEYS_NAMES[] = { "text", "compose" };   // native (lane hosttext-160)
 static const char* const KEYMAP_NAMES[] = { "qwerty", "azerty", "qwertz", "russian", "ukrainian", "korean", "japanese" };
 static const char* const STATS_STYLE_NAMES[] = { "full", "hud", "lite", "graphs" };
-static const char* const STATS_POS_NAMES[] = { "front", "wrist" };   // native (lane stats-view)
+static const char* const STATS_POS_NAMES[] = { "front", "left", "right", "both" };   // native (lane stats-view)
 static const char* const STATS_WRIST_NAMES[] = { "back", "inside" };
 static const char* const PC_KEYS_POS_NAMES[] = { "panel", "wrist", "floating" };   // native (lane deck-160)
 static const char* const PC_KEYS_WRIST_NAMES[] = { "left", "right" };   // native (lane pckeys-160)
@@ -321,8 +321,8 @@ static const SettingDesc TABLE[] = {
     DB("display", "chroma_from_luma", chroma_from_luma, 1, "native: sharper coloured text, colour fitted to the luma (MLXR_CHROMA_FROM_LUMA)"),
     DB("display", "stats", stats, 0, "Picture tab: show performance stats (true, false, or hud / lite to switch them on in the Compact / Minimal style)"),
     DE("display", "stats_style", stats_style, STATS_STYLE_NAMES, 0, "native: what the stats show: full (every line the session writes), hud (latency, network, decode and rate in a few lines), lite (speed, latency, decode, loss and fps on one line) or graphs (the frame time, GPU, CPU, GPU memory and heat as lines); with stats on, a perf-<stamp>.csv next to vrtiming.log gets a row every 5 s"),
-    DE("display", "stats_position", stats_position, STATS_POS_NAMES, 0, "native: Picture tab Stats position: front (the corner of the picture, or where a grip left it) or wrist (on the left controller, up while it faces you)"),
-    DE("display", "stats_wrist_side", stats_wrist_side, STATS_WRIST_NAMES, 0, "native: with stats_position = wrist, the side of the wrist: back (as a watch) or inside (the palm side)"),
+    DE("display", "stats_position", stats_position, STATS_POS_NAMES, 0, "native: Picture tab Stats position: front (the corner of the picture, or where a grip left it), or left, right or both (on that controller, or each, up while it faces you)"),
+    DE("display", "stats_wrist_side", stats_wrist_side, STATS_WRIST_NAMES, 0, "native: with stats_position = left, right or both, the side of the wrist: back (as a watch) or inside (the palm side)"),
     DB("display", "session_history", session_history, 1, "native: when a stream ends, a line about it in session-history.txt next to this file (its date, length, mode, frame rates, loss and heat; no PC name or address), the last eight for each PC and app, for the Graphs stats' History"),
     DB("display", "glow", glow, 0, "Room tab: glow (checkbox_vr_ambilight; native default off, the owner's choice, upstream on)"),
     DI("display", "glow_level", glow_level, 0, 100, GLOW_LEVEL_DEFAULT, "Room tab: glow level, percent in 5 percent steps (seekbar_vr_ambilight_level)"),
@@ -1038,6 +1038,7 @@ static int apply_value(Settings* s, const SettingDesc* d, const char* v, Setting
             // pt_BR as the locale spells it, for pt-BR
             found = 1 + ui_lang_find(v);
         }
+        if (found < 0 && d->names == STATS_POS_NAMES && streq_ci(v, "wrist")) found = 1;   // 1.6.0's own builds before Right wrist
         if (found < 0) {
             char* end;
             long n = strtol(v, &end, 10);

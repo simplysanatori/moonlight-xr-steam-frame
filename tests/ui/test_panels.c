@@ -394,7 +394,7 @@ static void test_cog_rows_present(void) {
     CHECK(strcmp(ui_str(UIS_ROW_SPLIT), "Split screen") == 0);
     s.screen_split = 0;
     s.head_locked = 1;
-    CHECK(cogRowCells(COG_TAB_PICTURE, COG_PICTURE_ROW_STATS_POS) == 2);
+    CHECK(cogRowCells(COG_TAB_PICTURE, COG_PICTURE_ROW_STATS_POS) == 4);
     CHECK(cogRowCells(COG_TAB_PICTURE, COG_PICTURE_ROW_FOVEATED) == 2);
     CHECK(strcmp(ui_str(UIS_ROW_FOVEATED), "Foveated rendering") == 0);
     CHECK(strcmp(ui_str(UIS_STATS_FULL), "Full") == 0 && strcmp(ui_str(UIS_STATS_COMPACT), "Compact") == 0
@@ -710,10 +710,10 @@ static void test_stats_row(void) {
         for (int style = 0; style < 4; style++) {
             s.stats = on;
             s.stats_style = style;
-            s.stats_position = style & 1;
+            s.stats_position = style;
             draw(UI_PANEL_COG, &v, 1.0f, &g);
             CHECK(ringed_cell(&g, COG_PICTURE_ROW_STATS) == (on ? 1 + style : 0));
-            CHECK(ringed_cell(&g, COG_PICTURE_ROW_STATS_POS) == (style & 1));
+            CHECK(ringed_cell(&g, COG_PICTURE_ROW_STATS_POS) == style);
             free(g.base);
         }
     }

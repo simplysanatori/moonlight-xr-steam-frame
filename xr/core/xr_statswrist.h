@@ -1,5 +1,5 @@
-// Where the stats go with Stats position on On wrist: on the left controller like a watch face,
-// shown only while it faces the eyes. Plain arithmetic, no OpenXR calls (tests/xrcore/test_statswrist.c).
+// Where the stats go with Stats position on Left wrist, Right wrist or Both wrists: on that controller like a
+// watch face, shown only while it faces the eyes. Plain arithmetic, no OpenXR calls (tests/xrcore/test_statswrist.c).
 //
 // Ported from Azahar VR's frame_xr/vis/stats_place.{h,cpp} (its Stats Position and Wrist Side).
 //
@@ -12,10 +12,14 @@
 
 // [display] stats_position
 #define STATS_POS_FRONT 0      // the picture's corner, or where a grip left it
-#define STATS_POS_WRIST 1
+#define STATS_POS_LEFT 1
+#define STATS_POS_RIGHT 2
+#define STATS_POS_BOTH 3
+// Whether a hand's wrist has them: 0 the left, 1 the right
+int statsOnWrist(int position, int hand);
 
 // [display] stats_wrist_side: the back of the wrist, read with the forearm across the body and the back of
-// the hand toward the eyes, or the palm side, read with the palm turned to the face
+// the hand toward the eyes, or the palm side, read with the palm turned to the face. One for both wrists.
 #define STATS_WRIST_BACK 0
 #define STATS_WRIST_INSIDE 1
 
@@ -35,7 +39,7 @@
 // the left controller's aim space: its middle, +Z its front, +X the way its text reads
 XrPosef wristWindowLocal(int side, float w, float up);
 XrPosef wristWindowPose(XrPosef leftAim, XrPosef local);
-// The stats' own
+// The stats' own on the left wrist; the right one's is wristKeysMirror's (xr_wristkeys.h)
 XrPosef statsWristLocal(int side);
 XrPosef statsWristPose(XrPosef leftAim, int side);
 // Between the window's front and the way to the eyes, degrees
@@ -46,13 +50,11 @@ typedef struct StatsWrist {
     PoseHold hold;
     int shown;      // it faces the eyes
     int nearly;      // or nearly
-    XrPosef pose;   // of the window, in the space leftAim is given in
+    XrPosef pose;   // of the window, in the space aim is given in
 } StatsWrist;
 
 void statsWristReset(StatsWrist* w);
-// A frame: live, the controller is tracked and leftAim is where it is now. Returns shown.
-int statsWristStep(StatsWrist* w, int live, XrPosef leftAim, XrVector3f eye, int side, int64_t nowNs);
-// Native (lane deck-160): the same for a window at local
-int wristWindowStep(StatsWrist* w, int live, XrPosef leftAim, XrVector3f eye, XrPosef local, int64_t nowNs);
+// A frame: live, the controller is tracked and aim is where it is now, the window at local. Returns shown.
+int wristWindowStep(StatsWrist* w, int live, XrPosef aim, XrVector3f eye, XrPosef local, int64_t nowNs);
 
 #endif

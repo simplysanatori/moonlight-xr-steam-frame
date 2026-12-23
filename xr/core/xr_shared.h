@@ -787,7 +787,7 @@
 #define COG_PICTURE_ROW_SUPERSAMPLE 5
 #define COG_PICTURE_ROW_FOVEATED 6
 #define COG_PICTURE_ROW_STATS 7
-// Native (lane stats-view): Stats position (In front, On wrist)
+// Native (lane stats-view): Stats position (In front, Left wrist, Right wrist, Both wrists)
 #define COG_PICTURE_ROW_STATS_POS 8
 #define COG_PICTURE_ROW_NOTICES 9
 // Native (lane flatvr-140): where a stream opens and the flat window's switch
@@ -900,7 +900,7 @@
 // Native (lane vrrate): Match rate in VR (Off, On), [display] vr_rate_restart, from the next switch to VR
 #define COG_OPTION_VR_RATE 23
 #define COG_OPTION_SEAT    24   // native (lane seat-rows)
-// Native (lane stats-view): Stats position (In front, On wrist), [display] stats_position, at once
+// Native (lane stats-view): Stats position (the STATS_POS_ values, xr_statswrist.h), [display] stats_position, at once
 #define COG_OPTION_STATS_POS 25
 // Native (lane deck-160): PC Keys position (Panel, On wrist), [vr] pc_keys_position, at once
 #define COG_OPTION_PC_KEYS_POS 26
@@ -917,7 +917,7 @@
 #define COG_SUPERSAMPLE_CELLS 3
 // Off, then the stats window's styles: Full, Compact, Minimal, Graphs (stats_style full, hud, lite, graphs)
 #define COG_STATS_CELLS   5
-#define COG_STATS_POS_CELLS 2
+#define COG_STATS_POS_CELLS 4
 #define COG_MOUSE_MODE_CELLS 2
 // Off, On and Follow
 #define COG_HEAD_LOCK_CELLS 3

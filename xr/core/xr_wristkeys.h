@@ -25,7 +25,7 @@
 // Further up the arm than the stats, clear of the controller, whose model is drawn over it
 #define WRIST_KEYS_UP 0.02f
 
-// The back of the wrist, or the inside while the stats are on the back of that wrist (they are on the left one)
+// The back of the wrist, or the inside while the stats are on the back of that wrist
 int wristKeysSide(int statsOnWrist, int statsSide);
 // A place on the left controller as the same one on the right: the other way round, not the writing
 XrPosef wristKeysMirror(XrPosef local);

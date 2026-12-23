@@ -30,6 +30,10 @@ XrPosef wristWindowLocal(int side, float w, float up) {
     return p;
 }
 
+int statsOnWrist(int position, int hand) {
+    return position == STATS_POS_BOTH || position == (hand == 0 ? STATS_POS_LEFT : STATS_POS_RIGHT);
+}
+
 XrPosef statsWristLocal(int side) {
     return wristWindowLocal(side, STATS_WRIST_W, 0.0f);
 }
@@ -69,9 +73,9 @@ void statsWristReset(StatsWrist* w) {
     w->pose.orientation.w = 1.0f;
 }
 
-int wristWindowStep(StatsWrist* w, int live, XrPosef leftAim, XrVector3f eye, XrPosef local, int64_t nowNs) {
+int wristWindowStep(StatsWrist* w, int live, XrPosef aim, XrVector3f eye, XrPosef local, int64_t nowNs) {
     if (live) {
-        poseHoldKeep(&w->hold, leftAim);
+        poseHoldKeep(&w->hold, aim);
     }
     if (poseHoldStep(&w->hold, live, nowNs, STATS_WRIST_HOLD_NS) == POSE_GONE) {
         w->shown = w->nearly = 0;
@@ -82,8 +86,4 @@ int wristWindowStep(StatsWrist* w, int live, XrPosef leftAim, XrVector3f eye, Xr
     w->shown = statsWristFaces(deg, w->shown);
     w->nearly = w->shown || deg < STATS_WRIST_NEAR_DEG;
     return w->shown;
-}
-
-int statsWristStep(StatsWrist* w, int live, XrPosef leftAim, XrVector3f eye, int side, int64_t nowNs) {
-    return wristWindowStep(w, live, leftAim, eye, statsWristLocal(side), nowNs);
 }

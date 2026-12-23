@@ -209,7 +209,7 @@ typedef struct Settings {
     int chroma_from_luma;  // native (lane text-clarity): chroma sharpened from the luma in the warp
     int stats;
     int stats_style;       // native: what the Stats overlay shows: 0 full lines, 1 HUD, 2 Lite one-liner, 3 graphs (xr_hud.h STATS_STYLE_)
-    int stats_position;    // native (lane stats-view): 0 in front (the picture's corner), 1 on the left wrist (xr_statswrist.h STATS_POS_)
+    int stats_position;    // native (lane stats-view): 0 in front (the picture's corner), 1 on the left wrist, 2 the right, 3 both (xr_statswrist.h STATS_POS_)
     int stats_wrist_side;  // native (lane stats-view): 0 the back of the wrist, 1 the inside (STATS_WRIST_)
     int session_history;   // native (lane diag-160): the last streams of each PC and app kept, for the Graphs stats' History
     int pc_keys_position;  // native (lane deck-160): [vr] the PC Keys sheet: 0 its panel, 1 on a wrist, 2 floating (xr_wristkeys.h PC_KEYS_)

@@ -107,8 +107,11 @@
     X(STATS_GRAPHS, "native_stats_graphs", "Graphs") \
     X(ROW_STATS_POS, "native_row_stats_position", "Stats position") \
     X(STATS_FRONT, "native_stats_front", "In front") \
+    X(STATS_LEFT, "native_stats_left", "Left wrist") \
+    X(STATS_RIGHT, "native_stats_right", "Right wrist") \
+    X(STATS_BOTH, "native_stats_both", "Both wrists") \
+    /* native (lane deck-160): the PC Keys position row (PROPOSED text) */ \
     X(STATS_WRIST, "native_stats_wrist", "On wrist") \
-    /* native (lane deck-160): the PC Keys position row, whose other choice is STATS_WRIST (PROPOSED text) */ \
     X(ROW_PC_KEYS_POS, "native_row_pc_keys_position", "PC Keys position") \
     X(PC_KEYS_PANEL, "native_pc_keys_panel", "Panel") \
     X(PC_KEYS_FLOATING, "native_pc_keys_floating", "Floating") \

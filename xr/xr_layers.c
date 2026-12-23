@@ -54,7 +54,8 @@ typedef struct {
     XrCompositionLayerQuad glow;
     XrCompositionLayerQuad video[SPLIT_MAX];   // an eye each, or (native, lane screens-160) a split's screens
     XrCompositionLayerQuad launcher;
-    XrCompositionLayerQuad overlay;   // the stats, in front or on the wrist
+    XrCompositionLayerQuad overlay;   // the stats, in front
+    XrCompositionLayerQuad wristStats[HAND_COUNT];   // or on the wrists
     XrCompositionLayerQuad handle;
     XrCompositionLayerQuad envButton;
     XrCompositionLayerQuad cogButton;
@@ -785,15 +786,20 @@ static void addOverlayLayer(XrCtx* ctx, const FrameView* view, FrameLayers* laye
     }
 }
 
-// Native (lane stats-view): the stats on the left wrist, the last layer of all: its coming and going moves no
-// other quad's place in the list, and it is drawn over the controller it stands on
-static void addWristStatsLayer(XrCtx* ctx, FrameLayers* layers) {
-    if (statsWristShown(ctx)) {
+// Native (lane stats-view): the stats on the wrists, the last layers of all: their coming and going moves no
+// other quad's place in the list (the left one's only the right one's, of the same picture and size), and they
+// are drawn over the controllers they stand on
+static void addWristStatsLayers(XrCtx* ctx, FrameLayers* layers) {
+    for (int h = 0; h < HAND_COUNT; h++) {
+        if (!statsWristUp(ctx, h)) {
+            continue;
+        }
         UiRectPx r = xrAtlasRect(ATLAS_OVERLAY);
-        quadLayerRect(&layers->overlay, NULL, XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
+        quadLayerRect(&layers->wristStats[h], NULL, XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
                       xrAtlasSwapchain(ctx), r.x, r.y, ctx->overlayW, ctx->overlayH, ctx->localSpace,
-                      ctx->statsWrist.pose, STATS_WRIST_W, STATS_WRIST_W * (float)ctx->overlayH / (float)ctx->overlayW);
-        pushLayer(ctx, layers, &layers->overlay);
+                      ctx->statsWrist[h].pose, STATS_WRIST_W,
+                      STATS_WRIST_W * (float)ctx->overlayH / (float)ctx->overlayW);
+        pushLayer(ctx, layers, &layers->wristStats[h]);
     }
 }
 
@@ -1786,10 +1792,15 @@ void xrBuildLayers(XrCtx* ctx, const XrFrameIn* in, XrFrameOut* out) {
         addToastLayer(ctx, layers, frameNs);
     }
     if (ctx->everRendered && ctx->shouldRender) {
-        addWristStatsLayer(ctx, layers); // native (lane stats-view)
+        addWristStatsLayers(ctx, layers); // native (lane stats-view)
     }
 
     uint32_t wanted = layers->count; // native (issue #5): before any drop, for xrLayerStatsLine
+    // Native (lane statswrists-160): over the limit with the stats on both wrists, the right one's go first: the
+    // left one has the same, and the frame then drops only what it would with one
+    if (layers->count > (uint32_t)ctx->maxLayerCount && statsWristShown(ctx) == HAND_COUNT) {
+        dropLayer(layers, &layers->wristStats[HAND_RIGHT]);
+    }
     // Over the limit: upstream's order of what goes first (the toast, the
     // controller models, the hover ring, the cog button, the clock strip)
     if (layers->count > (uint32_t)ctx->maxLayerCount) {

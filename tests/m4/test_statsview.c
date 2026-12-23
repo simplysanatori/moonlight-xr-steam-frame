@@ -15,23 +15,42 @@
 
 #define FAKE(n) ((uintptr_t)(n))
 #define LEFT_AIM ((XrSpace)FAKE(0x201))
+#define RIGHT_AIM ((XrSpace)FAKE(0x202))
 #define VIEW ((XrSpace)FAKE(0x203))
 #define LOCAL ((XrSpace)FAKE(0x204))
 #define SEC 1000000000LL
 
-static XrPosef leftAim;
-static unsigned leftFlags;
+static XrPosef aims[2];
+static unsigned aimFlags[2];
+static int locates;
+#define leftAim aims[HAND_LEFT]
+#define leftFlags aimFlags[HAND_LEFT]
 
 static XrResult fakeLocate(XrCtx* ctx, XrSpace space, XrSpace base, XrTime time, XrSpaceLocation* out) {
     (void)ctx; (void)time;
-    CHECK(space == LEFT_AIM && base == LOCAL);
-    out->locationFlags = leftFlags;
-    out->pose = leftAim;
+    CHECK((space == LEFT_AIM || space == RIGHT_AIM) && base == LOCAL);
+    locates++;
+    int h = space == RIGHT_AIM;
+    out->locationFlags = aimFlags[h];
+    out->pose = aims[h];
     return XR_SUCCESS;
 }
 static int fakeActive(XrCtx* ctx, XrAction a, int hand) {
     (void)ctx; (void)a;
-    return hand == 0;
+    return hand == HAND_LEFT || hand == HAND_RIGHT;
+}
+
+static void seams(XrCtx* c) {
+    c->viewSpace = VIEW;
+    c->localSpace = LOCAL;
+    c->aimSpaces[HAND_LEFT] = LEFT_AIM;
+    c->aimSpaces[HAND_RIGHT] = RIGHT_AIM;
+    c->aimAction = (XrAction)FAKE(0x401);
+    c->locateSpace = fakeLocate;
+    c->poseActive = fakeActive;
+    c->profileKind[0] = c->profileKind[1] = PROFILE_CONTROLLER;
+    c->headPose.orientation.w = 1.0f;
+    c->headPoseValid = 1;
 }
 
 static void slotPng(Scene* s, const char* dir, const char* name) {
@@ -75,17 +94,22 @@ static int drawsOf(Scene* s) {
     return n;
 }
 
-// The left hand so that the window faces the head, turned away by deg
-static void turnWrist(XrCtx* c, float deg) {
+// A hand so that the window on it faces the head, turned away by deg
+static XrPosef wristLocal(XrCtx* c, int h) {
     XrPosef local = statsWristLocal(c->statsWristSide);
-    Vec3 up = { 0, 1, 0 };
-    leftAim.orientation = quatNorm(quatMul(axisAngleQuat(up, deg * (float)M_PI / 180.0f), quatConj(local.orientation)));
-    Vec3 l = { local.position.x, local.position.y, local.position.z };
-    Vec3 o = quatRotate(leftAim.orientation, l);
-    leftAim.position = (XrVector3f){ c->headPose.position.x - o.x, c->headPose.position.y - o.y,
-                                     c->headPose.position.z - 0.42f - o.z };
-    leftFlags = 0xF;
+    return h == HAND_RIGHT ? wristKeysMirror(local) : local;
 }
+static void turnHand(XrCtx* c, int h, float deg) {
+    XrPosef local = wristLocal(c, h);
+    Vec3 up = { 0, 1, 0 };
+    aims[h].orientation = quatNorm(quatMul(axisAngleQuat(up, deg * (float)M_PI / 180.0f), quatConj(local.orientation)));
+    Vec3 l = { local.position.x, local.position.y, local.position.z };
+    Vec3 o = quatRotate(aims[h].orientation, l);
+    aims[h].position = (XrVector3f){ c->headPose.position.x - o.x, c->headPose.position.y - o.y,
+                                     c->headPose.position.z - 0.42f - o.z };
+    aimFlags[h] = 0xF;
+}
+static void turnWrist(XrCtx* c, float deg) { turnHand(c, HAND_LEFT, deg); }
 
 static uint32_t slotSum(XrCtx* c, int strip) {
     UiRectPx r = xrAtlasRect(ATLAS_OVERLAY), q = xrAtlasRect(ATLAS_STATS_STRIP);
@@ -188,7 +212,7 @@ static void testCadence(Scene* s) {
     printf("graphs in front: %d drawings in 10 s\n", n);
     CHECK(n >= 36 && n <= 40);
     // On the wrist and turned away: none; as it nears the eyes, at once
-    c->statsPosition = STATS_POS_WRIST;
+    c->statsPosition = STATS_POS_LEFT;
     turnWrist(c, 90.0f);
     for (int i = 0; i < 1440; i++) frameAt(s, "", t += SEC / 144);
     CHECK(drawsOf(s) == 0 && wristQuad(s) == NULL);
@@ -341,7 +365,7 @@ static void testPaused(Scene* s, const char* dir) {
     frameAt(s, "", t += SEC / 144);
     CHECK(c->overlayH == full && v->paused);
     // On the wrist: no keys, and as they come
-    c->statsPosition = STATS_POS_WRIST;
+    c->statsPosition = STATS_POS_LEFT;
     turnWrist(c, 5.0f);
     frameAt(s, "", t += SEC / 144);
     CHECK(!v->paused && xrStatsKeys(c) == 0 && c->statsKeys == 0 && c->overlayH < full);
@@ -385,7 +409,7 @@ static void testWrist(Scene* s, const char* dir) {
         CHECK(statsShown(c));
         snprintf(name, sizeof(name), "%s-front", NAME[style]);
         slotPng(s, dir, name);
-        c->statsPosition = STATS_POS_WRIST;
+        c->statsPosition = STATS_POS_LEFT;
         for (int side = STATS_WRIST_BACK; side <= STATS_WRIST_INSIDE; side++) {
             c->statsWristSide = side;
             turnWrist(c, 80.0f);
@@ -416,7 +440,7 @@ static void testWrist(Scene* s, const char* dir) {
             frameAt(s, "", t += 2 * SEC);
             snprintf(path, sizeof(path), "%s/view-front.png", dir);
             scene_render(s, 1600, 1200, 60.0f, path);
-            c->statsPosition = STATS_POS_WRIST;
+            c->statsPosition = STATS_POS_LEFT;
         }
     }
     // Head locked: still in the room's space, with the hand
@@ -428,12 +452,12 @@ static void testWrist(Scene* s, const char* dir) {
     s->settings.head_locked = c->headLockedPref = 0;
     // The right hand's ray through it is on what is behind, and a grip takes nothing
     frameAt(s, "", t += SEC);
-    XrVector3f to = c->statsWrist.pose.position;
+    XrVector3f to = c->statsWrist[HAND_LEFT].pose.position;
     Vec3 from = { 0.25f, -0.35f, -0.1f }, d = vecNorm((Vec3){ to.x - from.x, to.y - from.y, to.z - from.z });
     Vec3 z = { -d.x, -d.y, -d.z }, up = { 0, 1, 0 }, x = vecNorm(vecCross(up, z)), y = vecCross(z, x);
     XrPosef aim = { quatFromBasis(x, y, z), { from.x, from.y, from.z } };
     float u, v;
-    CHECK(screenProject(aim, c->statsWrist.pose, STATS_WRIST_W, STATS_WRIST_W, 0.0f, 0, &u, &v));
+    CHECK(screenProject(aim, c->statsWrist[HAND_LEFT].pose, STATS_WRIST_W, STATS_WRIST_W, 0.0f, 0, &u, &v));
     CHECK(xrHoverAt(c, aim, NULL, NULL, NULL) != HOVER_STATS);
     xrGrabStepAt(c, aim, 0, 1, 0.0f);
     CHECK(c->grabMode == GRAB_NONE && !c->statsOver && !c->statsMoved);
@@ -454,7 +478,7 @@ static void testWrist(Scene* s, const char* dir) {
     // Off, and nothing drawn before the picture is up
     c->overlayVisible = 0;
     frameAt(s, "", t += SEC);
-    CHECK(wristQuad(s) == NULL && !c->statsWrist.shown);
+    CHECK(wristQuad(s) == NULL && !c->statsWrist[HAND_LEFT].shown);
     c->overlayVisible = 1;
     frameAt(s, "", t += SEC);
     CHECK(wristQuad(s) != NULL);
@@ -477,7 +501,127 @@ static void testWrist(Scene* s, const char* dir) {
     // Held in front as the row sends it to the wrist: let go
     c->grabMode = GRAB_STATSMOVE;
     CHECK(cogApplyOption(c, COG_OPTION_STATS_POS, 1) == SETTING_STATS_POS);
-    CHECK(c->grabMode == GRAB_NONE && c->statsPosition == STATS_POS_WRIST && cogOptionValue(c, COG_OPTION_STATS_POS, 0) == 1);
+    CHECK(c->grabMode == GRAB_NONE && c->statsPosition == STATS_POS_LEFT && cogOptionValue(c, COG_OPTION_STATS_POS, 0) == 1);
+    for (int cell = COG_STATS_POS_CELLS - 1; cell >= 0; cell--) {
+        CHECK(cogApplyOption(c, COG_OPTION_STATS_POS, cell) == SETTING_STATS_POS);
+        CHECK(c->statsPosition == cell && cogOptionValue(c, COG_OPTION_STATS_POS, 0) == cell);
+    }
+}
+
+// The quads of the stats on a wrist, in the order they go in, all at the end of the list. Returns how many.
+static int wristQuads(Scene* s, const XrCompositionLayerQuad* q[2]) {
+    int n = 0;
+    for (uint32_t i = 0; i < s->out.count; i++) {
+        const XrCompositionLayerQuad* l = (const XrCompositionLayerQuad*)s->out.order[i];
+        if (l->type == XR_TYPE_COMPOSITION_LAYER_QUAD && l->size.width == STATS_WRIST_W) {
+            CHECK(n < 2);
+            if (n < 2) q[n++] = l;
+        }
+        else {
+            CHECK(n == 0);
+        }
+    }
+    return n;
+}
+static int isOn(XrCtx* c, const XrCompositionLayerQuad* q, int h) {
+    XrPosef want = wristWindowPose(aims[h], wristLocal(c, h));
+    return memcmp(&want, &q->pose, sizeof(want)) == 0;
+}
+
+// Native (lane statswrists-160): the right wrist, and both: each by its own turn, of one picture
+static void testBoth(void) {
+    Scene* s = scene_new();
+    XrCtx* c = s->ctx;
+    seams(c);
+    int64_t t = 20000 * SEC;
+    const XrCompositionLayerQuad* q[2];
+    scene_fake_load(c, 144);
+    c->overlayVisible = 1;
+    c->statsStyle = STATS_STYLE_GRAPHS;
+    c->statsPosition = STATS_POS_FRONT;
+    turnHand(c, HAND_LEFT, 5.0f);
+    turnHand(c, HAND_RIGHT, 5.0f);
+    locates = 0;
+    frameAt(s, "", t += SEC);
+    unsigned front = s->out.count;
+    CHECK(locates == 0 && statsShown(c) && wristQuads(s, q) == 0);
+    for (int side = STATS_WRIST_BACK; side <= STATS_WRIST_INSIDE; side++) {
+        c->statsWristSide = side;
+        for (int pos = STATS_POS_LEFT; pos <= STATS_POS_BOTH; pos++) {
+            c->statsPosition = pos;
+            for (int turned = 0; turned < 4; turned++) {
+                int up[2];
+                for (int h = 0; h < 2; h++) {
+                    turnHand(c, h, turned >> h & 1 ? 5.0f : 80.0f);
+                    up[h] = (turned >> h & 1) && statsOnWrist(pos, h);
+                }
+                locates = 0;
+                frameAt(s, "", t += SEC);
+                int n = wristQuads(s, q);
+                CHECK(locates == (pos == STATS_POS_BOTH ? 2 : 1) && !statsShown(c));
+                CHECK(n == up[0] + up[1] && n == statsWristShown(c) && s->out.count == front - 1 + (unsigned)n);
+                CHECK(statsWristUp(c, HAND_LEFT) == up[0] && statsWristUp(c, HAND_RIGHT) == up[1]);
+                if (n > 0) CHECK(isOn(c, q[0], up[0] ? HAND_LEFT : HAND_RIGHT));
+                if (n == 2) CHECK(isOn(c, q[1], HAND_RIGHT) && memcmp(&q[0]->subImage, &q[1]->subImage, sizeof(q[0]->subImage)) == 0);
+            }
+        }
+    }
+    // Kept current while either nears the eyes, and drawn no more often for two
+    turnHand(c, HAND_LEFT, 90.0f);
+    turnHand(c, HAND_RIGHT, 90.0f);
+    frameAt(s, "", t += SEC);
+    drawsOf(s);
+    for (int run = 0; run < 3; run++) {
+        turnHand(c, HAND_RIGHT, run == 0 ? 90.0f : 55.0f);
+        turnHand(c, HAND_LEFT, run == 2 ? 5.0f : 90.0f);
+        frameAt(s, "", t += 2 * SEC);
+        CHECK(drawsOf(s) == (run > 0));
+    }
+    // One controller lost, or put down for the bare hand: its own go after the hold, the other's stay
+    for (int h = 0; h < 2; h++) {
+        turnHand(c, HAND_LEFT, 5.0f);
+        turnHand(c, HAND_RIGHT, 5.0f);
+        frameAt(s, "", t += SEC);
+        CHECK(wristQuads(s, q) == 2);
+        aimFlags[h] = 0;
+        frameAt(s, "", t += 100000000);
+        CHECK(wristQuads(s, q) == 2);
+        frameAt(s, "", t += 200000000);
+        CHECK(wristQuads(s, q) == 1 && isOn(c, q[0], !h));
+        aimFlags[h] = 0xF;
+        frameAt(s, "", t += SEC);
+        CHECK(wristQuads(s, q) == 2);
+        c->profileKind[h] = PROFILE_HANDS;
+        frameAt(s, "", t += SEC);
+        CHECK(wristQuads(s, q) == 1 && isOn(c, q[0], !h));
+        c->profileKind[h] = PROFILE_CONTROLLER;
+        frameAt(s, "", t += SEC);
+        CHECK(wristQuads(s, q) == 2);
+    }
+    // The fullest frame: at the limit all of it, and one over it the right one's go, not the toast
+    s->settings.head_locked = c->headLockedPref = 1;
+    c->hoverKind = HOVER_BAR;
+    scene_ray_to(s, (Vec3){ 0.2f, -0.3f, -0.3f }, (Vec3){ 0, -1.0f, -3.0f });
+    noticePush(&c->notices, TOAST_3D_ON, 0);
+    Notice n;
+    if (noticeAdvance(&c->notices, nowNs(), 0, &n)) xrPanelsToast(c, n.kind, n.arg);
+    frameAt(s, "", t += SEC);
+    unsigned full = s->out.count;
+    int limit = c->maxLayerCount;
+    printf("bar, head locked, toast, ray: %u layers with the stats on both wrists, of %d\n", full, limit);
+    CHECK(wristQuads(s, q) == 2 && (int)full <= limit);
+    const void* all[XR_FRAME_MAX_LAYERS];
+    memcpy(all, s->out.order, sizeof(all));
+    c->maxLayerCount = (int)full - 1;
+    frameAt(s, "", t += SEC);
+    CHECK(s->out.count == full - 1 && wristQuads(s, q) == 1 && isOn(c, q[0], HAND_LEFT));
+    CHECK(memcmp(all, s->out.order, sizeof(all[0]) * (full - 1)) == 0);
+    c->maxLayerCount = limit;
+    // Back in front: neither is kept
+    c->statsPosition = STATS_POS_FRONT;
+    frameAt(s, "", t += SEC);
+    CHECK(wristQuads(s, q) == 0 && !c->statsWrist[HAND_LEFT].hold.have && !c->statsWrist[HAND_RIGHT].hold.have);
+    scene_free(s);
 }
 
 // On the panels' thread: the same pixels, and a strip still on its way as another style comes up is not put on it
@@ -553,15 +697,7 @@ int main(int argc, char** argv) {
     const char* dir = argc > 1 && !benchOnly ? argv[1] : NULL;
     Scene* s = scene_new();
     XrCtx* c = s->ctx;
-    c->viewSpace = VIEW;
-    c->localSpace = LOCAL;
-    c->aimSpaces[0] = LEFT_AIM;
-    c->aimAction = (XrAction)FAKE(0x401);
-    c->locateSpace = fakeLocate;
-    c->poseActive = fakeActive;
-    c->profileKind[0] = c->profileKind[1] = PROFILE_CONTROLLER;
-    c->headPose.orientation.w = 1.0f;
-    c->headPoseValid = 1;
+    seams(c);
     if (benchOnly) {
         bench(s);
         scene_free(s);
@@ -572,6 +708,7 @@ int main(int argc, char** argv) {
     testPaused(s, dir);
     testText();
     testWrist(s, dir);
+    testBoth();
     testWorker();
     scene_free(s);
     return checksDone("m4 statsview");

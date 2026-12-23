@@ -406,7 +406,7 @@ The same question gives the app's UUID on Apollo. The flat window passes it to t
 | --- | --- | --- |
 | Stats | on, off | off. Same as Stats in the headset's Picture tab. In `config.ini`, `stats = hud` or `stats = lite` turns them on in that style (see Stats styles below). |
 | Stats style | Full, Compact, Minimal, Graphs | Full. In `config.ini`: `[display] stats_style`. |
-| Stats position | In front, On wrist | In front. Same as the headset's Picture tab. In `config.ini`: `stats_position` (`front`, `wrist`). |
+| Stats position | In front, Left wrist, Right wrist, Both wrists | In front. Same as the headset's Picture tab. In `config.ini`: `stats_position` (`front`, `left`, `right`, `both`). |
 | Wrist side | Back, Inside | Back. Which side of your wrist the stats sit on. In `config.ini`: `stats_wrist_side` (`back`, `inside`). |
 | Change codec settings | Automatic (Recommended), Prefer HEVC, Prefer H.264 | Automatic: AV1 when both the PC and the headset have it, else HEVC, else H.264. The headset has AV1 on SteamOS 0.5.10 or later; on older versions it streams HEVC or H.264. Force software decoding streams HEVC or H.264. Prefer H.264 is greyed while the Video resolution is wider than 4096. |
 | Force full range video (experimental) | on, off | off. Hardware decoding only. |
@@ -517,7 +517,7 @@ The Room tab is always there, in a room, in the void and in passthrough.
 | Supersample | Off, Normal, Quality | Normal. Not used while the screen is curved or 3D is on. |
 | Foveated rendering | Off, On | Off. On gives full detail in the middle of your view and less at the edges. Applies from the next stream. Valve's foveation is set up when the app starts, so if you change it here and then start a stream from the headset's own PC and app lists, the app restarts itself with that PC and app first. A stream from the flat window starts the app anyway. `MLXR_FDM_LAYER=0` in the environment still turns it off whatever the row says. |
 | Stats | Off, Full, Compact, Minimal, Graphs | Off. See [Stats styles](#stats-styles-battery-and-the-slow-connection-badge). |
-| Stats position | In front, On wrist | In front. On wrist puts the stats on your left controller. They show while you turn it to face you. |
+| Stats position | In front, Left wrist, Right wrist, Both wrists | In front. A wrist puts the stats on that controller. They show while you turn it to face you. |
 | Notices | All, Important, Off | All. The small pop-ups that appear below the picture for about 2.5 seconds. Important leaves out "Display N Hz" and "3D on/off" and keeps mode changes (gamepad, head aim, hands) and messages such as errors. Off shows none. The flat window's Settings page has the same choice. |
 | Start streams in | Last used, VR, Flat | Last used. Where a stream opens. From the next stream. See [Flat and VR](#flat-and-vr). |
 | Flat window | Off, On | On. Off: streams stay in VR. From the next stream. |
@@ -1120,7 +1120,7 @@ For the right wrist, set **PC Keys wrist** to **Right** in the flat window, or `
 
 It works in pointer mode and in gamepad mode. In gamepad mode the pressing controller's ray shows only while it is on the sheet, and a trigger pulled there doesn't reach the game. **Send keys...** and **Send text to PC** open the headset keyboard, so in gamepad mode they switch to pointer mode first.
 
-If the stats are on your wrist too, the sheet is on the other side of it. With the sheet on your right wrist, the stats on the left one hide while it is up. The sheet doesn't show while a menu is open, or while your head or eyes are the pointer. The bar's **Host** button and `app:host` open the ordinary sheet.
+If the stats are on the same wrist, the sheet is on the other side of it. Stats on the other wrist hide while the sheet is up. The sheet doesn't show while a menu is open, or while your head or eyes are the pointer. The bar's **Host** button and `app:host` open the ordinary sheet.
 
 <a id="pc-keys-floating"></a>
 ### Beside the screen

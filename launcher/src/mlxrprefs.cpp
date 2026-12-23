@@ -100,7 +100,7 @@ const VrKey kVrKeys[] = {
     { "display.chroma_from_luma", 'b', 1, 0, 1, nullptr },
     { "display.stats_style", 'e', 0, 0, 3, "full|hud|lite|graphs" },
     // Native (lane stats-view): where the stats go, and which side of the wrist
-    { "display.stats_position", 'e', 0, 0, 1, "front|wrist" },
+    { "display.stats_position", 'e', 0, 0, 3, "front|left|right|both" },
     { "display.stats_wrist_side", 'e', 0, 0, 1, "back|inside" },
     { "display.session_history", 'b', 1, 0, 1, nullptr },   // Native (lane diag-160)
     { "display.glow", 'b', 0, 0, 1, nullptr },
@@ -209,6 +209,7 @@ QString MlxrPrefs::vrNormalize(const QString& id, const QString& raw)
         for (const QString& n : names) {
             if (n.compare(v, Qt::CaseInsensitive) == 0) return n;
         }
+        if (id == QLatin1String("display.stats_position") && v.compare("wrist", Qt::CaseInsensitive) == 0) return "left";   // as ui/settings.c
         if (id == QLatin1String("vr.depth_source")) {
             if (v.compare("midas", Qt::CaseInsensitive) == 0) {
                 return QStringLiteral("zipdepth");

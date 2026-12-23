@@ -1557,18 +1557,29 @@ static void test_stats_style(void) {
     // it counts it bad, as "nonsense" above, and keeps Full; the two new keys it does not know it passes over
     settings_defaults(&s);
     CHECK(s.stats_position == 0 && s.stats_wrist_side == 0);
-    settings_from_text(&s, "[display]\nstats = graphs\nstats_position = wrist\nstats_wrist_side = inside\n", &info);
+    settings_from_text(&s, "[display]\nstats = graphs\nstats_position = both\nstats_wrist_side = inside\n", &info);
     CHECK(info.bad == 0 && info.unknown == 0);
-    CHECK(s.stats == 1 && s.stats_style == 3 && s.stats_position == 1 && s.stats_wrist_side == 1);
-    CHECK(settings_option_cell(&s, &t, COG_OPTION_STATS) == 4 && settings_option_cell(&s, &t, COG_OPTION_STATS_POS) == 1);
+    CHECK(s.stats == 1 && s.stats_style == 3 && s.stats_position == 3 && s.stats_wrist_side == 1);
+    CHECK(settings_option_cell(&s, &t, COG_OPTION_STATS) == 4 && settings_option_cell(&s, &t, COG_OPTION_STATS_POS) == 3);
     text = settings_to_text(&s);
     settings_defaults(&back);
     settings_from_text(&back, text, NULL);
-    CHECK(back.stats_style == 3 && back.stats_position == 1 && back.stats_wrist_side == 1);
-    CHECK(strstr(text, "\nstats_style = graphs\n") != NULL && strstr(text, "\nstats_position = wrist\n") != NULL);
+    CHECK(back.stats_style == 3 && back.stats_position == 3 && back.stats_wrist_side == 1);
+    CHECK(strstr(text, "\nstats_style = graphs\n") != NULL && strstr(text, "\nstats_position = both\n") != NULL);
     free(text);
     settings_from_text(&s, "[display]\nstats_position = belt\n", &info);
-    CHECK(info.bad == 1 && s.stats_position == 1);
+    CHECK(info.bad == 1 && s.stats_position == 3);
+    static const char* const WHERE[] = { "front", "left", "right", "both", "wrist" };   // (wrist is written back as left)
+    for (int i = 0; i < 5; i++) {
+        char line[64];
+        snprintf(line, sizeof line, "[display]\nstats_position = %s\n", WHERE[i]);
+        settings_from_text(&s, line, &info);
+        CHECK(info.bad == 0 && s.stats_position == (i < 4 ? i : 1));
+        text = settings_to_text(&s);
+        snprintf(line, sizeof line, "stats_position = %s\n", WHERE[i < 4 ? i : 1]);
+        CHECK(strstr(text, line) != NULL);
+        free(text);
+    }
     // native (lane diag-160): the streams kept, on unless switched off
     settings_defaults(&s);
     CHECK(s.session_history == 1);

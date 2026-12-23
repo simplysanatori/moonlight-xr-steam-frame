@@ -624,7 +624,7 @@ static void testTheRowsFit(void) {
         { COG_TAB_PICTURE, 5, COG_OPTION_SUPERSAMPLE, 3 },
         { COG_TAB_PICTURE, 6, COG_OPTION_FOVEATED, 2 },
         { COG_TAB_PICTURE, 7, COG_OPTION_STATS, 5 },
-        { COG_TAB_PICTURE, 8, COG_OPTION_STATS_POS, 2 },   // native (lane stats-view)
+        { COG_TAB_PICTURE, 8, COG_OPTION_STATS_POS, 4 },   // native (lane stats-view)
         { COG_TAB_PICTURE, 9, COG_OPTION_NOTICES, 3 },
         { COG_TAB_PICTURE, 10, COG_OPTION_START_IN, 3 },
         { COG_TAB_PICTURE, 11, COG_OPTION_FLAT_WINDOW, 2 },

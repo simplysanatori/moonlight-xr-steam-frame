@@ -7233,7 +7233,8 @@ static void wristKeysRest(XrCtx* ctx) {
     ctx->keysNear = 0;
 }
 
-// Native (lane stats-view): the stats on the left controller
+// Native (lane stats-view): the stats on the controllers, each by its own turn; the right one's place is the
+// left's in a mirror
 void xrStatsWristFrame(XrCtx* ctx, int64_t now) {
     // Native (lane deck-160): the input pass places the PC Keys sheet, for its ray; with none (the headset
     // off, the pointer switched off) it is down
@@ -7241,16 +7242,18 @@ void xrStatsWristFrame(XrCtx* ctx, int64_t now) {
         wristKeysRest(ctx);
     }
     ctx->keysLive = 0;
-    StatsWrist* w = &ctx->statsWrist;
-    if (ctx->statsPosition != STATS_POS_WRIST || !ctx->overlayVisible || !ctx->headPoseValid) {
-        if (w->hold.have) {
-            statsWristReset(w);
+    for (int h = 0; h < HAND_COUNT; h++) {
+        StatsWrist* w = &ctx->statsWrist[h];
+        if (!statsOnWrist(ctx->statsPosition, h) || !ctx->overlayVisible || !ctx->headPoseValid) {
+            if (w->hold.have) {
+                statsWristReset(w);
+            }
+            continue;
         }
-        return;
+        XrPosef aim, local = statsWristLocal(ctx->statsWristSide);
+        int live = wristAimNow(ctx, h, &aim);
+        wristWindowStep(w, live, aim, ctx->headPose.position, h == HAND_RIGHT ? wristKeysMirror(local) : local, now);
     }
-    XrPosef aim;
-    int live = wristAimNow(ctx, HAND_LEFT, &aim);
-    statsWristStep(w, live, aim, ctx->headPose.position, ctx->statsWristSide, now);
 }
 
 // Native (lane pckeys-160): the PC Keys sheet left open, placed and found by every source's ray but those pressing
@@ -7300,7 +7303,7 @@ static void wristKeysPlace(XrCtx* ctx, InputFrame* f) {
     XrPosef aim;
     const int h = keysPresser(ctx), wears = HAND_LEFT + HAND_RIGHT - h;
     int live = wristAimNow(ctx, wears, &aim);
-    int side = wristKeysSide(wears == HAND_LEFT && ctx->statsPosition == STATS_POS_WRIST && ctx->overlayVisible,
+    int side = wristKeysSide(statsOnWrist(ctx->statsPosition, wears) && ctx->overlayVisible,
                              ctx->statsWristSide);
     XrPosef local = wristWindowLocal(side, WRIST_KEYS_W, WRIST_KEYS_UP);
     wristWindowStep(&ctx->keysWrist, live, aim, f->xform.head.position,

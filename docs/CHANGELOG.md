@@ -15,7 +15,7 @@ Split screens, a stream test that finds settings for you, a much better keyboard
 - **PC Keys position:** Panel, On wrist or Floating. **PC Keys wrist:** Left or Right.
 - **PC Keys macros:** up to 32, and you can add, rename, move and remove them in the headset.
 - **Graphs** in Stats: frame time, GPU, CPU, GPU memory, temperature and network. Pause to look back up to five minutes, with a line on what caused a stutter.
-- **Stats position:** In front or On wrist.
+- **Stats position:** In front, Left wrist, Right wrist or Both wrists.
 - **Look per app:** each app keeps its own picture, room and 3D settings.
 - **Favourites and recent apps** come first in the app list.
 - **View All Apps** for a PC that's asleep. Picking one wakes the PC and starts it.

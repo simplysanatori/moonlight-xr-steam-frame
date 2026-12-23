@@ -27,7 +27,7 @@ PLAN.md Wave 4b rows 4b.1, 4b.2 (data half), 4b.13 and 3.11. User side: USER_GUI
 
 The quad comes and goes ahead of the beam, so the beam changes places with it. `xrSettleLayers` settles the 8 frames after that, and after the ray goes on or off the sheet, whatever `MLXR_QUAD_SETTLE` says; with the setting on Panel it does nothing. `tests/m4/test_wristkeys.c` runs it through the overlay model.
 
-The stats are on the left controller. On the same wrist the sheet takes the other side; with the sheet on the right wrist `statsWristShown` is 0 while it is up.
+The stats can be on either controller or both (`statsOnWrist`). On the same wrist the sheet takes the other side; on the controller that presses the sheet `statsWristUp` is 0 while it is up.
 
 ## Left open (lane pckeys-160)
 

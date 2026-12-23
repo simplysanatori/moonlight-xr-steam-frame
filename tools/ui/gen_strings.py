@@ -131,8 +131,11 @@ MAP = [
     ("native_stats_graphs", NATIVE),  # native (lane stats-view): the Stats row's graphs, the Stats position row
     ("native_row_stats_position", NATIVE),
     ("native_stats_front", NATIVE),
-    ("native_stats_wrist", NATIVE),
-    ("native_row_pc_keys_position", NATIVE),  # native (lane deck-160): the PC Keys position row
+    ("native_stats_left", NATIVE),
+    ("native_stats_right", NATIVE),
+    ("native_stats_both", NATIVE),
+    ("native_stats_wrist", NATIVE),  # native (lane deck-160): the PC Keys position row
+    ("native_row_pc_keys_position", NATIVE),
     ("native_pc_keys_panel", NATIVE),
     ("native_row_motion_aim", NATIVE),  # native (lane motionaim-160): the Motion aim rows and notice
     ("native_row_motion_aim_speed", NATIVE),

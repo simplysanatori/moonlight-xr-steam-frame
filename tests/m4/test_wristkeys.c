@@ -108,7 +108,7 @@ static Vec3 at(XrPosef p, float x, float y) {
 }
 
 static int sideNow(void) {
-    return wristKeysSide(W == L && c->statsPosition == STATS_POS_WRIST && c->overlayVisible, c->statsWristSide);
+    return wristKeysSide(statsOnWrist(c->statsPosition, W) && c->overlayVisible, c->statsWristSide);
 }
 static XrPosef sheetLocal(void) {
     XrPosef local = wristWindowLocal(sideNow(), WRIST_KEYS_W, WRIST_KEYS_UP);
@@ -542,19 +542,20 @@ static void gamepad(void) {
     xrPadBridgeStop();
 }
 
-// The stats on the wrist too: never on the same side, never both up
+// The stats on that wrist too, or on both: never on the same side, never both up
 static void withStats(void) {
-    for (int side = STATS_WRIST_BACK; side <= STATS_WRIST_INSIDE; side++) {
+    for (int run = 0; run < 4; run++) {
+        int side = run & 1 ? STATS_WRIST_INSIDE : STATS_WRIST_BACK;
         setUp(PC_KEYS_WRIST);
         c->overlayVisible = 1;
-        c->statsPosition = STATS_POS_WRIST;
+        c->statsPosition = run >> 1 ? STATS_POS_BOTH : W == L ? STATS_POS_LEFT : STATS_POS_RIGHT;
         c->statsWristSide = side;
         CHECK(sideNow() != side);
         int sheetUp = 0, statsUp = 0;
         for (int deg = 0; deg < 360; deg += 2) {
             turnWrist((float)deg);
             step(2);
-            int sheet = wristKeysUp(c), stats = statsWristShown(c);
+            int sheet = wristKeysUp(c), stats = statsWristUp(c, W);
             CHECK(!(sheet && stats));
             sheetUp += sheet;
             statsUp += stats;
@@ -563,25 +564,29 @@ static void withStats(void) {
     }
 }
 
-// The stats on the left wrist, the sheet on the right: the left hand presses it, and the stats on it stay away
-// for as long as the sheet is up
+// The stats on the wrist of the hand that presses the sheet, alone or on both: they stay away for as long as the
+// sheet is up. On both, turning the sheet away brings the stats on its wrist's other side.
 static void statsOnTheOther(void) {
-    setUp(PC_KEYS_WRIST);
-    c->overlayVisible = 1;
-    c->statsPosition = STATS_POS_WRIST;
-    XrPosef l = statsWristLocal(c->statsWristSide);
-    Vec3 up = { 0, 1, 0 };
-    hand[L].pose.orientation = quatNorm(quatMul(axisAngleQuat(up, 0.05f), quatConj(l.orientation)));
-    Vec3 o = quatRotate(hand[L].pose.orientation, (Vec3){ l.position.x, l.position.y, l.position.z });
-    hand[L].pose.position = (XrVector3f){ -0.2f - o.x, -o.y, -0.42f - o.z };
-    step(30);
-    CHECK(statsWristShown(c) && !wristKeysUp(c));
-    turnWrist(5.0f);
-    step(30);
-    CHECK(!statsWristShown(c) && wristKeysUp(c) && wristQuad(NULL) != NULL);
-    turnWrist(100.0f);
-    step(30);
-    CHECK(statsWristShown(c) && !wristKeysUp(c));
+    for (int both = 0; both < 2; both++) {
+        setUp(PC_KEYS_WRIST);
+        c->overlayVisible = 1;
+        c->statsPosition = both ? STATS_POS_BOTH : P == L ? STATS_POS_LEFT : STATS_POS_RIGHT;
+        XrPosef l = statsWristLocal(c->statsWristSide);
+        if (P == R) l = wristKeysMirror(l);
+        Vec3 up = { 0, 1, 0 };
+        hand[P].pose.orientation = quatNorm(quatMul(axisAngleQuat(up, 0.05f), quatConj(l.orientation)));
+        Vec3 o = quatRotate(hand[P].pose.orientation, (Vec3){ l.position.x, l.position.y, l.position.z });
+        hand[P].pose.position = (XrVector3f){ (P == L ? -0.2f : 0.2f) - o.x, -o.y, -0.42f - o.z };
+        turnWrist(100.0f);
+        step(30);
+        CHECK(statsWristUp(c, P) && !statsWristUp(c, W) && !wristKeysUp(c));
+        turnWrist(5.0f);
+        step(30);
+        CHECK(!statsWristShown(c) && wristKeysUp(c) && wristQuad(NULL) != NULL);
+        turnWrist(180.0f);
+        step(30);
+        CHECK(statsWristUp(c, P) && statsWristUp(c, W) == both && !wristKeysUp(c));
+    }
 }
 
 // ---- left open beside the picture (lane pckeys-160) ----
@@ -892,13 +897,13 @@ static void headLocked(void) {
 static void comingAndGoing(void) {
     for (int run = 0; run < 5; run++) {
         setUp(run < 4 ? PC_KEYS_WRIST : PC_KEYS_PANEL);
-        static const char* const NAMES[] = { "pointer", "pointer, stats", "gamepad", "gamepad, stats on wrist",
+        static const char* const NAMES[] = { "pointer", "pointer, stats", "gamepad", "gamepad, stats on wrists",
                                              "pointer, no sheet" };
         memset(&model, 0, sizeof(model));
         when = NAMES[run];
         c->padMode = run == 2 || run == 3;
         c->overlayVisible = run & 1;
-        c->statsPosition = run == 3 ? STATS_POS_WRIST : STATS_POS_FRONT;
+        c->statsPosition = run == 3 ? STATS_POS_BOTH : STATS_POS_FRONT;
         flips = sheetLines = 0;
         // (as the sheet turns the left ray swings over everything, the picture and the bar too)
         for (int i = 0; i < 100 * 40; i++) {
@@ -1030,12 +1035,14 @@ int main(void) {
     askingAndPages(1);
     gamepad();
     withStats();
+    statsOnTheOther();
     // the right wrist, the left hand pressing
     W = R, P = L;
     comesAndGoes();
     pointer();
     askingAndPages(1);
     gamepad();
+    withStats();
     statsOnTheOther();
     headLocked();
     W = L, P = R;

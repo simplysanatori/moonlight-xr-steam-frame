@@ -1,9 +1,10 @@
-// The stats on the left wrist (xr_statswrist.h): where the window sits, which side, the angles it comes and
+// The stats on a wrist (xr_statswrist.h): where the window sits, which side, the angles it comes and
 // goes at, and the hold through lost tracking. The cases of Azahar VR's own test, and ours. GPLv3.
 #include <string.h>
 
 #include "check.h"
 #include "xr_statswrist.h"
+#include "xr_wristkeys.h"
 
 static const XrPosef LEVEL = { { 0, 0, 0, 1 }, { 0, 0, 0 } };
 
@@ -12,9 +13,17 @@ static Vec3 axis(XrPosef p, float x, float y, float z) {
     return quatRotate(p.orientation, v);
 }
 
+static int hand;   // the wrist in the test: 0 the left, 1 the right, the left's in a mirror
+static XrPosef localOf(int side) {
+    return hand ? wristKeysMirror(statsWristLocal(side)) : statsWristLocal(side);
+}
+static int statsWristStep(StatsWrist* w, int live, XrPosef aim, XrVector3f eye, int side, int64_t now) {
+    return wristWindowStep(w, live, aim, eye, localOf(side), now);
+}
+
 // The aim that turns the window's front to an eye `away` degrees off it, 0.4 m from it
 static XrPosef aimFacing(int side, XrVector3f eye, float away) {
-    XrPosef local = statsWristLocal(side);
+    XrPosef local = localOf(side);
     Vec3 up = { 0, 1, 0 };
     XrPosef aim;
     // The window's front along +Z turned by away about the vertical, the eye straight behind it on +Z
@@ -61,8 +70,16 @@ int main(void) {
     // Up under 35 degrees, kept until past 40
     CHECK(statsWristFaces(34.0f, 0) && !statsWristFaces(36.0f, 0) && statsWristFaces(39.0f, 1) && !statsWristFaces(41.0f, 1));
 
-    // The same through frames, both sides
-    for (int side = STATS_WRIST_BACK; side <= STATS_WRIST_INSIDE; side++) {
+    // Whose wrist
+    static const int ON[4][2] = { { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } };
+    for (int pos = STATS_POS_FRONT; pos <= STATS_POS_BOTH; pos++) {
+        CHECK(statsOnWrist(pos, 0) == ON[pos][0] && statsOnWrist(pos, 1) == ON[pos][1]);
+    }
+
+    // The same through frames, both sides of both wrists
+    for (int run = 0; run < 4; run++) {
+        int side = run & 1 ? STATS_WRIST_INSIDE : STATS_WRIST_BACK;
+        hand = run >> 1;
         StatsWrist w;
         statsWristReset(&w);
         XrVector3f eye = { 0.1f, 0.2f, 0.3f };

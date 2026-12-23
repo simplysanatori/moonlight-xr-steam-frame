@@ -415,20 +415,25 @@ void kbPlace(XrCtx* ctx) {
 // Native (owner's request): the stats window. Shown when the setting is on and
 // its lines have been drawn.
 int statsShown(XrCtx* ctx) {
-    return ctx->statsPosition != STATS_POS_WRIST && ctx->overlayVisible && ctx->overlayHasContent && ctx->overlayW > 0 && ctx->overlayH > 0;
+    return ctx->statsPosition == STATS_POS_FRONT && ctx->overlayVisible && ctx->overlayHasContent && ctx->overlayW > 0 && ctx->overlayH > 0;
 }
 
 // Native (lane stats-view)
-int statsWristShown(XrCtx* ctx) {
-    return ctx->statsPosition == STATS_POS_WRIST && ctx->statsWrist.shown && ctx->overlayVisible
+int statsWristUp(XrCtx* ctx, int hand) {
+    return statsOnWrist(ctx->statsPosition, hand) && ctx->statsWrist[hand].shown && ctx->overlayVisible
             && ctx->overlayHasContent && ctx->overlayW > 0 && ctx->overlayH > 0
-            // Native (lane pckeys-160): the left controller presses the PC Keys sheet on the right wrist, and the
-            // stats on it would be in the way
-            && !(ctx->pcKeysWrist == PC_KEYS_WRIST_RIGHT && wristKeysUp(ctx));
+            // Native (lane pckeys-160): the other controller presses the PC Keys sheet on a wrist, and the stats on
+            // it would be in the way
+            && !(hand != ctx->pcKeysWrist && wristKeysUp(ctx));
+}
+
+int statsWristShown(XrCtx* ctx) {
+    return statsWristUp(ctx, HAND_LEFT) + statsWristUp(ctx, HAND_RIGHT);
 }
 
 int statsDrawn(XrCtx* ctx) {
-    return ctx->overlayVisible && (ctx->statsPosition != STATS_POS_WRIST || ctx->statsWrist.nearly);
+    return ctx->overlayVisible && (ctx->statsPosition == STATS_POS_FRONT
+                                   || ctx->statsWrist[HAND_LEFT].nearly || ctx->statsWrist[HAND_RIGHT].nearly);
 }
 
 int xrStatsHistoryOn(XrCtx* ctx) {
@@ -436,7 +441,7 @@ int xrStatsHistoryOn(XrCtx* ctx) {
 }
 
 int xrStatsKeys(XrCtx* ctx) {
-    if (ctx->statsStyle != STATS_STYLE_GRAPHS || ctx->statsPosition == STATS_POS_WRIST || ctx->padMode
+    if (ctx->statsStyle != STATS_STYLE_GRAPHS || ctx->statsPosition != STATS_POS_FRONT || ctx->padMode
             || ctx->motion.live) {
         return 0;
     }
@@ -1308,12 +1313,13 @@ int cogApplyOption(XrCtx* ctx, int option, int cell) {
         return SETTING_STATS;
     }
     if (option == COG_OPTION_STATS_POS) {
-        // Native (lane stats-view): a window held as it goes to the wrist is let go
-        ctx->statsPosition = cell == 1 ? STATS_POS_WRIST : STATS_POS_FRONT;
+        // Native (lane stats-view): a window held as it goes to a wrist is let go
+        static const char* const NAMES[COG_STATS_POS_CELLS] = { "in front", "left wrist", "right wrist", "both wrists" };
+        ctx->statsPosition = cell >= STATS_POS_LEFT && cell <= STATS_POS_BOTH ? cell : STATS_POS_FRONT;
         if (ctx->grabMode == GRAB_STATSMOVE) {
             ctx->grabMode = GRAB_NONE;
         }
-        LOGEV("stats position: %s from the panel", cell == 1 ? "on wrist" : "in front");
+        LOGEV("stats position: %s from the panel", NAMES[ctx->statsPosition]);
         return SETTING_STATS_POS;
     }
     if (option == COG_OPTION_PC_KEYS_POS) {

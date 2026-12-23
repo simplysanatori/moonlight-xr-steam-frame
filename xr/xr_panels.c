@@ -1773,7 +1773,7 @@ static void updateGraphs(XrCtx* ctx, XrPanels* p, int64_t now) {
 
 static void updateOverlay(XrCtx* ctx, XrPanels* p, const char* statsText, int64_t now) {
     // Native (lane diag-160): with the keys out of reach the graphs go on as they come
-    if (!ctx->overlayVisible || ctx->statsStyle != STATS_STYLE_GRAPHS || ctx->statsPosition == STATS_POS_WRIST
+    if (!ctx->overlayVisible || ctx->statsStyle != STATS_STYLE_GRAPHS || ctx->statsPosition != STATS_POS_FRONT
             || ctx->padMode || ctx->motion.live) {
         diagViewLive(&ctx->diagView);
     }
@@ -1785,7 +1785,7 @@ static void updateOverlay(XrCtx* ctx, XrPanels* p, const char* statsText, int64_
         return;
     }
     char key[1600];
-    int wrist = ctx->statsPosition == STATS_POS_WRIST;
+    int wrist = ctx->statsPosition != STATS_POS_FRONT;
     int len = snprintf(key, sizeof(key), "%d%s", wrist, statsText);
     if (!keyChanged(p, ATLAS_OVERLAY, key, len < (int)sizeof(key) ? len + 1 : (int)sizeof(key))) {
         return;
