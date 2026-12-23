@@ -974,10 +974,11 @@ Those letters are typed when you let go of the trigger, so that holding one does
 
 The accented letters go to the PC as text, so they work on any Windows layout. Some games and sign-in screens ignore text sent this way. The Full keyboard has no accented forms: its keys stay down while you hold them, which games need.
 
-On a Linux PC most apps don't take that text. **Accents and symbols** set to **Compose key** on the flat window's Settings page (`[vr] accent_keys = compose`) sends the accented letters and the symbols as key presses instead.
+On a Linux PC with Apollo or Vibepollo, most apps don't take that text. With Sunshine it depends on the app. **Accents and symbols** set to **Compose key** on the flat window's Settings page (`[vr] accent_keys = compose`) sends the accented letters and the symbols as key presses instead.
 
 - The PC has to be on the US layout, with Compose on Shift + Caps Lock. Omarchy comes that way. Elsewhere set the XKB option `compose:caps`.
 - Leave it on Text for a Windows PC, or a Linux PC with no Compose key there: an accent would turn Caps Lock on.
+- Ghostty, and GTK 4 apps on a PC without an input method such as fcitx5, may not take accents this way either.
 - It works with the QWERTY keyboard layout only. The PC's clipboard still pastes as text.
 
 <a id="azerty-and-qwertz"></a>
