@@ -142,6 +142,13 @@ float cornerSide(XrCtx* ctx) {
     return CORNER_FRAC * xrScreenFrameWidth(ctx);
 }
 
+// Native (lane looks-160): how far in from half a bracket outside the square corner a bracket (side) stands, each way:
+// on a rounded corner's arc, as far as its runs stay off the picture
+float cornerIn(const XrCtx* ctx, float width, float height, float side) {
+    return ctx->launcher != LAUNCHER_NONE ? 0.0f
+         : fminf(CORNER_ARC_IN * ctx->pictureCorner * fminf(width, height), 0.4f * side);
+}
+
 // The curve in force. The panel takes over from the preference the moment it
 // is touched, and hands it back when the reset button clears it.
 float effectiveCurvature(XrCtx* ctx) {

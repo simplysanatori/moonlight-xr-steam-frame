@@ -216,6 +216,16 @@ static void pointAt(Scene* s, Vec3 at, int frames) {
 
 // ---- rounded corners (lane looks-160) ----
 
+static const XrCompositionLayerQuad* bracket(const Scene* s) {
+    UiRectPx r = xrAtlasRect(ATLAS_CORNER);
+    for (uint32_t i = 0; i < s->out.count; i++) {
+        const XrCompositionLayerQuad* q = (const XrCompositionLayerQuad*)s->out.order[i];
+        if (q->type == XR_TYPE_COMPOSITION_LAYER_QUAD && q->subImage.swapchain != SCENE_VIDEO_SWAPCHAIN
+                && q->subImage.imageRect.offset.x == r.x && q->subImage.imageRect.offset.y == r.y) return q;
+    }
+    return NULL;
+}
+
 static void rounded(void) {
     Scene* s = wide(3440, 1440);
     XrCtx* c = s->ctx;
@@ -243,6 +253,35 @@ static void rounded(void) {
             CHECK(c->hoverKind == (in ? HOVER_SCREEN : HOVER_CORNER) && xrSplitSelected(c) == i);
             CHECK(g_out[IN_HIT] != 0.0f);
         }
+        // The bracket stands in on the arc, clear of it, and the grip alone changes no size; the held ray ends on it
+        pointAt(s, onScreen(c, i, 0.2f * r / p.width, 0.2f * r / p.height), 40);
+        const XrCompositionLayerQuad* b = bracket(s);
+        CHECK(b != NULL);
+        if (b == NULL) continue;
+        float side = b->size.width, in = fminf(CORNER_ARC_IN * r, 0.4f * side);
+        Vec3 want = onScreen(c, i, (in - 0.5f * side) / p.width, (in - 0.5f * side) / p.height);
+        CHECK_NEAR(b->pose.position.x, want.x, 6e-3);
+        CHECK_NEAR(b->pose.position.y, want.y, 6e-3);
+        g_grip = 1.0f;
+        for (int f = 0; f < 5; f++) frame(s);
+        CHECK(c->grabMode == GRAB_RESIZE);
+        SplitPlace now;
+        xrSplitPlace(c, i, &now);
+        CHECK_NEAR(now.width, p.width, 2e-3 * p.width);
+        b = bracket(s);
+        CHECK(b != NULL);
+        if (b != NULL) {
+            CHECK_NEAR(c->beamEnd.x, b->pose.position.x, 6e-3);
+            CHECK_NEAR(c->beamEnd.y, b->pose.position.y, 6e-3);
+        }
+        // pulled out it grows
+        pointAt(s, onScreen(c, i, -0.05f, -0.05f), 10);
+        xrSplitPlace(c, i, &now);
+        CHECK(now.width > p.width * 1.03f);
+        g_grip = 0.0f;
+        frame(s);
+        xrSplitReset(c);
+        frame(s);
     }
     scene_free(s);
 }

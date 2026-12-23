@@ -834,10 +834,7 @@ static void addHandleLayer(XrCtx* ctx, const FrameView* view, FrameLayers* layer
             int bottom = ctx->hoverCorner >= 2;
             // Half a bracket outside the corner in both axes, so its inner
             // tip touches the corner and none of it covers the picture
-            // Native (lane looks-160): and a rounded corner's arc, as far in as its runs stay off the picture
-            float in = ctx->launcher != LAUNCHER_NONE ? 0.0f
-                     : CORNER_ARC_IN * ctx->pictureCorner * fminf(view->screenWidth, view->screenHeight);
-            in = 2.0f * fminf(in, 0.4f * sizeW);
+            float in = 2.0f * cornerIn(ctx, view->screenWidth, view->screenHeight, sizeW);   // native (lane looks-160)
             local.x = (right ? 0.5f : -0.5f) * (view->screenWidth + sizeW - in);
             local.y = (bottom ? -0.5f : 0.5f) * (view->screenHeight + sizeH - in);
             // The art is a top left bracket, so the other three are the

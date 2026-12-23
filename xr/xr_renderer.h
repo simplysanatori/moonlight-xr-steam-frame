@@ -1885,6 +1885,7 @@ BarFrame barFrame(XrCtx* ctx);
 int barButtonHit(XrCtx* ctx, int slot, float u, float v, const BarFrame* frame);
 int barRowCanShow(XrCtx* ctx);
 float cornerSide(XrCtx* ctx);
+float cornerIn(const XrCtx* ctx, float width, float height, float side);   // native (lane looks-160)
 float effectiveCurvature(XrCtx* ctx);
 float screenPitch(XrCtx* ctx);
 XrQuaternionf screenOrient(float yaw, float pitch, float roll);

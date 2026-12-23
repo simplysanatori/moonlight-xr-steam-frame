@@ -1222,7 +1222,7 @@ static void edgeFade(void) {
 }
 
 // Native (lane looks-160): [screen] corner_radius, the same way, and with it the corner the ray is on where nothing
-// of the picture is left, and its bracket in on the arc
+// of the picture is left (the bracket and the held ray: test_split.c, rounded)
 static void corners(void) {
     Scene* s = scene_new();
     XrCtx* c = s->ctx;

@@ -1911,6 +1911,11 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
             return;
         }
         reach = diagonalReach(ctx, u, v);
+        // Native (lane looks-160): a rounded corner is held further in, so the drag runs from where the ray was, as a
+        // room's does, and the grip alone changes no size
+        if (ctx->pictureCorner > 0.0f && roomEffective(ctx) <= 0 && ctx->grabRoomReach > 0.05f) {
+            reach /= ctx->grabRoomReach;
+        }
     }
     float scale = reach < 0.05f ? 0.05f : reach;
 
@@ -4927,6 +4932,7 @@ static void beamToHandle(XrCtx* ctx, InputFrame* f) {
             // The bracket being held sits a half bracket outside the
             // corner, so the ray has to end out there with it
             float side = cornerSide(ctx);
+            side -= 2.0f * cornerIn(ctx, ctx->screenWidth, f->height, side);   // native (lane looks-160): as drawn
             local.x = (ctx->grabOppX > 0.0f ? -0.5f : 0.5f) * (ctx->screenWidth + side);
             local.y = (ctx->grabOppY > 0.0f ? -0.5f : 0.5f) * (f->height + side);
         }
