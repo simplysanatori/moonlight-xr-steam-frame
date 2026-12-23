@@ -161,6 +161,7 @@
 // it applies from the next stream (the choice differs from what this stream started with)
 #define TOAST_FOVEATED_OFF 10
 #define TOAST_FOVEATED_ON 11
+#define TOAST_MOTION_AIM 12   // native (lane motionaim-160)
 // Native: which notices the toast says (config.ini notices). All is every one;
 // Important leaves out the ones that only report something that already
 // happened (the display rate, the 3D going on or off) and keeps mode changes
@@ -248,7 +249,7 @@
 // nothing. Every frame. As many as COG_OPTION_COUNT below, which the native
 // side checks when it builds.
 #define IN_MARKS    (IN_CLICK + 1)
-#define MARK_VALUES 28
+#define MARK_VALUES 29
 // 1 while the settings panel is up, fading out included, so Java keeps the
 // clock line over it up to the minute
 #define IN_COG_OPEN (IN_MARKS + MARK_VALUES)
@@ -839,12 +840,15 @@
 #define COG_CONTROLS_ROW_HEAD_AIM 10
 #define COG_CONTROLS_ROW_AIM_SENSITIVITY 11
 #define COG_CONTROLS_ROW_AIM_DEADZONE 12
-#define COG_CONTROLS_ROW_COUNT 13
-// Thirteen rows and no reset button: the last band ends at 0.9660.
-#define COG_CONTROLS_ROW_V0 0.1475f
-#define COG_CONTROLS_ROW_STEP 0.0655f
-#define COG_CONTROLS_ROW_HALF 0.0325f
-#define COG_CONTROLS_CELL_HALF 0.027f
+// Native (lane motionaim-160): Motion aim (Off, On; the mode at once, and the one a stream starts in) and its speed
+#define COG_CONTROLS_ROW_MOTION_AIM 13
+#define COG_CONTROLS_ROW_MOTION_SPEED 14
+#define COG_CONTROLS_ROW_COUNT 15
+// Fifteen rows and no reset button: the last band ends at 0.9696.
+#define COG_CONTROLS_ROW_V0 0.1420f
+#define COG_CONTROLS_ROW_STEP 0.0571f
+#define COG_CONTROLS_ROW_HALF 0.0282f
+#define COG_CONTROLS_CELL_HALF 0.024f
 // The scroll speed's places along its track, the flat Settings page's own
 // (percent: 50, 75, 100, 150, 200, 300, xr_layout.h scrollStepPercent)
 #define COG_SCROLL_STEPS 5
@@ -897,7 +901,9 @@
 #define COG_OPTION_PC_KEYS_POS 26
 // Native (lane screens-160): Split screen (the SPLIT_ modes, xr_split.h), [screen] split, at once
 #define COG_OPTION_SPLIT 27
-#define COG_OPTION_COUNT   28
+// Native (lane motionaim-160): Motion aim (Off, On), [vr] motion_aim, at once
+#define COG_OPTION_MOTION_AIM 28
+#define COG_OPTION_COUNT   29
 #define COG_SHARPEN_CELLS 3
 #define COG_SUPERSAMPLE_CELLS 3
 // Off, then the stats window's styles: Full, Compact, Minimal, Graphs (stats_style full, hud, lite, graphs)
@@ -930,6 +936,7 @@
 #define COG_HDR_CELLS 2
 #define COG_VR_RATE_CELLS 2
 #define COG_PC_KEYS_POS_CELLS 2
+#define COG_MOTION_AIM_CELLS 2
 #define COG_SPLIT_CELLS 4     // native (lane screens-160): Off, Two, Three, Wide centre
 // The time and the battery on a strip just over the panel's top edge, drawn
 // (ui/panel_misc.c) when the minute or the battery moves. 3/8 of the panel's

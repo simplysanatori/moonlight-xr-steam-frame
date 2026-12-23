@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "panels_int.h"
+#include "xr_motionaim.h"
 
 #define LABEL_X 0.06f
 #define LABEL_SIZE 22.0f
@@ -266,6 +267,7 @@ static const struct {
     [COG_OPTION_HDR] = { UIS_ROW_HDR, OPT_OFF_ON },
     [COG_OPTION_STATS_POS] = { UIS_ROW_STATS_POS, OPT_STATS_POS },   // native (lane stats-view)
     [COG_OPTION_PC_KEYS_POS] = { UIS_ROW_PC_KEYS_POS, OPT_PC_KEYS_POS },   // native (lane deck-160)
+    [COG_OPTION_MOTION_AIM] = { UIS_ROW_MOTION_AIM, OPT_OFF_ON },   // native (lane motionaim-160)
     [COG_OPTION_VR_RATE] = { UIS_ROW_VR_RATE, OPT_OFF_ON },   // native (lane vrrate)
     [COG_OPTION_SPLIT] = { UIS_ROW_SPLIT, OPT_SPLIT },   // native (lane screens-160)
 };
@@ -281,6 +283,7 @@ static const char* row_name(int tab, int row) {
         [COG_CONTROLS_ROW_SCROLL] = UIS_ROW_SCROLL_SPEED,
         [COG_CONTROLS_ROW_AIM_SENSITIVITY] = UIS_ROW_AIM_SENSITIVITY,
         [COG_CONTROLS_ROW_AIM_DEADZONE] = UIS_ROW_AIM_DEAD_ZONE,
+        [COG_CONTROLS_ROW_MOTION_SPEED] = UIS_ROW_MOTION_SPEED,   // native (lane motionaim-160)
     };
     int option = cogRowOption(tab, row);
     return ui_str(option >= 0 ? OPTIONS[option].name : tab == COG_TAB_SCREEN ? SCREEN[row] : tab == COG_TAB_ROOM ? ROOM[row]
@@ -608,6 +611,10 @@ static void tab_controls(Dc* dc) {
                 mark = lanePlace(HEAD_AIM_SENSITIVITY_DEFAULT, HEAD_AIM_SENSITIVITY_MIN, HEAD_AIM_SENSITIVITY_MAX);
                 t = lanePlace(s->head_aim_sensitivity, HEAD_AIM_SENSITIVITY_MIN, HEAD_AIM_SENSITIVITY_MAX);
                 snprintf(buf, sizeof buf, "%d px/\xC2\xB0", s->head_aim_sensitivity);
+            } else if (row == COG_CONTROLS_ROW_MOTION_SPEED) {   // native (lane motionaim-160)
+                mark = lanePlace(MOTION_AIM_SPEED_DEFAULT, MOTION_AIM_SPEED_MIN, MOTION_AIM_SPEED_MAX);
+                t = lanePlace(s->motion_aim_speed, MOTION_AIM_SPEED_MIN, MOTION_AIM_SPEED_MAX);
+                snprintf(buf, sizeof buf, "%d%%", s->motion_aim_speed);
             } else {
                 mark = lanePlace(HEAD_AIM_DEADZONE_DEFAULT, HEAD_AIM_DEADZONE_MIN, HEAD_AIM_DEADZONE_MAX);
                 t = lanePlace(s->head_aim_deadzone, HEAD_AIM_DEADZONE_MIN, HEAD_AIM_DEADZONE_MAX);

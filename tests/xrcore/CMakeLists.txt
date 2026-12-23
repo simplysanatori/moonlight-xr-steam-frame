@@ -3,7 +3,7 @@
 set(XRCORE_TESTS math depthmap atlas roommesh layout audio rate gate pinch notice
                  glow grade keys controller headaim gamepad gamepad_frame clickhold pressfix
                  gamepad_guide gamepad_rumble ray bind bindrun scroll padmouse presence hud battery
-                 hostkeys lightgun padgyro gyromouse abr kofi opentrack dwell access assistclick radial eyecal heat sysload syssample steamctl
+                 hostkeys lightgun padgyro gyromouse motionaim abr kofi opentrack dwell access assistclick radial eyecal heat sysload syssample steamctl
                  statswrist wristkeys statsgraph settle stream3d ipd split)
 foreach(t ${XRCORE_TESTS})
   add_executable(test_${t} test_${t}.c)

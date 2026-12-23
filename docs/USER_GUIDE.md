@@ -324,6 +324,7 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | Mouse speed (Input) | 25 to 400 % | 100 %. Greyed unless Mouse mode is Relative. | `[vr] mouse_speed` |
 | Mouse switching (Input) | on, off | on. Holding a mouse's middle button 3 s switches it to the free pointer; see [A mouse in the headset](#a-mouse-in-the-headset). | `[vr] mouse_switching` |
 | PC Keys position (Input) | Panel, On wrist | Panel. On wrist puts the PC Keys sheet on your left controller too; see [On your wrist](#pc-keys-on-your-wrist). | `[vr] pc_keys_position` (`panel`, `wrist`) |
+| Motion aim, Motion aim speed (Input) | Off, On; 10 to 400 % | Off, 100 %. See [Motion aim](#motion-aim). The speed is greyed with it Off. | `[vr] motion_aim`, `motion_aim_speed` |
 | Show controllers (Input) | Off, Frame, Gun, Your own model (press to step) | Off. See [Controllers](#controllers). | `[vr] controller_model` |
 | Head aim, Aim sensitivity, Aim dead zone (Input) | on, off; 1 to 30 px/°; 0 to 20 °/s | off, 8, 2 | `[vr] head_aim`, `head_aim_sensitivity`, `head_aim_deadzone` |
 | Look to point, Hand tracking (Input) | on, off | off, off. Look to point makes the eyes point while no controller is in use; the Accessibility tab shows whether eye tracking reaches the app. | `[vr] gaze`, `hand_tracking` |
@@ -527,6 +528,8 @@ The tab is greyed when 3D cannot run. It shows why: 3D is off in settings, the d
 | Head aim | Off, On | Off. Needs Head locked (Screen tab); not in a room. |
 | Aim sensitivity | 1 to 30 | 8. Greyed unless Head locked is on. |
 | Aim dead zone | 0 to 20 | 2. Greyed unless Head locked is on. |
+| Motion aim | Off, On | Off. See [Motion aim](#motion-aim). |
+| Motion aim speed | 10 to 400 % | 100 %. |
 
 ### About
 
@@ -674,6 +677,29 @@ In gamepad mode, **Gyro as mouse** on the launcher's Settings page (`gyro_mouse`
 - With When the gyro is sent on While the thumb touches the right stick, lift the thumb to turn the controller back without moving the mouse.
 - Gyro from the headset sends nothing while this is on.
 
+### Motion aim
+
+For shooters you play with a mouse and keyboard. Turning the right controller moves the PC's mouse, and the buttons and sticks press keys and mouse buttons. Turn on **Motion aim** in the cog's Controls tab or on the launcher's Settings page under Input settings (`motion_aim` in `config.ini`). It starts once you've let go of every button, trigger and stick.
+
+| Control | Left | Right |
+| --- | --- | --- |
+| Trigger | Right click | Left click |
+| Grip | Hold for finer aim | Hold to bring your hand back without moving the mouse |
+| Stick | W, A, S, D | Up and down: mouse wheel |
+| Stick click | Shift | F |
+| Bumper | Tab | G |
+| Face buttons | | A Space, B Ctrl, X R, Y E |
+| D-pad | Up 1, right 2, down 3, left 4 | |
+| View, Menu | View: Esc | Menu: the cog menu |
+
+Change them in the `[motion]` section of `bindings.ini` or on the **Controller bindings** page ([Changing the buttons](#changing-the-buttons)).
+
+- **Motion aim speed** (`motion_aim_speed`) sets how far the mouse moves for the same turn. 100 % is 10 pixels a degree.
+- With Motion aim on, the **Gamepad mode shortcut** (hold left View and left grip for half a second) switches between it and the pointer. For gamepad mode use the bar's button or the Controls tab's **Mode** row.
+- A menu opening, the headset coming off, or the right controller losing tracking stops the mouse and lets go of every key. Let go of all the controls and it starts again.
+- The ray is back while a menu is up, for the menus and the bar. It doesn't move the PC's mouse until you switch to the pointer.
+- Head aim and head-look pause while you play with it.
+
 ### Head-look (experimental)
 
 `head_look = true` in `config.ini` (or **Head turns the game's camera (first-person games)** on the launcher's Settings page, under Input settings) makes your head the mouse for first-person games, the way a game's look control works: turn your head right and the PC's mouse moves right, look up and it moves up. It is meant for games streamed in side by side 3D in a room, where the screen stays put and you look around inside the game. It only works in pointer mode, and only with the screen locked to your head (**Head locked**) or with a room up; a screen placed in the world without a room is left alone. The speed is `head_look_px_deg` (pixels a degree, 1 to 30, default 8; the launcher's **Head camera speed** row steps through it), and the dead zone is Head aim's (`head_aim_deadzone`, degrees a second: a slower drift sends nothing). It is 3DoF: only turning counts, not leaning. The ray keeps working on top: while head-look is on, moving the ray nudges the cursor by how far its point moves instead of placing it.
@@ -718,7 +744,7 @@ right.grip = key:R             ; the right grip presses R instead of RB
 pointer.right.trigger = mouse:left
 ```
 
-An action is `key:` (a key, with `ctrl+`, `shift+`, `alt+`, `win+` in front), `mouse:left|right|middle|x1|x2`, `wheel:up|down|left|right`, `pad:` (a gamepad button, gamepad mode only), `stick:` (what a whole thumbstick does: `scroll`, `mouse`, `wasd`, `arrows`, `dpad`) or `app:keyboard|ray|recentre|cog|3d|gamepad|bringhere|host|zoomin|zoomout|zoomreset|lookhold` (`zoomin`, `zoomout` and `zoomreset` are [Zoom and pan](#zoom-and-pan); `lookhold` pauses head-look while held). A line that is not right is left out: `moonlight.log` says which line and why, and the headset shows "bindings.ini: N errors, see log". The mode switch shortcuts, the disconnect chord, the right Menu with the right grip (pointer mode's way back to the controllers) and the grips' grab over the bar and corners cannot be changed. The full list is in the file itself. The flat launcher's **Controller bindings** page edits the same file ([BINDINGS.md](BINDINGS.md)). The headset reads the file when a stream starts, so a change takes effect at the next stream start.
+An action is `key:` (a key, with `ctrl+`, `shift+`, `alt+`, `win+` in front), `mouse:left|right|middle|x1|x2`, `wheel:up|down|left|right`, `pad:` (a gamepad button, gamepad mode only), `stick:` (what a whole thumbstick does: `scroll`, `mouse`, `wasd`, `arrows`, `dpad`) or `app:keyboard|ray|recentre|cog|3d|gamepad|bringhere|host|zoomin|zoomout|zoomreset|lookhold|aimfine` (`zoomin`, `zoomout` and `zoomreset` are [Zoom and pan](#zoom-and-pan); `lookhold` pauses head-look while held; `aimfine` and `lookhold` are the grips of [Motion aim](#motion-aim)). A line that is not right is left out: `moonlight.log` says which line and why, and the headset shows "bindings.ini: N errors, see log". The mode switch shortcuts, the disconnect chord, the right Menu with the right grip (pointer mode's way back to the controllers) and the grips' grab over the bar and corners cannot be changed. The full list is in the file itself. The flat launcher's **Controller bindings** page edits the same file ([BINDINGS.md](BINDINGS.md)). The headset reads the file when a stream starts, so a change takes effect at the next stream start.
 
 ### Switching between the modes
 
@@ -865,7 +891,7 @@ The mouse pointer lands on the left eye's half of the PC's desktop. The ambient 
 
 ## Controllers
 
-The cog's **Controls** tab has the controller rows together: **Mode**, **Mouse mode**, **Show controllers**, **Ray**, **Pointer sleep**, **Click steadiness**, **Click sound**, **Scroll speed**, **Mouse switching**, **PC Keys position** and the head aim rows.
+The cog's **Controls** tab has the controller rows together: **Mode**, **Mouse mode**, **Show controllers**, **Ray**, **Pointer sleep**, **Click steadiness**, **Click sound**, **Scroll speed**, **Mouse switching**, **PC Keys position**, the head aim rows and **Motion aim**.
 
 | Row | What it does |
 | --- | --- |

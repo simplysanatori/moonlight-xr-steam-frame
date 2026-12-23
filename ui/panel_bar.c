@@ -42,7 +42,7 @@ void panel_bar(Dc* dc) {
         if (slot == BAR_SLOT_STEREO) on = v->session.stereo_on;
         else if (slot == BAR_SLOT_RAY) on = v->session.ray;
         else if (slot == BAR_SLOT_AIM) on = v->session.head_aim;
-        else if (slot == BAR_SLOT_PAD) on = v->session.pad_mode;
+        else if (slot == BAR_SLOT_PAD) on = v->session.pad_mode > 0;
         if (dc_hover(dc, UI_HIT_BAR_BUTTON, slot, -1)) {
             dc_fill_rrect(dc, cx - sp * 0.5f, cy - sp * 0.5f, cx + sp * 0.5f, cy + sp * 0.5f, sp * 0.17f, 0x30FFFFFFu);
         }

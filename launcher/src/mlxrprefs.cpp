@@ -124,6 +124,8 @@ const VrKey kVrKeys[] = {
     { "vr.gyro_mouse_speed", 'i', 100, 10, 400, nullptr },
     { "vr.pad_trackpad", 'e', 0, 0, 1, "gamepad|mouse" },
     { "vr.pc_keys_position", 'e', 0, 0, 1, "panel|wrist" },   // Native (lane deck-160)
+    { "vr.motion_aim", 'b', 0, 0, 1, nullptr },   // Native (lane motionaim-160)
+    { "vr.motion_aim_speed", 'i', 100, 10, 400, nullptr },
     { "screen.crop_left", 'i', 0, 0, 25, nullptr },
     { "screen.crop_right", 'i', 0, 0, 25, nullptr },
     { "screen.crop_top", 'i', 0, 0, 25, nullptr },
@@ -887,6 +889,8 @@ QVector<MlxrPrefs::IniEntry> MlxrPrefs::profileIniEntries() const
         { "vr", "gyro_mouse", m_vr.value("vr.gyro_mouse") },
         { "vr", "gyro_mouse_speed", m_vr.value("vr.gyro_mouse_speed") },
         { "vr", "pad_trackpad", m_vr.value("vr.pad_trackpad") },
+        { "vr", "motion_aim", m_vr.value("vr.motion_aim") },
+        { "vr", "motion_aim_speed", m_vr.value("vr.motion_aim_speed") },
         { "stream", "lower_bitrate_offer", m_vr.value("stream.lower_bitrate_offer") },
     };
 }

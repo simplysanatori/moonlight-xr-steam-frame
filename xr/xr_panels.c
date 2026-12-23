@@ -767,7 +767,7 @@ void xrPanelsFlush(XrCtx* ctx) {
 static void buildView(XrCtx* ctx, const Settings* live, UiView* v) {
     ui_view_init(v, live);
     v->session.head_aim = headAimSwitchOn(ctx->headAimSetting, ctx->headAimFlipped);
-    v->session.pad_mode = ctx->padMode;
+    v->session.pad_mode = ctx->motion.on ? -1 : ctx->padMode;   // -1: motion aim, neither (lane motionaim-160)
     v->session.ray = raySwitchOn(ctx->raySetting, ctx->rayFlipped);
     v->session.stereo_on = ctx->stereoLive;
     v->cog_tab = ctx->cogTab;
@@ -1568,7 +1568,8 @@ static void toastText(XrCtx* ctx, int kind, int arg, char* text, size_t cap, con
         break;
     case TOAST_HEAD_AIM_OFF: snprintf(text, cap, "%s", ui_str(UIS_TOAST_HEAD_AIM_OFF)); break;
     case TOAST_GAMEPAD_MODE:
-        snprintf(text, cap, "%s", ui_str(UIS_TOAST_GAMEPAD_MODE));
+    case TOAST_MOTION_AIM:   // native (lane motionaim-160)
+        snprintf(text, cap, "%s", ui_str(kind == TOAST_MOTION_AIM ? UIS_ROW_MOTION_AIM : UIS_TOAST_GAMEPAD_MODE));
         *more = ui_str(ctx->padShortcut == PAD_SHORTCUT_STICKS ? UIS_TOAST_BACK_STICKS
                        : ctx->padShortcut == PAD_SHORTCUT_TRIGGERS_GRIPS ? UIS_TOAST_BACK_TRIGGERS_GRIPS
                                                                          : UIS_TOAST_BACK_MENU_GRIP);

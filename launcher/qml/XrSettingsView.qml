@@ -2235,6 +2235,24 @@ Flickable {
             names: [qsTr("Panel"), qsTr("On wrist")]
         }
 
+        // Native (lane motionaim-160): the headset's Motion aim rows, Controls tab (PROPOSED text)
+        VrSwitch {
+            key: "vr.motion_aim"
+            title: qsTr("Motion aim")
+            tip: qsTr("Turning the right controller moves the PC's mouse, and the buttons press keys, for shooters.")
+        }
+
+        VrSlider {
+            key: "vr.motion_aim_speed"
+            title: qsTr("Motion aim speed")
+            tip: qsTr("How far the mouse moves for the same turn of the controller.")
+            reason: MlxrPrefs.vr["vr.motion_aim"] === true ? "" : qsTr("Motion aim is off")
+            from: 10
+            to: 400
+            stepSize: 10
+            suffix: "%"
+        }
+
         // The cog's Ray row: Off, Dot (the dot where the ray lands) or Ray (the ray and the dot)
         PrefRow {
             id: rayRow

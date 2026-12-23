@@ -1582,6 +1582,17 @@ static void test_stats_style(void) {
     free(text);
     settings_from_text(&s, "[vr]\npc_keys_position = belt\n", &info);
     CHECK(info.bad == 1 && s.pc_keys_position == 1);
+    // native (lane motionaim-160): motion aim, off, and its speed
+    settings_defaults(&s);
+    CHECK(s.motion_aim == 0 && s.motion_aim_speed == 100 && settings_option_cell(&s, &t, COG_OPTION_MOTION_AIM) == 0);
+    settings_from_text(&s, "[vr]\nmotion_aim = true\nmotion_aim_speed = 250\n", &info);
+    CHECK(info.bad == 0 && info.unknown == 0 && s.motion_aim == 1 && s.motion_aim_speed == 250);
+    CHECK(settings_option_cell(&s, &t, COG_OPTION_MOTION_AIM) == 1);
+    text = settings_to_text(&s);
+    settings_defaults(&back);
+    settings_from_text(&back, text, NULL);
+    CHECK(back.motion_aim == 1 && back.motion_aim_speed == 250);
+    free(text);
 }
 
 // The Head locked row's third cell, the leash, the per app switch and the

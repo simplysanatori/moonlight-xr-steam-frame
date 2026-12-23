@@ -548,6 +548,9 @@ void setHeadAimOn(XrCtx* ctx, int on, const char* from) {
 // happens to be.
 void setPadMode(XrCtx* ctx, int on, const char* from) {
     on = on ? 1 : 0;
+    if (!on && xrMotionAimSet(ctx, 0, from)) {
+        return;   // native (lane motionaim-160)
+    }
     if (ctx->padMode == on) {
         return;
     }
@@ -560,6 +563,7 @@ void setPadMode(XrCtx* ctx, int on, const char* from) {
     }
     ctx->padMode = on;
     if (on) {
+        ctx->motion.on = 0;   // native (lane motionaim-160)
         ctx->padPutAway = 1;
     }
     else {
@@ -865,6 +869,9 @@ float cogSliderValue(XrCtx* ctx, int face, int slider) {
         else if (slider == COG_CONTROLS_ROW_AIM_DEADZONE) {
             t = lanePlace(ctx->headAimDeadZone, HEAD_AIM_DEADZONE_MIN, HEAD_AIM_DEADZONE_MAX);
         }
+        else if (slider == COG_CONTROLS_ROW_MOTION_SPEED) {   // native (lane motionaim-160)
+            t = lanePlace(ctx->motion.speed, MOTION_AIM_SPEED_MIN, MOTION_AIM_SPEED_MAX);
+        }
     }
     else if (face == COG_TAB_3D) {
         if (slider == COG_ROW3D_SEPARATION) {
@@ -1003,6 +1010,10 @@ void cogApplySlider(XrCtx* ctx, int face, int slider, float pu) {
         }
         else if (slider == COG_CONTROLS_ROW_AIM_DEADZONE) {
             ctx->headAimDeadZone = laneUnits(t, HEAD_AIM_DEADZONE_MIN, HEAD_AIM_DEADZONE_MAX);
+        }
+        else if (slider == COG_CONTROLS_ROW_MOTION_SPEED) {   // native (lane motionaim-160)
+            ctx->motion.speed = MOTION_AIM_SPEED_STEP * laneUnits(t, MOTION_AIM_SPEED_MIN / MOTION_AIM_SPEED_STEP,
+                                                                  MOTION_AIM_SPEED_MAX / MOTION_AIM_SPEED_STEP);
         }
         return;
     }
@@ -1185,7 +1196,7 @@ int cogOptionValue(XrCtx* ctx, int option, int headLocked) {
         return headAimSwitchOn(ctx->headAimSetting, ctx->headAimFlipped);
     }
     if (option == COG_OPTION_GAMEPAD) {
-        return ctx->padMode ? 1 : 0;
+        return ctx->motion.on ? -1 : ctx->padMode ? 1 : 0;   // motion aim is neither (lane motionaim-160)
     }
     if (option == COG_OPTION_POINTER_SLEEP) {
         return ctx->pointerSleepOn ? 1 : 0;
@@ -1236,6 +1247,7 @@ int cogOptionValue(XrCtx* ctx, int option, int headLocked) {
     }
     if (option == COG_OPTION_STATS_POS) return ctx->statsPosition;   // native (lane stats-view)
     if (option == COG_OPTION_PC_KEYS_POS) return ctx->pcKeysPosition;   // native (lane deck-160)
+    if (option == COG_OPTION_MOTION_AIM) return ctx->motion.setting;   // native (lane motionaim-160)
     if (option == COG_OPTION_MOUSE_MODE) {
         return ctx->mouseMode == MOUSE_MODE_RELATIVE ? 1 : 0;
     }
@@ -1287,6 +1299,15 @@ int cogApplyOption(XrCtx* ctx, int option, int cell) {
         ctx->pcKeysPosition = cell == 1 ? PC_KEYS_WRIST : PC_KEYS_PANEL;
         LOGEV("PC Keys position: %s from the panel", cell == 1 ? "on wrist" : "panel");
         return SETTING_PC_KEYS_POS;
+    }
+    if (option == COG_OPTION_MOTION_AIM) {
+        // Native (lane motionaim-160): it starts once the panel is closed and every control let go
+        ctx->motion.setting = cell != 0;
+        LOGEV("motion aim setting %s from the panel", cell != 0 ? "on" : "off");
+        if (cell != 0 || ctx->motion.on) {
+            xrMotionAimSet(ctx, cell != 0, "the panel");
+        }
+        return SETTING_MOTION_AIM;
     }
     if (option == COG_OPTION_START_IN || option == COG_OPTION_FLAT_WINDOW) {
         // Native (lane flatvr-140): flatvr.ini, from the next stream (app/main.c writes it)
@@ -1755,6 +1776,11 @@ void cogDragEnded(XrCtx* ctx, float* out) {
             out[IN_SETTING_VALUE] = (float)ctx->headAimDeadZone;
             LOGEV("head aim dead zone %d deg/s from the panel", ctx->headAimDeadZone);
         }
+        else if (slider == COG_CONTROLS_ROW_MOTION_SPEED) {   // native (lane motionaim-160)
+            out[IN_SETTING] = (float)SETTING_MOTION_AIM_SPEED;
+            out[IN_SETTING_VALUE] = (float)ctx->motion.speed;
+            LOGEV("motion aim speed %d%% from the panel", ctx->motion.speed);
+        }
     }
     else if (face == COG_TAB_3D) {
         if (slider == COG_ROW3D_SEPARATION) {
@@ -1887,6 +1913,7 @@ void cogReadouts(XrCtx* ctx, int* values) {
     else if (tab == COG_TAB_CONTROLS) {
         values[0] = READOUT_CONTROLS;
         values[1] = ctx->scrollSpeed;
+        values[4] = ctx->motion.speed;   // native (lane motionaim-160)
         if (cogRowLive(ctx, tab, COG_CONTROLS_ROW_AIM_SENSITIVITY)) {
             values[2] = ctx->headAimSensitivity;
             values[3] = ctx->headAimDeadZone;
