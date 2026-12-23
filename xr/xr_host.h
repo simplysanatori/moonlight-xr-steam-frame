@@ -40,6 +40,13 @@ void xrHostWristPress(XrCtx* ctx, int zone, int* tick);
 // PC" has it. Returns 1 if the field took it (so it does not go to the host), 0 when nothing is
 // composing. Enter sends what was typed (hostActKind XR_HOSTACT_COPY) and puts the keyboard away.
 int xrHostComposeFeed(XrCtx* ctx, int code);
+// Native (lane pckeys-160): the macros edited from the sheet. xrHostEditChord: the combo pressed on the keyboard
+// is a new macro's (1), or it is to be sent (0). XR_HOSTEDIT_ is hostEditStep.
+#define XR_HOSTEDIT_NONE 0
+#define XR_HOSTEDIT_KEYS 1
+#define XR_HOSTEDIT_NAME 2
+#define XR_HOSTEDIT_RENAME 3
+int xrHostEditChord(XrCtx* ctx, int vk, int mods);
 // Once an input pass: lets the sequence playing put its next event in the key
 // slot of out. live is 0 when nothing is being read, which lets go of it.
 void xrHostFrame(XrCtx* ctx, float* out, int64_t now, int live);

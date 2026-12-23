@@ -35,8 +35,8 @@ static void cell(Dc* dc, int index, const char* label, float size, const char* h
     if (hot) dc_fill_rrect(dc, x0, y0, x1, y1, 14.0f, (ink & 0x00FFFFFFu) | 0x38000000u);
     dc_stroke_rrect(dc, x0, y0, x1, y1, 14.0f, hot ? 4.0f : 2.5f, ink);
     float cx = (x0 + x1) * 0.5f, w = (x1 - x0) - 20.0f;
-    // Native (lane deck-160): a combo too long for its cell is smaller on the wrist rather than cut
-    while (dc->v->host_wrist && size > 19.0f && dc_text_width(dc, UI_WEIGHT_REGULAR, size, label) > w) size -= 1.0f;
+    // Native (lane deck-160): a combo too long for its cell is smaller rather than cut
+    while (size > 19.0f && dc_text_width(dc, UI_WEIGHT_REGULAR, size, label) > w) size -= 1.0f;
     if (hint != NULL && hint[0] != '\0') {
         dc_text_fit_center(dc, UI_WEIGHT_REGULAR, size, cx, y0 + (y1 - y0) * 0.38f, w, ink, label);
         // the hint is fainter than the label, also on a dimmed cell (the PC page's DIM)
@@ -68,15 +68,13 @@ static void pcPage(Dc* dc, int confirm) {
         } else if (kind == XR_HOST_CELL_COPY) {
             label = ui_str(UIS_HOST_COPY);
             if (!info->clipSet) ink = DIM;
+        } else if (kind == XR_HOST_CELL_EDIT) {
+            label = ui_str(UIS_HOST_EDIT);
         } else {
             label = info->cmd[i - XR_HOST_PC_CMD_FIRST];
         }
-        // a label a little too long for the cell ("Send text to PC", a host's command name) gets smaller
-        // before it is cut short
         xrHostCellRect(i, r);
-        float room = (r[2] - r[0]) * dc->nw - 20.0f, size = 25.0f;
-        while (size > 19.0f && dc_text_width(dc, UI_WEIGHT_REGULAR, size, label) > room) size -= 1.0f;
-        cell(dc, i, label, size, NULL, ink, !confirm && dc_hover(dc, UI_HIT_HOST_CELL, i, -1));
+        cell(dc, i, label, 25.0f, NULL, ink, !confirm && dc_hover(dc, UI_HIT_HOST_CELL, i, -1));
         if (!confirm) {
             dc_hit_uv(dc, UI_HIT_HOST_CELL, i, kind, r[0], r[1], r[2], r[3], 1);
         }
@@ -101,17 +99,48 @@ static void pcPage(Dc* dc, int confirm) {
     }
 }
 
+// Native (lane pckeys-160): the page that edits the macros: what it does to the one picked, and the macros where
+// the main page has them
+static void editPage(Dc* dc, int confirm) {
+    static const UiStr ACTION[] = { UIS_HOST_EDIT_ADD, UIS_HOST_EDIT_RENAME, UIS_HOST_EDIT_LEFT, UIS_HOST_EDIT_RIGHT,
+                                    UIS_HOST_EDIT_REMOVE };
+    const UiView* v = dc->v;
+    float r[4];
+    for (int i = 0; i < XR_HOST_CELLS; i++) {
+        int kind = xrHostEditCellKind(i, v->host_macro_all, v->host_macro_page, v->host_chosen);
+        if (kind == XR_HOST_CELL_NONE) continue;
+        int macro = kind == XR_HOST_CELL_MACRO;
+        const char* label = macro ? v->host_macro[i - XR_HOST_MACRO_FIRST] : ui_str(ACTION[i]);
+        uint32_t ink = kind == XR_HOST_CELL_ACTION_OFF ? DIM : i == XR_HOST_EDIT_REMOVE ? DANGER : INK;
+        int picked = macro && v->host_macro_page * XR_HOST_MACRO_SLOTS + i - XR_HOST_MACRO_FIRST == v->host_chosen;
+        xrHostCellRect(i, r);
+        if (picked) {
+            dc_fill_rrect(dc, r[0] * dc->nw, r[1] * dc->nh, r[2] * dc->nw, r[3] * dc->nh, 14.0f, 0x50FFFFFFu);
+        }
+        cell(dc, i, label, 25.0f, NULL, ink, !confirm && dc_hover(dc, UI_HIT_HOST_CELL, i, -1));
+        if (!confirm && kind != XR_HOST_CELL_ACTION_OFF) {
+            dc_hit_uv(dc, UI_HIT_HOST_CELL, i, kind, r[0], r[1], r[2], r[3], 1);
+        }
+    }
+    if (v->host_macro_all > 0 && v->host_chosen < 0) {
+        xrHostCellRect(5, r);
+        dc_text_fit_left(dc, UI_WEIGHT_REGULAR, 21.0f, 34.0f, (r[1] + r[3]) * 0.5f * dc->nh, dc->nw - 68.0f, 0x80FFFFFFu,
+                         ui_str(UIS_HOST_EDIT_HINT));
+    }
+}
+
 void panel_host(Dc* dc) {
     const UiView* v = dc->v;
     int confirm = v->host_confirm >= 0;
     int pc = v->host_page == XR_HOST_PAGE_PC;
+    int edit = v->host_page == XR_HOST_PAGE_EDIT;
     int macros = v->host_macros < 0 ? 0 : v->host_macros > XR_HOST_MACRO_SLOTS ? XR_HOST_MACRO_SLOTS : v->host_macros;
     float r[4];
     float x0, y0, x1, y1;
 
     dc_sheet(dc, 32.0f, 0xF0141416u);
-    dc_text_left_mid(dc, UI_WEIGHT_REGULAR, pc ? 30.0f : 38.0f, 34.0f, 46.0f, 0xFFFFFFFFu,
-                     ui_str(pc ? UIS_HOST_PC_TITLE : UIS_HOST_TITLE));
+    dc_text_left_mid(dc, UI_WEIGHT_REGULAR, pc || edit ? 30.0f : 38.0f, 34.0f, 46.0f, 0xFFFFFFFFu,
+                     ui_str(pc ? UIS_HOST_PC_TITLE : edit ? UIS_HOST_EDIT : UIS_HOST_TITLE));
 
     // Close, top right. Native (lane deck-160): none on the wrist, the page button has its corner
     if (!v->host_wrist) {
@@ -126,14 +155,30 @@ void panel_host(Dc* dc) {
     if (v->host_wrist) xrHostWristPageRect(r);
     else xrHostPageRect(r);
     rectPx(dc, r, &x0, &y0, &x1, &y1);
-    dc_button(dc, x0, y0, x1, y1, 14.0f, 3.0f, INK, ui_str(pc ? UIS_HOST_PAGE_BACK : UIS_HOST_PAGE_PC), 24.0f,
+    dc_button(dc, x0, y0, x1, y1, 14.0f, 3.0f, INK, ui_str(pc || edit ? UIS_HOST_PAGE_BACK : UIS_HOST_PAGE_PC), 24.0f,
               !confirm && dc_hover(dc, UI_HIT_BUTTON, UI_BTN_HOST_PAGE, -1));
     if (!confirm) dc_hit_uv(dc, UI_HIT_BUTTON, UI_BTN_HOST_PAGE, 0, r[0], r[1], r[2], r[3], 1);
+
+    // Native (lane pckeys-160): the macros' pages, with more than one
+    int pages = pc ? 1 : xrHostMacroPages(v->host_macro_all);
+    for (int i = 0; pages > 1 && i < pages; i++) {
+        char n[8];
+        snprintf(n, sizeof n, "%d", i + 1);
+        xrHostMacroPageRect(i, r);
+        rectPx(dc, r, &x0, &y0, &x1, &y1);
+        if (i == v->host_macro_page) dc_fill_rrect(dc, x0, y0, x1, y1, 14.0f, 0x50FFFFFFu);
+        dc_button(dc, x0, y0, x1, y1, 14.0f, 3.0f, INK, n, 24.0f,
+                  !confirm && dc_hover(dc, UI_HIT_BUTTON, UI_BTN_HOST_MACROS, i));
+        if (!confirm) dc_hit_uv(dc, UI_HIT_BUTTON, UI_BTN_HOST_MACROS, i, r[0], r[1], r[2], r[3], 1);
+    }
 
     if (pc) {
         pcPage(dc, confirm);
     }
-    for (int i = 0; i < XR_HOST_CELLS && !pc; i++) {
+    if (edit) {
+        editPage(dc, confirm);
+    }
+    for (int i = 0; i < XR_HOST_CELLS && !pc && !edit; i++) {
         int kind = xrHostCellKind(i, macros);
         if (kind == XR_HOST_CELL_NONE) continue;
         const char* label;
@@ -164,7 +209,8 @@ void panel_host(Dc* dc) {
     dc_fill_rrect(dc, x0, y0, x1, y1, 24.0f, 0xFF232328u);
     dc_stroke_rrect(dc, x0, y0, x1, y1, 24.0f, 3.0f, 0xFFB0B0B8u);
     char q[160];
-    snprintf(q, sizeof q, ui_str(v->host_confirm_cmd ? UIS_HOST_CONFIRM_RUN_Q : UIS_HOST_CONFIRM_Q),
+    snprintf(q, sizeof q, ui_str(v->host_confirm_cmd == 2 ? UIS_HOST_EDIT_REMOVE_Q
+                                 : v->host_confirm_cmd ? UIS_HOST_CONFIRM_RUN_Q : UIS_HOST_CONFIRM_Q),
              v->host_confirm_label);
     dc_text_fit_center(dc, UI_WEIGHT_REGULAR, 32.0f, (x0 + x1) * 0.5f, y0 + (y1 - y0) * 0.30f,
                        (x1 - x0) - 48.0f, 0xFFFFFFFFu, q);
@@ -172,7 +218,8 @@ void panel_host(Dc* dc) {
     xrHostConfirmSendRect(r);
     rectPx(dc, r, &x0, &y0, &x1, &y1);
     dc_button(dc, x0, y0, x1, y1, 16.0f, 3.0f, DANGER,
-              ui_str(v->host_confirm_cmd ? UIS_HOST_CONFIRM_RUN : UIS_HOST_CONFIRM_SEND), 28.0f,
+              ui_str(v->host_confirm_cmd == 2 ? UIS_HOST_EDIT_REMOVE
+                     : v->host_confirm_cmd ? UIS_HOST_CONFIRM_RUN : UIS_HOST_CONFIRM_SEND), 28.0f,
               dc_hover(dc, UI_HIT_BUTTON, UI_BTN_HOST_CONFIRM, -1));
     dc_hit_uv(dc, UI_HIT_BUTTON, UI_BTN_HOST_CONFIRM, 0, r[0], r[1], r[2], r[3], 1);
 

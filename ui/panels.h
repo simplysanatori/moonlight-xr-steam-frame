@@ -105,7 +105,8 @@ typedef enum {
     UI_BTN_KOFI_OPEN,        // Ko-fi sheet, "Open page" (KOFI_ZONE_OPEN)
     UI_BTN_HOST_PAGE,        // Host sheet: the header button between its pages (XR_HOST_ZONE_PAGE)
     UI_BTN_FEATURE,          // About tab: Suggest a Feature (lane sentry-reports, 1.4.0)
-    UI_BTN_REPORT_QUEUE      // About tab: Send Saved Reports, while reports wait
+    UI_BTN_REPORT_QUEUE,     // About tab: Send Saved Reports, while reports wait
+    UI_BTN_HOST_MACROS       // Host sheet: a page of macros, b which (XR_HOST_ZONE_MACROS and up; lane pckeys-160)
 } UiButton;
 
 typedef struct {
@@ -175,7 +176,12 @@ typedef struct {
     int host_page;
     XrHostInfo host_info;
     int host_confirm_cmd;
-    int host_wrist;   // native (lane deck-160): drawn for the left wrist: no Close, and what the keys do larger
+    int host_wrist;   // native (lane deck-160): drawn for a wrist: no Close, and what the keys do larger
+    // Native (lane pckeys-160): host_macros are those of the page showing (host_macro_page), host_macro_all all
+    // there are; host_chosen is the macro picked on the page that edits them (of all of them), or -1. There
+    // host_confirm_cmd is 2 (Remove). kb_compose 2 and kb_chord 2 say it is for a macro's name and keys
+    int host_macro_all, host_macro_page;
+    int host_chosen;
     int kb_compose;
     char kb_compose_text[64];
     const char* version;         // About tab ("0.1.0"), NULL for none

@@ -233,6 +233,29 @@ static void build_states(void) {
     st->v.host_confirm = 0;
     snprintf(st->v.host_confirm_label, XR_MACRO_NAME, "Alt+Tab");
     snprintf(st->modal, sizeof st->modal, ui_str(UIS_HOST_CONFIRM_Q), "Alt+Tab");
+    // its other pages, on the wrist too, with more macros than one page has (lane pckeys-160)
+    for (int wrist = 0; wrist < 2; wrist++) {
+        for (int page = XR_HOST_PAGE_MAIN; page <= XR_HOST_PAGE_EDIT; page++) {
+            for (int chosen = -1; chosen < (page == XR_HOST_PAGE_EDIT ? 1 : 0); chosen++) {
+                snprintf(name, sizeof name, "host-page%d%s%s", page, wrist ? "-wrist" : "", chosen >= 0 ? "-picked" : "");
+                st = add(name, UI_PANEL_HOST, &s);
+                st->v.host_page = page;
+                st->v.host_wrist = wrist;
+                st->v.host_macros = XR_HOST_MACRO_SLOTS;
+                st->v.host_macro_all = XR_MACRO_MAX;
+                st->v.host_chosen = chosen;
+                for (int i = 0; i < XR_HOST_MACRO_SLOTS; i++) snprintf(st->v.host_macro[i], XR_MACRO_NAME, "Macro %d", i + 1);
+                st->v.host_info.apollo = st->v.host_info.clipRead = st->v.host_info.clipSet = 1;
+                st->v.host_info.cmdWhy = XR_HOSTINFO_NONE_SET;
+            }
+        }
+    }
+    st = add("host-remove", UI_PANEL_HOST, &s);
+    st->v.host_page = XR_HOST_PAGE_EDIT;
+    st->v.host_confirm = 0;
+    st->v.host_confirm_cmd = 2;
+    snprintf(st->v.host_confirm_label, XR_MACRO_NAME, "Mute mic");
+    snprintf(st->modal, sizeof st->modal, ui_str(UIS_HOST_EDIT_REMOVE_Q), "Mute mic");
     // the report sheet
     static const char* const NOTE = "The picture froze when I opened the keyboard.";
     st = add("report", UI_PANEL_REPORT, &s);
@@ -353,8 +376,11 @@ static float overlap(float a0, float a1, float b0, float b1) {
     return hi - lo;
 }
 
-// Is s a string of the table, in the language or English (a cut one would be "clipped")
+// Is s a string of the table, in the language or English (a cut one would be "clipped"), or a quick action's keys
 static int table_string(const char* s) {
+    for (int i = 0; i < XR_HOST_QUICK_COUNT; i++) {
+        if (strcmp(s, xrHostQuick(i)->label) == 0) return 1;
+    }
     for (int id = 0; id < UIS_COUNT; id++) {
         if (strcmp(s, ui_str_lang(g_lang, (UiStr)id)) == 0 || strcmp(s, ui_str_lang(0, (UiStr)id)) == 0) return 1;
     }

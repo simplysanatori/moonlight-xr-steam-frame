@@ -3,7 +3,10 @@
 // clipboard; a host command asks first and then asks the app to run it by number; "Send text to PC"
 // puts the keyboard up as a field of its own (Compact, nothing to the host as keys) and Enter hands the
 // text to the app; and a host that is not Apollo has no commands to press. GPLv3.
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "check.h"
 #include "scene.h"
@@ -197,8 +200,174 @@ static void testHeader(Scene* s) {
     CHECK(pressRect(c, r, &tick) == XR_HOST_ZONE_CLOSE && !c->hostOpen && c->hostActKind == XR_HOSTACT_NONE);
 }
 
+// The macros, their pages and the page that edits them (lane pckeys-160), macros.ini in a folder of the test's own
+static char macrosPath[128];
+
+static void macrosAre(const char* text) {
+    FILE* f = fopen(macrosPath, "w");
+    CHECK(f != NULL);
+    if (f != NULL) {
+        fputs(text, f);
+        fclose(f);
+    }
+}
+
+static int fileIs(const char* want) {
+    char got[4096] = "";
+    FILE* f = fopen(macrosPath, "r");
+    size_t n = f != NULL ? fread(got, 1, sizeof(got) - 1, f) : 0;
+    if (f != NULL) fclose(f);
+    got[n] = '\0';
+    if (strcmp(got, want) != 0) fprintf(stderr, "macros.ini is:\n%s\n", got);
+    return strcmp(got, want) == 0;
+}
+
+static void type(XrCtx* c, const char* text) {
+    for (const char* p = text; *p != '\0'; p++) CHECK(xrHostComposeFeed(c, *p) == 1);
+}
+
+// A key of the keyboard by its code, through the press the input code makes
+static void pressKey(XrCtx* c, int code) {
+    float out[IN_SLOTS];
+    for (int i = 0; i < IN_SLOTS; i++) out[i] = -1.0f;
+    xrKeyboardSync(c, out);
+    int key = -1;
+    // on whichever of the keyboard's pages it is (Ctrl is behind ?123)
+    for (int page = 0; page < (int)(sizeof(c->kbCodes) / sizeof(c->kbCodes[0])) && key < 0; page++) {
+        for (int i = 0; i < KB_MAX_KEYS && key < 0; i++) {
+            if (c->kbCodes[page][i] == code) {
+                key = i;
+                c->kbState = page;
+            }
+        }
+    }
+    CHECK(key >= 0);
+    CHECK(xrKeyboardPress(c, out, key, HAND_RIGHT, 1000) == 1);
+    CHECK(out[IN_KEY] < 0.0f && !xrHostRunBusy(&c->hostRun));   // nothing of it to the PC
+}
+
+static void toEditPage(XrCtx* c) {
+    int tick = 0;
+    toPcPage(c);
+    CHECK(pressCell(c, XR_HOST_PC_EDIT, &tick) == XR_HOST_PC_EDIT && c->hostPage == XR_HOST_PAGE_EDIT && c->hostOpen);
+    CHECK(c->hostChosen == -1);
+}
+
+static void testMacroPages(Scene* s) {
+    XrCtx* c = s->ctx;
+    scene_reset(s);
+    char text[1024];
+    int len = 0, tick = 0;
+    float r[4];
+    for (int i = 1; i <= 19; i++) len += snprintf(text + len, sizeof(text) - (size_t)len, "M%d = F%d\n", i, i);
+    macrosAre(text);
+    xrHostOpen(c);
+    CHECK(c->macros.count == 19 && c->hostMacroPage == 0);
+    xrHostMacroPageRect(2, r);
+    CHECK(pressRect(c, r, &tick) == XR_HOST_ZONE_MACROS + 2 && tick == 1 && c->hostMacroPage == 2 && c->hostOpen);
+    // the nineteenth: F19
+    CHECK(pressCell(c, XR_HOST_MACRO_FIRST + 2, &tick) == XR_HOST_MACRO_FIRST + 2 && !c->hostOpen);
+    CHECK(xrHostRunBusy(&c->hostRun) && c->hostRun.seq.step[0].vk == 0x82);
+    xrHostRunInit(&c->hostRun);
+    // the page is kept while there is one, and then the last there is
+    xrHostOpen(c);
+    CHECK(c->hostMacroPage == 2);
+    CHECK(pressCell(c, XR_HOST_MACRO_FIRST + 3, &tick) == XR_HOST_ZONE_NONE);
+    macrosAre("A = F5\n");
+    xrHostClose(c);
+    xrHostOpen(c);
+    CHECK(c->hostMacroPage == 0);
+    CHECK(pressRect(c, r, &tick) == XR_HOST_ZONE_NONE);
+    xrHostClose(c);
+}
+
+static void testEditing(Scene* s) {
+    XrCtx* c = s->ctx;
+    scene_reset(s);
+    c->pcKeysPosition = PC_KEYS_PANEL;
+    xrKeyboardSetLayout(c, NULL, KB_LAYOUT_COMPACT);
+    float r[4], out[IN_SLOTS];
+    int tick = 0;
+    for (int i = 0; i < IN_SLOTS; i++) out[i] = -1.0f;
+    // The first one ever: Add, its keys on the keyboard, its name
+    unlink(macrosPath);
+    xrHostOpen(c);
+    toEditPage(c);
+    CHECK(pressCell(c, XR_HOST_EDIT_RENAME, &tick) == XR_HOST_ZONE_NONE);   // nothing to rename
+    CHECK(pressCell(c, XR_HOST_EDIT_ADD, &tick) == XR_HOST_EDIT_ADD);
+    CHECK(!c->hostOpen && c->kbOpen && c->hostChord.active && c->hostEditStep == XR_HOSTEDIT_KEYS);
+    pressKey(c, KB_CODE_CTRL);
+    CHECK(c->hostEditStep == XR_HOSTEDIT_KEYS);
+    pressKey(c, 'm');
+    CHECK(c->hostEditStep == XR_HOSTEDIT_NAME && c->hostCompose.active && !c->hostChord.active && c->kbOpen);
+    type(c, "Mute = mic");
+    CHECK(xrHostComposeFeed(c, 13) == 1);
+    CHECK(fileIs("[macros]\nMute  mic = ctrl+M\n") && c->hostActKind == XR_HOSTACT_NONE);
+    CHECK(c->hostOpen && c->hostPage == XR_HOST_PAGE_EDIT && !c->kbOpen && c->hostChosen == 0 && c->hostEditStep == 0);
+    // No name typed: called by its keys
+    pressCell(c, XR_HOST_EDIT_ADD, &tick);
+    pressKey(c, 'x');
+    CHECK(xrHostComposeFeed(c, 13) == 1);
+    CHECK(fileIs("[macros]\nMute  mic = ctrl+M\nX = X\n") && c->hostChosen == 1);
+    // Moved, renamed (from the name it has), and picked still
+    CHECK(pressCell(c, XR_HOST_EDIT_RIGHT, &tick) == XR_HOST_ZONE_NONE);
+    CHECK(pressCell(c, XR_HOST_EDIT_LEFT, &tick) == XR_HOST_EDIT_LEFT);
+    CHECK(fileIs("[macros]\nX = X\nMute  mic = ctrl+M\n") && c->hostChosen == 0 && c->hostOpen);
+    CHECK(pressCell(c, XR_HOST_EDIT_RENAME, &tick) == XR_HOST_EDIT_RENAME);
+    CHECK(c->kbOpen && c->hostCompose.active && strcmp(c->hostCompose.text, "X") == 0);
+    type(c, "ray");
+    CHECK(xrHostComposeFeed(c, 13) == 1);
+    CHECK(fileIs("[macros]\nXray = X\nMute  mic = ctrl+M\n") && c->hostChosen == 0 && c->hostOpen);
+    // Removed, once the question is answered; Cancel first
+    CHECK(pressCell(c, XR_HOST_MACRO_FIRST + 1, &tick) == XR_HOST_MACRO_FIRST + 1 && c->hostChosen == 1);
+    CHECK(!xrHostRunBusy(&c->hostRun));   // here a macro is picked, not sent
+    CHECK(pressCell(c, XR_HOST_EDIT_REMOVE, &tick) == XR_HOST_EDIT_REMOVE && c->hostConfirm >= 0);
+    xrHostConfirmCancelRect(r);
+    CHECK(pressRect(c, r, &tick) == XR_HOST_ZONE_CONFIRM_CANCEL && c->macros.count == 2 && c->hostChosen == 1);
+    pressCell(c, XR_HOST_EDIT_REMOVE, &tick);
+    xrHostConfirmSendRect(r);
+    CHECK(pressRect(c, r, &tick) == XR_HOST_ZONE_CONFIRM_SEND);
+    CHECK(fileIs("[macros]\nXray = X\n") && c->macros.count == 1 && c->hostChosen == -1 && c->hostOpen);
+    CHECK(c->hostConfirm == -1);
+    // Hide on the way: nothing saved, and the page is back
+    for (int k = 0; k < 2; k++) {
+        CHECK(pressCell(c, XR_HOST_EDIT_ADD, &tick) == XR_HOST_EDIT_ADD);
+        if (k) pressKey(c, 'z');
+        c->kbOpen = 0;
+        xrHostFrame(c, out, 1000, 1);
+        CHECK(c->hostEditStep == 0 && !c->hostChord.active && !c->hostCompose.active && c->hostOpen
+              && c->hostPage == XR_HOST_PAGE_EDIT);
+    }
+    // Send keys after an Add left off is Send keys
+    pressCell(c, XR_HOST_EDIT_ADD, &tick);
+    c->hostOpen = 1;
+    c->hostPage = XR_HOST_PAGE_MAIN;
+    CHECK(pressCell(c, XR_HOST_CELL_SEND_KEYS, &tick) == XR_HOST_CELL_SEND_KEYS && c->hostEditStep == 0 && c->hostChord.active);
+    c->kbOpen = 0;
+    xrHostFrame(c, out, 1000, 1);
+    CHECK(!c->hostOpen && fileIs("[macros]\nXray = X\n"));
+    // Changed by hand meanwhile: the file as it is now is what is changed
+    xrHostOpen(c);
+    toEditPage(c);
+    macrosAre("# by hand\nXray = Y\nNew = Z\n");
+    pressCell(c, XR_HOST_MACRO_FIRST, &tick);
+    CHECK(pressCell(c, XR_HOST_EDIT_RENAME, &tick) == XR_HOST_EDIT_RENAME);
+    type(c, "s");
+    xrHostComposeFeed(c, 13);
+    CHECK(fileIs("# by hand\nXrays = Y\nNew = Z\n") && c->macros.count == 2);
+    xrHostClose(c);
+    unlink(macrosPath);
+}
+
 int main(void) {
+    char dir[] = "/tmp/mlxr-hostpc-XXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    snprintf(macrosPath, sizeof(macrosPath), "%s/macros.ini", dir);
+    setenv("MLXR_CONFIG_DIR", dir, 1);
     Scene* s = scene_new();
+    testMacroPages(s);
+    testEditing(s);
+    rmdir(dir);
     testPages(s);
     testHeader(s);
     testPaste(s);

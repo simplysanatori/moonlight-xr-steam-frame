@@ -787,9 +787,9 @@ static void buildView(XrCtx* ctx, const Settings* live, UiView* v) {
     v->kb_oneshot = ctx->kbFull.oneshot | (ctx->hostChord.active ? ctx->hostChord.mods : 0);
     // the Compact keyboard's locked modifiers (KB_STICKY_SHIFT is KBF_LSHIFT's bit)
     v->kb_locked = v->kb_layout == KB_LAYOUT_FULL ? ctx->kbFull.locked : ctx->kbSticky.locked;
-    v->kb_chord = ctx->hostChord.active;
+    v->kb_chord = ctx->hostChord.active ? 1 + (ctx->hostEditStep == XR_HOSTEDIT_KEYS) : 0;
     v->kb_chord_mods = ctx->hostChord.mods;
-    v->kb_compose = ctx->hostCompose.active;
+    v->kb_compose = ctx->hostCompose.active ? 1 + (ctx->hostEditStep != XR_HOSTEDIT_NONE) : 0;
     if (ctx->hostCompose.active) {
         xrHostComposeTail(ctx->hostCompose.text, 14, v->kb_compose_text, sizeof(v->kb_compose_text));
     }
@@ -940,7 +940,7 @@ static void updateKeyboard(XrCtx* ctx, XrPanels* p, const UiView* base) {
     memset(&k, 0, sizeof(k));
     int keys[11] = { ctx->kbState, ctx->kbMods, ctx->kbLayoutShown, ctx->kbFull.oneshot,
                      ctx->kbFull.locked, ctx->kbFull.caps, ctx->reportOpen, ctx->kbSticky.locked,
-                     ctx->hostChord.active, ctx->hostChord.mods, ctx->hostCompose.active };
+                     base->kb_chord, ctx->hostChord.mods, base->kb_compose };
     memcpy(k.k, keys, sizeof(keys));
     snprintf(k.tail, sizeof(k.tail), "%s", base->kb_compose_text);   // what "Send text to PC" has typed
     if (!keyChanged(p, UI_PANEL_KEYBOARD, &k, sizeof(k))) {
@@ -997,7 +997,7 @@ static void updateHost(XrCtx* ctx, XrPanels* p, const UiView* base) {
         return;
     }
     struct {
-        int zone, confirm, count, page, wrist;
+        int zone, confirm, count, page, wrist, all, macroPage, chosen;
         char names[XR_HOST_MACRO_SLOTS][XR_MACRO_NAME];
         char label[XR_HOST_CMD_NAME];
         XrHostInfo info;
@@ -1008,9 +1008,13 @@ static void updateHost(XrCtx* ctx, XrPanels* p, const UiView* base) {
     k.page = ctx->hostPage;
     k.wrist = !open;
     k.info = ctx->hostInfo;
-    k.count = ctx->macros.count < XR_HOST_MACRO_SLOTS ? ctx->macros.count : XR_HOST_MACRO_SLOTS;
+    // Native (lane pckeys-160): the page of macros showing
+    k.all = ctx->macros.count;
+    k.macroPage = ctx->hostMacroPage;
+    k.chosen = k.page == XR_HOST_PAGE_EDIT ? ctx->hostChosen : -1;
+    k.count = xrHostMacrosOnPage(k.all, k.macroPage);
     for (int i = 0; i < k.count; i++) {
-        snprintf(k.names[i], sizeof(k.names[i]), "%s", ctx->macros.macro[i].name);
+        snprintf(k.names[i], sizeof(k.names[i]), "%s", ctx->macros.macro[k.macroPage * XR_HOST_MACRO_SLOTS + i].name);
     }
     if (k.confirm >= 0 && k.page == XR_HOST_PAGE_PC) {
         // a command: its name is the question
@@ -1019,11 +1023,16 @@ static void updateHost(XrCtx* ctx, XrPanels* p, const UiView* base) {
             snprintf(k.label, sizeof(k.label), "%s", k.info.cmd[n]);
         }
     }
+    else if (k.confirm >= 0 && k.page == XR_HOST_PAGE_EDIT) {
+        if (k.chosen >= 0 && k.chosen < k.all) {
+            snprintf(k.label, sizeof(k.label), "%s", ctx->macros.macro[k.chosen].name);
+        }
+    }
     else if (k.confirm >= 0) {
         XrHostSeq seq;
         int ask;
         char name[XR_MACRO_NAME];
-        xrHostCellSeq(k.confirm, &ctx->macros, &seq, &ask, name, sizeof(name));
+        xrHostCellSeq(k.confirm, k.macroPage, &ctx->macros, &seq, &ask, name, sizeof(name));
         snprintf(k.label, sizeof(k.label), "%s", name);
     }
     if (!keyChanged(p, UI_PANEL_HOST, &k, sizeof(k))) {
@@ -1042,6 +1051,14 @@ static void updateHost(XrCtx* ctx, XrPanels* p, const UiView* base) {
                   : k.zone == XR_HOST_ZONE_PAGE ? UI_BTN_HOST_PAGE
                   : k.zone == XR_HOST_ZONE_CONFIRM_SEND ? UI_BTN_HOST_CONFIRM : UI_BTN_HOST_CANCEL;
     }
+    else if (k.zone >= XR_HOST_ZONE_MACROS && k.zone < XR_HOST_ZONE_MACROS + XR_HOST_MACRO_PAGES) {
+        v.hover.kind = UI_HIT_BUTTON;
+        v.hover.a = UI_BTN_HOST_MACROS;
+        v.hover.b = k.zone - XR_HOST_ZONE_MACROS;
+    }
+    v.host_macro_all = k.all;
+    v.host_macro_page = k.macroPage;
+    v.host_chosen = k.chosen;
     v.host_macros = k.count;
     for (int i = 0; i < k.count; i++) {
         snprintf(v.host_macro[i], sizeof(v.host_macro[i]), "%s", k.names[i]);
@@ -1050,7 +1067,7 @@ static void updateHost(XrCtx* ctx, XrPanels* p, const UiView* base) {
     snprintf(v.host_confirm_label, sizeof(v.host_confirm_label), "%s", k.label);
     v.host_page = k.page;
     v.host_info = k.info;
-    v.host_confirm_cmd = k.page == XR_HOST_PAGE_PC;
+    v.host_confirm_cmd = k.page == XR_HOST_PAGE_PC ? 1 : k.page == XR_HOST_PAGE_EDIT ? 2 : 0;
     v.host_wrist = k.wrist;
     PanelJob j;
     jobPanel(&j, UI_PANEL_HOST, &v);

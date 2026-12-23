@@ -1743,8 +1743,8 @@ static void test_host_pc_page(void) {
         draw(UI_PANEL_HOST, &v, 1.0f, &g);
         check_hits_inside("host pc");
         int shown = n < XR_HOST_CMD_SLOTS ? n : XR_HOST_CMD_SLOTS;
-        // Close, the page button, Paste, Send text and the commands
-        CHECK(hits.count == 2 + 2 + shown);
+        // Close, the page button, Paste, Send text, Edit macros and the commands
+        CHECK(hits.count == 2 + 3 + shown);
         CHECK(ui_hits_find(&hits, UI_HIT_BUTTON, UI_BTN_HOST_PAGE, -1) >= 0);
         for (int i = 0; i < hits.count; i++) {
             const UiHit* h = &hits.hit[i];
@@ -1806,6 +1806,54 @@ static void test_host_pc_page(void) {
                                XR_HOST_PAGE_PC, 0, 2, 1) == XR_HOST_ZONE_CONFIRM_SEND);
     }
     free(g.base);
+}
+
+// Native (lane pckeys-160): the macros' pages and the page that edits them, on every place: what is drawn as a hit
+// is what the ray hits, and the other way round
+static void test_host_macro_pages(void) {
+    Settings s;
+    settings_defaults(&s);
+    UiView v;
+    ui_view_init(&v, &s);
+    CHECK(v.host_chosen == -1);
+    static const int ALL[] = { 0, 1, 8, 9, 20, 32 };
+    for (int w = 0; w < 2; w++) {
+        for (int page = XR_HOST_PAGE_MAIN; page <= XR_HOST_PAGE_EDIT; page++) {
+            for (int a = 0; a < 6; a++) {
+                for (int chosen = -1; chosen < ALL[a]; chosen += 7) {
+                    int pages = xrHostMacroPages(ALL[a]), mp = pages - 1;
+                    v.host_page = page;
+                    v.host_wrist = w;
+                    v.host_macro_all = ALL[a];
+                    v.host_macro_page = mp;
+                    v.host_macros = xrHostMacrosOnPage(ALL[a], mp);
+                    v.host_chosen = chosen;
+                    for (int i = 0; i < XR_HOST_MACRO_SLOTS; i++) snprintf(v.host_macro[i], sizeof v.host_macro[i], "Macro %d", i + 1);
+                    XrHostSheet sheet = { page, ALL[a], mp, chosen, 0, 0, w };
+                    Guarded g;
+                    draw(UI_PANEL_HOST, &v, 1.0f, &g);
+                    check_hits_inside("host pages");
+                    CHECK((ui_hits_find(&hits, UI_HIT_BUTTON, UI_BTN_HOST_MACROS, -1) >= 0) == (pages > 1 && page != XR_HOST_PAGE_PC));
+                    int bad = 0;
+                    for (float y = 0.013f; y < 1.0f; y += 0.021f) {
+                        for (float x = 0.007f; x < 1.0f; x += 0.013f) {
+                            int zone = xrHostSheetZone(&sheet, x, y), drawn = XR_HOST_ZONE_NONE;
+                            for (int i = 0; i < hits.count; i++) {
+                                const UiHit* h = &hits.hit[i];
+                                if (x < h->u0 || x > h->u1 || y < h->v0 || y > h->v1) continue;
+                                drawn = h->kind == UI_HIT_HOST_CELL ? h->a
+                                      : h->a == UI_BTN_HOST_MACROS ? XR_HOST_ZONE_MACROS + h->b
+                                      : h->a == UI_BTN_HOST_PAGE ? XR_HOST_ZONE_PAGE : XR_HOST_ZONE_CLOSE;
+                            }
+                            bad += zone != drawn;
+                        }
+                    }
+                    CHECK(bad == 0);
+                    free(g.base);
+                }
+            }
+        }
+    }
 }
 
 // Native (1.4.0): the flat window's overlays (ui/panel_flat.c) inside their buffers at every window size they get:
@@ -1982,6 +2030,7 @@ int main(void) {
     test_flat_picture_card();
     test_cards();
     test_host_sheet();
+    test_host_macro_pages();
     test_host_pc_page();
     test_all_panels_scales();
     test_cog_rows_present();

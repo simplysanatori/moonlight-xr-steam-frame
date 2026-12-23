@@ -1703,6 +1703,14 @@ typedef struct XrCtx {
     XrHostCompose hostCompose;
     int hostActKind, hostActArg;
     char hostActText[XR_COMPOSE_MAX];
+    // Native (lane pckeys-160): the page of macros showing; the one picked on the page that edits them, or -1;
+    // and what the keyboard is up for (XR_HOSTEDIT_): a new macro's keys (hostEditSteps, macros.ini's way) then
+    // its name (hostEditName offers the keys' own), or another name for the one hostEditName has
+    int hostMacroPage;
+    int hostChosen;
+    int hostEditStep;
+    char hostEditSteps[64];
+    char hostEditName[XR_MACRO_NAME];
     // Native: the Compact keyboard's locked modifiers, and what each hand holds
     KbSticky kbSticky;
 

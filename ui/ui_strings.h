@@ -109,6 +109,7 @@
     /* native (lane deck-160): the PC Keys position row, whose other choice is STATS_WRIST (PROPOSED text) */ \
     X(ROW_PC_KEYS_POS, "native_row_pc_keys_position", "PC Keys position") \
     X(PC_KEYS_PANEL, "native_pc_keys_panel", "Panel") \
+    X(PC_KEYS_FLOATING, "native_pc_keys_floating", "Floating") \
     X(STEADY, "vr_panel_steady", "Steady") \
     X(NOTICE_CELL_ALL, "vr_panel_notices_all", "All") \
     X(NOTICE_CELL_IMPORTANT, "vr_panel_notices_important", "Important") \
@@ -197,6 +198,18 @@
     X(HOST_PC_NO_PERMISSION, "native_host_pc_no_permission", "Allow server commands for this client in Apollo") \
     X(HOST_PC_NO_COMMANDS, "native_host_pc_no_commands", "No server commands are set up in Apollo") \
     X(HOST_COMPOSE_PROMPT, "native_host_compose_prompt", "Type, Enter sends") \
+    /* editing the macros on it (lane pckeys-160) */ \
+    X(HOST_EDIT, "native_host_edit", "Edit macros") \
+    X(HOST_EDIT_ADD, "native_host_edit_add", "Add") \
+    X(HOST_EDIT_RENAME, "native_host_edit_rename", "Rename") \
+    X(HOST_EDIT_LEFT, "native_host_edit_left", "Move left") \
+    X(HOST_EDIT_RIGHT, "native_host_edit_right", "Move right") \
+    X(HOST_EDIT_REMOVE, "native_host_edit_remove", "Remove") \
+    X(HOST_EDIT_HINT, "native_host_edit_hint", "Pick a macro to change it") \
+    X(HOST_EDIT_REMOVE_Q, "native_host_edit_remove_q", "Remove %s?") \
+    X(HOST_EDIT_KEYS, "native_host_edit_keys", "Press its keys") \
+    X(HOST_EDIT_NAME, "native_host_edit_name", "Name, Enter saves") \
+    X(HOST_EDIT_FAILED, "native_host_edit_failed", "macros.ini could not be saved") \
     X(REPORT_TITLE, "title_bug_report", "Report a Problem") \
     X(REPORT_NOTE_LABEL, "bug_report_message_hint", "What happened?") \
     X(REPORT_NOTE_HINT, "vr_report_note_hint", "What were you doing when it went wrong?") \
