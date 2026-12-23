@@ -649,6 +649,75 @@ static void pictures(const char* dir) {
     scene_render(s, 1400, 900, 50.0f, path);
 }
 
+// Native (lane diag-160): the keys under the Graphs stats in front, by the same ray: a press is theirs alone, a drag
+// on the picture that crosses them is not, and one that began on them is no click wherever it ends
+static void pointAtStats(float x, float y) {
+    pointAt(at(c->statsPose, (x / (float)c->overlayW - 0.5f) * c->statsW, (0.5f - y / (float)c->overlayH) * c->statsH));
+}
+static void pointAtStatsKey(int key) {
+    float x, w;
+    diagKeyRect(key, &x, &w);
+    pointAtStats(x + w * 0.5f, (float)(c->overlayH - UI_STATS_KEYS_PAD - DIAG_KEY_H / 2));
+}
+static void statsKeys(void) {
+    setUp(PC_KEYS_PANEL);
+    scene_fake_load(c, 144);
+    c->overlayVisible = 1;
+    c->statsStyle = STATS_STYLE_GRAPHS;
+    c->statsPosition = STATS_POS_FRONT;
+    step(10);
+    DiagView* v = &c->diagView;
+    CHECK(statsShown(c) && c->statsKeys != 0 && !v->paused);
+    pointAtStatsKey(DIAG_KEY_PAUSE);
+    step(30);
+    CHECK(c->hoverKind == HOVER_STATSKEYS && c->beamVisible && c->beamHand == R);
+    forget();
+    pull(10);
+    CHECK(v->paused && v->ago == 0 && buttons == 0);
+    pointAtStatsKey(DIAG_KEY_BACK);
+    step(30);
+    pull(10);
+    CHECK(v->ago == 1 && buttons == 0);
+    // Held: it goes on stepping
+    pull(144);
+    CHECK(v->ago >= 6 && v->ago <= 9 && buttons == 0);
+    // Begun on a key and let go on the picture
+    int ago = v->ago;
+    hand[R].trigger = 1.0f;
+    step(5);
+    pointAtPicture(0.7f, 0.6f);
+    step(30);
+    hand[R].trigger = 0.0f;
+    step(10);
+    CHECK(v->ago == ago && buttons == 0);
+    // A drag on the picture across them
+    hand[R].trigger = 1.0f;
+    step(20);
+    CHECK(buttons != 0);
+    pointAtStatsKey(DIAG_KEY_BACK);
+    step(30);
+    CHECK(c->hoverKind == HOVER_SCREEN && c->buttonsDown != 0);
+    hand[R].trigger = 0.0f;
+    step(10);
+    CHECK(v->ago == ago && c->buttonsDown == 0);
+    // Above the keys the picture has the trigger still
+    forget();
+    pointAtStats((float)c->overlayW * 0.5f, 60.0f);
+    step(30);
+    CHECK(c->hoverKind == HOVER_SCREEN);
+    pull(10);
+    CHECK(buttons != 0 && v->ago == ago);
+    // With a panel up they are not there
+    pointAtStatsKey(DIAG_KEY_PAUSE);
+    c->cogOpen = 1;
+    step(30);
+    CHECK(c->hoverKind != HOVER_STATSKEYS);
+    c->cogOpen = 0;
+    c->overlayVisible = 0;
+    step(5);
+    CHECK(!v->paused);
+}
+
 int main(void) {
     char dir[] = "/tmp/mlxr-wristkeys-XXXXXX", path[128];
     CHECK(mkdtemp(dir) != NULL);
@@ -670,6 +739,7 @@ int main(void) {
     ordinarySheet();
     headLocked();
     comingAndGoing();
+    statsKeys();
     const char* png = getenv("MLXR_WRISTKEYS_PNG");
     if (png != NULL && png[0] != '\0') pictures(png);
     unlink(path);

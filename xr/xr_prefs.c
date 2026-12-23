@@ -342,6 +342,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     ctx->supersampleMode = s->supersampling;
     ctx->pictureFilter = s->picture_filter;
     ctx->chromaFromLuma = s->chroma_from_luma;
+    ctx->diagHistoryOn = s->session_history != 0;   // native (lane diag-160)
     ctx->ambilightOn = s->glow;
     ctx->ambiIntensity = (float)s->glow_level / 100.0f;
     ctx->glowSpread = s->glow_spread;   // native (issue #7)

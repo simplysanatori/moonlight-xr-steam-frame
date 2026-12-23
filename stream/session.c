@@ -93,6 +93,7 @@ static struct {
 // Native (lane wave3-hud): the running totals the in-headset HUD and the slow connection badge take windows of
 // (xr_hud.h). Unlike g_lat they are never reset within a stream. Under g_latLock.
 static MlxrHudCum g_hud;
+static int g_setFps;    // Native (lane diag-160): and its frame rate
 static int g_setKbps;   // Native (lane wave4b-abr): the bitrate this stream started with, for the HUD and the stats line
 static char g_bitrateWhy[128];   // Native (lane flat-input): where that bitrate came from (stream_set_bitrate_source)
 static atomic_int g_poor;   // the connection status common-c last reported is "poor"
@@ -706,6 +707,7 @@ int stream_start(const StreamHost* host, STREAM_CONFIGURATION* cfg, FrameSlot* v
     AUDIO_RENDERER_CALLBACKS noAudio;
     LiInitializeAudioCallbacks(&noAudio);
     g_setKbps = cfg->bitrate;
+    g_setFps = cfg->fps;
     MLOG_I("starting stream to %s: %dx%d %d fps %d kbps%s%s%s, formats 0x%x", host->address, cfg->width, cfg->height,
            cfg->fps, cfg->bitrate, g_bitrateWhy[0] ? " (from " : "", g_bitrateWhy, g_bitrateWhy[0] ? ")" : "",
            cfg->supportedVideoFormats);
@@ -872,6 +874,7 @@ int stream_hud(MlxrHudCum* out) {
     pthread_mutex_unlock(&g_latLock);
     out->valid = 1;
     out->setKbps = g_setKbps;
+    out->setFps = g_setFps;
     out->lowered = atomic_load(&g_lowered);
     out->codec = atomic_load(&g_videoCodec);
     out->tenBit = atomic_load(&g_videoTenBit);

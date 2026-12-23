@@ -410,10 +410,15 @@ void ui_panels_shutdown(void);
 // ---- the Graphs stats (native, lane stats-view; panel_stats.c) -------------------------------------------------
 // The frame graph is a strip of the drawing, y and height in its pixels, that can be drawn alone
 #define UI_STATS_STRIP_Y 34
-#define UI_STATS_STRIP_H 84
+#define UI_STATS_STRIP_H 72
 // All of it, for a cleared canvas 416 wide and 400 high. The height it used, 0 for nothing to show yet.
 int ui_draw_stats_graphs(UiCanvas* cv, UiFont* font, const StatsGraph* g);
 // The strip alone, a canvas 416 x UI_STATS_STRIP_H
 void ui_draw_stats_strip(UiCanvas* cv, const StatsGraph* g);
+// Native (lane diag-160): with g->keys the drawing ends in a row of keys (diagKeyRect), DIAG_KEY_H high and this
+// far above its bottom
+#define UI_STATS_KEYS_PAD 6
+// The streams before in place of the graphs, the newest first, over the same row
+int ui_draw_stats_history(UiCanvas* cv, UiFont* font, const DiagStream* streams, int n, int keys);
 
 #endif

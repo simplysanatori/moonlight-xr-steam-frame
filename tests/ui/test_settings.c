@@ -1569,6 +1569,14 @@ static void test_stats_style(void) {
     free(text);
     settings_from_text(&s, "[display]\nstats_position = belt\n", &info);
     CHECK(info.bad == 1 && s.stats_position == 1);
+    // native (lane diag-160): the streams kept, on unless switched off
+    settings_defaults(&s);
+    CHECK(s.session_history == 1);
+    settings_from_text(&s, "[display]\nsession_history = false\n", &info);
+    CHECK(info.bad == 0 && info.unknown == 0 && s.session_history == 0);
+    text = settings_to_text(&s);
+    CHECK(strstr(text, "\nsession_history = false\n") != NULL);
+    free(text);
     // native (lane deck-160): the PC Keys sheet's place
     settings_defaults(&s);
     CHECK(s.pc_keys_position == 0 && settings_option_cell(&s, &t, COG_OPTION_PC_KEYS_POS) == 0);

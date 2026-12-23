@@ -11,6 +11,7 @@
 
 #include <stdlib.h>
 #include <time.h>
+#include <unistd.h>
 
 #define FAKE(n) ((uintptr_t)(n))
 #define LEFT_AIM ((XrSpace)FAKE(0x201))
@@ -195,6 +196,173 @@ static void testCadence(Scene* s) {
     frameAt(s, "", t += SEC / 144);
     CHECK(drawsOf(s) == 1 && wristQuad(s) == NULL);
     c->statsPosition = STATS_POS_FRONT;
+}
+
+// Native (lane diag-160): where every line of text of a drawing went: none cut, none off the window, no two on each
+// other
+static UiTextTraceEvent traced[64];
+static int tracedN;
+static void onText(const UiTextTraceEvent* e, void* user) {
+    (void)user;
+    CHECK(e->kind == UI_TEXT_TRACE_DRAW && !e->missing);
+    if (e->ink_x0 <= e->ink_x1 && tracedN < 64) traced[tracedN++] = *e;
+}
+static void textFits(int h) {
+    CHECK(tracedN > 1 && tracedN < 64);
+    for (int i = 0; i < tracedN; i++) {
+        const UiTextTraceEvent* a = &traced[i];
+        int in = a->ink_x0 >= 8 && a->ink_x1 <= ATLAS_OVERLAY_W - 8 && a->ink_y0 >= 2 && a->ink_y1 <= (float)h - 2;
+        if (!in) printf("off the window: %.*s\n", a->len, a->text);
+        CHECK(in);
+        for (int k = 0; k < i; k++) {
+            const UiTextTraceEvent* b = &traced[k];
+            int on = a->ink_x0 < b->ink_x1 && b->ink_x0 < a->ink_x1 && a->ink_y0 < b->ink_y1 && b->ink_y0 < a->ink_y1;
+            if (on) printf("on each other: %.*s / %.*s\n", a->len, a->text, b->len, b->text);
+            CHECK(!on);
+        }
+    }
+    tracedN = 0;
+}
+
+static void testText(void) {
+    static uint8_t px[ATLAS_OVERLAY_W * ATLAS_OVERLAY_H * 4];
+    static DiagRing r;
+    static StatsGraph g;
+    UiFont* font = ui_font_default();
+    UiCanvas cv;
+    ui_cv_init(&cv, px, ATLAS_OVERLAY_W, ATLAS_OVERLAY_H);
+    ui_text_set_trace(onText, NULL);
+    // Every piece of advice at its longest, paused, both sets of lanes with large figures
+    for (int k = 0; k < 20; k++) {
+        memset(&r, 0, sizeof(r));
+        DiagSample d;
+        diagSampleNone(&d);
+        d.load = (SysSample){ .atNs = SEC, .cpuPct = 100, .gpuPct = 100, .gpuMemMb = 15000, .cpuC = 90, .gpuC = 90, .gpuMhz = 1100,
+                              .watts = 22.4f, .fps = 144, .displayHz = 144, .latencyMs = 1234, .mbps = 500, .lossPct = 0 };
+        d.frames = 144; d.frameMs = d.targetMs = 6.94f; d.worstMs = 1234.5f; d.low1Fps = 120;
+        d.recvFps = d.askedFps = 144; d.rttMs = 1234; d.jitterMs = 1; d.decodeMs = 3; d.slowed = 0;
+        switch (k / 2) {
+        case 0: d.load.lossPct = 100; break;
+        case 1: d.jitterMs = 1234; break;
+        case 2: d.recvFps = 0; break;
+        case 3: d.decodeMs = 1234; break;
+        case 4: d.missed = 1234; d.slowed = 3; break;
+        case 5: d.missed = 1234; d.load.cpuC = 105; break;
+        case 6: d.missed = 1234; break;
+        case 7: d.missed = 1234; d.load.gpuPct = 50; break;
+        case 8: d.recvFps = 114; break;
+        default: break;
+        }
+        diagRingAdd(&r, &d);
+        statsGraphBuild(&g, NULL, NULL, NULL);
+        statsGraphDiag(&g, &r, 1, 0, k % 2);
+        snprintf(g.when, sizeof(g.when), "20:48:58");
+        snprintf(g.videoName, sizeof(g.videoName), "HEVC");
+        snprintf(g.video, sizeof(g.video), "10-bit HDR");
+        CHECK(diagAdvice(&r, 0, 1, 1, g.advice, sizeof(g.advice)) != DIAG_NO_DATA);
+        UiTextLine line[4];
+        CHECK(ui_text_wrap(font, UI_WEIGHT_REGULAR, 15.0f, g.advice, STATS_GRAPH_COLS, line, 4) <= 2);
+        g.keys = ~0;
+        ui_cv_clear(&cv);
+        textFits(ui_draw_stats_graphs(&cv, font, &g));
+    }
+    DiagStream d[8];
+    for (int i = 0; i < 8; i++) {
+        d[i] = (DiagStream){ 42, 1766444880, 36000 + 59 * 60, 5120, 1440, 144, MLXR_HUD_CODEC_H264, 1, i % 2, 143.2f, 118,
+                             1234567, 12.34f, 101 };
+    }
+    ui_cv_clear(&cv);
+    int h = ui_draw_stats_history(&cv, font, d, 8, ~0);
+    CHECK(h <= ATLAS_OVERLAY_H);
+    textFits(h);
+    ui_cv_clear(&cv);
+    textFits(ui_draw_stats_history(&cv, font, d, 0, DIAG_KEY_BIT(DIAG_KEY_HISTORY)));
+    ui_text_set_trace(NULL, NULL);
+}
+
+// Native (lane diag-160): paused, nothing is drawn but for a key's press; the pages and what they are high; the
+// wrist has no keys and goes on as they come
+static void testPaused(Scene* s, const char* dir) {
+    XrCtx* c = s->ctx;
+    int64_t t = 7000 * SEC;
+    char tmp[] = "/tmp/mlxr-statsview-XXXXXX";
+    c->overlayVisible = 1;
+    c->statsStyle = STATS_STYLE_GRAPHS;
+    c->statsPosition = STATS_POS_FRONT;
+    scene_fake_load(c, 144);
+    c->diagHistoryOn = 1;
+    c->diagKey = 42;
+    CHECK(mkdtemp(tmp) != NULL);
+    snprintf(c->diagHistoryPath, sizeof(c->diagHistoryPath), "%s/h.txt", tmp);
+    frameAt(s, "", t += 2 * SEC);
+    int full = c->overlayH;
+    CHECK(c->statsKeys == xrStatsKeys(c) && (c->statsKeys & DIAG_KEY_BIT(DIAG_KEY_PAUSE)));
+    CHECK(full <= ATLAS_OVERLAY_H);
+    DiagView* v = &c->diagView;
+    uint32_t live = slotSum(c, 0);
+    CHECK(diagViewPress(v, &c->diag, 1, DIAG_KEY_PAUSE, t, 1700000000));
+    drawsOf(s);
+    frameAt(s, "", t += 1000000);
+    CHECK(drawsOf(s) == 1 && c->overlayH == full && !c->overlayStrip && slotSum(c, 0) != live);
+    for (int i = 0; i < 1440; i++) {
+        frameRingAdd(&c->frameRing, 9.0f);
+        if (i % 144 == 0) {
+            DiagSample d = *diagRingAt(&c->diag, 0);
+            d.load.atNs += SEC;
+            diagRingAdd(&c->diag, &d);
+        }
+        frameAt(s, "", t += SEC / 144);
+    }
+    CHECK(drawsOf(s) == 0);
+    for (int i = 0; i < 20; i++) {
+        uint32_t was = slotSum(c, 1);
+        CHECK(diagViewPress(v, &c->diag, 1, DIAG_KEY_BACK, t, 1700000010));
+        frameAt(s, "", t += SEC / 144);
+        frameAt(s, "", t += SEC / 144);
+        CHECK(slotSum(c, 1) != was);
+    }
+    CHECK(drawsOf(s) == 20 && c->overlayH == full);
+    slotPng(s, dir, "graphs-paused");
+    CHECK(diagViewPress(v, &c->diag, 1, DIAG_KEY_NETWORK, t, 0));
+    frameAt(s, "", t += SEC / 144);
+    CHECK(drawsOf(s) == 1 && c->overlayH == full);
+    slotPng(s, dir, "graphs-paused-network");
+    // The streams before: none, then eight, then a new one while they are up
+    CHECK(diagViewPress(v, &c->diag, 1, DIAG_KEY_HISTORY, t, 0));
+    frameAt(s, "", t += SEC / 144);
+    CHECK(drawsOf(s) == 1 && c->overlayH < 140 && c->statsKeys == DIAG_KEY_BIT(DIAG_KEY_HISTORY));
+    DiagStream d = { 42, 1700000000, 4321, 3440, 1440, 144, MLXR_HUD_CODEC_HEVC, 1, 1, 143.2f, 118, 1234567, 12.34f, 97 };
+    for (int i = 0; i < 8; i++) CHECK(diagHistoryAdd(c->diagHistoryPath, &d) == 0);
+    c->diagHistorySerial++;
+    for (int i = 0; i < 300; i++) frameAt(s, "", t += SEC / 144);
+    CHECK(drawsOf(s) == 1 && c->overlayH > 340 && c->overlayH <= ATLAS_OVERLAY_H);
+    slotPng(s, dir, "graphs-history");
+    CHECK(diagViewPress(v, &c->diag, 1, DIAG_KEY_HISTORY, t, 0));
+    frameAt(s, "", t += SEC / 144);
+    CHECK(c->overlayH == full && v->paused);
+    // On the wrist: no keys, and as they come
+    c->statsPosition = STATS_POS_WRIST;
+    turnWrist(c, 5.0f);
+    frameAt(s, "", t += SEC / 144);
+    CHECK(!v->paused && xrStatsKeys(c) == 0 && c->statsKeys == 0 && c->overlayH < full);
+    c->statsPosition = STATS_POS_FRONT;
+    // Off and on again starts as they come; gamepad mode has no ray for the keys
+    frameAt(s, "", t += SEC);
+    CHECK(diagViewPress(v, &c->diag, 1, DIAG_KEY_BACK, t, 0));
+    c->overlayVisible = 0;
+    drawsOf(s);
+    for (int i = 0; i < 300; i++) frameAt(s, "", t += SEC / 144);
+    CHECK(!v->paused && drawsOf(s) == 0);
+    c->overlayVisible = 1;
+    c->padMode = 1;
+    frameAt(s, "", t += SEC);
+    CHECK(c->statsKeys == 0);
+    c->padMode = 0;
+    v->network = 0;
+    c->diagHistoryOn = 0;
+    CHECK(!(xrStatsKeys(c) & DIAG_KEY_BIT(DIAG_KEY_HISTORY)));
+    unlink(c->diagHistoryPath);
+    rmdir(tmp);
 }
 
 static void testWrist(Scene* s, const char* dir) {
@@ -401,6 +569,8 @@ int main(int argc, char** argv) {
     }
     testDrawing(s, dir);
     testCadence(s);
+    testPaused(s, dir);
+    testText();
     testWrist(s, dir);
     testWorker();
     scene_free(s);

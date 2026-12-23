@@ -83,6 +83,7 @@ static float wave(float t, float mid, float swing, float every) {
 void scene_fake_load(XrCtx* c, int hz) {
     memset(&c->sysHistory, 0, sizeof(c->sysHistory));
     memset(&c->frameRing, 0, sizeof(c->frameRing));
+    memset(&c->diag, 0, sizeof(c->diag));
     for (int i = 0; i < 125; i++) {
         SysSample s;
         sysSampleNone(&s);
@@ -101,6 +102,26 @@ void scene_fake_load(XrCtx* c, int hz) {
         s.mbps = 148;
         s.lossPct = 0;
         sysHistoryAdd(&c->sysHistory, &s);
+        // Native (lane diag-160): the same seconds, with a stream and one hitch 20 s ago that the network made
+        DiagSample d;
+        diagSampleNone(&d);
+        d.load = s;
+        d.frames = hz;
+        d.targetMs = d.frameMs = 1000.0f / (float)hz;
+        d.worstMs = d.frameMs * (i % 9 == 4 ? 2.0f : 1.1f);
+        d.low1Fps = (float)hz * 0.9f;
+        d.recvFps = d.askedFps = (float)hz;
+        d.rttMs = wave(t, 4, 2, 13);
+        d.jitterMs = 1;
+        d.decodeMs = 3.1f;
+        d.slowed = 0;
+        if (i == 104) {
+            d.missed = 6;
+            d.worstMs = d.frameMs * 7.0f;
+            d.load.lossPct = 2.4f;
+            d.recvFps *= 0.976f;
+        }
+        diagRingAdd(&c->diag, &d);
     }
     float ms = 1000.0f / (float)hz;
     c->frameRing.targetMs = ms;

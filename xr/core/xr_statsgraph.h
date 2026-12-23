@@ -6,6 +6,7 @@
 #ifndef XR_STATSGRAPH_H
 #define XR_STATSGRAPH_H
 
+#include "xr_diag.h"
 #include "xr_sysload.h"
 
 #define STATS_GRAPH_COLS 392              // the frame graph's width, a column a pixel
@@ -15,6 +16,8 @@
 #define STATS_GRAPH_GAP_S 2.6f            // samples further apart are not joined
 
 enum { STATS_LANE_GPU, STATS_LANE_CPU, STATS_LANE_GPU_MEM, STATS_LANE_HEAT, STATS_LANES };
+// Native (lane diag-160): the same four places with the network's figures
+enum { STATS_NET_RTT, STATS_NET_JITTER, STATS_NET_LOSS, STATS_NET_RECEIVED };
 
 typedef struct StatsLane {
     int on;                    // something of it was read in the two minutes
@@ -39,6 +42,14 @@ typedef struct StatsGraph {
     // Native (lane streaming-160): the Video figure's name and value, "" name none; the bitrate was lowered
     char videoName[8], video[16];
     int lowered;
+    // Native (lane diag-160): the lanes are the network's; paused on a second, how long before the lanes' right
+    // edge it was (SYS_NONE when not paused), its worst frame and its time of day; the advice; and the keys along
+    // the bottom that do something now (DIAG_KEY_BITs), 0 for no row of them
+    int network;
+    float cursorAge, worstMs;
+    char when[16];
+    char advice[160];
+    int keys;
 } StatsGraph;
 
 // Whether a figure was read: SYS_NONE, any other negative and a NaN were not
@@ -50,5 +61,9 @@ float statsMemTop(float top, float mostMb);
 void statsGraphFrames(StatsGraph* g, const FrameRing* r);
 // All of it. memTop is kept from one to the next. Either may be NULL or empty.
 void statsGraphBuild(StatsGraph* g, const SysHistory* h, const FrameRing* r, float* memTop);
+// Native (lane diag-160): after it, what the last minutes (d, the ones held while paused) change: the network's
+// lanes, and paused, everything as it was at the sample ago places back. The two minutes shown are then the ones
+// it is in, counted back from the newest, and the frame graph is of those, from each second's average to its worst.
+void statsGraphDiag(StatsGraph* g, const DiagRing* d, int paused, int ago, int network);
 
 #endif
