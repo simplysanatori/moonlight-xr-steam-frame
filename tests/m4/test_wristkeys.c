@@ -1,5 +1,5 @@
-// Moonlight XR Native, tests/m4: the PC Keys sheet on the left wrist (config.ini pc_keys_position, lane
-// deck-160), through the whole input code (xrUpdateInput, the controllers read through the seams), the panels'
+// Moonlight XR Native, tests/m4: the PC Keys sheet on a wrist or left open (config.ini pc_keys_position, lanes
+// deck-160, pckeys-160), through the whole input code (xrUpdateInput, the controllers read through the seams), the panels'
 // art and xrBuildLayers: it comes up as the wrist faces the eyes, the right ray presses its cells and nothing
 // else is pressed by it, in pointer mode and in gamepad mode, whose packets are read at the bridge; its one
 // layer, the drawings it costs, and the overlays' model (overlay_model.h) as it comes and goes under a beam.
@@ -27,6 +27,7 @@
 #define VIEW ((XrSpace)FAKE(0x203))
 #define LOCAL ((XrSpace)FAKE(0x204))
 #define TRIGGER ((XrAction)FAKE(0x402))
+#define GRIP ((XrAction)FAKE(0x403))
 #define L HAND_LEFT
 #define R HAND_RIGHT
 
@@ -42,7 +43,9 @@ XrResult XRAPI_CALL xrSyncActions(XrSession session, const XrActionsSyncInfo* in
     return XR_SUCCESS;
 }
 
-static struct { XrPosef pose; float trigger; int lost; } hand[2];
+static struct { XrPosef pose; float trigger, grip; int lost; } hand[2];
+// The hand that wears the sheet and the one that presses it ([vr] pc_keys_wrist)
+static int W = L, P = R;
 static XrPosef head;
 static int locates;
 static XrResult fakeLocate(XrCtx* c, XrSpace s, XrSpace b, XrTime t, XrSpaceLocation* o) {
@@ -59,11 +62,12 @@ static XrResult fakeLocate(XrCtx* c, XrSpace s, XrSpace b, XrTime t, XrSpaceLoca
     return XR_SUCCESS;
 }
 static int fakePoseActive(XrCtx* c, XrAction a, int h) { (void)c; (void)a; return h >= 0 && h < 2 && !hand[h].lost; }
-static float fakeFloat(XrCtx* c, XrAction a, int h) { (void)c; return a == TRIGGER && h >= 0 && h < 2 ? hand[h].trigger : 0.0f; }
+static float fakeFloat(XrCtx* c, XrAction a, int h) { (void)c; return h < 0 || h > 1 ? 0.0f : a == TRIGGER ? hand[h].trigger : a == GRIP ? hand[h].grip : 0.0f; }
 static int fakeBool(XrCtx* c, XrAction a, int h) { (void)c; (void)a; (void)h; return 0; }
 static XrVector2f fakeVec2(XrCtx* c, XrAction a, int h) { XrVector2f z = { 0, 0 }; (void)c; (void)a; (void)h; return z; }
 
-static int sentRight, sentLeft;
+static int sentRight, sentLeft;   // the pad's triggers
+#define SENT(h) ((h) == R ? sentRight : sentLeft)
 static int onArrival(void* u, uint8_t n, uint16_t m, uint8_t t, uint32_t b, uint16_t c) {
     (void)u; (void)n; (void)m; (void)t; (void)b; (void)c;
     return 0;
@@ -104,27 +108,29 @@ static Vec3 at(XrPosef p, float x, float y) {
 }
 
 static int sideNow(void) {
-    return wristKeysSide(c->statsPosition == STATS_POS_WRIST && c->overlayVisible, c->statsWristSide);
+    return wristKeysSide(W == L && c->statsPosition == STATS_POS_WRIST && c->overlayVisible, c->statsWristSide);
 }
-static XrPosef sheetLocal(void) { return wristWindowLocal(sideNow(), WRIST_KEYS_W, WRIST_KEYS_UP); }
+static XrPosef sheetLocal(void) {
+    XrPosef local = wristWindowLocal(sideNow(), WRIST_KEYS_W, WRIST_KEYS_UP);
+    return W == L ? local : wristKeysMirror(local);
+}
 
-// The left hand with the sheet deg degrees off facing the eyes, 0.42 m in front of them
+// The hand with the sheet deg degrees off facing the eyes, 0.42 m in front of them
 static void turnWrist(float deg) {
     XrPosef l = sheetLocal();
     Vec3 up = { 0, 1, 0 };
-    hand[L].pose.orientation = quatNorm(quatMul(axisAngleQuat(up, deg * (float)M_PI / 180.0f), quatConj(l.orientation)));
-    Vec3 o = quatRotate(hand[L].pose.orientation, (Vec3){ l.position.x, l.position.y, l.position.z });
-    hand[L].pose.position = (XrVector3f){ head.position.x - o.x, head.position.y - o.y, head.position.z - 0.42f - o.z };
+    hand[W].pose.orientation = quatNorm(quatMul(axisAngleQuat(up, deg * (float)M_PI / 180.0f), quatConj(l.orientation)));
+    Vec3 o = quatRotate(hand[W].pose.orientation, (Vec3){ l.position.x, l.position.y, l.position.z });
+    hand[W].pose.position = (XrVector3f){ head.position.x - o.x, head.position.y - o.y, head.position.z - 0.42f - o.z };
 }
 
-static const Vec3 RIGHT_HAND = { 0.22f, -0.35f, -0.25f };
-static void pointAt(Vec3 to) { hand[R].pose = aimAt(RIGHT_HAND, to); }
+static void pointAt(Vec3 to) { hand[P].pose = aimAt((Vec3){ P == R ? 0.22f : -0.22f, -0.35f, -0.25f }, to); }
 static void pointAtPicture(float u, float v) {
     float h = c->screenWidth * (float)c->videoHeight / (float)c->videoWidth;
     pointAt(screenPoint(u, v, c->screenPose, c->screenWidth, h, 0.0f, 0));
 }
 static void pointAtRect(const float r[4]) {
-    XrPosef sheet = wristWindowPose(hand[L].pose, sheetLocal());
+    XrPosef sheet = wristWindowPose(hand[W].pose, sheetLocal());
     float u = (r[0] + r[2]) * 0.5f, v = (r[1] + r[3]) * 0.5f;
     pointAt(at(sheet, (u - 0.5f) * WRIST_KEYS_W, (0.5f - v) * wristKeysHeight()));
 }
@@ -178,7 +184,7 @@ static void step(int frames) {
             lastMods = mods & KBF_MOD_MASK;
         }
         buttons |= c->buttonsDown;
-        if (sentRight > rightMost) rightMost = sentRight;
+        if (SENT(P) > rightMost) rightMost = SENT(P);
         if (c->beamVisible && c->beamHand != lastHand) {
             if (c->beamHand == flipFrom && frameNo - flipFrame < 10) flips++;
             flipFrom = lastHand;
@@ -190,9 +196,9 @@ static void step(int frames) {
 }
 
 static void pull(int frames) {
-    hand[R].trigger = 1.0f;
+    hand[P].trigger = 1.0f;
     step(frames);
-    hand[R].trigger = 0.0f;
+    hand[P].trigger = 0.0f;
     step(frames);
 }
 
@@ -201,6 +207,7 @@ static void setUp(int position) {
     Settings st;
     settings_defaults(&st);
     st.pc_keys_position = position;
+    st.pc_keys_wrist = W == R;
     xrApplySettings(c, &st);
     s->settings = st;
     memset(hand, 0, sizeof(hand));
@@ -212,7 +219,7 @@ static void setUp(int position) {
     c->aimSpaces[R] = RIGHT_AIM;
     c->aimAction = (XrAction)FAKE(0x401);
     c->triggerAction = TRIGGER;
-    c->grabAction = (XrAction)FAKE(0x403);
+    c->grabAction = GRIP;
     c->scrollAction = (XrAction)FAKE(0x404);
     c->jointTracking = 0;
     c->locateSpace = fakeLocate;
@@ -234,7 +241,10 @@ static void setUp(int position) {
     memset(&c->keysPress, 0, sizeof(c->keysPress));
     turnWrist(100.0f);
     pointAtPicture(0.5f, 0.5f);
+    if (position == PC_KEYS_FLOAT) hand[W].pose = aimAt((Vec3){ -0.22f, -0.35f, -0.25f }, (Vec3){ -0.3f, -3.0f, -1.0f });
     step(40);
+    pull(3);   // the pointer is this hand's
+    step(20);
     forget();
 }
 
@@ -253,7 +263,7 @@ static void comesAndGoes(void) {
     turnWrist(50.0f);
     step(4);
     xrPanelsStats(c, &n, &ms);
-    CHECK(n == 1 && wristQuad(NULL) == NULL);
+    CHECK((n == 1 || (W == R && n == 0)) && wristQuad(NULL) == NULL);   // (still drawn from the left wrist's run)
     turnWrist(5.0f);
     step(20);
     int sheet = -1, beam = -1;
@@ -261,7 +271,7 @@ static void comesAndGoes(void) {
     CHECK(q != NULL && s->asked.count == away + 1);
     CHECK(quadOf(&s->asked, ATLAS_BEAM, &beam) != NULL && beam == sheet + 1);
     if (q != NULL) {
-        XrPosef want = wristWindowPose(hand[L].pose, sheetLocal());
+        XrPosef want = wristWindowPose(hand[W].pose, sheetLocal());
         CHECK(q->space == LOCAL && memcmp(&q->pose, &want, sizeof(want)) == 0);
         CHECK_NEAR(q->size.height / q->size.width, (float)XR_HOST_TEX_H / (float)XR_HOST_TEX_W, 1e-5);
     }
@@ -271,7 +281,7 @@ static void comesAndGoes(void) {
     CHECK(n == 0);
     pointAtCell(2);
     step(30);
-    CHECK(c->hoverKind == HOVER_WRISTKEYS && c->hostHoverZone == 2 && c->beamHand == R);
+    CHECK(c->hoverKind == HOVER_WRISTKEYS && c->hostHoverZone == 2 && c->beamHand == P);
     xrPanelsStats(c, &n, &ms);
     CHECK(n >= 1 && n <= 3);   // a cell crossed on the way
     pointAtPicture(0.5f, 0.5f);
@@ -283,13 +293,13 @@ static void comesAndGoes(void) {
     turnWrist(5.0f);
     step(20);
     CHECK(wristQuad(NULL) != NULL);
-    hand[L].lost = 1;
+    hand[W].lost = 1;
     step(20);
     CHECK(wristQuad(NULL) != NULL);
     step(30);
     CHECK(wristQuad(NULL) == NULL);
     // A bare hand, the headset's own menu, the settings: none
-    hand[L].lost = 0;
+    hand[W].lost = 0;
     step(10);
     CHECK(wristQuad(NULL) != NULL);
     c->cogOpen = 1;
@@ -312,7 +322,7 @@ static void offIsOff(void) {
     setUp(PC_KEYS_PANEL);
     turnWrist(5.0f);
     pointAtCell(0);
-    XrPosef there = hand[R].pose;
+    XrPosef there = hand[P].pose;
     turnWrist(100.0f);
     step(20);
     locates = 0;
@@ -320,7 +330,7 @@ static void offIsOff(void) {
     int away = locates;
     uint32_t layers = s->asked.count;
     turnWrist(5.0f);
-    CHECK(memcmp(&there, &hand[R].pose, sizeof(there)) == 0);
+    CHECK(memcmp(&there, &hand[P].pose, sizeof(there)) == 0);
     locates = 0;
     step(100);
     CHECK(locates == away && s->asked.count == layers);
@@ -338,28 +348,28 @@ static void pointer(void) {
     step(30);
     forget();
     // Down and up on Esc: Esc once, as it comes up, and the PC's mouse has nothing of it
-    hand[R].trigger = 1.0f;
+    hand[P].trigger = 1.0f;
     step(20);
     CHECK(keys == 0);
-    hand[R].trigger = 0.0f;
+    hand[P].trigger = 0.0f;
     step(20);
     CHECK(keys == 1 && lastKey == 0x1B && lastMods == 0 && buttons == 0);
     CHECK(wristQuad(NULL) != NULL);   // it stays up
     CHECK(!c->hostOpen);
     // Slid to the next cell, or off the sheet: nothing
     forget();
-    hand[R].trigger = 1.0f;
+    hand[P].trigger = 1.0f;
     step(5);
     pointAtCell(1);
     step(10);
-    hand[R].trigger = 0.0f;
+    hand[P].trigger = 0.0f;
     step(10);
-    hand[R].trigger = 1.0f;
+    hand[P].trigger = 1.0f;
     step(5);
     pointAtPicture(0.5f, 0.5f);
     step(20);
     CHECK(buttons == 0);              // not a click on the picture either
-    hand[R].trigger = 0.0f;
+    hand[P].trigger = 0.0f;
     step(20);
     CHECK(keys == 0 && buttons == 0);
     pull(5);
@@ -368,20 +378,20 @@ static void pointer(void) {
     turnWrist(100.0f);
     turnWrist(5.0f);
     pointAtCell(4);                   // where the cell will be
-    XrPosef there = hand[R].pose;
+    XrPosef there = hand[P].pose;
     turnWrist(100.0f);
-    hand[R].pose = there;
+    hand[P].pose = there;
     step(20);
     forget();
     int onPicture = c->hoverKind == HOVER_SCREEN;
-    hand[R].trigger = 1.0f;
+    hand[P].trigger = 1.0f;
     step(10);
     int held = c->buttonsDown;
     turnWrist(5.0f);
     step(30);
     CHECK(wristQuad(NULL) != NULL && c->hoverKind != HOVER_WRISTKEYS && c->buttonsDown == held);
     CHECK(!onPicture || held != 0);
-    hand[R].trigger = 0.0f;
+    hand[P].trigger = 0.0f;
     step(20);
     CHECK(keys == 0 && c->hoverKind == HOVER_WRISTKEYS && c->buttonsDown == 0);
 }
@@ -472,34 +482,34 @@ static void gamepad(void) {
     CHECK(c->hoverKind == HOVER_WRISTKEYS && c->beamVisible && quadOf(&s->asked, ATLAS_BEAM, NULL) != NULL
           && quadOf(&s->asked, ATLAS_DOT, NULL) != NULL);
     forget();
-    for (int i = 0; i <= 10; i++) { hand[R].trigger = (float)i * 0.1f; step(2); }
-    for (int i = 10; i >= 0; i--) { hand[R].trigger = (float)i * 0.1f; step(2); }
+    for (int i = 0; i <= 10; i++) { hand[P].trigger = (float)i * 0.1f; step(2); }
+    for (int i = 10; i >= 0; i--) { hand[P].trigger = (float)i * 0.1f; step(2); }
     step(10);
     CHECK(keys == 1 && lastKey == 0x1B && rightMost == 0 && buttons == 0 && c->padMode);
-    hand[L].trigger = 1.0f;            // the left one's is the game's
+    hand[W].trigger = 1.0f;            // the left one's is the game's
     step(5);
-    CHECK(sentLeft == 255);
-    hand[L].trigger = 0.0f;
+    CHECK(SENT(W) == 255);
+    hand[W].trigger = 0.0f;
     // Pulled on it and slid off, or the wrist turned away: kept from the game until let go
     forget();
-    hand[R].trigger = 1.0f;
+    hand[P].trigger = 1.0f;
     step(5);
     pointAtPicture(0.9f, 0.9f);
     step(20);
     CHECK(rightMost == 0 && !c->beamVisible);
-    hand[R].trigger = 0.0f;
+    hand[P].trigger = 0.0f;
     step(5);
     pull(5);
     CHECK(rightMost == 255 && keys == 0);
     pointAtCell(0);
     step(20);
     forget();
-    hand[R].trigger = 1.0f;
+    hand[P].trigger = 1.0f;
     step(5);
     turnWrist(100.0f);
     step(20);
     CHECK(rightMost == 0);
-    hand[R].trigger = 0.0f;
+    hand[P].trigger = 0.0f;
     step(5);
     // The game's trigger held (a gun firing) as the sheet comes up into the ray: the game keeps it, no key
     turnWrist(5.0f);
@@ -507,26 +517,26 @@ static void gamepad(void) {
     turnWrist(100.0f);
     step(20);
     forget();
-    hand[R].trigger = 1.0f;
+    hand[P].trigger = 1.0f;
     step(10);
     turnWrist(5.0f);
     for (int i = 0; i < 40; i++) {
         step(1);
-        CHECK(sentRight == 255 && c->hoverKind == HOVER_NONE && !c->beamVisible);
+        CHECK(SENT(P) == 255 && c->hoverKind == HOVER_NONE && !c->beamVisible);
     }
-    hand[R].trigger = 0.0f;
+    hand[P].trigger = 0.0f;
     step(20);
     CHECK(keys == 0 && c->hoverKind == HOVER_WRISTKEYS);
     // The right one lost with the trigger down on a cell: its held pose presses nothing
     forget();
-    hand[R].trigger = 1.0f;
+    hand[P].trigger = 1.0f;
     step(5);
-    hand[R].lost = 1;
+    hand[P].lost = 1;
     step(3);
-    hand[R].trigger = 0.0f;
+    hand[P].trigger = 0.0f;
     step(10);
     CHECK(keys == 0);
-    hand[R].lost = 0;
+    hand[P].lost = 0;
     c->padMode = 0;
     step(5);
     xrPadBridgeStop();
@@ -551,6 +561,220 @@ static void withStats(void) {
         }
         CHECK(sheetUp > 20 && statsUp > 20);
     }
+}
+
+// The stats on the left wrist, the sheet on the right: the left hand presses it, and the stats on it stay away
+// for as long as the sheet is up
+static void statsOnTheOther(void) {
+    setUp(PC_KEYS_WRIST);
+    c->overlayVisible = 1;
+    c->statsPosition = STATS_POS_WRIST;
+    XrPosef l = statsWristLocal(c->statsWristSide);
+    Vec3 up = { 0, 1, 0 };
+    hand[L].pose.orientation = quatNorm(quatMul(axisAngleQuat(up, 0.05f), quatConj(l.orientation)));
+    Vec3 o = quatRotate(hand[L].pose.orientation, (Vec3){ l.position.x, l.position.y, l.position.z });
+    hand[L].pose.position = (XrVector3f){ -0.2f - o.x, -o.y, -0.42f - o.z };
+    step(30);
+    CHECK(statsWristShown(c) && !wristKeysUp(c));
+    turnWrist(5.0f);
+    step(30);
+    CHECK(!statsWristShown(c) && wristKeysUp(c) && wristQuad(NULL) != NULL);
+    turnWrist(100.0f);
+    step(30);
+    CHECK(statsWristShown(c) && !wristKeysUp(c));
+}
+
+// ---- left open beside the picture (lane pckeys-160) ----
+
+static void pointAtFloat(int h, const float r[4]) {
+    Vec3 to = at(c->keysPose, ((r[0] + r[2]) * 0.5f - 0.5f) * c->keysW, (0.5f - (r[1] + r[3]) * 0.5f) * c->keysH);
+    hand[h].pose = aimAt((Vec3){ h == R ? 0.22f : -0.22f, -0.35f, -0.25f }, to);
+}
+static void pointAtFloatCell(int h, int cell) {
+    float r[4];
+    xrHostCellRect(cell, r);
+    pointAtFloat(h, r);
+}
+static const XrCompositionLayerQuad* floatQuad(void) {
+    const XrCompositionLayerQuad* q = quadOf(&s->asked, UI_PANEL_HOST, NULL);
+    return q != NULL && fabsf(q->size.width - c->keysW) < 1e-6f ? q : NULL;
+}
+static int samePlace(XrPosef a, XrPosef b) {
+    Vec3 d = { a.position.x - b.position.x, a.position.y - b.position.y, a.position.z - b.position.z };
+    return vecDot(d, d) < 1e-8f && fabsf(fabsf(a.orientation.x * b.orientation.x + a.orientation.y * b.orientation.y
+            + a.orientation.z * b.orientation.z + a.orientation.w * b.orientation.w) - 1.0f) < 1e-4f;
+}
+
+static void floating(void) {
+    setUp(PC_KEYS_FLOAT);
+    uint32_t away = s->asked.count;
+    CHECK(floatQuad() == NULL && !keysFloatUp(c));   // nothing until it is opened
+    xrHostToggle(c);
+    CHECK(c->keysFloat && !c->hostOpen);
+    step(10);
+    CHECK(floatQuad() != NULL && s->asked.count == away + 1 && !panelUp(c));
+    // Right of the picture, turned to the eyes, and there it stays as the head moves about
+    float h = c->screenWidth * (float)c->videoHeight / (float)c->videoWidth;
+    Vec3 edge = screenPoint(1.0f, 0.5f, c->screenPose, c->screenWidth, h, 0.0f, 0), near = at(c->keysPose, -c->keysW * 0.5f, 0.0f);
+    CHECK(atan2f(near.x, -near.z) > atan2f(edge.x, -edge.z));
+    Vec3 out = quatRotate(c->keysPose.orientation, (Vec3){ 0, 0, 1 });
+    Vec3 back = vecNorm((Vec3){ -c->keysPose.position.x, -c->keysPose.position.y, -c->keysPose.position.z });
+    CHECK(vecDot(out, back) > 0.999f);
+    XrPosef home = c->keysPose;
+    head.position.x = 0.3f;
+    step(10);
+    CHECK(samePlace(home, c->keysPose));
+    head.position.x = 0.0f;
+    step(5);
+    // Either hand presses it: a key as the trigger comes up on the same cell, never a click, and it stays
+    for (int i = 0; i < 2; i++) {
+        P = i ? L : R;
+        hand[R + L - P].pose = aimAt((Vec3){ 0.0f, -0.35f, -0.25f }, (Vec3){ 0.0f, -3.0f, -1.0f });
+        pointAtFloatCell(P, 0);
+        step(30);
+        // (the pointer is the right hand's till the left one presses, as on the picture)
+        CHECK(c->beamHand == R && (P == L || (c->hoverKind == HOVER_WRISTKEYS && c->hostHoverZone == 0)));
+        forget();
+        hand[P].trigger = 1.0f;
+        step(10);
+        CHECK(keys == 0);
+        hand[P].trigger = 0.0f;
+        step(20);
+        CHECK(keys == 1 && lastKey == 0x1B && buttons == 0 && floatQuad() != NULL);
+        CHECK(c->hoverKind == HOVER_WRISTKEYS && c->hostHoverZone == 0 && c->beamHand == P);
+        // slid to another cell, or off it onto the picture
+        forget();
+        hand[P].trigger = 1.0f;
+        step(5);
+        pointAtFloatCell(P, 1);
+        step(5);
+        hand[P].trigger = 0.0f;
+        step(10);
+        hand[P].trigger = 1.0f;
+        step(5);
+        pointAtPicture(0.5f, 0.5f);
+        step(20);
+        hand[P].trigger = 0.0f;
+        step(10);
+        CHECK(keys == 0 && buttons == 0);
+        // a drag of the PC's over the sheet is the PC's
+        hand[P].trigger = 1.0f;
+        step(10);
+        CHECK(buttons != 0);
+        pointAtFloatCell(P, 2);
+        step(10);
+        CHECK(c->hoverKind != HOVER_WRISTKEYS);
+        hand[P].trigger = 0.0f;
+        step(10);
+        CHECK(keys == 0 && c->buttonsDown == 0);
+    }
+    P = R;
+    hand[L].pose = aimAt((Vec3){ 0.0f, -0.35f, -0.25f }, (Vec3){ 0.0f, -3.0f, -1.0f });
+    pointAtPicture(0.5f, 0.5f);
+    step(20);
+    pull(3);
+    // A grip takes it, and it stays where it is let go: not the picture's place, and nothing to the PC
+    pointAtFloatCell(R, 6);
+    step(10);
+    forget();
+    XrPosef screen = c->screenPose;
+    hand[R].grip = 1.0f;
+    step(3);
+    CHECK(c->grabMode == GRAB_KEYSMOVE);
+    pointAt((Vec3){ -1.0f, 0.4f, -1.5f });
+    step(30);
+    CHECK(c->beamVisible && floatQuad() != NULL);
+    hand[R].grip = 0.0f;
+    step(3);
+    XrPosef left = c->keysPose;
+    CHECK(c->grabMode == GRAB_NONE && c->keysMoved && !samePlace(home, left) && buttons == 0 && keys == 0);
+    CHECK(samePlace(screen, c->screenPose));
+    pointAtPicture(0.9f, 0.9f);
+    step(20);
+    CHECK(samePlace(left, c->keysPose));
+    // Under a panel it is away, and back after it where it was; Send keys and the keyboard go with it
+    c->cogOpen = 1;
+    step(3);
+    CHECK(floatQuad() == NULL);
+    c->cogOpen = 0;
+    step(5);
+    CHECK(floatQuad() != NULL && samePlace(left, c->keysPose));
+    pointAtFloatCell(R, XR_HOST_CELL_SEND_KEYS);
+    step(20);
+    pull(5);
+    CHECK(c->kbOpen && c->hostChord.active && floatQuad() != NULL && quadOf(&s->asked, UI_PANEL_KEYBOARD, NULL) != NULL);
+    c->kbOpen = 0;
+    step(3);
+    // Reset with the screen's place, then Close
+    resetKeyboardPlacement(c);
+    step(3);
+    CHECK(samePlace(home, c->keysPose));
+    float r[4];
+    xrHostCloseRect(r);
+    pointAtFloat(R, r);
+    step(20);
+    forget();
+    pull(5);
+    CHECK(!c->keysFloat && floatQuad() == NULL);
+    CHECK(buttons == 0 && keys == 0);
+    pointAtPicture(0.5f, 0.5f);
+    step(20);
+    CHECK(s->asked.count == away);
+    pull(5);
+    CHECK(buttons != 0);   // the triggers are the PC's again
+}
+
+static void floatingGamepad(void) {
+    setUp(PC_KEYS_FLOAT);
+    PadOutSink sink = { onArrival, onState, NULL, NULL };
+    xrPadBridgeStop();
+    xrPadBridgeStartWithSink(&sink);
+    c->padMode = 1;
+    xrHostToggle(c);
+    step(30);
+    CHECK(floatQuad() != NULL && !c->beamVisible && c->hoverKind == HOVER_NONE);
+    for (int i = 0; i < 2; i++) {
+        P = i ? L : R;
+        pointAtPicture(0.5f, 0.5f);
+        step(10);
+        forget();
+        pull(5);
+        CHECK(rightMost == 255 && keys == 0);          // off it the trigger is the game's
+        pointAtFloatCell(P, 0);
+        step(20);
+        CHECK(c->hoverKind == HOVER_WRISTKEYS && c->beamVisible);
+        forget();
+        pull(10);
+        CHECK(keys == 1 && lastKey == 0x1B && rightMost == 0 && buttons == 0 && c->padMode);
+        // pulled on it and slid off: kept from the game until let go
+        forget();
+        hand[P].trigger = 1.0f;
+        step(5);
+        pointAtPicture(0.5f, 0.5f);
+        step(10);
+        CHECK(rightMost == 0);
+        hand[P].trigger = 0.0f;
+        step(5);
+        // held for the game, then over it: the game keeps it
+        hand[P].trigger = 1.0f;
+        step(5);
+        pointAtFloatCell(P, 0);
+        step(10);
+        CHECK(SENT(P) == 255 && c->hoverKind == HOVER_NONE);
+        hand[P].trigger = 0.0f;
+        step(10);
+        CHECK(keys == 0);
+        pointAtPicture(0.5f, 0.5f);
+        step(5);
+    }
+    P = R;
+    pointAtFloatCell(R, XR_HOST_CELL_SEND_KEYS);
+    step(20);
+    pull(5);
+    CHECK(!c->padMode && c->kbOpen && c->hostChord.active);
+    c->kbOpen = 0;
+    step(3);
+    xrPadBridgeStop();
 }
 
 // The bar's Host button and app:host: the ordinary sheet, and the wrist's away meanwhile
@@ -585,7 +809,7 @@ static void headLocked(void) {
     e = (Vec3){ e.x + head.position.x, e.y + head.position.y, e.z + head.position.z };
     float r[4];
     xrHostCellRect(6, r);
-    Vec3 want = at(wristWindowPose(hand[L].pose, sheetLocal()), ((r[0] + r[2]) * 0.5f - 0.5f) * WRIST_KEYS_W,
+    Vec3 want = at(wristWindowPose(hand[W].pose, sheetLocal()), ((r[0] + r[2]) * 0.5f - 0.5f) * WRIST_KEYS_W,
                    (0.5f - (r[1] + r[3]) * 0.5f) * wristKeysHeight());
     Vec3 d = vecSub(e, want);
     CHECK(c->beamVisible && sqrtf(vecDot(d, d)) < 0.005f);
@@ -667,6 +891,17 @@ int main(void) {
     askingAndPages(1);
     gamepad();
     withStats();
+    // the right wrist, the left hand pressing
+    W = R, P = L;
+    comesAndGoes();
+    pointer();
+    askingAndPages(1);
+    gamepad();
+    statsOnTheOther();
+    headLocked();
+    W = L, P = R;
+    floating();
+    floatingGamepad();
     ordinarySheet();
     headLocked();
     comingAndGoing();

@@ -1006,7 +1006,7 @@ static void addBarButtonLayers(XrCtx* ctx, const FrameView* view, FrameLayers* l
     if (ctx->kbButtonReady) {
         int shown = panelButton(ctx, view, layers, FADE_HOST, ctx->hostOpen, &next);
         barButtonOrPlace(ctx, view, layers, &layers->hostButton, shown, BTN_CELL_HOST, BAR_SLOT_HOST,
-                         ctx->hostButtonHot || ctx->hostOpen, next);
+                         ctx->hostButtonHot || ctx->hostOpen || keysFloatShown(ctx), next);
     }
     // Native (lane bar-glare): Bring here, in head aim's place, only while it
     // can act. Lit by the ray being on it; it has no state to show.
@@ -1125,6 +1125,12 @@ static void addKofiRing(XrCtx* ctx, const FrameView* view, FrameLayers* layers) 
 // drawn into it
 static void addHostLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layers) {
     float level = ctx->panelFades[FADE_HOST].level;
+    // Native (lane pckeys-160): left open, where it was put
+    if (keysFloatUp(ctx)) {
+        atlasQuad(ctx, &layers->host, NULL, UI_PANEL_HOST, view->space, ctx->keysPose, ctx->keysW, ctx->keysH);
+        pushLayer(ctx, layers, &layers->host);
+        return;
+    }
     // Native (lane deck-160): not while its slot still holds the wrist's drawing, a frame or two
     if (level <= 0.0f || !ctx->hostReady || ctx->hostDrawnWrist) {
         return;
@@ -1134,7 +1140,7 @@ static void addHostLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layers
     pushLayer(ctx, layers, &layers->host);
 }
 
-// Native (lane deck-160): the PC Keys sheet on the left wrist, under the pointer that presses it. It is the one
+// Native (lane deck-160): the PC Keys sheet on a wrist, under the pointer that presses it. It is the one
 // layer ahead of the beam that comes and goes with a hand, so its place's change of hands is settled
 // (keysSettle, xrSettleLayers), and the beam is never drawn with the sheet's width. So is the beam's length as
 // the ray comes onto the sheet or leaves it: it goes from 30 cm to metres, and at the old middle the new
@@ -1783,6 +1789,19 @@ void xrBuildLayers(XrCtx* ctx, const XrFrameIn* in, XrFrameOut* out) {
     uint32_t wanted = layers->count; // native (issue #5): before any drop, for xrLayerStatsLine
     // Over the limit: upstream's order of what goes first (the toast, the
     // controller models, the hover ring, the cog button, the clock strip)
+    // Native (lane pckeys-160): with the PC Keys sheet left open, one layer more than a frame could have, the
+    // held places, the bar's clock and the controllers go ahead of the toast, which says something
+    if (keysFloatUp(ctx)) {
+        while (layers->count > (uint32_t)ctx->maxLayerCount && layers->heldCount > 0) {
+            dropLayer(layers, layers->held[--layers->heldCount]);
+        }
+        if (layers->count > (uint32_t)ctx->maxLayerCount) {
+            dropLayer(layers, &layers->cogClock);
+        }
+        if (layers->count > (uint32_t)ctx->maxLayerCount) {
+            dropLayer(layers, &layers->models);
+        }
+    }
     if (layers->count > (uint32_t)ctx->maxLayerCount) {
         dropLayer(layers, &layers->toast);
     }

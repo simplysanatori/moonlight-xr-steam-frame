@@ -11,6 +11,7 @@
 
 #include "check.h"
 #include "scene.h"
+#include "xr_host.h"
 
 #define FAKE(n) ((uintptr_t)(n))
 #define RIGHT_AIM ((XrSpace)FAKE(0x202))
@@ -721,6 +722,38 @@ static void budget(void) {
         if (s->out.count > most) most = s->out.count;
     }
     CHECK(most <= 16);
+
+    // The same with the PC Keys sheet left open (lane pckeys-160): the sheet, the screens, the stats, the keyboard
+    // and the beam are there in every one
+    c->cogOpen = c->kbOpen = c->exitConfirmOpen = 0;
+    c->pcKeysPosition = PC_KEYS_FLOAT;
+    c->keysFloat = c->hostReady = 1;
+    c->hostDrawnWrist = 0;
+    keysFloatPlace(c);
+    int first = -1;
+    for (int bar = 0; bar < 5; bar++) {
+        c->hoverKind = bar == 1 ? HOVER_BAR : bar == 2 ? HOVER_HOSTBUTTON : bar == 3 ? HOVER_WRISTKEYS : HOVER_NONE;
+        c->kbOpen = bar == 4;
+        if (c->kbOpen) kbPlace(c);
+        scene_ray_to(s, HAND, (Vec3){ 0.0f, -1.0f, -2.4f });
+        for (int f = 0; f < 12; f++) scene_frame(s, "stats");   // past the frames a place that changed is settled in
+        const XrCompositionLayerQuad* q[8];
+        int beam = slotAt(s, ATLAS_BEAM), models = 0;
+        for (uint32_t i = 0; i < s->out.count; i++) {
+            const XrCompositionLayerProjection* p = (const XrCompositionLayerProjection*)s->out.order[i];
+            models += p->type == XR_TYPE_COMPOSITION_LAYER_PROJECTION && p->viewCount == 2 && p->views[0].subImage.swapchain == c->modelSwapchain[0];
+        }
+        printf("split in three, PC Keys open, state %d: %u layers%s\n", bar, s->out.count, models ? "" : ", no controller");
+        CHECK(s->out.count <= 16 && videos(s, q) == 3);
+        CHECK(slotAt(s, UI_PANEL_HOST) >= 0 && slotAt(s, ATLAS_OVERLAY) >= 0);
+        CHECK(!c->kbOpen || (slotAt(s, UI_PANEL_KEYBOARD) > slotAt(s, UI_PANEL_HOST)));
+        CHECK(beam > slotAt(s, UI_PANEL_HOST) && slotAt(s, ATLAS_DOT) >= 0);
+        // With the ray on the bar, all its buttons are there and two layers go: the controllers and the notice, which
+        // went without the sheet too.
+        CHECK((models && slotAt(s, UI_PANEL_TOAST) >= 0) || bar == 1 || bar == 2);
+        if (bar == 0) first = beam;
+        if (bar < 4) CHECK(beam == first);   // it keeps its place whatever is hovered
+    }
     scene_free(s);
 
     // The pointer across the screens, the gaps, the bars and the corners: the beam keeps its place

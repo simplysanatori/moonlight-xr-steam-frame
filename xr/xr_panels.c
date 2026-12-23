@@ -993,7 +993,8 @@ static void updateStereoPick(XrCtx* ctx, XrPanels* p, const UiView* base) {
 static void updateHost(XrCtx* ctx, XrPanels* p, const UiView* base) {
     // Native (lane deck-160): the same slot drawn for the left wrist, while the sheet itself is away
     int open = ctx->hostOpen || ctx->panelFades[FADE_HOST].level > 0.0f;
-    if (!open && !wristKeysDrawn(ctx)) {
+    int floats = keysFloatShown(ctx);   // native (lane pckeys-160): and the sheet left open, drawn as itself
+    if (!open && !floats && !wristKeysDrawn(ctx)) {
         return;
     }
     struct {
@@ -1006,7 +1007,7 @@ static void updateHost(XrCtx* ctx, XrPanels* p, const UiView* base) {
     k.zone = ctx->hostHoverZone;
     k.confirm = ctx->hostConfirm;
     k.page = ctx->hostPage;
-    k.wrist = !open;
+    k.wrist = !open && !floats;
     k.info = ctx->hostInfo;
     // Native (lane pckeys-160): the page of macros showing
     k.all = ctx->macros.count;

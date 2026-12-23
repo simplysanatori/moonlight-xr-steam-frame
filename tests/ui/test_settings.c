@@ -1582,6 +1582,16 @@ static void test_stats_style(void) {
     free(text);
     settings_from_text(&s, "[vr]\npc_keys_position = belt\n", &info);
     CHECK(info.bad == 1 && s.pc_keys_position == 1);
+    // native (lane pckeys-160): left open, and the other wrist
+    CHECK(s.pc_keys_wrist == 0);
+    settings_from_text(&s, "[vr]\npc_keys_position = floating\npc_keys_wrist = right\n", &info);
+    CHECK(info.bad == 0 && info.unknown == 0 && s.pc_keys_position == 2 && s.pc_keys_wrist == 1);
+    CHECK(settings_option_cell(&s, &t, COG_OPTION_PC_KEYS_POS) == 2);
+    text = settings_to_text(&s);
+    settings_defaults(&back);
+    settings_from_text(&back, text, NULL);
+    CHECK(back.pc_keys_position == 2 && back.pc_keys_wrist == 1);
+    free(text);
 }
 
 // The Head locked row's third cell, the leash, the per app switch and the

@@ -640,7 +640,7 @@ static void testTheRowsFit(void) {
         { COG_TAB_CONTROLS, 5, COG_OPTION_CLICK_STEADY, 3 },
         { COG_TAB_CONTROLS, 6, COG_OPTION_CLICK_SOUND, 2 },
         { COG_TAB_CONTROLS, 8, COG_OPTION_MOUSE_SWITCH, 2 },
-        { COG_TAB_CONTROLS, 9, COG_OPTION_PC_KEYS_POS, 2 },   // native (lane deck-160)
+        { COG_TAB_CONTROLS, 9, COG_OPTION_PC_KEYS_POS, 3 },   // native (lane deck-160)
         { COG_TAB_CONTROLS, 10, COG_OPTION_HEAD_AIM, 2 },
     };
     int seen[COG_OPTION_COUNT] = { 0 };

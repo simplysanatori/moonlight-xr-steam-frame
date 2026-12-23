@@ -131,7 +131,8 @@ static const char* const KEYMAP_NAMES[] = { "qwerty", "azerty", "qwertz" };
 static const char* const STATS_STYLE_NAMES[] = { "full", "hud", "lite", "graphs" };
 static const char* const STATS_POS_NAMES[] = { "front", "wrist" };   // native (lane stats-view)
 static const char* const STATS_WRIST_NAMES[] = { "back", "inside" };
-static const char* const PC_KEYS_POS_NAMES[] = { "panel", "wrist" };   // native (lane deck-160)
+static const char* const PC_KEYS_POS_NAMES[] = { "panel", "wrist", "floating" };   // native (lane deck-160)
+static const char* const PC_KEYS_WRIST_NAMES[] = { "left", "right" };   // native (lane pckeys-160)
 // [ui] language: auto, then ui_strings.h's languages in their order (English first)
 #define LANG_NAME(ident, code, name, script) code,
 static const char* const LANGUAGE_NAMES[] = { "auto", "en", UI_I18N_LANGS(LANG_NAME) };
@@ -290,7 +291,8 @@ static const SettingDesc TABLE[] = {
     DE("vr", "gyro_mouse", gyro_mouse, GYROMOUSE_NAMES, GYRO_MOUSE_OFF, "native: in gamepad mode, turning the right controller moves the PC's mouse: off, on or trigger (only while the left trigger is held). It starts once every control is let go. pad_gyro_ratchet = stick_touch pauses it while the right thumb is off the stick, and pad_gyro is off while this is on"),
     DI("vr", "gyro_mouse_speed", gyro_mouse_speed, GYRO_MOUSE_SPEED_MIN, GYRO_MOUSE_SPEED_MAX, GYRO_MOUSE_SPEED_DEFAULT, "native: percent, how far gyro_mouse moves the mouse (100 is 10 pixels a degree)"),
     DE("vr", "pad_trackpad", pad_trackpad, PADTRACKPAD_NAMES, 0, "native: what a gamepad's trackpad does: gamepad (the PC gets it as part of the gamepad) or mouse (it moves, clicks and scrolls the PC's mouse like a laptop's trackpad, and the PC gets no trackpad from it; on a Steam Controller this is the right pad)"),
-    DE("vr", "pc_keys_position", pc_keys_position, PC_KEYS_POS_NAMES, 0, "native: Controls tab PC Keys position: panel (the sheet the bar opens) or wrist (on the left controller too, up while that wrist faces you, pressed with the right controller's ray)"),
+    DE("vr", "pc_keys_position", pc_keys_position, PC_KEYS_POS_NAMES, 0, "native: Controls tab PC Keys position: panel (the sheet the bar opens), wrist (on a controller too, up while that wrist faces you, pressed with the other controller's ray) or floating (the bar's button leaves it open beside the picture; a grip moves it)"),
+    DE("vr", "pc_keys_wrist", pc_keys_wrist, PC_KEYS_WRIST_NAMES, 0, "native: with pc_keys_position = wrist, which wrist: left or right"),
     // debug
     DI("debug", "depth_rate", depth_rate, DEPTH_RATE_MIN, DEPTH_RATE_MAX, DEPTH_RATE_DEFAULT, "seekbar_vr_inference_cadence: the most depth maps made per second (the 3D picture follows the video; fewer saves the CPU)"),
     DI("debug", "depth_threads", depth_threads, DEPTH_THREADS_MIN, DEPTH_THREADS_MAX, DEPTH_THREADS_DEFAULT, "native: the CPU threads the depth model runs on in 3D, 1..4; 2 as Moonlight XR runs it, 3 makes each depth map a few milliseconds sooner (up to about 10) for another core's worth of CPU (the MLXR_DEPTH_THREADS variable overrides it); read when the model starts"),

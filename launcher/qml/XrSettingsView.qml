@@ -2230,9 +2230,19 @@ Flickable {
         VrChoice {
             key: "vr.pc_keys_position"
             title: qsTr("PC Keys position")
-            tip: qsTr("Where the PC Keys sheet is: the panel the bar opens, or on your left wrist too.")
-            values: ["panel", "wrist"]
-            names: [qsTr("Panel"), qsTr("On wrist")]
+            tip: qsTr("Panel closes after each key, On wrist is on your controller too, and Floating stays open beside the screen.")
+            values: ["panel", "wrist", "floating"]
+            names: [qsTr("Panel"), qsTr("On wrist"), qsTr("Floating")]
+        }
+
+        // Native (lane pckeys-160): config.ini alone has this besides (PROPOSED text)
+        VrChoice {
+            key: "vr.pc_keys_wrist"
+            title: qsTr("PC Keys wrist")
+            tip: qsTr("The wrist the sheet is on. The other controller presses it.")
+            reason: MlxrPrefs.vr["vr.pc_keys_position"] === "wrist" ? "" : qsTr("PC Keys position is not On wrist")
+            values: ["left", "right"]
+            names: [qsTr("Left"), qsTr("Right")]
         }
 
         // The cog's Ray row: Off, Dot (the dot where the ray lands) or Ray (the ray and the dot)

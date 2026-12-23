@@ -123,7 +123,8 @@ const VrKey kVrKeys[] = {
     { "vr.gyro_mouse", 'e', 0, 0, 2, "off|on|trigger" },
     { "vr.gyro_mouse_speed", 'i', 100, 10, 400, nullptr },
     { "vr.pad_trackpad", 'e', 0, 0, 1, "gamepad|mouse" },
-    { "vr.pc_keys_position", 'e', 0, 0, 1, "panel|wrist" },   // Native (lane deck-160)
+    { "vr.pc_keys_position", 'e', 0, 0, 2, "panel|wrist|floating" },   // Native (lane deck-160)
+    { "vr.pc_keys_wrist", 'e', 0, 0, 1, "left|right" },   // Native (lane pckeys-160)
     { "screen.crop_left", 'i', 0, 0, 25, nullptr },
     { "screen.crop_right", 'i', 0, 0, 25, nullptr },
     { "screen.crop_top", 'i', 0, 0, 25, nullptr },

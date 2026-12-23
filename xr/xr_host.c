@@ -2,6 +2,7 @@
 // GPLv3.
 #include "xr_host.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -51,6 +52,14 @@ XrPosef hostSheetPose(XrCtx* ctx, float* outWidth, float* outHeight) {
 void xrHostOpen(XrCtx* ctx) {
     xrHostLoadMacros(ctx);
     ctx->hostPage = XR_HOST_PAGE_MAIN;
+    if (ctx->pcKeysPosition == PC_KEYS_FLOAT) {
+        ctx->keysFloat = 1;   // native (lane pckeys-160)
+        memset(ctx->keysHomeFor, 0, sizeof(ctx->keysHomeFor));
+        ctx->hostReady = 1;
+        xrHostClose(ctx);
+        LOGEV("host sheet open beside the picture");
+        return;
+    }
     ctx->hostOpen = 1;
     ctx->hostReady = 1;
     ctx->hostConfirm = -1;
@@ -63,6 +72,120 @@ void xrHostClose(XrCtx* ctx) {
     ctx->hostOpen = 0;
     ctx->hostConfirm = -1;
     ctx->hostHoverZone = XR_HOST_ZONE_NONE;
+}
+
+// ---- the sheet left open beside the picture (lane pckeys-160) ----------------------------------------------
+
+void xrHostToggle(XrCtx* ctx) {
+    if (ctx->hostOpen || (ctx->pcKeysPosition == PC_KEYS_FLOAT && ctx->keysFloat)) {
+        ctx->keysFloat = 0;
+        xrHostClose(ctx);
+    }
+    else {
+        xrHostOpen(ctx);
+    }
+}
+
+void xrHostPosition(XrCtx* ctx, int position) {
+    position = position == PC_KEYS_WRIST || position == PC_KEYS_FLOAT ? position : PC_KEYS_PANEL;
+    if (position == ctx->pcKeysPosition) {
+        return;
+    }
+    ctx->pcKeysPosition = position;
+    memset(ctx->keysPress, 0, sizeof(ctx->keysPress));
+    ctx->keysFloat = 0;
+    if (ctx->grabMode == GRAB_KEYSMOVE) {
+        ctx->grabMode = GRAB_NONE;
+    }
+}
+
+// Nothing that takes every ray, and a picture to be beside
+static int nothingOver(const XrCtx* ctx) {
+    return ctx->launcher == LAUNCHER_NONE && ctx->splash.phase == SPLASH_GONE && !ctx->pickerOpen && !ctx->cogOpen
+            && !ctx->exitConfirmOpen && !ctx->reportOpen && !ctx->hintOpen && !ctx->kofiOpen && !ctx->hostOpen
+            && !ctx->stereoPickOpen && ctx->panelFades[FADE_HOST].level <= 0.0f;
+}
+
+int keysFloatShown(const XrCtx* ctx) {
+    return ctx->pcKeysPosition == PC_KEYS_FLOAT && ctx->keysFloat && nothingOver(ctx);
+}
+
+int keysFloatUp(const XrCtx* ctx) {
+    return keysFloatShown(ctx) && !ctx->hostDrawnWrist;
+}
+
+int keysSheetUp(const XrCtx* ctx) {
+    return wristKeysUp(ctx) || keysFloatUp(ctx);
+}
+
+#define FLOAT_NEAR 0.85f       // of the way to the picture, and of the panel's size: it looks as large
+#define FLOAT_GAP 0.05f        // radians between the picture's edge and the sheet
+#define FLOAT_FURTHEST 1.05f   // and the furthest from the middle of what is up, so the head need not turn round
+
+static float wrapped(float a) {
+    return atan2f(sinf(a), cosf(a));
+}
+
+// Right of the picture, or of the rightmost of the split's screens, turned to the head. Read off the head once and
+// kept while the picture stays as it is, so it does not sway with the head.
+static void floatHome(XrCtx* ctx) {
+    XrPosef pose = furniturePose(ctx);
+    float width = furnitureWidth(ctx);
+    int curved = furnitureCurved(ctx);
+    float key[12] = { pose.position.x, pose.position.y, pose.position.z, pose.orientation.x, pose.orientation.y,
+                      pose.orientation.z, pose.orientation.w, width, curved ? ctx->screenRadius : 0.0f,
+                      (float)ctx->split.live, (float)(ctx->headLockedPref && roomEffective(ctx) <= 0), 1.0f };
+    if (memcmp(key, ctx->keysHomeFor, sizeof(key)) == 0) {
+        return;
+    }
+    memcpy(ctx->keysHomeFor, key, sizeof(key));
+    Vec3 eye = { ctx->headPos.x, ctx->headPos.y, ctx->headPos.z };
+    Vec3 to = { pose.position.x - eye.x, pose.position.y - eye.y, pose.position.z - eye.z };
+    float dist = sqrtf(vecDot(to, to));
+    float yaw = atan2f(to.x, -to.z), pitch = atan2f(to.y, sqrtf(to.x * to.x + to.z * to.z));
+    float lo = 0.0f, hi = 0.0f;   // how far left and right of its middle the picture goes
+    int screens = ctx->split.live ? splitCount(ctx->split.live) : 1;
+    for (int i = 0; i < screens; i++) {
+        SplitPlace at = { pose, width, 0.0f };
+        if (ctx->split.live) {
+            xrSplitPlace(ctx, i, &at);
+        }
+        for (int side = -1; side <= 1; side += 2) {
+            Vec3 edge = { at.width * 0.5f * (float)side, 0.0f, 0.0f };
+            if (curved) {
+                edge.x = curveArcX(ctx->screenRadius, edge.x);
+                edge.z = curveSpanDepth(ctx->screenRadius, edge.x, edge.x);
+            }
+            Vec3 p = quatRotate(at.pose.orientation, edge);
+            float a = wrapped(atan2f(at.pose.position.x + p.x - eye.x, -(at.pose.position.z + p.z - eye.z)) - yaw);
+            lo = fminf(lo, a);
+            hi = fmaxf(hi, a);
+        }
+    }
+    dist = fmaxf(dist, 0.3f) * FLOAT_NEAR;
+    float half = atanf(width * HOST_WIDTH_FRAC * FLOAT_NEAR * 0.5f / dist);
+    yaw += fminf(hi + FLOAT_GAP + half, (lo + hi) * 0.5f + FLOAT_FURTHEST);
+    Vec3 z = { -sinf(yaw) * cosf(pitch), -sinf(pitch), cosf(yaw) * cosf(pitch) }, up = { 0.0f, 1.0f, 0.0f };
+    Vec3 x = vecNorm(vecCross(up, z));
+    ctx->keysPose.position = (XrVector3f){ eye.x - z.x * dist, eye.y - z.y * dist, eye.z - z.z * dist };
+    ctx->keysPose.orientation = quatFromBasis(x, vecCross(z, x), z);
+}
+
+void keysFloatPlace(XrCtx* ctx) {
+    int head = ctx->headLockedPref && roomEffective(ctx) <= 0;
+    if (head != ctx->keysHead) {
+        ctx->keysHead = head;
+        ctx->keysMoved = 0;   // where it was left was in the other frame
+    }
+    float scale = ctx->keysMoved && ctx->keysScale > 0.0f ? ctx->keysScale : 1.0f;
+    ctx->keysW = furnitureWidth(ctx) * HOST_WIDTH_FRAC * FLOAT_NEAR * scale;
+    ctx->keysH = ctx->keysW * (float)XR_HOST_TEX_H / (float)XR_HOST_TEX_W;
+    if (ctx->keysMoved) {
+        ctx->keysPose = ctx->keysMovedPose;
+        memset(ctx->keysHomeFor, 0, sizeof(ctx->keysHomeFor));   // beside the picture afresh, once it is put back
+        return;
+    }
+    floatHome(ctx);
 }
 
 int xrHostZone(XrCtx* ctx, float u, float v) {
@@ -297,7 +420,7 @@ int xrHostPress(XrCtx* ctx, float u, float v, int* tick) {
     return pressZone(ctx, xrHostZone(ctx, u, v), tick);
 }
 
-// ---- the sheet on the left wrist (lane deck-160) ---------------------------------------------------------
+// ---- the sheet on a wrist (lane deck-160) ---------------------------------------------------------
 
 int wristKeysMay(const XrCtx* ctx) {
     return ctx->launcher == LAUNCHER_NONE && ctx->splash.phase == SPLASH_GONE && ctx->grabMode == GRAB_NONE
@@ -351,6 +474,7 @@ static int pressZone(XrCtx* ctx, int zone, int* tick) {
     }
     *tick = 1;
     if (zone == XR_HOST_ZONE_CLOSE) {
+        ctx->keysFloat = 0;
         xrHostClose(ctx);
         return zone;
     }
