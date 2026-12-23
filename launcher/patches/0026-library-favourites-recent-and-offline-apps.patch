@@ -1,0 +1,707 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: simplysanatori <149214925+simplysanatori@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 20:00:00 +0000
+Subject: [PATCH] Favourites, recent apps and the saved list of an offline PC
+
+Moonlight XR Native (lane library-160). The app grid shows favourites first, then the last played (launcher/src/mlxrlibrary.h), and keeps stock's order with neither. An offline PC's menu opens its saved app list; an app picked there wakes the PC with stock's Wake-on-LAN and starts once it answers.
+---
+ app/app.pro                   |   2 +
+ app/backend/boxartmanager.cpp |   7 +-
+ app/backend/boxartmanager.h   |   2 +-
+ app/gui/AppView.qml           | 165 +++++++++++++++++++++++++++++++++++++++++-
+ app/gui/PcView.qml            |  11 +++
+ app/gui/appmodel.cpp          | 131 +++++++++++++++++++++++++++------
+ app/gui/appmodel.h            |  29 ++++++++
+ app/gui/computermodel.cpp     |   7 ++
+ app/gui/computermodel.h       |   3 +-
+ app/qml.qrc                   |   2 +
+ app/streaming/session.cpp     |   2 +
+ 11 files changed, 334 insertions(+), 27 deletions(-)
+
+diff --git a/app/app.pro b/app/app.pro
+index c7e25d0..57c2fed 100644
+--- a/app/app.pro
++++ b/app/app.pro
+@@ -204,6 +204,7 @@ SOURCES += \
+     streaming/mlxrreport.cpp \
+     streaming/mlxrbackup.cpp \
+     streaming/mlxrstreamtest.cpp \
++    streaming/mlxrlibrary.cpp \
+     streaming/crash.c \
+     streaming/elfid.c \
+     streaming/mlxronstart.cpp \
+@@ -254,6 +255,7 @@ HEADERS += \
+     streaming/mlxrreport.h \
+     streaming/mlxrbackup.h \
+     streaming/mlxrstreamtest.h \
++    streaming/mlxrlibrary.h \
+     streaming/crash.h \
+     streaming/elfid.h \
+     streaming/mlxronstart.h \
+diff --git a/app/backend/boxartmanager.cpp b/app/backend/boxartmanager.cpp
+index 929b1e1..a352813 100644
+--- a/app/backend/boxartmanager.cpp
++++ b/app/backend/boxartmanager.cpp
+@@ -69,7 +69,7 @@ private:
+     NvApp m_App;
+ };
+ 
+-QUrl BoxArtManager::loadBoxArt(NvComputer* computer, NvApp& app)
++QUrl BoxArtManager::loadBoxArt(NvComputer* computer, NvApp& app, bool cachedOnly)
+ {
+     // Try to open the cached file if it exists and contains data
+     QFile cacheFile(getFilePathForBoxArt(computer, app.id));
+@@ -77,6 +77,11 @@ QUrl BoxArtManager::loadBoxArt(NvComputer* computer, NvApp& app)
+         return QUrl::fromLocalFile(cacheFile.fileName());
+     }
+ 
++    // Moonlight XR Native (lane library-160): the PC is offline
++    if (cachedOnly) {
++        return QUrl("qrc:/res/no_app_image.png");
++    }
++
+     // If we get here, we need to fetch asynchronously.
+     // Kick off a worker on our thread pool to do just that.
+     NetworkBoxArtLoadTask* netLoadTask = new NetworkBoxArtLoadTask(this, computer, app);
+diff --git a/app/backend/boxartmanager.h b/app/backend/boxartmanager.h
+index 96ac47e..84b8061 100644
+--- a/app/backend/boxartmanager.h
++++ b/app/backend/boxartmanager.h
+@@ -16,7 +16,7 @@ public:
+     explicit BoxArtManager(QObject *parent = nullptr);
+ 
+     QUrl
+-    loadBoxArt(NvComputer* computer, NvApp& app);
++    loadBoxArt(NvComputer* computer, NvApp& app, bool cachedOnly = false);
+ 
+     static
+     void
+diff --git a/app/gui/AppView.qml b/app/gui/AppView.qml
+index d484e76..0cffebc 100644
+--- a/app/gui/AppView.qml
++++ b/app/gui/AppView.qml
+@@ -59,6 +59,8 @@ CenteredGridView {
+     }
+ 
+     StackView.onDeactivating: {
++        wakeDialog.close()
++        waitDialog.close()
+         appModel.computerLost.disconnect(computerLost)
+         activated = false
+     }
+@@ -70,6 +72,69 @@ CenteredGridView {
+         return model
+     }
+ 
++    // Moonlight XR Native (lane library-160): an app picked while the PC is offline. It starts once the PC answers, as a
++    // press on its tile would then, so an app that already runs there is asked about or resumed.
++    property int pickedApp: 0
++    property string pickedName
++    property string pickedStartIn
++
++    function pickOffline(appId, name, startIn)
++    {
++        pickedApp = appId
++        pickedName = name
++        pickedStartIn = startIn
++        if (appModel.canWake()) {
++            wakeDialog.open()
++        }
++        else {
++            waitDialog.open()
++        }
++    }
++
++    function startPicked()
++    {
++        var i = appModel.indexOfApp(pickedApp)
++        if (activated && i >= 0) {
++            currentIndex = i
++            currentItem.startIn(pickedStartIn)
++        }
++    }
++
++    Connections {
++        target: appModel
++
++        function onCameOnline() {
++            if (waitDialog.waiting) {
++                waitDialog.close()
++                startPicked()
++            }
++        }
++
++        // The highlighted app may have moved out of sight
++        function onRearranged() {
++            Qt.callLater(function() {
++                if (currentIndex >= 0) {
++                    positionViewAtIndex(currentIndex, GridView.Contain)
++                }
++            })
++        }
++    }
++
++    // tests/launcher (MLXR_LAUNCHER_INVOKE)
++    function logApps()
++    {
++        var apps = []
++        for (var i = 0; i < count; i++) {
++            var m = appModel.index(i, 0)
++            apps.push(appModel.data(m, Qt.UserRole) + (appModel.data(m, Qt.UserRole + 7) ? "*" : appModel.data(m, Qt.UserRole + 8) ? "+" : ""))
++        }
++        console.info("MLXR_LAUNCHER_LIBRARY: apps=" + apps.join("|") + " current=" + currentIndex + " offline=" + appModel.offline)
++    }
++    function select(i) { currentIndex = Number(i) }
++    function press() { currentItem.clicked() }
++    function toggleFavourite() { appModel.setAppFavourite(currentIndex, !currentItem.favourite) }
++    function acceptWake() { wakeDialog.accept() }
++
+     model: appModel
+ 
+     delegate: NavigableItemDelegate {
+@@ -78,6 +143,7 @@ CenteredGridView {
+ 
+         property alias appContextMenu: appContextMenuLoader.item
+         property alias appNameText: appNameTextLoader.item
++        readonly property bool favourite: model.favourite
+ 
+         // Dim the app if it's hidden
+         opacity: model.hidden ? 0.4 : 1.0
+@@ -182,6 +248,30 @@ CenteredGridView {
+             }
+         }
+ 
++        // Moonlight XR Native (lane library-160): the mark of a favourite, or of an app played lately
++        Loader {
++            active: model.favourite || model.recent
++            anchors.top: appIcon.top
++            anchors.right: appIcon.right
++            anchors.margins: 6
++
++            sourceComponent: Rectangle {
++                width: 36
++                height: 36
++                radius: 18
++                color: "#C0000000"
++
++                Image {
++                    anchors.centerIn: parent
++                    source: model.favourite ? "qrc:/res/mlxr_star.svg" : "qrc:/res/mlxr_recent.svg"
++                    sourceSize {
++                        width: 24
++                        height: 24
++                    }
++                }
++            }
++        }
++
+         Loader {
+             id: appNameTextLoader
+             active: appIcon.isPlaceholder
+@@ -209,8 +299,26 @@ CenteredGridView {
+             }
+         }
+ 
++        // Moonlight XR Native: "vr", "flat" or "" for what Start streams in says
++        function startIn(mode)
++        {
++            if (appModel.offline) {
++                appGrid.pickOffline(model.appid, model.name, mode)
++                return
++            }
++            if (mode) {
++                MlxrPrefs.startNextIn(mode)
++            }
++            launchOrResumeSelectedApp(true)
++        }
++
+         function launchOrResumeSelectedApp(quitExistingApp)
+         {
++            if (appModel.offline) {
++                appGrid.pickOffline(model.appid, model.name, "")
++                return
++            }
++
+             var runningId = appModel.getRunningAppId()
+             if (runningId !== 0 && runningId !== model.appid) {
+                 if (quitExistingApp) {
+@@ -322,13 +430,13 @@ CenteredGridView {
+                     parentMenu: appContextMenu
+                     text: qsTr("Start in VR")
+                     visible: SystemProperties.nativeVrHandoff && MlxrPrefs.flatWindowOn
+-                    onTriggered: { MlxrPrefs.startNextIn("vr"); launchOrResumeSelectedApp(true) }
++                    onTriggered: startIn("vr")
+                 }
+                 NavigableMenuItem {
+                     parentMenu: appContextMenu
+                     text: qsTr("Start in Flat")
+                     visible: SystemProperties.nativeVrHandoff && MlxrPrefs.flatWindowOn
+-                    onTriggered: { MlxrPrefs.startNextIn("flat"); launchOrResumeSelectedApp(true) }
++                    onTriggered: startIn("flat")
+                 }
+                 NavigableMenuItem {
+                     parentMenu: appContextMenu
+@@ -336,6 +444,20 @@ CenteredGridView {
+                     onTriggered: doQuitGame()
+                     visible: model.running
+                 }
++                // Moonlight XR Native (lane library-160)
++                NavigableMenuItem {
++                    parentMenu: appContextMenu
++                    checkable: true
++                    checked: model.favourite
++                    text: qsTr("Favourite")
++                    visible: SystemProperties.nativeVrHandoff
++                    onTriggered: appModel.setAppFavourite(model.index, !model.favourite)
++
++                    ToolTip.text: qsTr("Shows this app first.")
++                    ToolTip.delay: 1000
++                    ToolTip.timeout: 3000
++                    ToolTip.visible: hovered
++                }
+                 NavigableMenuItem {
+                     parentMenu: appContextMenu
+                     checkable: true
+@@ -406,5 +528,44 @@ CenteredGridView {
+         onAccepted: quitApp()
+     }
+ 
++    // Moonlight XR Native (lane library-160)
++    NavigableMessageDialog {
++        id: wakeDialog
++        text: qsTr("%1 is offline. Wake it and start %2?").arg(appGrid.objectName).arg(appGrid.pickedName)
++        standardButtons: Dialog.Yes | Dialog.No
++
++        onAccepted: {
++            // it may have answered while this was open
++            if (appModel.offline) {
++                appModel.wakeComputer()
++                waitDialog.open()
++            }
++            else {
++                appGrid.startPicked()
++            }
++        }
++    }
++
++    NavigableMessageDialog {
++        id: waitDialog
++        property bool waiting: false
++        text: waiting ? qsTr("Waiting for %1...").arg(appGrid.objectName) :
++                        qsTr("%1 did not come online.").arg(appGrid.objectName)
++        showSpinner: waiting
++        standardButtons: waiting ? Dialog.Cancel : Dialog.Ok
++        modal: true
++        closePolicy: Popup.CloseOnEscape
++
++        onAboutToShow: waiting = true
++        onClosed: waiting = false
++
++        // as On start waits (mlxronstart.h)
++        Timer {
++            interval: 120000
++            running: waitDialog.waiting
++            onTriggered: waitDialog.waiting = false
++        }
++    }
++
+     ScrollBar.vertical: ScrollBar {}
+ }
+diff --git a/app/gui/PcView.qml b/app/gui/PcView.qml
+index 435f1c7..42f1884 100644
+--- a/app/gui/PcView.qml
++++ b/app/gui/PcView.qml
+@@ -189,6 +189,17 @@ CenteredGridView {
+                     onTriggered: computerModel.wakeComputer(index)
+                     visible: !model.online && model.wakeable
+                 }
++                // Moonlight XR Native (lane library-160): the saved app list; below Wake PC, which stays the first entry
++                NavigableMenuItem {
++                    parentMenu: pcContextMenu
++                    text: qsTr("View All Apps")
++                    onTriggered: {
++                        var component = Qt.createComponent("AppView.qml")
++                        var appView = component.createObject(stackView, {"computerIndex": index, "objectName": model.name, "showHiddenGames": true})
++                        stackView.push(appView)
++                    }
++                    visible: !model.online && model.browsable && SystemProperties.nativeVrHandoff
++                }
+                 NavigableMenuItem {
+                     parentMenu: pcContextMenu
+                     text: qsTr("Test Network")
+diff --git a/app/gui/appmodel.cpp b/app/gui/appmodel.cpp
+index 14f40d6..99c83d0 100644
+--- a/app/gui/appmodel.cpp
++++ b/app/gui/appmodel.cpp
+@@ -1,4 +1,5 @@
+ #include "appmodel.h"
++#include "streaming/mlxrhandoff.h"
+ 
+ AppModel::AppModel(QObject *parent)
+     : QAbstractListModel(parent)
+@@ -15,8 +16,10 @@ void AppModel::initialize(ComputerManager* computerManager, int computerIndex, b
+ 
+     Q_ASSERT(computerIndex < m_ComputerManager->getComputers().count());
+     m_Computer = m_ComputerManager->getComputers().at(computerIndex);
+-    m_CurrentGameId = m_Computer->currentGameId;
++    m_Offline = MlxrHandoff::enabled() && m_Computer->state != NvComputer::CS_ONLINE;
++    m_CurrentGameId = m_Offline ? 0 : m_Computer->currentGameId;
+     m_ShowHiddenGames = showHiddenGames;
++    connect(MlxrLibrary::get(), &MlxrLibrary::changed, this, &AppModel::handleLibraryChanged);
+ 
+     updateAppList(m_Computer->appList);
+ }
+@@ -81,10 +84,10 @@ QVariant AppModel::data(const QModelIndex &index, int role) const
+     case NameRole:
+         return app.name;
+     case RunningRole:
+-        return m_Computer->currentGameId == app.id;
++        return !m_Offline && m_Computer->currentGameId == app.id;
+     case BoxArtRole:
+         // FIXME: const-correctness
+-        return const_cast<BoxArtManager&>(m_BoxArtManager).loadBoxArt(m_Computer, app);
++        return const_cast<BoxArtManager&>(m_BoxArtManager).loadBoxArt(m_Computer, app, m_Offline);
+     case HiddenRole:
+         return app.hidden;
+     case AppIdRole:
+@@ -93,6 +96,10 @@ QVariant AppModel::data(const QModelIndex &index, int role) const
+         return app.directLaunch;
+     case AppCollectorGameRole:
+         return app.isAppCollectorGame;
++    case FavouriteRole:
++        return m_Marks.value(app.id) == MlxrLibrary::Mark::Favourite;
++    case RecentRole:
++        return m_Marks.value(app.id) == MlxrLibrary::Mark::Recent;
+     default:
+         return QVariant();
+     }
+@@ -109,6 +116,8 @@ QHash<int, QByteArray> AppModel::roleNames() const
+     names[AppIdRole] = "appid";
+     names[DirectLaunchRole] = "directLaunch";
+     names[AppCollectorGameRole] = "appCollectorGame";
++    names[FavouriteRole] = "favourite";
++    names[RecentRole] = "recent";
+ 
+     return names;
+ }
+@@ -177,32 +186,55 @@ void AppModel::updateAppList(QVector<NvApp> newList)
+         }
+     }
+ 
+-    // Process additions now
+-    for (const NvApp& newApp : newVisibleList) {
+-        int insertionIndex = m_VisibleApps.size();
+-        bool found = false;
++    // Moonlight XR Native (lane library-160): additions and moves together. The favourites and the last played come
++    // first; the rest keeps the order of the PC's list, which is sorted by name.
++    QStringList names;
++    for (const NvApp& app : newVisibleList) {
++        names << app.name;
++    }
++    const MlxrLibrary::Order order = MlxrLibrary::get()->orderFor(m_Computer->uuid, names);
+ 
+-        for (int i = 0; i < m_VisibleApps.count(); i++) {
+-            const NvApp& existingApp = m_VisibleApps.at(i);
++    QHash<int, MlxrLibrary::Mark> marks;
++    bool moved = false;
++    int place = 0;
++    for (int n = 0; n < order.at.count(); n++) {
++        const NvApp& newApp = newVisibleList.at(order.at[n]);
+ 
+-            if (existingApp.id == newApp.id) {
+-                found = true;
+-                break;
+-            }
+-            else if (existingApp.name.toLower() > newApp.name.toLower()) {
+-                insertionIndex = i;
+-                break;
+-            }
++        // An id is shown once, even if the PC lists it twice
++        if (marks.contains(newApp.id)) {
++            continue;
++        }
++        marks[newApp.id] = order.marks[n];
++
++        int from = place;
++        while (from < m_VisibleApps.count() && m_VisibleApps.at(from).id != newApp.id) {
++            from++;
+         }
+ 
+-        if (!found) {
+-            beginInsertRows(QModelIndex(), insertionIndex, insertionIndex);
+-            m_VisibleApps.insert(insertionIndex, newApp);
++        if (from == m_VisibleApps.count()) {
++            beginInsertRows(QModelIndex(), place, place);
++            m_VisibleApps.insert(place, newApp);
+             endInsertRows();
+         }
++        else if (from != place) {
++            beginMoveRows(QModelIndex(), from, from, QModelIndex(), place);
++            m_VisibleApps.move(from, place);
++            endMoveRows();
++            moved = true;
++        }
++        place++;
+     }
+ 
+-    Q_ASSERT(newVisibleList == m_VisibleApps);
++    if (marks != m_Marks) {
++        m_Marks = marks;
++        if (!m_VisibleApps.isEmpty()) {
++            emit dataChanged(createIndex(0, 0), createIndex(m_VisibleApps.count() - 1, 0),
++                             QVector<int>() << FavouriteRole << RecentRole);
++        }
++    }
++    if (moved) {
++        emit rearranged();
++    }
+ }
+ 
+ void AppModel::setAppHidden(int appIndex, bool hidden)
+@@ -250,6 +282,41 @@ void AppModel::setAppDirectLaunch(int appIndex, bool directLaunch)
+     m_ComputerManager->clientSideAttributeUpdated(m_Computer);
+ }
+ 
++void AppModel::setAppFavourite(int appIndex, bool favourite)
++{
++    Q_ASSERT(appIndex < m_VisibleApps.count());
++    MlxrLibrary::get()->setStarred(m_Computer->uuid, m_VisibleApps.at(appIndex).name, favourite);
++}
++
++int AppModel::indexOfApp(int appId) const
++{
++    for (int i = 0; i < m_VisibleApps.count(); i++) {
++        if (m_VisibleApps[i].id == appId) {
++            return i;
++        }
++    }
++
++    return -1;
++}
++
++bool AppModel::canWake() const
++{
++    QReadLocker lock(&m_Computer->lock);
++    return !m_Computer->macAddress.isEmpty();
++}
++
++void AppModel::wakeComputer()
++{
++    MlxrLibrary::wake(m_Computer);
++}
++
++void AppModel::handleLibraryChanged(const QString& uuid)
++{
++    if (uuid == m_Computer->uuid) {
++        updateAppList(m_AllApps);
++    }
++}
++
+ void AppModel::handleComputerStateChanged(NvComputer* computer)
+ {
+     // Ignore updates for computers that aren't ours
+@@ -259,7 +326,8 @@ void AppModel::handleComputerStateChanged(NvComputer* computer)
+ 
+     // If the computer has gone offline or we've been unpaired,
+     // signal the UI so we can go back to the PC view.
+-    if (m_Computer->state == NvComputer::CS_OFFLINE ||
++    // Moonlight XR Native (lane library-160): not for a PC that was offline when the page opened.
++    if ((m_Computer->state == NvComputer::CS_OFFLINE && !m_Offline) ||
+             m_Computer->pairState == NvComputer::PS_NOT_PAIRED) {
+         emit computerLost();
+         return;
+@@ -272,6 +340,21 @@ void AppModel::handleComputerStateChanged(NvComputer* computer)
+         updateAppList(computer->appList);
+     }
+ 
++    // Moonlight XR Native (lane library-160): from here on the page is as if it had opened now
++    const bool cameOnline = m_Offline && computer->state == NvComputer::CS_ONLINE;
++    if (m_Offline && !cameOnline) {
++        return;
++    }
++    if (cameOnline) {
++        m_Offline = false;
++        emit offlineChanged();
++        if (!m_VisibleApps.isEmpty()) {
++            // fetches the box art that is not saved
++            emit dataChanged(createIndex(0, 0), createIndex(m_VisibleApps.count() - 1, 0),
++                             QVector<int>() << BoxArtRole);
++        }
++    }
++
+     // Finally, process changes to the active app
+     if (computer->currentGameId != m_CurrentGameId) {
+         // First, invalidate the running state of newly running game
+@@ -299,6 +382,10 @@ void AppModel::handleComputerStateChanged(NvComputer* computer)
+         // Now update our internal state
+         m_CurrentGameId = m_Computer->currentGameId;
+     }
++
++    if (cameOnline) {
++        emit this->cameOnline();
++    }
+ }
+ 
+ void AppModel::handleBoxArtLoaded(NvComputer* computer, NvApp app, QUrl /* image */)
+diff --git a/app/gui/appmodel.h b/app/gui/appmodel.h
+index 9d85640..cb09dbe 100644
+--- a/app/gui/appmodel.h
++++ b/app/gui/appmodel.h
+@@ -3,6 +3,7 @@
+ #include "backend/boxartmanager.h"
+ #include "backend/computermanager.h"
+ #include "streaming/session.h"
++#include "streaming/mlxrlibrary.h"
+ 
+ #include <QAbstractListModel>
+ 
+@@ -10,6 +11,9 @@ class AppModel : public QAbstractListModel
+ {
+     Q_OBJECT
+ 
++    // Moonlight XR Native (lane library-160): the saved list of a PC that has not answered since the page opened
++    Q_PROPERTY(bool offline READ offline NOTIFY offlineChanged)
++
+     enum Roles
+     {
+         NameRole = Qt::UserRole,
+@@ -19,6 +23,8 @@ class AppModel : public QAbstractListModel
+         AppIdRole,
+         DirectLaunchRole,
+         AppCollectorGameRole,
++        FavouriteRole,
++        RecentRole,
+     };
+ 
+ public:
+@@ -41,6 +47,17 @@ public:
+ 
+     Q_INVOKABLE void setAppDirectLaunch(int appIndex, bool directLaunch);
+ 
++    // Moonlight XR Native (lane library-160)
++    bool offline() const { return m_Offline; }
++
++    Q_INVOKABLE void setAppFavourite(int appIndex, bool favourite);
++
++    Q_INVOKABLE int indexOfApp(int appId) const;
++
++    Q_INVOKABLE bool canWake() const;
++
++    Q_INVOKABLE void wakeComputer();
++
+     QVariant data(const QModelIndex &index, int role) const override;
+ 
+     int rowCount(const QModelIndex &parent) const override;
+@@ -50,11 +67,21 @@ public:
+ private slots:
+     void handleComputerStateChanged(NvComputer* computer);
+ 
++    void handleLibraryChanged(const QString& uuid);
++
+     void handleBoxArtLoaded(NvComputer* computer, NvApp app, QUrl image);
+ 
+ signals:
+     void computerLost();
+ 
++    void offlineChanged();
++
++    // The offline PC answered, and the grid shows what it runs
++    void cameOnline();
++
++    // Apps changed places
++    void rearranged();
++
+ private:
+     void updateAppList(QVector<NvApp> newList);
+ 
+@@ -68,4 +95,6 @@ private:
+     QVector<NvApp> m_VisibleApps, m_AllApps;
+     int m_CurrentGameId;
+     bool m_ShowHiddenGames;
++    bool m_Offline = false;
++    QHash<int, MlxrLibrary::Mark> m_Marks;   // by app id
+ };
+diff --git a/app/gui/computermodel.cpp b/app/gui/computermodel.cpp
+index 231ac6c..c4ed3aa 100644
+--- a/app/gui/computermodel.cpp
++++ b/app/gui/computermodel.cpp
+@@ -1,5 +1,6 @@
+ #include "computermodel.h"
+ #include "streaming/mlxrstreamtest.h"
++#include "streaming/mlxrlibrary.h"
+ 
+ #include <QThreadPool>
+ 
+@@ -43,6 +44,9 @@ QVariant ComputerModel::data(const QModelIndex& index, int role) const
+         return computer->state == NvComputer::CS_UNKNOWN;
+     case ServerSupportedRole:
+         return computer->isSupportedServerVersion;
++    case BrowsableRole:
++        // Moonlight XR Native (lane library-160): was paired, and its app list is saved (pairState is unknown until it answers)
++        return !computer->serverCert.isNull() && computer->pairState != NvComputer::PS_NOT_PAIRED && !computer->appList.isEmpty();
+     case DetailsRole: {
+         QString state, pairState;
+ 
+@@ -111,6 +115,7 @@ QHash<int, QByteArray> ComputerModel::roleNames() const
+     names[StatusUnknownRole] = "statusUnknown";
+     names[ServerSupportedRole] = "serverSupported";
+     names[DetailsRole] = "details";
++    names[BrowsableRole] = "browsable";
+ 
+     return names;
+ }
+@@ -141,6 +146,8 @@ void ComputerModel::deleteComputer(int computerIndex)
+ 
+     beginRemoveRows(QModelIndex(), computerIndex, computerIndex);
+ 
++    MlxrLibrary::get()->forget(m_Computers[computerIndex]->uuid);
++
+     // m_Computer[computerIndex] will be deleted by this call
+     m_ComputerManager->deleteHost(m_Computers[computerIndex]);
+ 
+diff --git a/app/gui/computermodel.h b/app/gui/computermodel.h
+index 69cf356..6d90c9c 100644
+--- a/app/gui/computermodel.h
++++ b/app/gui/computermodel.h
+@@ -16,7 +16,8 @@ class ComputerModel : public QAbstractListModel
+         WakeableRole,
+         StatusUnknownRole,
+         ServerSupportedRole,
+-        DetailsRole
++        DetailsRole,
++        BrowsableRole
+     };
+ 
+ public:
+diff --git a/app/qml.qrc b/app/qml.qrc
+index 5a1fe1d..6f713c1 100644
+--- a/app/qml.qrc
++++ b/app/qml.qrc
+@@ -10,6 +10,8 @@
+         <file>res/mlxr_suggest.svg</file>
+         <file>gui/XrProfilesView.qml</file>
+         <file>gui/XrStreamTestView.qml</file>
++        <file>res/mlxr_star.svg</file>
++        <file>res/mlxr_recent.svg</file>
+         <file>gui/XrIcon.qml</file>
+         <file>gui/StreamSegue.qml</file>
+         <file>gui/GamepadMapper.qml</file>
+diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
+index 987ae2c..5d86050 100644
+--- a/app/streaming/session.cpp
++++ b/app/streaming/session.cpp
+@@ -1,5 +1,6 @@
+ #include "session.h"
+ #include "streaming/mlxrhandoff.h"
++#include "streaming/mlxrlibrary.h"
+ #include "settings/streamingpreferences.h"
+ #include "streaming/streamutils.h"
+ #include "backend/richpresencemanager.h"
+@@ -1720,6 +1721,7 @@ void Session::execVr(QWindow* qtWindow)
+         const MlxrHandoff::Result result = MlxrHandoff::run(plan, [this]() {
+             emit vrStreamStarted();
+         }, [this, hideWindow]() {
++            MlxrLibrary::get()->played(m_Computer->uuid, m_App.name);   // lane library-160: the app grid's order
+             // The headset shows the picture: StreamSegue hides the window, as stock does when
+             // its stream window opens; in Game Mode it fades out instead, mapped (mlxrhandoff.h)
+             if (hideWindow && MlxrHandoff::fadesFlatWindow()) {

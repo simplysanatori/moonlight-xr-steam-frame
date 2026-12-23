@@ -1,7 +1,7 @@
 // Test-only UI hooks shared by the launcher and by the stock moonlight-qt 6.1.0 build that
 // tests/launcher/build-stock.sh makes for the screenshot comparison. Header only; does nothing
 // unless the environment asks. GPLv3.
-//   MLXR_LAUNCHER_PAGE=settings | apps[:N] | bindings | profiles[:N[:App name]] | streamtest[:N]
+//   MLXR_LAUNCHER_PAGE=settings | apps[:N] | bindings | profiles[:N[:App name]] | streamtest[:N] | whatsnew
 //                                              pushes that page (N = the PC's index in the grid; settings is
 //                                              the page main.qml's settingsPageUrl() names, if it has one;
 //                                              bindings is the Controller bindings page, launcher only; profiles is the
@@ -83,6 +83,9 @@ inline void pushPage(QQmlApplicationEngine& engine, QObject* root, const QString
     else if (page.startsWith("streamtest")) {
         url = QUrl("qrc:/gui/XrStreamTestView.qml");
         props["pcIndex"] = page.section(':', 1).toInt();
+    }
+    else if (page == "whatsnew") {
+        url = QUrl("qrc:/gui/XrWhatsNewView.qml");
     }
     else if (page.startsWith("apps")) {
         url = QUrl("qrc:/gui/AppView.qml");
