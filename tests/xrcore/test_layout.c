@@ -1970,7 +1970,26 @@ static void testTheAspectWidth(void) {
     CHECK(cylinderFit(2.0f * 4.0f, 1.0f) < 1.0f);
 }
 
+// Native (lane looks-160): where the picture's rounded corners have cut it off
+static void cutOff(void) {
+    int corner = -1;
+    CHECK(!cornerCutOff(0.0f, 0.0f, 3.2f, 1.8f, 0.0f, &corner) && corner == -1);
+    for (int k = 0; k < 4; k++) {
+        float r = 0.36f;
+        for (int in = 0; in < 2; in++) {
+            float d = (CORNER_ARC_IN + (in ? 0.02f : -0.02f)) * r, u = d / 3.2f, v = d / 1.8f;
+            corner = -1;
+            CHECK(cornerCutOff(k & 1 ? 1.0f - u : u, k & 2 ? 1.0f - v : v, 3.2f, 1.8f, 0.36f, &corner) == !in);
+            CHECK(in || corner == k);
+        }
+        // off the corner's square nothing is cut
+        CHECK(!cornerCutOff(k & 1 ? 1.0f - r / 3.2f : r / 3.2f, k & 2 ? 1.0f : 0.0f, 3.2f, 1.8f, 0.36f, &corner));
+    }
+    CHECK(!cornerCutOff(0.5f, 0.5f, 3.2f, 1.8f, 0.36f, &corner));
+}
+
 int main(void) {
+    cutOff();
     testTheCrop();
     testTheAspectWidth();
     testTheSurroundings();

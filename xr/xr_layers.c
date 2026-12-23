@@ -665,6 +665,8 @@ static void addSplitLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layer
     int count = splitCount(ctx->split.live);
     int own = in->picture != XR_NULL_HANDLE && in->pictureW > 0;
     for (int k = 0; k < count; k++) {
+        // Native (lane looks-160): opaque, but for an image drawn with each screen's corners rounded
+        XrCompositionLayerFlags cut = ctx->pictureFaded ? XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT : 0;
         int i = ctx->split.order[k], x, w;
         splitRegion(ctx->split.live, i, ctx->videoWidth, &x, &w);
         int y = ctx->cropY, h = ctx->videoHeight;
@@ -681,7 +683,7 @@ static void addSplitLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layer
         }
         SplitPlace at;
         xrSplitPlace(ctx, i, &at);
-        quadLayerRect(&layers->video[k], NULL, 0, own ? in->picture : ctx->swapchain, x, y, w, h, view->space, at.pose,
+        quadLayerRect(&layers->video[k], NULL, cut, own ? in->picture : ctx->swapchain, x, y, w, h, view->space, at.pose,
                       at.width, at.height);
         pushLayer(ctx, layers, &layers->video[k]);
     }
@@ -832,8 +834,9 @@ static void addHandleLayer(XrCtx* ctx, const FrameView* view, FrameLayers* layer
             int bottom = ctx->hoverCorner >= 2;
             // Half a bracket outside the corner in both axes, so its inner
             // tip touches the corner and none of it covers the picture
-            local.x = (right ? 0.5f : -0.5f) * (view->screenWidth + sizeW);
-            local.y = (bottom ? -0.5f : 0.5f) * (view->screenHeight + sizeH);
+            float in = 2.0f * cornerIn(ctx, view->screenWidth, view->screenHeight, sizeW);   // native (lane looks-160)
+            local.x = (right ? 0.5f : -0.5f) * (view->screenWidth + sizeW - in);
+            local.y = (bottom ? -0.5f : 0.5f) * (view->screenHeight + sizeH - in);
             // The art is a top left bracket, so the other three are the
             // same picture rolled about the screen normal
             if (ctx->hoverCorner == 1) roll = -1.5707963f;

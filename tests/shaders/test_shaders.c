@@ -3393,6 +3393,117 @@ static void testEdgeFade(void) {
     videoFree(&vd);
 }
 
+// Native (lane looks-160): the rounded corners. A pixel's alpha is how much of it is inside the arc, an edge between
+// two corners stays opaque, and each screen of a split has its own four.
+static const float CORNER_CUTS[4][5] = { { 0, 1 }, { 0, 0.5f, 1 }, { 0, 1 / 3.0f, 2 / 3.0f, 1 }, { 0, 0.25f, 0.75f, 1 } };
+static const int CORNER_PARTS[4] = { 1, 2, 3, 3 };
+
+static float cornerWant(float u, float v, float w, float h, float radius, int split) {
+    int i = 0;
+    while (i < CORNER_PARTS[split] - 1 && u >= CORNER_CUTS[split][i + 1]) i++;
+    float x0 = CORNER_CUTS[split][i] * w, pw = (CORNER_CUTS[split][i + 1] - CORNER_CUTS[split][i]) * w;
+    float r = radius * fminf(pw, h);
+    float x = u * w - x0, y = v * h;
+    x = r - fminf(x, pw - x);
+    y = r - fminf(y, h - y);
+    return x <= 0.0f || y <= 0.0f ? 1.0f : clampf(r - sqrtf(x * x + y * y) + 0.5f, 0.0f, 1.0f);
+}
+
+static void testCorners(void) {
+    const uint32_t W = 480, H = 200;
+    static const float RECT[4] = { 0.1f, 0.2f, 0.75f, 0.6f }, WHOLE[4] = { 0, 0, 1, 1 };
+    Video vd;
+    videoMake(&vd, W, H, fillEdges);
+    for (int f = 0; f < 2; f++) {
+        Target t;
+        targetMake(&t, W, H, f ? VK_FORMAT_R8G8B8A8_SRGB : UNORM);
+        MlxrWarpParams w = warpDefaults(&vd.yuv);
+        uint8_t* plain = runWarp(&t, &w);
+        for (int k = 0; k < 10; k++) {
+            int split = k < 8 ? k % 4 : 0, crop = k >= 4 && k < 8, fade = k == 9;
+            const float* rect = crop ? RECT : WHOLE;
+            w.corner = k == 8 ? 0.01f : 0.2f;
+            w.cornerSplit = split;
+            w.feather = fade ? 0.1f : 0.0f;
+            memcpy(w.fadeRect, rect, sizeof(w.fadeRect));
+            uint8_t* got = runWarp(&t, &w);
+            float a = 0.0f, c = 0.0f;
+            for (uint32_t y = 0; y < H; y++)
+                for (uint32_t x = 0; x < W; x++) {
+                    float u = ((x + 0.5f) / W - rect[0]) / rect[2], v = ((y + 0.5f) / H - rect[1]) / rect[3];
+                    if (u < 0.0f || v < 0.0f || u > 1.0f || v > 1.0f) continue;
+                    float want = cornerWant(u, v, rect[2] * W, rect[3] * H, w.corner, split);
+                    if (fade) want *= fadeWant(u, v, W, H, w.feather);
+                    const uint8_t *g = got + (y * W + x) * 4, *p = plain + (y * W + x) * 4;
+                    a = fmaxf(a, fabsf(g[3] / 255.0f - want));
+                    for (int i = 0; i < 3; i++) {
+                        float was = p[i] / 255.0f, now = g[i] / 255.0f;
+                        c = fmaxf(c, fabsf(f ? toLinear(now) - toLinear(was) * want : now - was * want));
+                    }
+                }
+            note("warp, %s, case %d: colour off by %.4f, alpha by %.4f", f ? "srgb" : "unorm", k, c, a);
+            check(c <= 0.012f && a <= 0.012f, "the flat picture's corners, case %d (%.4f, %.4f)", k, c, a);
+            if (!f && k < 4) ppm(k ? "corners_warp_split" : "corners_warp", got, W, H);
+            free(got);
+        }
+        w = warpDefaults(&vd.yuv);
+        uint8_t* again = runWarp(&t, &w);
+        check(memcmp(plain, again, (size_t)W * H * 4) == 0, "square corners: the plain warp, opaque");
+        free(again);
+        free(plain);
+        targetFree(&t);
+    }
+    // The supersample's, with a split, and the panel's, which is square to its own metres
+    uint8_t* px = malloc((size_t)W * H * 4);
+    memset(px, 255, (size_t)W * H * 4);
+    VkhImage src;
+    textureMake(&src, W, H, px);
+    free(px);
+    for (int pass = 0; pass < 3; pass++) {
+        const int tw = 240, th = 120;
+        const float radius = 0.2f;
+        Target t;
+        targetMake(&t, tw, th, UNORM);
+        t.t.clear = 1;
+        VkCommandBuffer cmd = vkh_begin(&vk);
+        vkh_layout(&vk, &t.img, COLOR_ATT);
+        if (pass < 2) {
+            MlxrSupersampleParams sp = { src.view, { 0, 0, 1, 1 }, pass ? 2 : 4, 0.0f, radius, pass ? 3 : 0 };
+            mlxr_pass_supersample(P, cmd, &t.t, &sp);
+        } else {
+            MlxrPanelParams pp;
+            memset(&pp, 0, sizeof(pp));
+            pp.src = src.view;
+            pp.eyes = 1;
+            for (int i = 0; i < 16; i++) pp.mvp[0][i] = i % 5 == 0 ? 1.0f : 0.0f;
+            pp.mvp[0][5] = 2.0f;   // 2 x 1 metres over the whole target
+            pp.eyeRect[0] = t.t.rect;
+            pp.uvRect[0][0] = pp.uvRect[0][1] = 0.25f;
+            pp.uvRect[0][2] = pp.uvRect[0][3] = 0.5f;
+            pp.width = 2.0f;
+            pp.height = 1.0f;
+            pp.segments = 8;
+            pp.color[0] = pp.color[1] = pp.color[2] = pp.color[3] = 1.0f;
+            pp.corner = radius;
+            mlxr_pass_panel(P, cmd, &t.t, &pp);
+        }
+        vkh_submit(&vk);
+        uint8_t* got = readTarget(&t);
+        float a = 0.0f;
+        for (int y = 0; y < th; y++)
+            for (int x = 0; x < tw; x++) {
+                float want = cornerWant((x + 0.5f) / tw, (y + 0.5f) / th, tw, th, radius, pass == 1 ? 3 : 0);
+                for (int k = 0; k < 4; k++) a = fmaxf(a, fabsf(got[(y * tw + x) * 4 + k] / 255.0f - want));
+            }
+        note("%s: off by %.4f", pass == 2 ? "panel" : pass ? "supersample, wide centre" : "supersample", a);
+        check(a <= 0.02f, "the corners of pass %d (%.4f)", pass, a);
+        free(got);
+        targetFree(&t);
+    }
+    vkh_image_free(&vk, &src);
+    videoFree(&vd);
+}
+
 // ---- bench (not a ctest): GPU time of each pass at stream sizes ----------
 
 static int cmpf(const void* a, const void* b) {
@@ -4680,6 +4791,7 @@ int main(int argc, char** argv) {
                  {"panel", testPanel},
                  {"text", testText},
                  {"edge_fade", testEdgeFade},
+                 {"corners", testCorners},
                  {"bench", testBench}};
     int ran = 0;
     for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {

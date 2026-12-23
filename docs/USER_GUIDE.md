@@ -351,6 +351,7 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | Screen distance, Screen size, Screen curve (UI) | 20 to 800 cm; 80 to 800 cm wide; 0 to 100 % | 300 cm, 300 cm, 0 % | `[screen] distance_cm`, `width_cm`, `curve` |
 | Crop left, Crop right, Crop top, Crop bottom (UI) | 0 to 25 % | 0 %. The screen takes the shape of what's left. | `[screen] crop_left`, `crop_right`, `crop_top`, `crop_bottom` |
 | Edge fade (UI) | 0 to 100 % | 0 %, off | `[screen] edge_fade` |
+| Rounded corners (UI) | 0 to 25 % | 0 %, off. In Split screen, each screen has its own. | `[screen] corner_radius` |
 | (none) | 0 to 800 cm; WIDTHxHEIGHT | Written by the headset. `width_cm` is the picture's real width, which older versions read too. `size_cm` (and `back_size_cm`, and `size_cm` in each app's layout) keeps the Size beside it, for the picture `size_shape` names. If `width_cm` no longer agrees with it, because an older version saved the file or you changed the width, the width wins. The Size is held so the picture is never wider than 8 m or narrower than 80 cm, what `width_cm` holds, so every start shows the same screen. | `[screen] size_cm`, `back_size_cm`, `size_shape` |
 | Zoom (UI) | 100 to 400 % (press to step) | 100 %. The zoom a stream starts at. | `[display] zoom` |
 | Remember per app (UI) | on, off | on. An app without its own place starts from the rows above. | `[screen] per_app` |
@@ -479,7 +480,7 @@ With this on, a change you make in the headset during a stream is saved for that
 
 Anything you didn't change in that app follows your general settings, so an app you never touched looks like the rest. The app's own values win over a stream profile, and a profile wins over the general settings. A 3D tag in the app's name still picks the 3D source when the stream starts, over the app's own.
 
-Crop and Edge fade are only on the flat window's Settings page, so they are for every app. To set one for a single app, add it to the app's `[screen.look.<hash>]` section in `config.ini`, for example `edge_fade = 20`.
+Crop, Edge fade and Rounded corners are only on the flat window's Settings page, so they are for every app. To set one for a single app, add it to the app's `[screen.look.<hash>]` section in `config.ini`, for example `edge_fade = 20`.
 
 Switch it off and every app uses the general settings again. The saved looks stay in `config.ini` for when you switch it back on. **Forget** drops the one of the app now streaming.
 

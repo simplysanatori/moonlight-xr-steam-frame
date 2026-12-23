@@ -318,6 +318,8 @@ typedef struct Video {
     float drawnSep, drawnConv;
     int drawnZoom[3];           // native (PLAN 4b.6): zoom percent and pan centre as last drawn
     float drawnFade;            // native (lane picture-160): the edge fade
+    float drawnCorner;          // native (lane looks-160): the corners' radius, and the split they were cut for
+    int drawnCornerSplit;
     uint64_t draws;
     // Native (lane hdr10): the HDR scene peak's measurement (made with the first HDR picture)
     MlxrHdrPeak* peak;
@@ -1119,7 +1121,7 @@ static uint64_t curveStateKey(XrCtx* ctx, const XrCurve* cv, XrPosef picturePose
     uint64_t sp = (uint64_t)(uintptr_t)space;
     MIX(sp);
     MIX(ctx->screenWidth); MIX(ctx->screenRadius); MIX(ctx->videoWidth); MIX(ctx->videoHeight);
-    MIX(ctx->cropX); MIX(ctx->cropY); MIX(ctx->pictureFade);
+    MIX(ctx->cropX); MIX(ctx->cropY); MIX(ctx->pictureFade); MIX(ctx->pictureCorner);
     MIX(ctx->drawnEyes); MIX(eyeSwap); MIX(ctx->sharpenMode); MIX(cv->w); MIX(cv->pics);
     MIX(ctx->roomInPicture); MIX(ctx->modelsInPicture); MIX(ctx->passthroughInPicture); MIX(ctx->passthrough);
     MIX(ctx->roomReady); MIX(ctx->roomBuiltStyle); MIX(ctx->bgDim); MIX(ctx->roomLightOn);
@@ -1268,6 +1270,7 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
     pp.sharpen = panelSharpenFor(ctx->sharpenMode);
     pp.sharpenReach = panelSharpenReachFor(ctx->sharpenMode);
     pp.feather = ctx->pictureFade;   // native (lane picture-160)
+    pp.corner = ctx->pictureCorner;  // native (lane looks-160)
     int said = 1 + pp.pictureFilter * 2 + ctx->sharpenMode * 4 + chromaFromLumaOn(ctx) * 16;
     if (cv->filterSaid != said) {
         cv->filterSaid = said;
@@ -1547,10 +1550,15 @@ static void recordWarp(XrCtx* ctx, Video* vd, MlxrPasses* passes, VkCommandBuffe
     // second pass (superRecord), a curved or 3D one's in the panel pass
     if (curve == NULL && dd.eyes == 1) {
         w.feather = ctx->pictureFade;
+        w.corner = ctx->pictureCorner;   // native (lane looks-160)
+        w.cornerSplit = ctx->split.live;
         xrPictureCrop(ctx, w.fadeRect);
     }
-    ctx->pictureFaded = w.feather > 0.0f || (curve != NULL && curve->mode != 1 && ctx->pictureFade > 0.0f);
+    ctx->pictureFaded = w.feather > 0.0f || w.corner > 0.0f
+            || (curve != NULL && curve->mode != 1 && (ctx->pictureFade > 0.0f || ctx->pictureCorner > 0.0f));
     vd->drawnFade = ctx->pictureFade;
+    vd->drawnCorner = ctx->pictureCorner;
+    vd->drawnCornerSplit = ctx->split.live;
     xrDepthRecordWarpEyes(ctx, cmd, tg, &w, &dd);
     if (curve != NULL) {
         if (dd.eyes == 2) {
@@ -1598,6 +1606,9 @@ static int videoStale(XrCtx* ctx, const Video* vd, int curved) {
                              || vd->drawnChroma != chromaFromLumaOn(ctx)
                              || vd->drawnCurved != curved || ctx->warpRedraw || stereo3d || zoomed
                              || (curved != 1 && vd->drawnFade != ctx->pictureFade)
+                             // Native (lane looks-160): rounded, or one screen's corners and now a split's
+                             || (curved != 1 && (vd->drawnCorner != ctx->pictureCorner
+                                                 || (ctx->pictureCorner > 0.0f && vd->drawnCornerSplit != ctx->split.live)))
                              || xrPictureShapeStale(ctx, vd->frameW, vd->frameH)
                              || memcmp(&vd->drawnGrade, &ctx->grade, sizeof(PictureGrade)) != 0);
 }
@@ -1813,6 +1824,8 @@ static void superRecord(XrCtx* ctx, XrSuper* ss, MlxrPasses* passes, VkCommandBu
     // Normal and Quality, upstream's two levels
     sp.taps = ctx->supersampleMode >= 2 ? 4 : 2;
     sp.feather = ctx->pictureFade;   // native (lane picture-160)
+    sp.corner = ctx->pictureCorner;  // native (lane looks-160)
+    sp.cornerSplit = ctx->split.live;
     mlxr_pass_supersample(passes, cmd, &t, &sp);
     ss->acquired = 1;
     if (ss->saidW != ss->w) {

@@ -496,6 +496,7 @@ typedef struct XrCtx {
     // flat picture's quad shows was drawn with one
     float pictureFade;
     int pictureFaded;
+    float pictureCorner;   // native (lane looks-160): its corners' radius, a share of the short side (0 square)
     struct { float at[2]; } widthKept[SCREEN_SLOTS];
 
     // Stereo test path. When stereoMode is not OFF the swapchain is double
@@ -1893,7 +1894,8 @@ void xrPictureCrop(const XrCtx* ctx, float rect[4]);
 void xrPictureFull(const XrCtx* ctx, int* w, int* h);
 void xrPicturePart(const XrCtx* ctx, float rect[4]);
 void xrPictureDraw(const XrCtx* ctx, float rect[4]);
-// The middle of a w x h picture the edge fade leaves opaque, all of it with no fade, 0 with none left
+// The middle of a w x h picture the edge fade and the rounded corners leave opaque, all of it with neither, 0 with
+// none left
 void xrPictureOpaque(const XrCtx* ctx, float w, float h, float* innerW, float* innerH);
 
 // xr_model.c: the controller models
@@ -1929,6 +1931,7 @@ BarFrame barFrame(XrCtx* ctx);
 int barButtonHit(XrCtx* ctx, int slot, float u, float v, const BarFrame* frame);
 int barRowCanShow(XrCtx* ctx);
 float cornerSide(XrCtx* ctx);
+float cornerIn(const XrCtx* ctx, float width, float height, float side);   // native (lane looks-160)
 float effectiveCurvature(XrCtx* ctx);
 float screenPitch(XrCtx* ctx);
 XrQuaternionf screenOrient(float yaw, float pitch, float roll);
