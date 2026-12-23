@@ -132,6 +132,54 @@ static const MapKey QWERTZ_KEYS[] = {
     { 0x5A, "y", "Y", 1 }, { 0xBC, ",", ";", 0 }, { 0xBE, ".", ":", 0 }, { 0xBF, "-", "_", 0 },
 };
 
+static const MapKey RUSSIAN_KEYS[] = {
+    { 0x51, "й", "Й", 1 }, { 0x57, "ц", "Ц", 1 }, { 0x45, "у", "У", 1 }, { 0x52, "к", "К", 1 },
+    { 0x54, "е", "Е", 1 }, { 0x59, "н", "Н", 1 }, { 0x55, "г", "Г", 1 }, { 0x49, "ш", "Ш", 1 },
+    { 0x4F, "щ", "Щ", 1 }, { 0x50, "з", "З", 1 }, { 0x41, "ф", "Ф", 1 }, { 0x53, "ы", "Ы", 1 },
+    { 0x44, "в", "В", 1 }, { 0x46, "а", "А", 1 }, { 0x47, "п", "П", 1 }, { 0x48, "р", "Р", 1 },
+    { 0x4A, "о", "О", 1 }, { 0x4B, "л", "Л", 1 }, { 0x4C, "д", "Д", 1 }, { 0x5A, "я", "Я", 1 },
+    { 0x58, "ч", "Ч", 1 }, { 0x43, "с", "С", 1 }, { 0x56, "м", "М", 1 }, { 0x42, "и", "И", 1 },
+    { 0x4E, "т", "Т", 1 }, { 0x4D, "ь", "Ь", 1 },
+    { 0xC0, "ё", "Ё", 1 }, { 0x32, "2", "\"", 0 }, { 0x33, "3", "№", 0 }, { 0x34, "4", ";", 0 },
+    { 0x36, "6", ":", 0 }, { 0x37, "7", "?", 0 }, { 0xDC, "\\", "/", 0 }, { 0xDB, "х", "Х", 1 },
+    { 0xBA, "ж", "Ж", 1 }, { 0xBC, "б", "Б", 1 }, { 0xBE, "ю", "Ю", 1 }, { 0xBF, ".", ",", 0 },
+    { 0xDD, "ъ", "Ъ", 1 }, { 0xDE, "э", "Э", 1 },
+};
+
+static const MapKey UKRAINIAN_KEYS[] = {
+    { 0x51, "й", "Й", 1 }, { 0x57, "ц", "Ц", 1 }, { 0x45, "у", "У", 1 }, { 0x52, "к", "К", 1 },
+    { 0x54, "е", "Е", 1 }, { 0x59, "н", "Н", 1 }, { 0x55, "г", "Г", 1 }, { 0x49, "ш", "Ш", 1 },
+    { 0x4F, "щ", "Щ", 1 }, { 0x50, "з", "З", 1 }, { 0x41, "ф", "Ф", 1 }, { 0x53, "і", "І", 1 },
+    { 0x44, "в", "В", 1 }, { 0x46, "а", "А", 1 }, { 0x47, "п", "П", 1 }, { 0x48, "р", "Р", 1 },
+    { 0x4A, "о", "О", 1 }, { 0x4B, "л", "Л", 1 }, { 0x4C, "д", "Д", 1 }, { 0x5A, "я", "Я", 1 },
+    { 0x58, "ч", "Ч", 1 }, { 0x43, "с", "С", 1 }, { 0x56, "м", "М", 1 }, { 0x42, "и", "И", 1 },
+    { 0x4E, "т", "Т", 1 }, { 0x4D, "ь", "Ь", 1 },
+    { 0xC0, "'", "₴", 0 }, { 0x32, "2", "\"", 0 }, { 0x33, "3", "№", 0 }, { 0x34, "4", ";", 0 },
+    { 0x36, "6", ":", 0 }, { 0x37, "7", "?", 0 }, { 0xDC, "\\", "/", 0 }, { 0xDB, "х", "Х", 1 },
+    { 0xBA, "ж", "Ж", 1 }, { 0xBC, "б", "Б", 1 }, { 0xBE, "ю", "Ю", 1 }, { 0xBF, ".", ",", 0 },
+    { 0xDD, "ї", "Ї", 1 }, { 0xDE, "є", "Є", 1 }, { 0xE2, "ґ", "Ґ", 1 },
+};
+
+// The two-set (Dubeolsik) keyboard. The input method's letters take no Caps Lock
+static const MapKey KOREAN_KEYS[] = {
+    { 0x51, "ㅂ", "ㅃ", 0 }, { 0x57, "ㅈ", "ㅉ", 0 }, { 0x45, "ㄷ", "ㄸ", 0 }, { 0x52, "ㄱ", "ㄲ", 0 },
+    { 0x54, "ㅅ", "ㅆ", 0 }, { 0x59, "ㅛ", NULL, 0 }, { 0x55, "ㅕ", NULL, 0 }, { 0x49, "ㅑ", NULL, 0 },
+    { 0x4F, "ㅐ", "ㅒ", 0 }, { 0x50, "ㅔ", "ㅖ", 0 }, { 0x41, "ㅁ", NULL, 0 }, { 0x53, "ㄴ", NULL, 0 },
+    { 0x44, "ㅇ", NULL, 0 }, { 0x46, "ㄹ", NULL, 0 }, { 0x47, "ㅎ", NULL, 0 }, { 0x48, "ㅗ", NULL, 0 },
+    { 0x4A, "ㅓ", NULL, 0 }, { 0x4B, "ㅏ", NULL, 0 }, { 0x4C, "ㅣ", NULL, 0 }, { 0x5A, "ㅋ", NULL, 0 },
+    { 0x58, "ㅌ", NULL, 0 }, { 0x43, "ㅊ", NULL, 0 }, { 0x56, "ㅍ", NULL, 0 }, { 0x42, "ㅠ", NULL, 0 },
+    { 0x4E, "ㅜ", NULL, 0 }, { 0x4D, "ㅡ", NULL, 0 },
+};
+
+// The key a Korean keyboard has for the input method, in the room beside Esc
+static const KbfKey HANGUL_KEY = N("한/영", NULL, KBF_VK_HANGUL, 0, 1.0f, 0, 1.0f);
+
+static int hangulFont;
+
+void kbfSetHangulFont(int has) { hangulFont = has != 0; }
+
+int kbfHangulFont(void) { return hangulFont; }
+
 static const MapKey* mapKey(int map, int vk) {
     const MapKey* t = NULL;
     int n = 0;
@@ -141,6 +189,15 @@ static const MapKey* mapKey(int map, int vk) {
     } else if (map == KB_MAP_QWERTZ) {
         t = QWERTZ_KEYS;
         n = (int)(sizeof(QWERTZ_KEYS) / sizeof(QWERTZ_KEYS[0]));
+    } else if (map == KB_MAP_RUSSIAN) {
+        t = RUSSIAN_KEYS;
+        n = (int)(sizeof(RUSSIAN_KEYS) / sizeof(RUSSIAN_KEYS[0]));
+    } else if (map == KB_MAP_UKRAINIAN) {
+        t = UKRAINIAN_KEYS;
+        n = (int)(sizeof(UKRAINIAN_KEYS) / sizeof(UKRAINIAN_KEYS[0]));
+    } else if (map == KB_MAP_KOREAN && hangulFont) {
+        t = KOREAN_KEYS;
+        n = (int)(sizeof(KOREAN_KEYS) / sizeof(KOREAN_KEYS[0]));
     }
     for (int i = 0; i < n; i++) {
         if (t[i].vk == vk) return &t[i];
@@ -148,21 +205,24 @@ static const MapKey* mapKey(int map, int vk) {
     return NULL;
 }
 
-static int isoMap(int map) { return map == KB_MAP_AZERTY || map == KB_MAP_QWERTZ; }
+static int isoMap(int map) { return map == KB_MAP_AZERTY || map == KB_MAP_QWERTZ || map == KB_MAP_UKRAINIAN; }
 
 const KbfKey* kbfKey(int index) {
     if (index == KBF_ISO_KEY) return &ISO_KEY;
+    if (index == KBF_HANGUL_KEY) return &HANGUL_KEY;
     if (index >= KBF_MEDIA_FIRST && index < KBF_MEDIA_FIRST + KBF_MEDIA_COUNT) {
         return &MEDIA_KEYS[index - KBF_MEDIA_FIRST];
     }
     return index >= 0 && index < KBF_KEY_COUNT ? &KEYS[index] : NULL;
 }
 
-int kbfKeyCountFor(int map) { return isoMap(map) ? KBF_KEY_COUNT_MAX : KBF_KEY_COUNT_ALL; }
+int kbfKeyCountFor(int map) {
+    return map == KB_MAP_KOREAN ? KBF_HANGUL_KEY + 1 : isoMap(map) ? KBF_ISO_KEY + 1 : KBF_KEY_COUNT_ALL;
+}
 
 void kbfKeyRectFor(int map, int index, float r[4]) {
     const KbfKey* k = kbfKey(index);
-    if (!k || (index == KBF_ISO_KEY && !isoMap(map))) {
+    if (!k || (index == KBF_ISO_KEY && !isoMap(map)) || (index == KBF_HANGUL_KEY && map != KB_MAP_KOREAN)) {
         r[0] = r[1] = r[2] = r[3] = 0.0f;
         return;
     }
@@ -204,6 +264,7 @@ const char* kbfLabelFor(int map, int index, int mods, int caps) {
     const char* label = k->label;
     const char* shifted = k->shifted;
     int letter = k->letter;
+    if (index == KBF_HANGUL_KEY && !hangulFont) return "Han";
     const MapKey* m = k->kind == KBF_NORMAL ? mapKey(map, k->vk) : NULL;
     if (m) {
         label = m->label;

@@ -3,10 +3,12 @@
 // and codes are XrPanels.java's KB_ tables. GPLv3.
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "panels_int.h"
 #include "xr_kbfull.h"
+#include "xr_kbhold.h"
 
 #define VK(c) (KB_CODE_VK + (c))
 #define NKEYS 44
@@ -132,10 +134,83 @@ static const Key QZ_FN[NKEYS] = {
     {"ABC",KB_CODE_SYMBOLS},{",",','},{"@space",32},{".",'.'},{"@enter",13},{"@hide",KB_CODE_HIDE},
 };
 
+// ---- Russian, Ukrainian and Korean (1.6.0) -----------------------------------------------
+//
+// The same way: the code is the position, the PC's layout makes the letter. The
+// Cyrillic letters past the 26 have the number row, as on Moonlight XR's
+// keyboard (the digits are on the symbols sheet), with what is left of it for
+// punctuation, which is typed as text. On Korean everything is a position: a
+// text event between two jamo would break into what the input method is composing.
+static const Key RU_LOWER[NKEYS] = {
+    KP("ё",0xC0),{"-",'-'},{"!",'!'},{"?",'?'},KP("х",0xDB),KP("ъ",0xDD),KP("ж",0xBA),KP("э",0xDE),KP("б",0xBC),KP("ю",0xBE),
+    {"й",'q'},{"ц",'w'},{"у",'e'},{"к",'r'},{"е",'t'},{"н",'y'},{"г",'u'},{"ш",'i'},{"щ",'o'},{"з",'p'},
+    {"ф",'a'},{"ы",'s'},{"в",'d'},{"а",'f'},{"п",'g'},{"р",'h'},{"о",'j'},{"л",'k'},{"д",'l'},
+    {"@shift",KB_CODE_SHIFT},{"я",'z'},{"ч",'x'},{"с",'c'},{"м",'v'},{"и",'b'},{"т",'n'},{"ь",'m'},{"Del",8},
+    {"?123",KB_CODE_SYMBOLS},{",",','},{"@space",32},{".",'.'},{"@enter",13},{"@hide",KB_CODE_HIDE},
+};
+static const Key RU_UPPER[NKEYS] = {
+    KSL("Ё",0xC0),{":",':'},{";",';'},{"\"",'"'},KSL("Х",0xDB),KSL("Ъ",0xDD),KSL("Ж",0xBA),KSL("Э",0xDE),KSL("Б",0xBC),KSL("Ю",0xBE),
+    {"Й",'Q'},{"Ц",'W'},{"У",'E'},{"К",'R'},{"Е",'T'},{"Н",'Y'},{"Г",'U'},{"Ш",'I'},{"Щ",'O'},{"З",'P'},
+    {"Ф",'A'},{"Ы",'S'},{"В",'D'},{"А",'F'},{"П",'G'},{"Р",'H'},{"О",'J'},{"Л",'K'},{"Д",'L'},
+    {"@shift",KB_CODE_SHIFT},{"Я",'Z'},{"Ч",'X'},{"С",'C'},{"М",'V'},{"И",'B'},{"Т",'N'},{"Ь",'M'},{"Del",8},
+    {"?123",KB_CODE_SYMBOLS},{",",','},{"@space",32},{".",'.'},{"@enter",13},{"@hide",KB_CODE_HIDE},
+};
+
+static const Key UK_LOWER[NKEYS] = {
+    KP("ґ",0xE2),{"'",'\''},{"-",'-'},{"?",'?'},KP("х",0xDB),KP("ї",0xDD),KP("ж",0xBA),KP("є",0xDE),KP("б",0xBC),KP("ю",0xBE),
+    {"й",'q'},{"ц",'w'},{"у",'e'},{"к",'r'},{"е",'t'},{"н",'y'},{"г",'u'},{"ш",'i'},{"щ",'o'},{"з",'p'},
+    {"ф",'a'},{"і",'s'},{"в",'d'},{"а",'f'},{"п",'g'},{"р",'h'},{"о",'j'},{"л",'k'},{"д",'l'},
+    {"@shift",KB_CODE_SHIFT},{"я",'z'},{"ч",'x'},{"с",'c'},{"м",'v'},{"и",'b'},{"т",'n'},{"ь",'m'},{"Del",8},
+    {"?123",KB_CODE_SYMBOLS},{",",','},{"@space",32},{".",'.'},{"@enter",13},{"@hide",KB_CODE_HIDE},
+};
+static const Key UK_UPPER[NKEYS] = {
+    KSL("Ґ",0xE2),{"\"",'"'},{"!",'!'},{":",':'},KSL("Х",0xDB),KSL("Ї",0xDD),KSL("Ж",0xBA),KSL("Є",0xDE),KSL("Б",0xBC),KSL("Ю",0xBE),
+    {"Й",'Q'},{"Ц",'W'},{"У",'E'},{"К",'R'},{"Е",'T'},{"Н",'Y'},{"Г",'U'},{"Ш",'I'},{"Щ",'O'},{"З",'P'},
+    {"Ф",'A'},{"І",'S'},{"В",'D'},{"А",'F'},{"П",'G'},{"Р",'H'},{"О",'J'},{"Л",'K'},{"Д",'L'},
+    {"@shift",KB_CODE_SHIFT},{"Я",'Z'},{"Ч",'X'},{"С",'C'},{"М",'V'},{"И",'B'},{"Т",'N'},{"Ь",'M'},{"Del",8},
+    {"?123",KB_CODE_SYMBOLS},{",",','},{"@space",32},{".",'.'},{"@enter",13},{"@hide",KB_CODE_HIDE},
+};
+
+#define HANGUL_LABEL "한/영"
+static const Key KO_LOWER[NKEYS] = {
+    {"1",'1'},{"2",'2'},{"3",'3'},{"4",'4'},{"5",'5'},{"6",'6'},{"7",'7'},{"8",'8'},{"9",'9'},{"0",'0'},
+    {"ㅂ",'q'},{"ㅈ",'w'},{"ㄷ",'e'},{"ㄱ",'r'},{"ㅅ",'t'},{"ㅛ",'y'},{"ㅕ",'u'},{"ㅑ",'i'},{"ㅐ",'o'},{"ㅔ",'p'},
+    {"ㅁ",'a'},{"ㄴ",'s'},{"ㅇ",'d'},{"ㄹ",'f'},{"ㅎ",'g'},{"ㅗ",'h'},{"ㅓ",'j'},{"ㅏ",'k'},{"ㅣ",'l'},
+    {"@shift",KB_CODE_SHIFT},{"ㅋ",'z'},{"ㅌ",'x'},{"ㅊ",'c'},{"ㅍ",'v'},{"ㅠ",'b'},{"ㅜ",'n'},{"ㅡ",'m'},{"Del",8},
+    {"?123",KB_CODE_SYMBOLS},KP(",",0xBC),{"@space",32},KP(".",0xBE),{"@enter",13},{"@hide",KB_CODE_HIDE},
+};
+static const Key KO_UPPER[NKEYS] = {
+    KS("!",'1'),KS("@",'2'),KS("#",'3'),KS("$",'4'),KS("%",'5'),KS("^",'6'),KS("&",'7'),KS("*",'8'),KS("(",'9'),KS(")",'0'),
+    {"ㅃ",'Q'},{"ㅉ",'W'},{"ㄸ",'E'},{"ㄲ",'R'},{"ㅆ",'T'},{"ㅛ",'Y'},{"ㅕ",'U'},{"ㅑ",'I'},{"ㅒ",'O'},{"ㅖ",'P'},
+    {"ㅁ",'A'},{"ㄴ",'S'},{"ㅇ",'D'},{"ㄹ",'F'},{"ㅎ",'G'},{"ㅗ",'H'},{"ㅓ",'J'},{"ㅏ",'K'},{"ㅣ",'L'},
+    {"@shift",KB_CODE_SHIFT},{"ㅋ",'Z'},{"ㅌ",'X'},{"ㅊ",'C'},{"ㅍ",'V'},{"ㅠ",'B'},{"ㅜ",'N'},{"ㅡ",'M'},{"Del",8},
+    {"?123",KB_CODE_SYMBOLS},KP(",",0xBC),{"@space",32},KP(".",0xBE),{"@enter",13},{"@hide",KB_CODE_HIDE},
+};
+static const Key KO_SYMBOLS[NKEYS] = {
+    {"1",'1'},{"2",'2'},{"3",'3'},{"4",'4'},{"5",'5'},{"6",'6'},{"7",'7'},{"8",'8'},{"9",'9'},{"0",'0'},
+    KS("@",'2'),KS("#",'3'),KS("$",'4'),KS("%",'5'),KS("&",'7'),KS("*",'8'),KP("-",0xBD),KS("+",0xBB),KS("(",'9'),KS(")",'0'),
+    KS("!",'1'),KS("\"",0xDE),KP("'",0xDE),KS(":",0xBA),KP(";",0xBA),KP("/",0xBF),KS("?",0xBF),KS("_",0xBD),KP("=",0xBB),
+    {"Fn",KB_CODE_FN},KS("<",0xBC),KS(">",0xBE),KP("[",0xDB),KP("]",0xDD),KS("{",0xDB),KS("}",0xDD),KP("\\",0xDC),{"Del",8},
+    {"ABC",KB_CODE_SYMBOLS},KP(",",0xBC),{"@space",32},KP(".",0xBE),{"@enter",13},{"@hide",KB_CODE_HIDE},
+};
+static const Key KO_FN[NKEYS] = {
+    {"Esc",VK(0x1B)},{"F1",VK(0x70)},{"F2",VK(0x71)},{"F3",VK(0x72)},{"F4",VK(0x73)},{"F5",VK(0x74)},
+    {"F6",VK(0x75)},{"Ins",VK(0x2D)},{"Home",VK(0x24)},{"PgUp",VK(0x21)},
+    {"Tab",9},{"F7",VK(0x76)},{"F8",VK(0x77)},{"F9",VK(0x78)},{"F10",VK(0x79)},{"F11",VK(0x7A)},
+    {"F12",VK(0x7B)},{"Del",VK(0x2E)},{"End",VK(0x23)},{"PgDn",VK(0x22)},
+    {NULL,0},{NULL,0},{NULL,0},{NULL,0},{NULL,0},{NULL,0},{"@up",VK(0x26)},{NULL,0},{NULL,0},
+    {"?123",KB_CODE_FN},{"@ctrl",KB_CODE_CTRL},{"@win",KB_CODE_WIN},{"@alt",KB_CODE_ALT},KP(HANGUL_LABEL,KBF_VK_HANGUL),
+    {"@left",VK(0x25)},{"@down",VK(0x28)},{"@right",VK(0x27)},{"Bksp",8},
+    {"ABC",KB_CODE_SYMBOLS},KP(",",0xBC),{"@space",32},KP(".",0xBE),{"@enter",13},{"@hide",KB_CODE_HIDE},
+};
+
 static const Key* const SHEETS_BY_MAP[KB_MAP_COUNT][KB_STATE_COUNT] = {
     { LOWER, UPPER, SYMBOLS, FN },
     { AZ_LOWER, AZ_UPPER, AZ_SYMBOLS, FN },
     { QZ_LOWER, QZ_UPPER, QZ_SYMBOLS, QZ_FN },
+    { RU_LOWER, RU_UPPER, SYMBOLS, FN },
+    { UK_LOWER, UK_UPPER, SYMBOLS, FN },
+    { KO_LOWER, KO_UPPER, KO_SYMBOLS, KO_FN },
 };
 
 static int mapOf(int map) { return (unsigned)map < KB_MAP_COUNT ? map : KB_MAP_QWERTY; }
@@ -150,6 +225,39 @@ static const char* resolve(const char* l) {
     if (!strcmp(l, "@alt")) return ui_str(UIS_KEY_ALT);
     if (!strcmp(l, "@win")) return ui_str(UIS_KEY_WIN);
     return l;   // arrows stay as tokens
+}
+
+// What a key says. Without the font for them, the Korean letters are the US ones
+// of the same keys (kbfSetHangulFont)
+static const char* labelOf(int map, int sheet, int i) {
+    const Key* k = &SHEETS_BY_MAP[mapOf(map)][sheet][i];
+    if (map == KB_MAP_KOREAN && !kbfHangulFont()) {
+        if (k->code == KB_CODE_VK + KBF_VK_HANGUL) return kbfLabelFor(map, KBF_HANGUL_KEY, 0, 0);
+        if (sheet <= KB_STATE_UPPER) return resolve(SHEETS_BY_MAP[KB_MAP_QWERTY][sheet][i].label);
+    }
+    return resolve(k->label);
+}
+
+int ui_kb_hangul_start(char* msg, size_t cap) {
+    // every jamo the keys say, and the Hangul key's own word
+    static const char JAMO[] = "ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔㅃㅉㄸㄲㅆㅒㅖㅁㄴㅇㄹㅎㅗㅓㅏㅣㅋㅌㅊㅍㅠㅜㅡ" HANGUL_LABEL;
+    UiFont* font = ui_font_default();
+    const char* root = getenv("MLXR_SYSTEM_FONT_DIR");
+    if (!root || !*root) root = "/usr/share/fonts";
+    char reg[512] = "", med[512] = "";
+    int ri = 0, mi = 0;
+    int has = font && ui_font_covers(font, UI_WEIGHT_REGULAR, JAMO, NULL);
+    // A language of the panels that brought a font of its own keeps it
+    if (font && !has && !ui_font_has_fallback(font)
+            && ui_font_find_cjk(root, "KR", reg, sizeof reg, &ri, med, sizeof med, &mi)
+            && ui_font_set_fallback(font, reg, ri, med[0] ? med : NULL, mi)) {
+        has = ui_font_covers(font, UI_WEIGHT_REGULAR, JAMO, NULL);
+        if (!has) ui_font_clear_fallback(font);
+    }
+    kbfSetHangulFont(has);
+    if (has) snprintf(msg, cap, "keyboard letters: Korean%s%s", reg[0] ? ", from " : "", reg);
+    else snprintf(msg, cap, "keyboard letters: Korean needs Noto Sans CJK, which is not under %s: the keys say the US letters", root);
+    return has;
 }
 
 int ui_kb_key_count(void) { return NKEYS + KB_MEDIA_KEYS; }
@@ -196,7 +304,7 @@ int ui_kb_map_key_code(int map, int sheet, int i) {
 const char* ui_kb_map_key_label(int map, int sheet, int i) {
     if ((unsigned)sheet < KB_STATE_COUNT && i >= NKEYS && i < NKEYS + KB_MEDIA_KEYS) return MEDIA_LABEL[i - NKEYS];
     if ((unsigned)sheet >= KB_STATE_COUNT || i < 0 || i >= NKEYS) return NULL;
-    return resolve(SHEETS_BY_MAP[mapOf(map)][sheet][i].label);
+    return labelOf(map, sheet, i);
 }
 
 int ui_kb_key_code(int sheet, int i) { return ui_kb_map_key_code(KB_MAP_QWERTY, sheet, i); }
@@ -303,6 +411,7 @@ static void panelFull(Dc* dc) {
         const KbfKey* k = kbfKey(i);
         float r[4];
         kbfKeyRectFor(map, i, r);
+        if (r[2] <= r[0]) continue;   // not a key of this map
         float x0 = r[0] * dc->nw, y0 = r[1] * dc->nh, x1 = r[2] * dc->nw, y1 = r[3] * dc->nh;
         int bit = k->kind == KBF_MOD ? k->modBit : 0;
         int locked = bit && (v->kb_locked & bit);
@@ -366,8 +475,12 @@ void panel_keyboard(Dc* dc) {
         return;
     }
     int sheet = v->kb_sheet < 0 || v->kb_sheet >= KB_STATE_COUNT ? KB_STATE_LOWER : v->kb_sheet;
-    const Key* keys = SHEETS_BY_MAP[mapOf(v->kb_map)][sheet];
+    int map = mapOf(v->kb_map);
+    const Key* keys = SHEETS_BY_MAP[map][sheet];
     int mods = v->kb_mods;
+    // Native (1.6.0): a letter held down has its accented forms on the number row
+    int forms[KB_ACCENT_MAX];
+    int nforms = kbAccents(v->kb_accent, forms);
 
     dc_sheet(dc, 32.0f, 0xF0141416u);
 
@@ -387,12 +500,21 @@ void panel_keyboard(Dc* dc) {
     }
 
     for (int i = 0; i < NKEYS; i++) {
-        const char* label = resolve(keys[i].label);
+        const char* label = labelOf(map, sheet, i);
+        int code = keys[i].code;
+        int form = nforms > 0 && i < KB_ACCENT_MAX;
+        char utf8[5] = "";
+        if (form) {
+            int at = i - v->kb_accent_first;
+            if (at < 0 || at >= nforms) continue;
+            utf8[ui_utf8_encode((uint32_t)forms[at], utf8)] = 0;
+            label = utf8;
+            code = forms[at];
+        }
         float r[4];
         ui_kb_key_rect(i, r);
         if (!label) continue;
         float x0 = r[0] * dc->nw, y0 = r[1] * dc->nh, x1 = r[2] * dc->nw, y1 = r[3] * dc->nh;
-        int code = keys[i].code;
         int lit = (mods & kbModifierBit(code)) != 0;
         // Native (PLAN 4b.13): a modifier held down to lock is drawn as the
         // Full keyboard draws its locked ones, in blue with an underline
@@ -403,7 +525,7 @@ void panel_keyboard(Dc* dc) {
         dc_fill_rrect(dc, x0, y0, x1, y1, 10.0f,
                       locked ? 0xEE9CC9FFu : lit ? 0xEEFFFFFFu : hot ? 0x44FFFFFFu : 0x28FFFFFFu);
         dc_stroke_rrect(dc, x0, y0, x1, y1, 10.0f, 2.0f,
-                        locked ? 0xFFCFE4FFu : lit ? 0xFFFFFFFFu : hot ? 0x90FFFFFFu : 0x50FFFFFFu);
+                        locked ? 0xFFCFE4FFu : lit || form ? 0xFFFFFFFFu : hot ? 0x90FFFFFFu : 0x50FFFFFFu);
         uint32_t ink = lit ? 0xFF141416u : 0xFFFFFFFFu;
         if (label[0] == '@' && isMedia(label)) {
             mediaIcon(dc, label, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f, ink);

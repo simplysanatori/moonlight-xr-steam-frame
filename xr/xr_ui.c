@@ -503,7 +503,7 @@ void kbBarGeometry(XrCtx* ctx, float* outWidth, float* outHeight, float* outDrop
 int kbKeyAt(XrCtx* ctx, float u, float v) {
     int found = -1;
     for (int i = 0; i < ctx->kbKeyCount; i++) {
-        if (ctx->kbCodes[ctx->kbState][i] == 0) {
+        if (ctx->kbCodes[ctx->kbState][i] == 0 || kbHoldBlank(&ctx->kbHold, i)) {
             continue;
         }
         const float* r = &ctx->kbKeyRects[i * 4];

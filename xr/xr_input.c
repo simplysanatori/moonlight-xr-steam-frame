@@ -3842,6 +3842,7 @@ static void typeKeys(XrCtx* ctx, InputFrame* f, int intoReport) {
         if (ctx->kbTypes[h]) {
             ctx->kbTypedNs[h] = f->now;
         }
+        ctx->kbAt[h] = h == ctx->kbHold.rowSrc && onKeys(ctx, f, h) ? kbKeyAt(ctx, f->hitU[h], f->hitV[h]) + 1 : 0;
     }
     for (int h = 0; h < SRC_COUNT; h++) {
         int key = ctx->kbWait[h] - 1;

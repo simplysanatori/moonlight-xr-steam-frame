@@ -1,6 +1,6 @@
-// Moonlight XR Native, tests/keyboard: the AZERTY and QWERTZ key maps (PLAN 2.10) on both keyboards.
+// Moonlight XR Native, tests/keyboard: the key maps (PLAN 2.10) on both keyboards.
 // The keys send the US keyboard's key positions and the PC's Windows layout turns them into
-// characters, so what is checked is that a PC on the French (AZERTY) or German (QWERTZ) layout
+// characters, so what is checked is that a PC on that language's layout
 // types what each key says. The hosts below are written out as tables, independent of the keyboard's
 // own, and the Compact keys are run through VrKeyboard (stream/vr_keyboard.c) the way the headset
 // does, into a host that reads the events with them. Also: every map is as full as QWERTY, no
@@ -16,6 +16,7 @@
 #include "settings.h"
 #include "text.h"
 #include "xr_kbfull.h"
+#include "xr_kbhold.h"
 #include "xr_keys.h"
 
 // ---- the PC: what the Windows layouts make of a US key position ------------------------------
@@ -47,6 +48,24 @@ static const HostKey HOST_DE[] = {
     {0xBC,",",";"},{0xBE,".",":"},{0xBF,"-","_"},{0xE2,"<",">"},
 };
 
+// Russian, Ukrainian (Enhanced): Microsoft's KBDRU and KBDUR1
+#define CYRILLIC_ROWS \
+    {0x31,"1","!"},{0x32,"2","\""},{0x33,"3","№"},{0x34,"4",";"},{0x35,"5","%"},{0x36,"6",":"},{0x37,"7","?"}, \
+    {0x38,"8","*"},{0x39,"9","("},{0x30,"0",")"},{0xBD,"-","_"},{0xBB,"=","+"},{0xDC,"\\","/"}, \
+    {'Q',"й","Й"},{'W',"ц","Ц"},{'E',"у","У"},{'R',"к","К"},{'T',"е","Е"},{'Y',"н","Н"},{'U',"г","Г"},{'I',"ш","Ш"}, \
+    {'O',"щ","Щ"},{'P',"з","З"},{0xDB,"х","Х"},{'A',"ф","Ф"},{'D',"в","В"},{'F',"а","А"},{'G',"п","П"},{'H',"р","Р"}, \
+    {'J',"о","О"},{'K',"л","Л"},{'L',"д","Д"},{0xBA,"ж","Ж"},{'Z',"я","Я"},{'X',"ч","Ч"},{'C',"с","С"},{'V',"м","М"}, \
+    {'B',"и","И"},{'N',"т","Т"},{'M',"ь","Ь"},{0xBC,"б","Б"},{0xBE,"ю","Ю"},{0xBF,".",","}
+static const HostKey HOST_RU[] = { CYRILLIC_ROWS, {0xC0,"ё","Ё"},{0xDD,"ъ","Ъ"},{'S',"ы","Ы"},{0xDE,"э","Э"} };
+static const HostKey HOST_UK[] = { CYRILLIC_ROWS, {0xC0,"'","₴"},{0xDD,"ї","Ї"},{'S',"і","І"},{0xDE,"є","Є"},{0xE2,"ґ","Ґ"} };
+// Korean: KBDKOR is the US keyboard, and in Hangul the input method reads its letters as the two-set jamo
+static const HostKey HOST_KO[] = {
+    {'Q',"ㅂ","ㅃ"},{'W',"ㅈ","ㅉ"},{'E',"ㄷ","ㄸ"},{'R',"ㄱ","ㄲ"},{'T',"ㅅ","ㅆ"},{'Y',"ㅛ","ㅛ"},{'U',"ㅕ","ㅕ"},{'I',"ㅑ","ㅑ"},
+    {'O',"ㅐ","ㅒ"},{'P',"ㅔ","ㅖ"},{'A',"ㅁ","ㅁ"},{'S',"ㄴ","ㄴ"},{'D',"ㅇ","ㅇ"},{'F',"ㄹ","ㄹ"},{'G',"ㅎ","ㅎ"},{'H',"ㅗ","ㅗ"},
+    {'J',"ㅓ","ㅓ"},{'K',"ㅏ","ㅏ"},{'L',"ㅣ","ㅣ"},{'Z',"ㅋ","ㅋ"},{'X',"ㅌ","ㅌ"},{'C',"ㅊ","ㅊ"},{'V',"ㅍ","ㅍ"},{'B',"ㅠ","ㅠ"},
+    {'N',"ㅜ","ㅜ"},{'M',"ㅡ","ㅡ"},
+};
+
 // plain and shifted character of a US key position on the host layout of a map; 0 if the key
 // is not one that types a character (arrows, F keys)
 static int hostChar(int map, int vk, const char** plain, const char** shift) {
@@ -55,6 +74,13 @@ static int hostChar(int map, int vk, const char** plain, const char** shift) {
     int n = (int)(sizeof(HOST_US) / sizeof(HOST_US[0]));
     if (map == KB_MAP_AZERTY) { t = HOST_FR; n = (int)(sizeof(HOST_FR) / sizeof(HOST_FR[0])); }
     if (map == KB_MAP_QWERTZ) { t = HOST_DE; n = (int)(sizeof(HOST_DE) / sizeof(HOST_DE[0])); }
+    if (map == KB_MAP_RUSSIAN) { t = HOST_RU; n = (int)(sizeof(HOST_RU) / sizeof(HOST_RU[0])); }
+    if (map == KB_MAP_UKRAINIAN) { t = HOST_UK; n = (int)(sizeof(HOST_UK) / sizeof(HOST_UK[0])); }
+    if (map == KB_MAP_KOREAN) {
+        for (size_t i = 0; i < sizeof(HOST_KO) / sizeof(HOST_KO[0]); i++) {
+            if (HOST_KO[i].vk == vk && kbfHangulFont()) { *plain = HOST_KO[i].plain; *shift = HOST_KO[i].shift; return 1; }
+        }
+    }
     for (int i = 0; i < n; i++) {
         if (t[i].vk == vk) { *plain = t[i].plain; *shift = t[i].shift; return 1; }
     }
@@ -129,7 +155,8 @@ static void glyphs(const char* label, const char* where) {
     for (const char* p = label; p < end;) {
         uint32_t cp;
         p += ui_utf8_decode(p, end, &cp);
-        int has = ui_font_has(g_font, UI_WEIGHT_REGULAR, cp);
+        // (the jamo come from the system's font, which ui_kb_hangul_start has checked)
+        int has = ui_font_has(g_font, UI_WEIGHT_REGULAR, cp) || (kbfHangulFont() && cp >= 0x3131);
         CHECK(has);
         if (!has) fprintf(stderr, "no glyph for U+%04X in %s \"%s\"\n", cp, where, label);
     }
@@ -140,7 +167,17 @@ static int printable(int code) {
     return code > 0 && code != 8 && code != 9 && code != 13 && code != 32;
 }
 
-static const char* MAP_NAMES[KB_MAP_COUNT] = { "qwerty", "azerty", "qwertz" };
+static const char* MAP_NAMES[KB_MAP_COUNT] = { "qwerty", "azerty", "qwertz", "russian", "ukrainian", "korean" };
+
+// The letters of a map's language, each once on the letter sheets: lower, then upper
+static const char* const ALPHABET[KB_MAP_COUNT][2] = {
+    { "abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ" },
+    { "abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ" },
+    { "abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ" },
+    { "абвгдеёжзийклмнопрстуфхцчшщъыьэюя", "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ" },
+    { "абвгґдеєжзиіїйклмнопрстуфхцчшщьюя'", "АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯ" },
+    { "ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔㅁㄴㅇㄹㅎㅗㅓㅏㅣㅋㅌㅊㅍㅠㅜㅡ", "ㅃㅉㄸㄲㅆㅒㅖ" },
+};
 
 // ---- Compact -------------------------------------------------------------------------------------
 
@@ -197,8 +234,13 @@ static void testCompact(int map) {
     }
     // every letter of the alphabet is on the letter sheets of the map, once
     for (int sheet = KB_STATE_LOWER; sheet <= KB_STATE_UPPER; sheet++) {
-        for (int c = 0; c < 26; c++) {
-            char want[2] = { (char)((sheet == KB_STATE_LOWER ? 'a' : 'A') + c), 0 };
+        const char* p = ALPHABET[map == KB_MAP_KOREAN && !kbfHangulFont() ? KB_MAP_QWERTY : map][sheet];
+        while (*p) {
+            char want[5] = "";
+            uint32_t cp;
+            int len = ui_utf8_decode(p, p + strlen(p), &cp);
+            memcpy(want, p, (size_t)len);
+            p += len;
             int found = 0;
             for (int i = 0; i < ui_kb_key_count(); i++) {
                 const char* l = ui_kb_map_key_label(map, sheet, i);
@@ -250,10 +292,45 @@ static void testShiftSheet(void) {
 
 static int startsWithAt(const char* s) { return s != NULL && s[0] == '@'; }
 
+static int onMap(int map, int index) {
+    float r[4];
+    kbfKeyRectFor(map, index, r);
+    return r[2] > r[0];
+}
+
+// The key for the input method: VK_HANGUL on both keyboards, and only on Korean
+static void testHangulKey(void) {
+    float r[4], esc[4], f1[4];
+    CHECK(kbfKeyCode(KBF_HANGUL_KEY) == KB_CODE_VK + KBF_VK_HANGUL);
+    kbfKeyRectFor(KB_MAP_KOREAN, KBF_HANGUL_KEY, r);
+    kbfKeyRectFor(KB_MAP_KOREAN, kbfFindVk(0x1B), esc);
+    kbfKeyRectFor(KB_MAP_KOREAN, kbfFindVk(0x70), f1);
+    CHECK(r[0] > esc[2] && r[2] < f1[0] && r[1] == esc[1]);
+    for (int map = 0; map < KB_MAP_COUNT; map++) {
+        int compact = 0;
+        for (int i = 0; i < 44; i++) compact += ui_kb_map_key_code(map, KB_STATE_FN, i) == KB_CODE_VK + KBF_VK_HANGUL;
+        CHECK(compact == (map == KB_MAP_KOREAN) && onMap(map, KBF_HANGUL_KEY) == (map == KB_MAP_KOREAN));
+    }
+    // Nothing on the Korean keyboard is text, which would break into a syllable being composed
+    for (int sheet = 0; sheet < KB_STATE_COUNT; sheet++) {
+        for (int i = 0; i < 44; i++) {
+            int code = ui_kb_map_key_code(KB_MAP_KOREAN, sheet, i);
+            if (code <= 0) continue;
+            g_n = 0;
+            VrKeyboard k;
+            VrKeyboardSink sink = { NULL, logKey, logText };
+            vrkb_init(&k, sink);
+            vrkb_type(&k, code, 0);
+            CHECK(g_n > 0 && !g_ev[0].text);
+        }
+    }
+}
+
 static void testFull(int map) {
     const char* name = MAP_NAMES[map];
     int count = kbfKeyCountFor(map);
-    CHECK(count == (map == KB_MAP_QWERTY ? 88 : 89) + KB_MEDIA_KEYS);
+    int iso = map == KB_MAP_AZERTY || map == KB_MAP_QWERTZ || map == KB_MAP_UKRAINIAN;
+    CHECK(count == 88 + KB_MEDIA_KEYS + (iso ? 1 : map == KB_MAP_KOREAN ? 2 : 0));
     // the media row follows the 88 on every map, then the ISO key where a map has one
     for (int m = 0; m < KB_MEDIA_KEYS; m++) {
         CHECK(kbfKeyCode(KBF_MEDIA_FIRST + m) == KB_CODE_VK + kbMediaVk(m));
@@ -266,7 +343,7 @@ static void testFull(int map) {
     for (int i = 0; i < count; i++) {
         const KbfKey* k = kbfKey(i);
         CHECK(k != NULL);
-        if (!k) continue;
+        if (!k || !onMap(map, i)) continue;
         const char* plain = kbfLabelFor(map, i, 0, 0);
         const char* shifted = kbfLabelFor(map, i, KBF_LSHIFT, 0);
         CHECK(plain != NULL && shifted != NULL);
@@ -276,6 +353,7 @@ static void testFull(int map) {
         if (!startsWithAt(plain)) {
             for (int j = i + 1; j < count; j++) {
                 const char* b = kbfLabelFor(map, j, 0, 0);
+                if (!onMap(map, j)) continue;
                 CHECK(strcmp(plain, b) != 0);
                 if (strcmp(plain, b) == 0) fprintf(stderr, "%s full: \"%s\" twice\n", name, plain);
             }
@@ -283,7 +361,7 @@ static void testFull(int map) {
         if (k->kind == KBF_NORMAL && strcmp(shifted, plain) != 0) {
             for (int j = i + 1; j < count; j++) {
                 const char* b = kbfLabelFor(map, j, KBF_LSHIFT, 0);
-                if (kbfKey(j)->kind != KBF_NORMAL || strcmp(b, kbfLabelFor(map, j, 0, 0)) == 0) continue;
+                if (kbfKey(j)->kind != KBF_NORMAL || !onMap(map, j) || strcmp(b, kbfLabelFor(map, j, 0, 0)) == 0) continue;
                 CHECK(strcmp(shifted, b) != 0);
                 if (strcmp(shifted, b) == 0) fprintf(stderr, "%s full: shifted \"%s\" twice\n", name, b);
             }
@@ -307,6 +385,7 @@ static void testFull(int map) {
     // geometry: inside the panel and no overlaps
     for (int i = 0; i < count; i++) {
         float a[4];
+        if (!onMap(map, i)) continue;
         kbfKeyRectFor(map, i, a);
         CHECK(a[0] >= 0 && a[1] >= 0 && a[2] <= 1 && a[3] <= 1 && a[2] > a[0] && a[3] > a[1]);
         for (int j = i + 1; j < count; j++) {
@@ -321,16 +400,18 @@ static void testFull(int map) {
         kbfKeyRectFor(map, i, a);
         kbfKeyRect(i, q);
         if (kbfKey(i)->kind == KBF_MOD && kbfKey(i)->modBit == KBF_LSHIFT) {
-            CHECK(a[0] == q[0] && a[1] == q[1] && (map == KB_MAP_QWERTY ? a[2] == q[2] : a[2] < q[2]));
+            CHECK(a[0] == q[0] && a[1] == q[1] && (iso ? a[2] < q[2] : a[2] == q[2]));
         } else {
             CHECK(a[0] == q[0] && a[1] == q[1] && a[2] == q[2] && a[3] == q[3]);
         }
     }
-    if (map != KB_MAP_QWERTY) {
+    if (iso) {
         // the extra key fills what the Shift gave up, between the Shift and Z
-        const KbfKey* iso = kbfKey(KBF_ISO_KEY);
-        CHECK(iso->vk == 0xE2 && iso->kind == KBF_NORMAL);
-        CHECK(strcmp(kbfLabelFor(map, KBF_ISO_KEY, 0, 0), "<") == 0 && strcmp(kbfLabelFor(map, KBF_ISO_KEY, KBF_RSHIFT, 0), ">") == 0);
+        const KbfKey* key = kbfKey(KBF_ISO_KEY);
+        CHECK(key->vk == 0xE2 && key->kind == KBF_NORMAL);
+        const char* says = map == KB_MAP_UKRAINIAN ? "ґ" : "<";
+        CHECK(strcmp(kbfLabelFor(map, KBF_ISO_KEY, 0, 0), says) == 0);
+        CHECK(strcmp(kbfLabelFor(map, KBF_ISO_KEY, KBF_RSHIFT, 0), map == KB_MAP_UKRAINIAN ? "Ґ" : ">") == 0);
         float s[4], x[4], z[4];
         kbfKeyRectFor(map, kbfFindVk(0xA0), s);
         kbfKeyRectFor(map, KBF_ISO_KEY, x);
@@ -340,7 +421,7 @@ static void testFull(int map) {
         CHECK(x[0] - s[2] < 0.01f && z[0] - x[2] < 0.01f);   // only the gap between keys
     } else {
         float none[4];
-        kbfKeyRectFor(KB_MAP_QWERTY, KBF_ISO_KEY, none);
+        kbfKeyRectFor(map, KBF_ISO_KEY, none);
         CHECK(none[0] == 0 && none[2] == 0);
     }
 }
@@ -389,13 +470,33 @@ static void testPanels(void) {
             ui_cv_init(&cv, g_px, KB_TEX_W, KB_TEX_H);
             ui_cv_clear(&cv);
             ui_draw_panel(UI_PANEL_KEYBOARD, &cv, &v, &hits);
-            CHECK(hits.count == kbfKeyCountFor(map));
+            CHECK(hits.count == kbfKeyCountFor(map) - (map == KB_MAP_KOREAN));
             for (int i = 0; i < hits.count; i++) {
                 CHECK(hits.hit[i].a >= 0 && hits.hit[i].a < kbfKeyCountFor(map));
                 CHECK(hits.hit[i].u1 <= 1.0f && hits.hit[i].v1 <= 1.0f && hits.hit[i].u0 >= 0.0f);
             }
             CHECK(inkOf() > KB_TEX_W * KB_TEX_H / 40);
         }
+    }
+    // A letter held down: its forms have the number row, and what they leave of it is no key
+    {
+        UiView v;
+        ui_view_init(&v, &st);
+        UiHits hits;
+        UiCanvas cv;
+        int forms[KB_ACCENT_MAX], n = kbAccents('E', forms), seen = 0;
+        v.kb_accent = 'E';
+        v.kb_accent_first = 2;
+        ui_cv_init(&cv, g_px, KB_TEX_W, KB_TEX_H);
+        ui_cv_clear(&cv);
+        ui_draw_panel(UI_PANEL_KEYBOARD, &cv, &v, &hits);
+        CHECK(n == 8 && hits.count == 34 + n + KB_MEDIA_KEYS);
+        for (int i = 0; i < hits.count; i++) {
+            if (hits.hit[i].a >= KB_ACCENT_MAX) continue;
+            CHECK(hits.hit[i].a >= 2 && hits.hit[i].b == forms[hits.hit[i].a - 2]);
+            seen++;
+        }
+        CHECK(seen == n);
     }
     // a map that is not one draws QWERTY
     UiView v;
@@ -419,7 +520,7 @@ static void testSetting(void) {
     char* text = settings_to_text(&s);
     CHECK(strstr(text, "#keyboard_keymap = qwerty") != NULL);
     free(text);
-    static const char* NAMES[KB_MAP_COUNT] = { "qwerty", "azerty", "qwertz" };
+    static const char* const* NAMES = MAP_NAMES;
     for (int m = 0; m < KB_MAP_COUNT; m++) {
         char ini[128];
         snprintf(ini, sizeof ini, "[vr]\nkeyboard_keymap = %s\n", NAMES[m]);
@@ -455,10 +556,23 @@ int main(void) {
                                   "\xC2\xB0", "\xC2\xA3", "\xC2\xB5", "\xC2\xA8", "\xC2\xB4" };
     for (size_t i = 0; i < sizeof MUST / sizeof MUST[0]; i++) glyphs(MUST[i], "the list of accents");
 
+    // Without the font for them the Korean keys say the US letters; both ways are the same keys
+    CHECK(!kbfHangulFont());
     for (int map = 0; map < KB_MAP_COUNT; map++) {
         testCompact(map);
         testFull(map);
     }
+    testHangulKey();
+    setenv("MLXR_SYSTEM_FONT_DIR", "/nonexistent", 1);
+    char msg[640];
+    CHECK(ui_kb_hangul_start(msg, sizeof msg) == 0 && !kbfHangulFont() && strstr(msg, "/nonexistent"));
+    kbfSetHangulFont(1);
+    testCompact(KB_MAP_KOREAN);
+    testFull(KB_MAP_KOREAN);
+    unsetenv("MLXR_SYSTEM_FONT_DIR");
+    int has = ui_kb_hangul_start(msg, sizeof msg);
+    printf("%s\n", msg);
+    CHECK(has == kbfHangulFont());
     testCompactReach();
     testShiftSheet();
     testPanels();

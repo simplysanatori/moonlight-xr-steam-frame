@@ -360,8 +360,9 @@ Flickable {
 
     // The headset keyboard's letters ([vr] keyboard_keymap in the VR client's config.ini). The keys send the
     // US keyboard's positions, so the PC has to be on the same layout
-    readonly property var keymapValues: ["qwerty", "azerty", "qwertz"]
-    readonly property var keymapNames: [qsTr("QWERTY (US)"), qsTr("AZERTY (French)"), qsTr("QWERTZ (German)")]
+    readonly property var keymapValues: ["qwerty", "azerty", "qwertz", "russian", "ukrainian", "korean"]
+    readonly property var keymapNames: [qsTr("QWERTY (US)"), qsTr("AZERTY (French)"), qsTr("QWERTZ (German)"),
+                                           qsTr("Russian"), qsTr("Ukrainian"), qsTr("Korean")]
     // Native (PLAN 4.3): [3d] stereo_source of the VR client's config.ini, where the 3D comes from
     readonly property var stereoSourceValues: ["depth", "sbs", "top-bottom"]
     readonly property var stereoSourceNames: [qsTr("Depth model"), qsTr("SBS from the PC"), qsTr("Top-bottom from the PC")]

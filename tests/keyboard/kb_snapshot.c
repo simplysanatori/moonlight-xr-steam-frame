@@ -67,10 +67,12 @@ int main(int argc, char** argv) {
     v.kb_oneshot = KBF_LSHIFT;
     flat(&st, "kb-full-caps-shift", &v);
 
-    // AZERTY and QWERTZ: the four Compact sheets, and the Full keyboard plain and with Shift
-    static const char* const MAP_NAMES[] = { "qwerty", "azerty", "qwertz" };
+    // The other key maps: the four Compact sheets, and the Full keyboard plain and with Shift
+    static const char* const MAP_NAMES[KB_MAP_COUNT] = { "qwerty", "azerty", "qwertz", "russian", "ukrainian", "korean" };
+    char msg[640];
+    ui_kb_hangul_start(msg, sizeof msg);
     static const char* const SHEET_NAMES[] = { "lower", "upper", "symbols", "fn" };
-    for (int map = KB_MAP_AZERTY; map <= KB_MAP_QWERTZ; map++) {
+    for (int map = KB_MAP_AZERTY; map < KB_MAP_COUNT; map++) {
         char name[64];
         v.kb_map = map;
         v.kb_oneshot = v.kb_locked = v.kb_caps = 0;

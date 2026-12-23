@@ -4,6 +4,7 @@
 
 #include "mlxr_log.h"
 #include "panels.h"
+#include "text.h"
 #include "xr_host.h"
 
 _Static_assert(KB_SOURCES == SRC_COUNT, "a hold for each source");
@@ -31,9 +32,10 @@ void xrKeyboardFillTables(XrCtx* ctx) {
         int keys = kbfKeyCountFor(map);
         ctx->kbKeyCount = keys;
         for (int k = 0; k < keys; k++) {
-            kbfKeyRectFor(map, k, &ctx->kbKeyRects[k * 4]);
+            float* r = &ctx->kbKeyRects[k * 4];
+            kbfKeyRectFor(map, k, r);
             for (int sheet = 0; sheet < KB_STATE_COUNT; sheet++) {
-                ctx->kbCodes[sheet][k] = kbfKeyCode(k);
+                ctx->kbCodes[sheet][k] = r[2] > r[0] ? kbfKeyCode(k) : 0;
             }
         }
     }
@@ -106,6 +108,7 @@ void xrKeyboardSync(XrCtx* ctx, float* out) {
     ctx->kbState = KB_STATE_LOWER;
     ctx->kbHoverKey = -1;
     ctx->kbKeyDown = 0;
+    kbHoldInit(&ctx->kbHold);
     xrKeyboardFillTables(ctx);
     if (ctx->kbOpen) {
         kbPlace(ctx);
@@ -149,12 +152,27 @@ static int chordPress(XrCtx* ctx, int code) {
     return 0;
 }
 
-int xrKeyboardBusy(XrCtx* ctx, const float* out, int key, int hand) {
+// A Compact key that types, into the key slot
+static void typeCode(float* out, int code, int mods) {
+    out[IN_KEY] = (float)code;
+    out[IN_KEY_MODS] = (float)mods;
+}
+
+int xrKeyboardBusy(XrCtx* ctx, float* out, int key, int hand) {
     if (out[IN_KEY] >= 0.0f) {
         return 1;
     }
     if ((ctx->kbLayoutShown & 1) != KB_LAYOUT_FULL) {
-        return 0;
+        // The letter that waits for its accented forms is typed before any other
+        // press, and the modifiers of a key that repeats come up before it
+        int code = kbHoldFlush(&ctx->kbHold);
+        if (code != 0) {
+            typeCode(out, code, 0);
+            return 1;
+        }
+        int spent = ctx->kbMods & kbRepeatDropSpent(&ctx->kbHold);
+        ctx->kbMods &= ~spent;
+        return spent != 0;
     }
     KbFull* k = &ctx->kbFull;
     if (kbfHeld(k, hand) >= 0) {
@@ -170,6 +188,56 @@ int xrKeyboardBusy(XrCtx* ctx, const float* out, int key, int hand) {
     return 0;
 }
 
+// The character a key of the Compact keyboard says, or 0 for a word (or where the
+// letters are not Latin, whatever font they are in)
+static int keyLetter(XrCtx* ctx, int key) {
+    if (xrKeyboardMap(ctx) >= KB_MAP_RUSSIAN) {
+        return 0;
+    }
+    const char* label = ui_kb_map_key_label(xrKeyboardMap(ctx), ctx->kbState, key);
+    uint32_t cp = 0;
+    return label != NULL && ui_utf8_count(label, -1) == 1
+            && ui_utf8_decode(label, label + strlen(label), &cp) > 0 ? (int)cp : 0;
+}
+
+// Native (1.6.0): the Compact presses the keyboard's own rules do not type at
+// once as they stand (xr_kbhold.h). Returns 1 if it was one
+static int compactPress(XrCtx* ctx, float* out, int key, int code, int hand, int64_t now) {
+    KbHold* k = &ctx->kbHold;
+    int type = 0;
+    if (kbHoldPick(k, key, code, &type)) {
+        if (type != 0) {
+            typeCode(out, type, 0);
+        }
+        return 1;
+    }
+    // A modifier pressed starts its hold clock for the lock (PLAN 4b.13,
+    // xrKeyboardFrame), and a tap on a locked one lets it go
+    if (!ctx->reportOpen) {
+        int unlocked = kbStickyPress(&ctx->kbSticky, hand, code, now);
+        // A modifier the other hand holds is this key's too
+        ctx->kbMods = kbStickyMods(&ctx->kbSticky, ctx->kbMods);
+        ctx->kbState = kbStickySheet(&ctx->kbSticky, ctx->kbState);
+        if (kbStickyDouble(&ctx->kbSticky, hand, code, unlocked, now)) {
+            ctx->kbState = KB_STATE_UPPER;
+            LOGI("keyboard capitals locked");
+            return 1;
+        }
+    }
+    code = ctx->kbCodes[ctx->kbState][key];
+    if (kbRepeats(code)) {
+        // The modifiers lit for it stay down on the host until it is let go
+        typeCode(out, code, ctx->kbMods);
+        kbRepeatStart(k, hand, code, ctx->kbMods & ~kbStickyMods(&ctx->kbSticky, 0), now);
+        return 1;
+    }
+    if (ctx->kbMods == 0 && code > 0 && kbHoldLetter(k, hand, key, code, keyLetter(ctx, key), now)) {
+        ctx->kbState = kbPress(ctx->kbState, 0, code).sheet;
+        return 1;
+    }
+    return 0;
+}
+
 int xrKeyboardPress(XrCtx* ctx, float* out, int key, int hand, int64_t now) {
     if (key < 0 || key >= KB_MAX_KEYS) {
         return 0;
@@ -180,19 +248,14 @@ int xrKeyboardPress(XrCtx* ctx, float* out, int key, int hand, int64_t now) {
                                                                        : KB_LAYOUT_FULL);
         return 1;
     }
-    if (ctx->hostChord.active && !ctx->reportOpen && chordPress(ctx, code)) {
-        return 1;
+    if (ctx->hostChord.active && !ctx->reportOpen) {
+        ctx->kbHold.row = 0;   // Send keys takes a key, not a character
+        if (chordPress(ctx, code)) {
+            return 1;
+        }
     }
     if ((ctx->kbLayoutShown & 1) != KB_LAYOUT_FULL) {
-        // Native (PLAN 4b.13): a modifier pressed starts its hold clock for the
-        // lock (xrKeyboardFrame), and a tap on a locked one lets it go
-        if (!ctx->reportOpen) {
-            kbStickyPress(&ctx->kbSticky, hand, code, now);
-            // A modifier the other hand holds is this key's too
-            ctx->kbMods = kbStickyMods(&ctx->kbSticky, ctx->kbMods);
-            ctx->kbState = kbStickySheet(&ctx->kbSticky, ctx->kbState);
-        }
-        return 0;
+        return compactPress(ctx, out, key, code, hand, now);
     }
     KbFull* k = &ctx->kbFull;
     KbfEvent ev;
@@ -234,6 +297,40 @@ static void compactSticky(XrCtx* ctx, int64_t now, int live) {
     ctx->kbState = kbStickySheet(s, ctx->kbState);
 }
 
+// Native (1.6.0): the Compact keyboard's held keys, each hand's until it lets go
+static void compactHolds(XrCtx* ctx, float* out, int64_t now, int live) {
+    KbHold* k = &ctx->kbHold;
+    if (!ctx->kbOpen || !live || ctx->launcher != LAUNCHER_NONE) {
+        kbHoldInit(k);
+        return;
+    }
+    // What was let go first, so a letter never waits on a repeat
+    for (int pass = 0; pass < 2; pass++) {
+        for (int h = 0; h < SRC_COUNT; h++) {
+            int down = ctx->triggerDown[h] && !ctx->kbHandGone[h];
+            if (pass == 0 && !down) {
+                ctx->kbMods &= ~(kbRepeatStop(k, h) & ~kbStickyMods(&ctx->kbSticky, 0));
+            }
+            if (out == NULL || out[IN_KEY] >= 0.0f) {
+                continue;
+            }
+            if (pass == 0) {
+                int code = kbHoldTick(k, h, down, ctx->kbHandGone[h] ? -1 : ctx->kbAt[h] - 1, now);
+                if (code != 0) {
+                    typeCode(out, code, 0);
+                }
+            }
+            else {
+                int code = kbRepeatTick(k, h, now);
+                if (code != 0) {
+                    typeCode(out, code, ctx->kbMods);
+                }
+            }
+        }
+    }
+    memset(ctx->kbAt, 0, sizeof(ctx->kbAt));
+}
+
 void xrKeyboardFrame(XrCtx* ctx, float* out, int64_t now, int live) {
     xrKeyboardSync(ctx, out);
     xrHostFrame(ctx, out, now, live);
@@ -243,6 +340,7 @@ void xrKeyboardFrame(XrCtx* ctx, float* out, int64_t now, int live) {
             letGoOfAll(ctx, out);   // the second hand's key, down as the layout changed
         }
         compactSticky(ctx, now, live);
+        compactHolds(ctx, out, now, live);
         return;
     }
     if (!ctx->kbOpen || !live || ctx->launcher != LAUNCHER_NONE) {

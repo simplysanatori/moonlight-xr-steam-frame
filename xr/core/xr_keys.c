@@ -119,6 +119,22 @@ int kbStickyPress(KbSticky* s, int src, int code, long long nowNs) {
     return 0;
 }
 
+int kbStickyDouble(KbSticky* s, int src, int code, int unlocked, long long nowNs) {
+    static const KbStickyHold none;
+    if (code != KB_CODE_SHIFT || unlocked || src < 0 || src >= KB_SOURCES) {
+        s->shiftNs = 0;
+        return 0;
+    }
+    if (s->shiftNs == 0 || nowNs - s->shiftNs >= KB_DOUBLE_TAP_NS) {
+        s->shiftNs = nowNs;
+        return 0;
+    }
+    s->shiftNs = 0;
+    s->locked |= KB_STICKY_SHIFT;
+    s->hold[src] = none;
+    return 1;
+}
+
 void kbStickyAway(KbSticky* s, int src) {
     if (src >= 0 && src < KB_SOURCES && s->hold[src].bit != 0) {
         s->hold[src].chorded = 1;

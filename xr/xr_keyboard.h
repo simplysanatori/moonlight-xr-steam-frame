@@ -26,13 +26,13 @@ void xrKeyboardFillTables(XrCtx* ctx);
 // the panel at its size
 void xrKeyboardSync(XrCtx* ctx, float* out);
 // A press on key (an index into the tables) by the trigger of hand. Returns 1
-// if it was taken here (a Full key, or the layout key), 0 for a Compact key
-// that pressKey handles.
+// if it was taken here (a Full key, the layout key, or a Compact key that waits
+// or repeats), 0 for a Compact key that pressKey handles.
 // Native (1.6.0): whether a press by hand has to wait for the next frame: the
 // key slot is taken, the hand's last key is not up yet, or the modifiers the
-// last key had come up first (they are let go here). Asked before
-// xrKeyboardPress.
-int xrKeyboardBusy(XrCtx* ctx, const float* out, int key, int hand);
+// last key had come up first (they are let go here), or a letter that waited for
+// its accented forms (xr_kbhold.h) is typed first. Asked before xrKeyboardPress.
+int xrKeyboardBusy(XrCtx* ctx, float* out, int key, int hand);
 int xrKeyboardPress(XrCtx* ctx, float* out, int key, int hand, int64_t now);
 // Once an input pass, last: each hand's held Full key repeats or comes up with
 // its trigger, a held modifier locks, and everything is let go when the keyboard

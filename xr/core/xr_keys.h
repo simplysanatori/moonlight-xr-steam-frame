@@ -79,6 +79,8 @@ typedef struct {
     // KB_MOD_ bits and KB_STICKY_SHIFT locked
     int locked;
     KbStickyHold hold[KB_SOURCES];
+    // When Shift was last tapped with nothing pressed since, or 0
+    long long shiftNs;
 } KbSticky;
 
 void kbStickyInit(KbSticky* s);
@@ -90,6 +92,11 @@ int kbStickyBit(int code);
 // A key that types takes the modifiers the other sources hold (kbStickyMods
 // and kbStickySheet have them from here on).
 int kbStickyPress(KbSticky* s, int src, int code, long long nowNs);
+// The same press, after it: a second tap on Shift within KB_DOUBLE_TAP_NS (any
+// source's) locks the capitals as holding it does, and returns 1: the press is
+// used up, and the next tap lets them go. unlocked is what kbStickyPress said.
+#define KB_DOUBLE_TAP_NS 400000000LL
+int kbStickyDouble(KbSticky* s, int src, int code, int unlocked, long long nowNs);
 // Once a frame for each source while the keyboard is up; down is whether its
 // trigger is still on the key pressed. Returns the bit that just locked, or 0,
 // and in *up the bit of a modifier held for another's keys and now let go,
