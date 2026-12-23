@@ -248,6 +248,12 @@ static void real(const char* lib, const char* home) {
     printf("%d of %d random texts converted, the slowest in %.1f ms; the longest poll %.3f ms\n", answered, asked, most, worst);
     CHECK(answered == asked);
     kanaConvStop(conv);
+    // The next session in the same process: the library is still loaded, and was started once
+    conv = kanaConvStart(lib, home);
+    CHECK(settled(conv) == KANACONV_READY);
+    if (kanaConvState(conv) != KANACONV_READY) fprintf(stderr, "again: %s\n", kanaConvWhy(conv));
+    else CHECK(converts("わたしのなまえ", "私の名前"));
+    kanaConvStop(conv);
     listing(home, after, sizeof(after));
     CHECK(strcmp(before, after) == 0);
     if (strcmp(before, after) != 0) fprintf(stderr, "before:\n%safter:\n%s", before, after);

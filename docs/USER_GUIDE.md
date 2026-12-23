@@ -1007,7 +1007,7 @@ With **Japanese** picked, the Compact keyboard has the kana in the usual 50-soun
 
 It goes to the PC as text, which some games and sign-in screens ignore. Use romaji there.
 
-The conversion uses Anthy from the headset's SteamOS. Without it the keyboard types kana only and there is no 変換 key. It reads the words Anthy has learned on the headset, and saves nothing you type here. The keys need the Noto Sans CJK font on the headset, and are the QWERTY ones without it. The Full keyboard shows the US letters.
+The conversion uses Anthy from the headset's SteamOS. Without it the keyboard types kana only and there is no 変換 key. The keys need the Noto Sans CJK font on the headset, and are the QWERTY ones without it. The Full keyboard shows the US letters.
 
 <a id="host-keys-for-the-pc"></a>
 ## PC Keys
