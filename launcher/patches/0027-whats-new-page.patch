@@ -1,0 +1,123 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: simplysanatori <149214925+simplysanatori@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 20:00:00 +0000
+Subject: [PATCH] What's New: a toolbar button for the page with this version's notes
+
+Moonlight XR Native (lane library-160). app.pro builds mlxrwhatsnew.cpp, qml.qrc takes the notes launcher/build.sh cuts from CHANGELOG, and the PC list's toolbar has a button with a dot until the page was opened once for this version.
+---
+ app/app.pro      |  2 ++
+ app/gui/main.qml | 31 +++++++++++++++++++++++++++++++
+ app/main.cpp     |  7 +++++++
+ app/qml.qrc      |  3 +++
+ 4 files changed, 43 insertions(+)
+
+diff --git a/app/app.pro b/app/app.pro
+index 57c2fed..32fa243 100644
+--- a/app/app.pro
++++ b/app/app.pro
+@@ -205,6 +205,7 @@ SOURCES += \
+     streaming/mlxrbackup.cpp \
+     streaming/mlxrstreamtest.cpp \
+     streaming/mlxrlibrary.cpp \
++    streaming/mlxrwhatsnew.cpp \
+     streaming/crash.c \
+     streaming/elfid.c \
+     streaming/mlxronstart.cpp \
+@@ -256,6 +257,7 @@ HEADERS += \
+     streaming/mlxrbackup.h \
+     streaming/mlxrstreamtest.h \
+     streaming/mlxrlibrary.h \
++    streaming/mlxrwhatsnew.h \
+     streaming/crash.h \
+     streaming/elfid.h \
+     streaming/mlxronstart.h \
+diff --git a/app/gui/main.qml b/app/gui/main.qml
+index 901d7ee..abe5265 100644
+--- a/app/gui/main.qml
++++ b/app/gui/main.qml
+@@ -11,6 +11,7 @@ import SystemProperties 1.0
+ import SdlGamepadKeyNavigation 1.0
+ import MlxrUpdate 1.0
+ import MlxrReport 1.0
++import MlxrWhatsNew 1.0
+ import MlxrOnStart 1.0
+ 
+ ApplicationWindow {
+@@ -362,6 +363,36 @@ ApplicationWindow {
+                 }
+             }
+ 
++            // Moonlight XR Native (lane library-160): this version's notes, with a dot until they were opened once
++            NavigableToolButton {
++                id: whatsNewButton
++                visible: SystemProperties.nativeVrHandoff && MlxrWhatsNew.text !== "" && qmltypeof(stackView.currentItem, "PcView")
++
++                iconSource: "qrc:/res/mlxr_whatsnew.svg"
++
++                ToolTip.delay: 1000
++                ToolTip.timeout: 3000
++                ToolTip.visible: hovered
++                ToolTip.text: qsTr("What's New")
++
++                onClicked: stackView.push("qrc:/gui/XrWhatsNewView.qml")
++
++                Keys.onDownPressed: {
++                    stackView.currentItem.forceActiveFocus(Qt.TabFocus)
++                }
++
++                Rectangle {
++                    anchors.top: parent.top
++                    anchors.right: parent.right
++                    anchors.margins: 8
++                    width: 12
++                    height: 12
++                    radius: 6
++                    color: "#FFB74D"
++                    visible: MlxrWhatsNew.unread
++                }
++            }
++
+             NavigableToolButton {
+                 property string browserUrl: ""
+ 
+diff --git a/app/main.cpp b/app/main.cpp
+index 0d73eb8..031b24f 100644
+--- a/app/main.cpp
++++ b/app/main.cpp
+@@ -52,6 +52,7 @@
+ #include "streaming/mlxrbindings.h"
+ #include "streaming/mlxrprofiles.h"
+ #include "streaming/mlxrstreamtest.h"
++#include "streaming/mlxrwhatsnew.h"
+ #include "streaming/mlxrupdate.h"
+ #include "streaming/mlxrreport.h"
+ #include "streaming/mlxronstart.h"
+@@ -752,6 +753,12 @@ int main(int argc, char *argv[])
+                                                  QQmlEngine::setObjectOwnership(MlxrStreamTest::get(), QQmlEngine::CppOwnership);
+                                                  return MlxrStreamTest::get();
+                                              });
++    // Moonlight XR Native (lane library-160): the What's New page (launcher/src/mlxrwhatsnew.h)
++    qmlRegisterSingletonType<MlxrWhatsNew>("MlxrWhatsNew", 1, 0, "MlxrWhatsNew",
++                                           [](QQmlEngine*, QJSEngine*) -> QObject* {
++                                               QQmlEngine::setObjectOwnership(MlxrWhatsNew::get(), QQmlEngine::CppOwnership);
++                                               return MlxrWhatsNew::get();
++                                           });
+     // Moonlight XR Native (PLAN 6.2): the daily update check against this project's GitHub releases
+     // (launcher/src/mlxrupdate.h); main.qml starts it in hand-off mode
+     qmlRegisterSingletonType<MlxrUpdate>("MlxrUpdate", 1, 0, "MlxrUpdate",
+diff --git a/app/qml.qrc b/app/qml.qrc
+index 6f713c1..ae78236 100644
+--- a/app/qml.qrc
++++ b/app/qml.qrc
+@@ -10,8 +10,11 @@
+         <file>res/mlxr_suggest.svg</file>
+         <file>gui/XrProfilesView.qml</file>
+         <file>gui/XrStreamTestView.qml</file>
++        <file>gui/XrWhatsNewView.qml</file>
+         <file>res/mlxr_star.svg</file>
+         <file>res/mlxr_recent.svg</file>
++        <file>res/mlxr_whatsnew.svg</file>
++        <file>res/mlxr_whatsnew.md</file>
+         <file>gui/XrIcon.qml</file>
+         <file>gui/StreamSegue.qml</file>
+         <file>gui/GamepadMapper.qml</file>

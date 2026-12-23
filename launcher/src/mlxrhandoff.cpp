@@ -14,6 +14,7 @@
 #include "streaming/mlxrupdate.h"
 #include "streaming/mlxrstreamtest.h"
 #include "streaming/mlxrreport.h"   // lane sentry-reports
+#include "streaming/mlxrlibrary.h"
 #include "streaming/clipseal.h"   // lane clipseal: copied from backend/ by launcher/build.sh
 #include "backend/computermanager.h"
 #include "backend/nvhttp.h"
@@ -2235,6 +2236,12 @@ int selfTest(const QString& spec)
         const int rc = found ? MlxrStreamTest::get()->selfTest(found, spec.split(':').mid(2)) : 20;
         fflush(stdout);
         fflush(stderr);
+        _exit(rc);
+    }
+    // Native (lane library-160): favourites and the last played, see mlxrlibrary.h
+    if (spec.startsWith("library:")) {
+        const int rc = MlxrLibrary::get()->selfTest(spec.split(':').mid(1));
+        fflush(stdout);
         _exit(rc);
     }
     if (spec.startsWith("profileops:")) {

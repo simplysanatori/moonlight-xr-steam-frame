@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+	<!-- Moonlight XR Native (lane library-160): played lately, a clock. GPLv3. -->
+	<circle cx="12" cy="12" r="9" />
+	<path d="M12,6.5V12L15.5,14.5" />
+</svg>

@@ -1124,6 +1124,29 @@ expect "stream test: a lost link" "$out" "message: The connection to gaming-pc w
 unset MLXR_VRSETTINGS
 cp "$t/conf.keep-st" "$CONF"; [ -f "$t/ini.keep-st" ] && cp "$t/ini.keep-st" "$MLXR_CONFIG_DIR/config.ini"
 
+# --- 4d. lane library-160: the app grid's order (launcher/src/mlxrlibrary.h), for a made-up PC. * a favourite, + played
+lib() { MLXR_NATIVE_CLIENT="$fake" selftest "library:$1" | sed -n 's/^SELFTEST: library //p'; }
+L8='Desktop|Alan Wake|alba|Braid|Celeste|Doom|Exo|Fez'   # an order of its own, to show that it is kept
+expect "library: no stars and nothing played: the order stays" "$(lib "LIB-1:list=$L8")" "Desktop Alan Wake alba Braid Celeste Doom Exo Fez kept=0"
+expect "library: favourites come first, in the list's order" "$(lib "LIB-1:star=Fez:star=alba:list=$L8")" "alba* Fez* Desktop Alan Wake Braid Celeste Doom Exo kept=0"
+expect "library: then the last played, the newest first" "$(lib "LIB-1:play=Braid:play=Fez:play=Exo:play=Gone:play=Braid:list=$L8")" \
+    "alba* Fez* Braid+ Exo+ Desktop Alan Wake Celeste Doom kept=4"
+expect "library: five of the last played at the most, 20 kept" \
+    "$(lib "LIB-2:play=Fez$(printf ':play=Old %s' {1..22})$(printf ':play=%s' Desktop Braid Celeste Doom Exo Fez):list=$L8")" \
+    "Fez+ Exo+ Doom+ Celeste+ Braid+ Desktop Alan Wake alba kept=20"
+expect "library: another PC has its own" "$(lib "LIB-3:list=$L8")" "Desktop Alan Wake alba Braid Celeste Doom Exo Fez kept=0"
+expect "library: a star taken off" "$(lib "LIB-1:unstar=alba:list=$L8")" "Fez* Braid+ Exo+ Desktop Alan Wake alba Celeste Doom kept=4"
+refute "library: stock mode has no order of its own" "$(MLXR_HANDOFF=0 lib "LIB-1:list=$L8")" "*"
+lib "LIB-1:forget" >/dev/null; lib "LIB-2:forget" >/dev/null
+grep -q 'LIB-[12]' "$CONF" && fail "library: a deleted PC's names are left: $(grep 'LIB-' "$CONF")" || ok "library: a deleted PC's names go with it"
+# What's New's text: CHANGELOG's section of exactly that version
+printf '# Changelog\n\n## 2.0.1 (May)\n\nNew one.\n\n### Added\n\n- A [link](https://example.invalid/).\n\n## 2.0.1-beta.1 (April)\n\nBeta.\n\n## 2.0 (March)\n\nOld.\n' > "$t/changelog.md"
+wn="$here/../../launcher/whats-new.sh"
+expect "What's New: the version's section" "[$("$wn" 2.0.1 "$t/changelog.md")]" "[## 2.0.1 (May)"
+refute "What's New: and no other" "$("$wn" 2.0.1 "$t/changelog.md")" "Beta."
+expect "What's New: a pre-release's own" "$("$wn" 2.0.1-beta.1 "$t/changelog.md")" "Beta."
+[ -z "$("$wn" 2.0.2 "$t/changelog.md")" ] && ok "What's New: a version without a section has no text" || fail "What's New: text for a version without a section"
+
 # --- 5. the whole app starts headless, shows the seeded PCs, and leaves cleanly
 if [ -n "$SHOTS" ]; then
     mkdir -p "$SHOTS"
@@ -2243,6 +2266,52 @@ PY
         MLXR_LAUNCHER_SCREENSHOT="$t/vpn2.png@3000" "$RUN" >"$t/vpn2.out" 2>&1
     expect "VPN row: read back off, a click turns it on again" "$(sec stream)" "vpn_only_away = true"
 
+    # --- lane library-160: the app grid and the What's New page
+    lgrid() { # name invokes: the PC's saved list (it is offline), what logApps says
+        MLXR_LAUNCHER_WAKE=0 MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=apps:0 MLXR_LAUNCHER_INVOKE="$2" MLXR_LAUNCHER_SCREENSHOT="${3:-$t/$1.png}@3000" "$RUN" >"$t/$1.out" 2>&1
+        grep -v 'CenteredGridView.qml:10: TypeError' "$t/$1.out" > "$t/$1.qml"
+        uiout "$t/$1.qml" "app grid $1"
+    }
+    lib "$HOSTID:forget" >/dev/null
+    lgrid lib1 'logApps'
+    expect "app grid: by name with no stars and nothing played, and the list of a PC that is offline stays" \
+        "$(grep MLXR_LAUNCHER_LIBRARY "$t/lib1.out")" "apps=Assassin's Creed Origins|Desktop current="
+    lgrid lib2 'select:1;toggleFavourite;logApps' "$SHOTS/apps-favourite.png"
+    expect "app grid: a favourite comes first, and stays highlighted" "$(grep MLXR_LAUNCHER_LIBRARY "$t/lib2.out")" "apps=Desktop*|Assassin's Creed Origins current=0 "
+    lgrid lib3 'select:0;logApps;toggleFavourite'
+    expect "app grid: the star is kept" "$(grep MLXR_LAUNCHER_LIBRARY "$t/lib3.out")" "apps=Desktop*|Assassin's Creed Origins "
+    lgrid lib4 'logApps'
+    expect "app grid: and taken off, the order is as before" "$(grep MLXR_LAUNCHER_LIBRARY "$t/lib4.out")" "apps=Assassin's Creed Origins|Desktop "
+    MLXR_NATIVE_CLIENT="$fake" selftest "gaming-pc:Desktop" >/dev/null
+    lgrid lib5 'logApps'
+    expect "app grid: a start the headset never showed does not count as played" "$(grep MLXR_LAUNCHER_LIBRARY "$t/lib5.out")" "apps=Assassin's Creed Origins|Desktop "
+    FAKE_MODE=stream MLXR_NATIVE_CLIENT="$fake" selftest "gaming-pc:Desktop" >/dev/null
+    lgrid lib6 'logApps' "$SHOTS/apps-recent.png"
+    expect "app grid: the app that streamed comes first" "$(grep MLXR_LAUNCHER_LIBRARY "$t/lib6.out")" "apps=Desktop+|Assassin's Creed Origins "
+    lgrid lib7 'select:0;press'
+    refute "app grid: an app of an offline PC asks before it wakes the PC" "$(cat "$t/lib7.out")" "MLXR_LAUNCHER_LIBRARY: wake"
+    lgrid lib8 'select:0;press;acceptWake'
+    expect "app grid: Yes wakes it" "$(cat "$t/lib8.out")" "MLXR_LAUNCHER_LIBRARY: wake gaming-pc (not sent)"
+    lib "$HOSTID:forget" >/dev/null
+    whatsnew() { # name page file [stick]
+        MLXR_LAUNCHER_WHATSNEW_FILE="$3" MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE="$2" MLXR_LAUNCHER_STICK="${4:-}" MLXR_LAUNCHER_IW_FILE=/dev/null \
+            MLXR_LAUNCHER_CLICK="${5:-}" MLXR_LAUNCHER_SCREENSHOT="$SHOTS/$1.png@4000" "$RUN" >"$t/$1.out" 2>&1
+        uiout "$t/$1.out" "What's New $1"
+    }
+    { cat "$t/changelog.md"; for i in $(seq 60); do printf -- '- Line %s\n' $i; done; } > "$t/changelog-long.md"
+    SECTION=mlxr setconf whats_new_seen=0.1
+    whatsnew whatsnew-start "" "$t/changelog-long.md"
+    grep -q '^whats_new_seen=0.1$' "$CONF" && ok "What's New: does not open by itself, and stays marked" || fail "What's New: $(grep whats_new "$CONF")"
+    whatsnew whatsnew-page whatsnew "$t/changelog-long.md" 'ry=20000@2000+200;ly=32767@3000+100'
+    grep -q "^whats_new_seen=$VER\$" "$CONF" && ok "What's New: opened once, the mark is gone for this version" || fail "What's New: $(grep whats_new "$CONF")"
+    read -r a b < <(grep 'MLXR_STICK: ' "$t/whatsnew-page.out" | sed -n 1p | cy); read -r c d < <(grep 'MLXR_STICK: ' "$t/whatsnew-page.out" | sed -n 2p | cy)
+    python3 -I -c "import sys; a,b,c,d=map(float,sys.argv[1:]); sys.exit(0 if b>a and d>c else 1)" "$a" "$b" "$c" "$d" \
+        && ok "What's New: both thumbsticks scroll it" || fail "What's New sticks: $(grep MLXR_STICK "$t/whatsnew-page.out")"
+    SECTION=mlxr setconf whats_new_seen=0.1
+    whatsnew whatsnew-row settings "$t/changelog-long.md" "" whatsNewRow
+    grep -q "^whats_new_seen=$VER\$" "$CONF" && ok "What's New: the Settings page's row opens it" || fail "What's New row: $(grep -E 'whats_new' "$CONF"; grep 'no clickable' "$t/whatsnew-row.out")"
+    whatsnew whatsnew-none "" /dev/null
+
     # --- PLAN 6.2: the update notice in the toolbar (stock's update button) with this project's version
     rel v999.0.0
     MLXR_LAUNCHER_UPDATE=1 MLXR_LAUNCHER_UPDATE_JSON="$t/rel.json" MLXR_NATIVE_CLIENT="$fake" \
@@ -2277,6 +2346,17 @@ PY
           : > "$FAKE_LOG"
           FAKE_SLEEP=1 MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_SCREENSHOT="$SHOTS/onstart-after.png@8000" "$RUN" > "$e2e/gui.out" 2>&1
           echo "gui rc $?"
+          cp "$FAKE_LOG" "$e2e/onstart.log"
+          # lane library-160: the PC sleeps (the fake host is stopped), an app of its saved list is picked, the PC answers
+          # 3 s after the wake and the app starts
+          sed -i 's/^on_start=.*/on_start=none/' "$ECONF"
+          kill -STOP "$FHPID"; : > "$FAKE_LOG"
+          : > "$e2e/wake.out"
+          ( for _ in $(seq 300); do grep -q 'MLXR_LAUNCHER_LIBRARY: wake' "$e2e/wake.out" && break; sleep 0.2; done; sleep 3; kill -CONT "$FHPID" ) &
+          FAKE_MODE=stream FAKE_SLEEP=1 MLXR_LAUNCHER_WAKE=0 MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=apps:0 MLXR_LAUNCHER_INVOKE='logApps;select:1;press;acceptWake' \
+              MLXR_LAUNCHER_SCREENSHOT="$SHOTS/wake-wait.png@3500,$SHOTS/wake-after.png@20000" "$RUN" > "$e2e/wake.out" 2>&1
+          cp "$FAKE_LOG" "$e2e/wake.log"
+          MLXR_LAUNCHER_WAKE=0 MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=apps:0 MLXR_LAUNCHER_INVOKE=logApps MLXR_LAUNCHER_SCREENSHOT="$e2e/wake2.png@2500" "$RUN" > "$e2e/wake2.out" 2>&1
         ) > "$e2e/steps" 2>&1
         exec 7>&-; kill "$FHPID" 2>/dev/null; wait "$FHPID" 2>/dev/null
         st="$(cat "$e2e/steps")"
@@ -2287,8 +2367,15 @@ PY
         uiout "$e2e/gui.out" "On start"
         expect "On start: waits for the last PC" "$(cat "$e2e/gui.out")" "MLXR_LAUNCHER_ONSTART: waiting for fake-host to start Desktop"
         expect "On start: starts Desktop once it is online" "$(cat "$e2e/gui.out")" "MLXR_LAUNCHER_ONSTART: starting Desktop on fake-host"
-        expect "On start: the VR client gets Desktop" "$(cat "$FAKE_LOG")" "--host FAKE-HOST-UUID-0001 --app 881448767 "
+        expect "On start: the VR client gets Desktop" "$(cat "$e2e/onstart.log")" "--host FAKE-HOST-UUID-0001 --app 881448767 "
         expect "On start: the flat window is back after the stream" "$(cat "$e2e/gui.out")" "The VR client exited with 0"
+        grep -v 'CenteredGridView.qml:10: TypeError' "$e2e/wake.out" > "$e2e/wake.qml"; uiout "$e2e/wake.qml" "an offline PC's app"
+        expect "offline PC: its saved list shows" "$(cat "$e2e/wake.out")" "apps=Desktop+|Steam Big Picture current="
+        expect "offline PC: and it is offline" "$(grep 'MLXR_LAUNCHER_LIBRARY: apps' "$e2e/wake.out")" "offline=true"
+        expect "offline PC: picking an app and Yes wake it" "$(cat "$e2e/wake.out")" "MLXR_LAUNCHER_LIBRARY: wake fake-host (not sent)"
+        expect "offline PC: the picked app starts once the PC answers" "$(cat "$e2e/wake.log")" "--host FAKE-HOST-UUID-0001 --app 1093255277 "
+        [ "$(grep -c '^args: ' "$e2e/wake.log")" = 1 ] && ok "offline PC: and once only" || fail "offline PC: started $(grep -c '^args: ' "$e2e/wake.log") times"
+        expect "offline PC: the app that streamed comes first next time" "$(cat "$e2e/wake2.out")" "apps=Steam Big Picture+|Desktop+ "
     else
         echo "note: no MLXR_FAKE_HOST (tests/backend's backend_fake_host_main): the end-to-end On start and CLI checks are skipped"
     fi

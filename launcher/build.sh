@@ -57,7 +57,7 @@ BINDCORE="$BINDCORE backend/clipseal.h"
 BINDCORE="$BINDCORE report/crash.c report/crash.h report/elfid.c report/elfid.h"
 
 mkdir -p "$BUILD"
-STAMP="$(cat launcher/build.sh launcher/patches/*.patch launcher/src/* launcher/qml/* $BINDCORE assets/branding/icon-256.png VERSION | sha256sum | cut -c1-16)-$SUBREV"
+STAMP="$(cat launcher/build.sh launcher/whats-new.sh launcher/patches/*.patch launcher/src/* launcher/qml/* launcher/res/* $BINDCORE assets/branding/icon-256.png VERSION docs/CHANGELOG.md | sha256sum | cut -c1-16)-$SUBREV"
 if [ "$(cat "$BUILD/.stamp" 2>/dev/null)" != "$STAMP" ]; then
     echo "== preparing $BUILD/src (moonlight-qt $SUBREV + launcher/src + patches)"
     rm -rf "$BUILD/src"
@@ -70,6 +70,9 @@ if [ "$(cat "$BUILD/.stamp" 2>/dev/null)" != "$STAMP" ]; then
     cp assets/branding/icon-256.png "$BUILD/src/app/res/moonlight-xr.png"   # window icon (patch 0006)
     # the release version for the Settings page footer (patch 0005)
     printf '#pragma once\n#define MLXR_VERSION "%s"\n' "$(head -n 1 VERSION)" > "$BUILD/src/app/streaming/mlxrversion.h"
+    # the What's New page's text (patch 0027): CHANGELOG's section of this version, empty when there is none
+    launcher/whats-new.sh "$(head -n 1 VERSION)" docs/CHANGELOG.md > "$BUILD/src/app/res/mlxr_whatsnew.md"
+    [ -s "$BUILD/src/app/res/mlxr_whatsnew.md" ] || echo "note: docs/CHANGELOG.md has no section for $(head -n 1 VERSION): no What's New page"
     for p in launcher/patches/*.patch; do
         echo "   applying $(basename "$p")"
         if ! patch -d "$BUILD/src" -p1 --no-backup-if-mismatch -s < "$p"; then

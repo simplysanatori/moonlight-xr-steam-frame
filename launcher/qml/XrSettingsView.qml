@@ -18,6 +18,7 @@ import SystemProperties 1.0
 import MlxrPrefs 1.0
 import MlxrProfiles 1.0
 import MlxrReport 1.0
+import MlxrWhatsNew 1.0
 
 Flickable {
     id: settingsPage
@@ -3088,6 +3089,19 @@ Flickable {
                         headsetLanguagePicker.visible = false
                     }
                 }
+            }
+        }
+
+        // Native (lane library-160): What's New here too, since a gamepad does not reach the toolbar's button
+        PrefRow {
+            objectName: "whatsNewRow"
+            title: qsTr("What's New")
+            visible: searchHit && MlxrWhatsNew.text !== ""
+            onClicked: settingsPage.StackView.view.push("qrc:/gui/XrWhatsNewView.qml")
+            Rectangle {
+                width: 12; height: 12; radius: 6
+                color: settingsPage.reasonColor
+                visible: MlxrWhatsNew.unread
             }
         }
 
