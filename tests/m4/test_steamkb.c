@@ -56,7 +56,7 @@ static Scene* s;
 static XrCtx* c;
 static Settings st;
 static char dir[256], sent[512];
-static int buttons, hits, toasts, fifo = -1;
+static int buttons, hits, toasts, headLocked, fifo = -1;
 
 static void onKey(void* user, int vk, int down, int mods) {
     CHECK(user == &st && mods == 0);
@@ -78,7 +78,7 @@ static void step(void) {
     c->headPoseValid = 1;
     xrDefaultPlacement(&distance, &width, &curvature);
     xrSteamKbFrame(c, nowT);
-    xrUpdateInput(c, distance, width, 0.0f, 0, 1, 0, 0, out);
+    xrUpdateInput(c, distance, width, 0.0f, headLocked, 1, 0, 0, out);
     hits += out[IN_HIT] != 0.0f;
     buttons = (int)out[IN_BUTTONS];
     toasts += out[IN_TOAST] == (float)TOAST_TEXT;
@@ -191,6 +191,18 @@ static void types(void) {
     CHECK(xrSteamKbFocus(c));
     steps(5);
     CHECK(xrSteamKbUp(c));
+    // Head aim doesn't turn the game after the keys
+    c->sessionState = XR_SESSION_STATE_FOCUSED;
+    c->headAimSetting = headLocked = 1;
+    step();
+    CHECK(c->headAimSaid == HEAD_AIM_PAUSED);
+    c->steamKb.up = 0;
+    step();
+    CHECK(c->headAimSaid != HEAD_AIM_PAUSED);   // it was the keyboard that held it
+    c->steamKb.up = 1;
+    c->headAimSetting = headLocked = 0;
+    step();
+    c->sessionState = XR_SESSION_STATE_VISIBLE;
     SAYS("closed KeyboardDone");
     UNTIL(!xrSteamKbUp(c));
     CHECK(!xrSteamKbFocus(c) && !c->kbOpen && toasts == 0);
@@ -365,6 +377,18 @@ static void ours(void) {
     press();
     CHECK(c->kbOpen && !xrSteamKbUp(c) && notices() == 0 && calls()[0] == 0);
     press();
+    // No PC to type to: ours, as ever
+    setUp(KEYBOARD_STEAM, TALKS);
+    c->streaming = 0;
+    press();
+    CHECK(c->kbOpen && !xrSteamKbUp(c));
+    press();
+    c->streaming = 1;
+    c->launcher = LAUNCHER_PCS;
+    press();
+    CHECK(c->kbOpen && !xrSteamKbUp(c));
+    press();
+    c->launcher = LAUNCHER_NONE;
     // A row that is chosen on the panel
     setUp(KEYBOARD_HEADSET, TALKS);
     CHECK(cogApplyOption(c, COG_OPTION_KEYBOARD, 1) == SETTING_KEYBOARD && cogOptionValue(c, COG_OPTION_KEYBOARD, 0) == 1);
@@ -388,6 +412,45 @@ static void probe(void) {
     CHECK(strcmp(calls(), "steam-keyboard probe\n") == 0 && !c->kbOpen && sent[0] == 0 && notices() == 1);
     steps(3000);
     CHECK(!xrSteamKbUp(c) && strcmp(calls(), "steam-keyboard probe\n") == 0);
+    // Cut short by the headset coming off: the next opening is an ordinary one
+    setenv("MLXR_STEAM_KEYBOARD_PROBE", "1", 1);
+    setUp(KEYBOARD_STEAM, TALKS);
+    unsetenv("MLXR_STEAM_KEYBOARD_PROBE");
+    steps(1300);
+    UNTIL(xrSteamKbUp(c));
+    c->headsetOff = 1;
+    step();
+    CHECK(!xrSteamKbUp(c));
+    c->headsetOff = 0;
+    put("calls", "");
+    press();
+    UNTIL(strstr(calls(), "overlay") != NULL);
+    CHECK(strcmp(calls(), "steam-keyboard overlay\n") == 0);
+}
+
+// The real helper, against a stand-in for SteamVR's library (tools/native/tests/fake_openvr_kb.cpp)
+static void realHelper(void) {
+    const char* tool = getenv("MLXR_TEST_FRAME_TOOLS");
+    const char* lib = getenv("MLXR_TEST_OPENVR_LIB");
+    if (!tool || !lib) return;
+    setenv("MLXR_FRAME_TOOLS", tool, 1);
+    setenv("MLXR_OPENVR_LIB", lib, 1);
+    setenv("FAKE_KB", "t68,tc3,ta9,t08,t1b5b44,tf09f9880,done", 1);
+    setUp(KEYBOARD_STEAM, "");
+    press();
+    UNTIL(!xrSteamKbUp(c));
+    CHECK(strcmp(sent, "h\xC3\xA9<08><25>\xF0\x9F\x98\x80") == 0 && !c->kbOpen && row() == COG_LIVE && notices() == 0);
+    // Closed from here, with nothing typed
+    setenv("FAKE_KB", "", 1);
+    press();
+    UNTIL(c->steamKb.opened);
+    press();
+    CHECK(!xrSteamKbUp(c));
+    UNTIL(c->steamKb.pid == 0);
+    setenv("FAKE_KB_ERR", "26", 1);
+    press();
+    UNTIL(!xrSteamKbUp(c));
+    CHECK(c->kbOpen && row() == COG_LIVE);
 }
 
 int main(void) {
@@ -416,6 +479,7 @@ int main(void) {
     fails();
     ours();
     probe();
+    realHelper();
     xrSteamKbDestroy(c);
     scene_free(s);
     close(fifo);

@@ -90,6 +90,9 @@ foreach(t typing padtune wristkeys motionaim steamkb)
   mlxr_link_openxr(test_m4_${t})
   add_test(NAME m4_${t} COMMAND test_m4_${t})
 endforeach()
+# Native (lane steamkb-160): the real helper too
+set_tests_properties(m4_steamkb PROPERTIES ENVIRONMENT
+  "MLXR_TEST_FRAME_TOOLS=$<TARGET_FILE:mlxr-frame-tools>;MLXR_TEST_OPENVR_LIB=$<TARGET_FILE:fake_openvr_kb>")
 
 # Native (lane layer-gate): a 144 Hz session through the input code and xrBuildLayers, checked for
 # degenerate layers, the 16 layer cap, and the beam's index and the count holding still.

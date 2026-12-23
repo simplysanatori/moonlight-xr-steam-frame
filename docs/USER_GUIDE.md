@@ -999,7 +999,7 @@ Set **Keyboard** to **Steam** (the cog's Controls tab, or the launcher's Setting
 - While it's up, the controllers don't click or scroll on the PC, and the gamepad rests.
 - Opening one of the app's menus closes it.
 - Send keys, **Send text to PC** and the report's note always use the headset keyboard. So does typing with your head or eyes, and so does the **Full** size: go back to Compact for Steam's.
-- If Steam's keyboard doesn't open, you get a notice and the headset keyboard opens. The Keyboard row is then greyed until the next stream and says why.
+- If Steam's keyboard doesn't open, you get a notice and the headset keyboard opens. The Keyboard row is then greyed and says why, until you start the stream again.
 
 <a id="host-keys-for-the-pc"></a>
 ## PC Keys

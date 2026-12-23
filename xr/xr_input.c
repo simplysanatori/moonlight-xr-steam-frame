@@ -6191,7 +6191,8 @@ static void updateHeadAim(XrCtx* ctx, int headLocked, float* out) {
     int paused = !ctx->sessionRunning || ctx->sessionState != XR_SESSION_STATE_FOCUSED || ctx->headsetOff
             || ctx->splash.phase != SPLASH_GONE || !ctx->placementValid || panelUp(ctx)
             || (who == HEAD_MOUSE_LOOK && ctx->headLookHold)
-            || ctx->motion.live;   // native (lane motionaim-160): one thing turns the mouse
+            || ctx->motion.live   // native (lane motionaim-160): one thing turns the mouse
+            || xrSteamKbUp(ctx);   // native (lane steamkb-160): a look at the keys is no aim
     int tracked = 0;
     float yaw = 0.0f;
     float pitch = 0.0f;

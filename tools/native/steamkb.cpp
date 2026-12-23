@@ -60,6 +60,7 @@ const char* const kOthers[] = { "betterframe.keyboard", "betterframe.keyboard.b"
 // Each key as it is pressed, not the whole text at Done; and the arrows with it. Not Modal: that takes all focus,
 // the stream's sound with it, and the client keeps its own ray off the PC
 const uint32_t kFlags = vr::KeyboardFlag_Minimal | vr::KeyboardFlag_ShowArrowKeys;
+const uint32_t kChars = 65535;   // it stays open for as long as somebody types
 const uint64_t kUser = 0x4d4c5852;   // our own events' token
 
 int g_out = STDOUT_FILENO;
@@ -282,8 +283,8 @@ struct Opening {
         const char* what = "Moonlight XR";
         e = route == "overlay"
                 ? vr.ov->ShowKeyboardForOverlay(vr.mine, vr::k_EGamepadTextInputModeNormal, vr::k_EGamepadTextInputLineModeMultipleLines,
-                                                kFlags, what, 256, "", kUser)
-                : vr.ov->ShowKeyboard(vr::k_EGamepadTextInputModeNormal, vr::k_EGamepadTextInputLineModeMultipleLines, kFlags, what, 256, "", kUser);
+                                                kFlags, what, kChars, "", kUser)
+                : vr.ov->ShowKeyboard(vr::k_EGamepadTextInputModeNormal, vr::k_EGamepadTextInputLineModeMultipleLines, kFlags, what, kChars, "", kUser);
         if (e != vr::VROverlayError_None) {
             why = std::string(route == "overlay" ? "ShowKeyboardForOverlay: " : "ShowKeyboard: ") + vr.ov->GetOverlayErrorNameFromEnum(e)
                     + " (" + std::to_string((int)e) + ")";

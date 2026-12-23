@@ -177,6 +177,7 @@ static void send(void* user, int vk, const char* text) {
 
 static void down(XrCtx* ctx, const char* why) {
     XrSteamKb* s = &ctx->steamKb;
+    if (s->probe == PROBE_RUNS) s->probe = PROBE_OFF;   // once, however it ends
     int64_t now = nowNs();
     kbTextEnd(&s->typed, 1, send, ctx);
     LOGEV("steam keyboard: closed (%s) after %.1f s: %d characters and %d keys, %d bytes left out, %d presses kept "
@@ -185,6 +186,11 @@ static void down(XrCtx* ctx, const char* why) {
     s->up = s->opened = 0;
     kbTextReset(&s->typed);
     letGo(s, now);
+}
+
+// Whether there is a PC to type to
+static int streams(const XrCtx* ctx) {
+    return ctx->streaming && ctx->launcher == LAUNCHER_NONE && !ctx->headsetOff && ctx->sessionRunning;
 }
 
 // Ours in its place, with one notice a session. dead: it won't be asked for again before the next one
@@ -241,10 +247,7 @@ static void readHelper(XrCtx* ctx, int closing) {
         if (n < 0) break;   // nothing more for now
         if (n == 0 && closing) return;
         if (n == 0) {
-            if (s->probe == PROBE_RUNS) {
-                s->probe = PROBE_OFF;
-                down(ctx, "the probe is done");
-            }
+            if (s->probe == PROBE_RUNS) down(ctx, "the probe is done");
             else fallBack(ctx, s->opened ? "its helper ended" : "its helper ended without a word", !s->opened);
             return;
         }
@@ -270,8 +273,8 @@ int xrSteamKbToggle(XrCtx* ctx, const char* from) {
         if (s->probe != PROBE_RUNS) xrSteamKbHide(ctx, from);
         return 1;
     }
-    // (with a panel up, our keyboard included, it is ours)
-    if (s->setting != KEYBOARD_STEAM || panelUp(ctx) || xrSteamKbWhy(ctx) != COG_LIVE) return 0;
+    // (with a panel up, our keyboard included, or no PC to type to, it is ours)
+    if (s->setting != KEYBOARD_STEAM || panelUp(ctx) || !streams(ctx) || xrSteamKbWhy(ctx) != COG_LIVE) return 0;
     sayOthers(s);
     s->up = 1;
     s->opened = 0;
@@ -329,7 +332,7 @@ void xrSteamKbFrame(XrCtx* ctx, int64_t now) {
     if (!s->up && s->pid <= 0) return;
     reap(s, now);
     if (!s->up) return;
-    if (!ctx->streaming || ctx->launcher != LAUNCHER_NONE || ctx->headsetOff || !ctx->sessionRunning) {
+    if (!streams(ctx)) {
         xrSteamKbHide(ctx, "no stream to type to");
         return;
     }

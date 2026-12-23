@@ -3708,7 +3708,7 @@ int xr_app_run(const XrAppConfig* cfg) {
         xrPanelsUpdate(ctx, &host.live, &lv, host.statsText, host.clockText, now);
         // Native (1.6.0): a panel that opens lets go of what a gamepad's trackpad holds (pad_trackpad = mouse)
         static int panelWasUp;
-        int panelIsUp = panelUp(ctx);
+        int panelIsUp = panelUp(ctx) || xrSteamKbUp(ctx);
         if (panelIsUp && !panelWasUp) gamepadsTrackpadLetGo();
         panelWasUp = panelIsUp;
         if (ctx->launcher != LAUNCHER_NONE || ctx->videoShown) ctx->everRendered = 1;
