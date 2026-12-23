@@ -2194,6 +2194,16 @@ Flickable {
             suffix: " ms"
         }
 
+        // Native (lane hosttext-160, PROPOSED text)
+        VrChoice {
+            key: "vr.accent_keys"
+            title: qsTr("Accents and symbols")
+            tip: qsTr("Compose key is for a Linux PC on the US layout with Compose on Shift + Caps Lock, as Omarchy has it.")
+            reason: MlxrPrefs.keyboardKeymap === "qwerty" ? "" : qsTr("Only with the QWERTY layout")
+            values: ["text", "compose"]
+            names: [qsTr("Text"), qsTr("Compose key")]
+        }
+
         VrSwitch {
             key: "vr.pointer"
             title: qsTr("Controllers as a mouse")

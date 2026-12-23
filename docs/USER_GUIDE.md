@@ -315,6 +315,7 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | Left rumble strength, Right rumble strength (Gamepad) | 0 to 100 % | 100 %. On top of the row above. Greyed with Enable rumble off. | `[vr] pad_rumble_left`, `pad_rumble_right` |
 | Headset keyboard size (Input) | Compact, Full (tenkeyless) | Compact. You can type with both controllers at once on either. | `[vr] keyboard_layout` |
 | Hold to lock Shift, Ctrl, Alt or Win (Input) | 200 to 1500 ms | 500 ms, on both keyboards | `[vr] keyboard_hold_ms` |
+| Accents and symbols (Input) | Text, Compose key | Text. Compose key is for a Linux PC, see [Accented letters](#accented-letters). | `[vr] accent_keys` |
 | Controllers as a mouse (Input) | on, off | on | `[vr] pointer` |
 | Ray (Input) | Off, Dot, Ray | Ray. Dot shows only where the ray lands; the cog's Ray row. | `[vr] show_ray`, `pointer_dot` |
 | Pointer sleep (Input) | on, off | on. The pointer rests while the controller is still. | `[vr] pointer_sleep` |
@@ -973,6 +974,12 @@ Those letters are typed when you let go of the trigger, so that holding one does
 
 The accented letters go to the PC as text, so they work on any Windows layout. Some games and sign-in screens ignore text sent this way. The Full keyboard has no accented forms: its keys stay down while you hold them, which games need.
 
+On a Linux PC most apps don't take that text. **Accents and symbols** set to **Compose key** on the flat window's Settings page (`[vr] accent_keys = compose`) sends the accented letters and the symbols as key presses instead.
+
+- The PC has to be on the US layout, with Compose on Shift + Caps Lock. Omarchy comes that way. Elsewhere set the XKB option `compose:caps`.
+- Leave it on Text for a Windows PC, or a Linux PC with no Compose key there: an accent would turn Caps Lock on.
+- It works with the QWERTY keyboard layout only. The PC's clipboard still pastes as text.
+
 <a id="azerty-and-qwertz"></a>
 ### Keyboard layouts
 
@@ -1364,6 +1371,7 @@ A crash waits in `~/.local/state/moonlight-xr` until you answer the offer, for 7
 | `[vr] scroll_speed` | 25 to 400 (%) | 100, which is 7.5 notches a second with the thumbstick pushed all the way. The flat window's Settings page has it too. |
 | `[vr] click_steadiness` | `off`, `normal`, `steady` | `normal`. The Controls tab's Click steadiness row. |
 | `[vr] keyboard_hold_ms` | 200 to 1500 | 500 |
+| `[vr] accent_keys` | `text`, `compose` | `text`. How accented letters and symbols from the Compact keyboard reach the PC. See [Accented letters](#accented-letters). |
 | `[ui] language` | `auto`, `en`, `cs`, `da`, `de`, `es`, `fi`, `fr`, `it`, `nb`, `nl`, `pl`, `pt-BR`, `sv`, `tr`, `ru`, `uk`, `ja`, `ko`, `zh-CN`, `zh-TW` | `auto`. The headset's language, read at start; see [Language](#language). |
 | `[vr] keyboard_keymap` | `qwerty`, `azerty` (French), `qwertz` (German), `russian`, `ukrainian`, `korean`. What the headset keyboard's keys say. The PC must be on the matching Windows layout. | `qwerty` |
 | `[vr] depth_source` | `zipdepth` (ZipDepth Full), `zipdepth-light` (ZipDepth Light), `off` | `zipdepth` (1.4.0's `zipdepth-int8` reads as `zipdepth-light`; `midas` is gone and a file that still says it gets `zipdepth`) |

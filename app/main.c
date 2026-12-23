@@ -531,10 +531,18 @@ static int vkExtended(int vk) {
     }
 }
 
+// Native (lane hosttext-160): the browser, media and volume keys have no place on the US layout, so they are not
+// called normalized to it. Called so, a Windows host looks up a scan code without the E0 of these keys and types a
+// letter (Mute is D). This way it still does with its Always Send Scancodes on, and presses the key with that off.
+static char vkFlags(int vk) {
+    return vk >= 0xA6 && vk <= 0xB3 ? SS_KBE_FLAG_NON_NORMALIZED : 0;
+}
+
 static void vrkbKey(void* user, short keyCode, char action, char modifiers) {
     (void)user;
-    if (vkExtended((unsigned short)keyCode & 0xff)) modifiers |= MODIFIER_EXTENDED;
-    if (stream_running()) LiSendKeyboardEvent((short)(0x8000 | (unsigned short)keyCode), action, modifiers);
+    int vk = (unsigned short)keyCode & 0xff;
+    if (vkExtended(vk)) modifiers |= MODIFIER_EXTENDED;
+    if (stream_running()) LiSendKeyboardEvent2((short)(0x8000 | (unsigned short)keyCode), action, modifiers, vkFlags(vk));
 }
 
 static void vrkbText(void* user, const char* utf8) {
@@ -679,7 +687,7 @@ static void sendKey(short vk, int down, char modifiers, void* user) {
     (void)user;
     presenceNoteActivity();
     if (stream_running())
-        LiSendKeyboardEvent((short)(0x8000 | vk), down ? KEY_ACTION_DOWN : KEY_ACTION_UP, modifiers);
+        LiSendKeyboardEvent2((short)(0x8000 | vk), down ? KEY_ACTION_DOWN : KEY_ACTION_UP, modifiers, vkFlags(vk & 0xff));
 }
 static void pmKey(void* u, int vk, int down) { sendKey((short)vk, down, 0, u); }
 
@@ -726,13 +734,13 @@ static void bindKeyHook(void* user, int vk, int mods, int down) {
         }
         char m = held;
         if (vkExtended(vk & 0xff)) m |= MODIFIER_EXTENDED;
-        LiSendKeyboardEvent((short)(0x8000 | (vk & 0xff)), KEY_ACTION_DOWN, m);
+        LiSendKeyboardEvent2((short)(0x8000 | (vk & 0xff)), KEY_ACTION_DOWN, m, vkFlags(vk & 0xff));
         return;
     }
     held = (char)(mods & (MODIFIER_CTRL | MODIFIER_SHIFT | MODIFIER_ALT | MODIFIER_META));
     char m = held;
     if (vkExtended(vk & 0xff)) m |= MODIFIER_EXTENDED;
-    LiSendKeyboardEvent((short)(0x8000 | (vk & 0xff)), KEY_ACTION_UP, m);
+    LiSendKeyboardEvent2((short)(0x8000 | (vk & 0xff)), KEY_ACTION_UP, m, vkFlags(vk & 0xff));
     for (int i = n - 1; i >= 0; i--) {
         if (!(mods & MODS[i].bit)) continue;
         held &= (char)~MODS[i].bit;
@@ -3031,6 +3039,8 @@ int main(int argc, char** argv) {
     presenceInit(&g_pres, g_settings.doff_disconnect, g_settings.idle_disconnect, presenceNowNs());
     VrKeyboardSink sink = { NULL, vrkbKey, vrkbText };
     vrkb_init(&g_vrkb, sink);
+    // Native (lane hosttext-160): the keys are the US layout's, so only with the QWERTY letters
+    g_vrkb.compose = g_settings.accent_keys && g_settings.keyboard_keymap == KB_MAP_QWERTY;
     xrPadBridgeSetDisconnectHook(padDisconnectHook, NULL);
 
     XrAppConfig cfg;

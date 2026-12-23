@@ -9,6 +9,7 @@
 #include "xr_shared.h"
 
 #define VK_SHIFT 0x10
+#define VK_CAPITAL 0x14
 
 // In the order they go down, and come back up the other way
 #define MOD_COUNT 8
@@ -32,6 +33,7 @@ void vrkb_init(VrKeyboard* k, VrKeyboardSink sink) {
     k->held = 0;
     k->heldKey = 0;
     memset(k->under, 0, sizeof(k->under));
+    k->compose = 0;
 }
 
 // A key is up: the last one before it still down, under[0], is the held one again
@@ -138,6 +140,93 @@ static void pressShifted(VrKeyboard* k, short vk, char modifiers) {
     k->sink.key(k->sink.user, VK_SHIFT, KEY_ACTION_DOWN, modifiers);
     press(k, vk, (char)(modifiers | MODIFIER_SHIFT));
     k->sink.key(k->sink.user, VK_SHIFT, KEY_ACTION_UP, modifiers);
+}
+
+// ---- native (lane hosttext-160): [vr] accent_keys = compose ----
+//
+// A Linux host turns a text event into Ctrl+Shift+U and hex digits, which most apps there do not take. The Compose
+// key does work in them, so every accented letter xr_kbhold.c offers has its two keys here, from the X.Org Compose
+// file. They are typed after Shift+Caps Lock, which is Compose on Omarchy and with the XKB option compose:caps.
+
+// The two keys are the small letter's; the capital has its letters as capitals
+typedef struct {
+    int small, capital;
+    char keys[3];
+} ComposeKeys;
+
+static const ComposeKeys COMPOSE[] = {
+    { 0xE1, 0xC1, "'a" }, { 0xE0, 0xC0, "`a" }, { 0xE2, 0xC2, "^a" }, { 0xE4, 0xC4, "\"a" },
+    { 0xE3, 0xC3, "~a" }, { 0xE5, 0xC5, "*a" }, { 0xE6, 0xC6, "ae" }, { 0x105, 0x104, ";a" },
+    { 0x103, 0x102, "a(" }, { 0xE7, 0xC7, ",c" }, { 0x107, 0x106, "'c" }, { 0x10D, 0x10C, "<c" },
+    { 0x10F, 0x10E, "<d" }, { 0x111, 0x110, "/d" }, { 0xF0, 0xD0, "dh" }, { 0xE9, 0xC9, "'e" },
+    { 0xE8, 0xC8, "`e" }, { 0xEA, 0xCA, "^e" }, { 0xEB, 0xCB, "\"e" }, { 0x119, 0x118, ";e" },
+    { 0x11B, 0x11A, "<e" }, { 0x113, 0x112, "-e" }, { 0x11F, 0x11E, "g(" }, { 0xED, 0xCD, "'i" },
+    { 0xEC, 0xCC, "`i" }, { 0xEE, 0xCE, "^i" }, { 0xEF, 0xCF, "\"i" }, { 0x131, 0x130, ".i" },
+    { 0x12B, 0x12A, "-i" }, { 0x142, 0x141, "/l" }, { 0x13E, 0x13D, "<l" }, { 0xF1, 0xD1, "~n" },
+    { 0x144, 0x143, "'n" }, { 0x148, 0x147, "<n" }, { 0xF3, 0xD3, "'o" }, { 0xF2, 0xD2, "`o" },
+    { 0xF4, 0xD4, "^o" }, { 0xF6, 0xD6, "\"o" }, { 0xF5, 0xD5, "~o" }, { 0xF8, 0xD8, "/o" },
+    { 0x153, 0x152, "oe" }, { 0x151, 0x150, "=o" }, { 0x159, 0x158, "<r" }, { 0x155, 0x154, "'r" },
+    { 0xDF, 0x1E9E, "ss" }, { 0x15B, 0x15A, "'s" }, { 0x161, 0x160, "<s" }, { 0x15F, 0x15E, ",s" },
+    { 0x219, 0x218, ";s" }, { 0x165, 0x164, "<t" }, { 0x163, 0x162, ",t" }, { 0x21B, 0x21A, ";t" },
+    { 0xFE, 0xDE, "th" }, { 0xFA, 0xDA, "'u" }, { 0xF9, 0xD9, "`u" }, { 0xFB, 0xDB, "^u" },
+    { 0xFC, 0xDC, "\"u" }, { 0x16F, 0x16E, "*u" }, { 0x171, 0x170, "=u" }, { 0x16B, 0x16A, "-u" },
+    { 0xFD, 0xDD, "'y" }, { 0xFF, 0x178, "\"y" }, { 0x17A, 0x179, "'z" }, { 0x17C, 0x17B, ".z" },
+    { 0x17E, 0x17D, "<z" },
+};
+
+int vrkb_compose_keys(int code, char out[3]) {
+    for (size_t i = 0; i < sizeof(COMPOSE) / sizeof(COMPOSE[0]); i++) {
+        if (COMPOSE[i].small != code && COMPOSE[i].capital != code) {
+            continue;
+        }
+        for (int c = 0; c < 3; c++) {
+            char key = COMPOSE[i].keys[c];
+            out[c] = COMPOSE[i].capital == code && key >= 'a' && key <= 'z' ? (char)(key - 32) : key;
+        }
+        return 1;
+    }
+    return 0;
+}
+
+short vrkb_us_key(int code, int* shift) {
+    static const char SHIFTED[] = "!@#$%^&*()_+{}|:\"~<>?";
+    static const char PLAIN[] = "1234567890-=[]\\;'`,./";
+    const char* at = code > ' ' && code < 0x7F ? strchr(SHIFTED, code) : NULL;
+    *shift = at != NULL || (code >= 'A' && code <= 'Z');
+    if (at != NULL) {
+        code = PLAIN[at - SHIFTED];
+    }
+    if ((code >= '0' && code <= '9') || (code >= 'A' && code <= 'Z')) {
+        return (short)code;
+    }
+    return code >= 'a' && code <= 'z' ? (short)(code - 32) : vrkb_punctuation_key(code);
+}
+
+static int pressUs(VrKeyboard* k, int code) {
+    int shift = 0;
+    short vk = vrkb_us_key(code, &shift);
+    if (vk == 0) {
+        return 0;
+    }
+    if (shift) {
+        pressShifted(k, vk, 0);
+    }
+    else {
+        press(k, vk, 0);
+    }
+    return 1;
+}
+
+// Types the character as the keys of a US keyboard. Returns 0, with nothing sent, if it has none
+static int typeKeys(VrKeyboard* k, int code) {
+    char keys[3];
+    if (!vrkb_compose_keys(code, keys)) {
+        return pressUs(k, code);
+    }
+    pressShifted(k, VK_CAPITAL, 0);
+    pressUs(k, keys[0]);
+    pressUs(k, keys[1]);
+    return 1;
 }
 
 // The bytes of the UTF-8 character at s (1 to 4) if all of it is there and well formed, else 0
@@ -267,6 +356,10 @@ void vrkb_type(VrKeyboard* k, int code, int mods) {
         press(k, vrkb_punctuation_key(code), modifiers);
     }
     else if (code > 0) {
+        // A modifier held on the host would change the keys
+        if (k->compose && k->held == 0 && typeKeys(k, code)) {
+            return;
+        }
         char utf8[5];
         encodeUtf8(code, utf8);
         k->sink.text(k->sink.user, utf8);
