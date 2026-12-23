@@ -2128,6 +2128,17 @@ PY
     if [ -n "${MLXR_SETTINGS_DUMP:-}" ] && [ -x "$MLXR_SETTINGS_DUMP" ]; then
         expect "VR client reads display.foveated = on" "$("$MLXR_SETTINGS_DUMP" "$fvini/config.ini")" "display.foveated = on"
     fi
+    # 1.6.0: Keyboard's Full Keyboard can be picked only where its program is
+    kbini="$t/keyboard3"; mkdir -p "$kbini"
+    printf '[vr]\nnotices = off\n' > "$kbini/config.ini"
+    MLXR_FULL_KEYBOARD="$t/no-such-program" MLXR_CONFIG_DIR="$kbini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
+        MLXR_LAUNCHER_INVOKE='openRow:vr.keyboard;logList' MLXR_LAUNCHER_SCREENSHOT="$t/kb1.png@3000" "$RUN" >"$t/kb1.out" 2>&1
+    uiout "$t/kb1.out" "Keyboard row"
+    expect "Keyboard: Full Keyboard isn't installed" "$(grep MLXR_SETTINGS_LIST "$t/kb1.out")" "Keyboard: Moonlight XR, Steam, Full Keyboard (it isn't installed)"
+    MLXR_FULL_KEYBOARD="$fake" MLXR_CONFIG_DIR="$kbini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
+        MLXR_LAUNCHER_INVOKE='openRow:vr.keyboard;logList;listPick:2;saveAll' MLXR_LAUNCHER_SCREENSHOT="$t/kb2.png@3000" "$RUN" >"$t/kb2.out" 2>&1
+    expect "Keyboard: Full Keyboard is installed" "$(grep MLXR_SETTINGS_LIST "$t/kb2.out" | tr '\n' '|')" "Steam, Full Keyboard|"
+    expect "Keyboard: Full Keyboard written" "$(cat "$kbini/config.ini")" "keyboard = full_keyboard"
     # lane laser-mouse: Mouse switching starts On (never written), and a click writes Off, another On
     msini="$t/mouseswitch"; mkdir -p "$msini"
     printf '[vr]\nnotices = off\n' > "$msini/config.ini"

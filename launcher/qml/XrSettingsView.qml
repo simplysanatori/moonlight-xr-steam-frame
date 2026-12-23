@@ -1049,6 +1049,14 @@ Flickable {
         var r = rowNamed(name)
         if (r) r.clicked()
     }
+    function logList() {
+        var parts = []
+        for (var i = 0; i < listDialog.entries.length; i++) {
+            var e = listDialog.entries[i]
+            parts.push(e.text + (e.reason ? " (" + e.reason + ")" : ""))
+        }
+        console.info("MLXR_SETTINGS_LIST: " + listDialog.title + ": " + parts.join(", "))
+    }
     function listPick(index) {
         var f = listDialog.pickFn
         listDialog.close()
