@@ -2016,6 +2016,7 @@ static void handleSessionStateChange(XrCtx* ctx, XrSessionState newState, const 
             beginInfo.primaryViewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
             if (checkXr(xrBeginSession(ctx->session, &beginInfo), "xrBeginSession")) {
                 ctx->sessionRunning = 1;
+                ctx->headsetOff = 0;   // native: a runtime that knows better says so after this
                 ctx->sessionBegins++;
                 LOGEV("session begun (%d begun, %d ended)", ctx->sessionBegins, ctx->sessionEnds);
                 displaySessionBegun(ctx);
