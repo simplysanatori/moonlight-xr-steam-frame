@@ -2292,6 +2292,8 @@ PY
     refute "app grid: an app of an offline PC asks before it wakes the PC" "$(cat "$t/lib7.out")" "MLXR_LAUNCHER_LIBRARY: wake"
     lgrid lib8 'select:0;press;acceptWake'
     expect "app grid: Yes wakes it" "$(cat "$t/lib8.out")" "MLXR_LAUNCHER_LIBRARY: wake gaming-pc (not sent)"
+    # back out of the page: its model goes with it, and nothing on the page asks it for anything after
+    lgrid lib9 'logApps;computerLost'
     lib "$HOSTID:forget" >/dev/null
     whatsnew() { # name page file [stick]
         MLXR_LAUNCHER_WHATSNEW_FILE="$3" MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE="$2" MLXR_LAUNCHER_STICK="${4:-}" MLXR_LAUNCHER_IW_FILE=/dev/null \

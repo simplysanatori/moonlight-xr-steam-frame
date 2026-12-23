@@ -484,7 +484,7 @@ Anything you didn't change in that app follows your general settings, so an app 
 
 Crop, Edge fade and Rounded corners are only on the flat window's Settings page, so they are for every app. To set one for a single app, add it to the app's `[screen.look.<hash>]` section in `config.ini`, for example `edge_fade = 20`.
 
-Switch it off and every app uses the general settings again. The saved looks stay in `config.ini` for when you switch it back on. **Forget** drops the one of the app now streaming.
+Switch it off and every app uses the general settings again, with the depth **Remember per app** kept for it. The saved looks stay in `config.ini` for when you switch it back on. **Forget** drops the one of the app now streaming.
 
 The Screen tab's Bring here also works from a controller button: bind `app:bringhere` in `bindings.ini` (see [Changing the buttons](#changing-the-buttons)). Desk, Couch and Cinema have no binding.
 
@@ -1075,7 +1075,7 @@ Set **Keyboard** to **Steam** (the cog's Controls tab, or the launcher's Setting
 - While it's up, the controllers don't click or scroll on the PC, and the gamepad rests.
 - Opening one of the app's menus closes it.
 - Send keys, **Send text to PC** and the report's note always use the headset keyboard. So does typing with your head or eyes, and so does the **Full** size: go back to Compact for Steam's.
-- If Steam's keyboard doesn't open, you get a notice and the headset keyboard opens. The Keyboard row is then greyed and says why, until you start the stream again.
+- If Steam's keyboard doesn't open, you get a notice the first time and the headset keyboard opens. If it can't be used at all, the Keyboard row is greyed and says why, until you start the stream again.
 
 <a id="host-keys-for-the-pc"></a>
 ## PC Keys
@@ -1465,6 +1465,7 @@ A crash waits in `~/.local/state/moonlight-xr` until you answer the offer, for 7
 | `[vr] passthrough_controllers_ok`, `passthrough_glow_ok` | `true`, `false` | `false`. Written `true` by **I Understand** on "Controllers in Passthrough?" and "Glow in Passthrough?": Show controllers and the glow are then drawn in passthrough too. |
 | `[display] picture_filter` | `true`, `false` | `true`. A curved or 3D screen is drawn smaller than the stream's pixels, and each of the headset's pixels then averages the stream under it, so small text keeps its strokes. `false` is the softer single read of before. The `MLXR_PICTURE_FILTER=0` or `1` launch option overrides it for a comparison. |
 | `[display] chroma_from_luma` | `true`, `false` | `true`. The stream carries colour at half resolution. With this on, colour edges follow the sharp brightness edges, so red, blue and syntax-coloured text keeps its colour to the edge. `false` reads the colour plainly (softer coloured text). `MLXR_CHROMA_FROM_LUMA=0` or `1` overrides it. |
+| `[display] session_history` | `true`, `false` | `true`. Keeps the last eight streams of each app for the graphs' History. See [Finding out why a game stuttered](#finding-out-why-a-game-stuttered). |
 | `[3d] eye_balance` | -100 to 100 | 0. 3D Eye Balance: how the 3D's shift is shared by the two eyes. 0 shifts each eye by the same amount in opposite directions. +100 puts all of it in the left eye and leaves the right eye's picture as streamed, -100 the other way round, and in between the left eye takes (100 + n) / 2 percent of the total and the right eye (100 - n) / 2. The total difference between the eyes, so the depth you see, is the same at every setting. Useful with a dominant eye. The 3D tab's **Eye balance** row moves it in steps of 10 (greyed with SBS or Top-bottom); the launcher's Settings page has **3D eye balance**, which steps -100, -50, 0, 50, 100. |
 | `[vr] scroll_speed` | 25 to 400 (%) | 100, which is 7.5 notches a second with the thumbstick pushed all the way. The flat window's Settings page has it too. |
 | `[vr] click_steadiness` | `off`, `normal`, `steady` | `normal`. The Controls tab's Click steadiness row. |

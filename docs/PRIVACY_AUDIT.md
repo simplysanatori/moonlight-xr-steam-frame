@@ -74,6 +74,14 @@ The live logs (`moonlight.log`, `moonlight-launcher.log`, `moonlight-console.log
 - Wi-Fi network names (from `iw`, NetworkManager and the logs, including the Frame's own access point), keeping the band;
 - PEM blocks, certificate fingerprints, base64 keys, and environment-variable dump lines.
 
+What some of the files hold:
+
+- `session-history.txt`, beside `config.ini`, has a line for each stream of 10 seconds or more: a hash of the PC and app names, the start time, the length and the figures. It has no names or addresses and is not in the zip. `session_history = false` stops it.
+- The `[screen.<hash>]` and `[screen.look.<hash>]` sections in `config.ini` are named by a 32-bit hash of the PC and app names. They can be in the zip. Someone who guesses both names could check the guess.
+- The flat window's settings file keeps the names of favourite and recent apps under each PC's UUID. It is never in the zip, and deleting the PC deletes them.
+- With Steam's keyboard, `moonlight.log` counts what was typed and never has the text. It says if BetterFrame Keyboard or polykey is installed. The test variable `MLXR_STEAM_KEYBOARD_PROBE=1` does log the characters typed during its test.
+- The Japanese keyboard reads the dictionary in `~/.anthy` if there is one, and writes nothing there.
+
 Timestamps, timings, counters, rates, codec lines and version numbers stay. It never includes `hosts.ini`, `client.key`, `client.pem`, `uniqueid`, `servercerts/`, the flat window's settings file, kernel logs, `hostname`, or the output of `ip`, `iw` or `nmcli` (those are read only to find names to mask). It prints every file in the zip and asks the user to look inside before sharing.
 
 The in-headset "Report a Problem" sheet said it would send the note and the log. It never sent anything. It now says that it saves the note on the Frame, and its button reads **Save**. `bug-report.sh` includes the newest notes, masked.

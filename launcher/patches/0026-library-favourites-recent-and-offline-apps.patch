@@ -5,18 +5,19 @@ Subject: [PATCH] Favourites, recent apps and the saved list of an offline PC
 
 Moonlight XR Native (lane library-160). The app grid shows favourites first, then the last played (launcher/src/mlxrlibrary.h), and keeps stock's order with neither. An offline PC's menu opens its saved app list; an app picked there wakes the PC with stock's Wake-on-LAN and starts once it answers.
 ---
- app/app.pro                   |   2 +
- app/backend/boxartmanager.cpp |   7 +-
- app/backend/boxartmanager.h   |   2 +-
- app/gui/AppView.qml           | 167 +++++++++++++++++++++++++++++++++++++++++-
- app/gui/PcView.qml            |  11 +++
- app/gui/appmodel.cpp          | 135 ++++++++++++++++++++++++++++------
- app/gui/appmodel.h            |  30 ++++++++
- app/gui/computermodel.cpp     |   7 ++
- app/gui/computermodel.h       |   3 +-
- app/qml.qrc                   |   2 +
- app/streaming/session.cpp     |   2 +
- 11 files changed, 341 insertions(+), 27 deletions(-)
+ app/app.pro                        |   2 +
+ app/backend/boxartmanager.cpp      |   7 +-
+ app/backend/boxartmanager.h        |   2 +-
+ app/gui/AppView.qml                | 171 ++++++++++++++++++++++++++++-
+ app/gui/NavigableMessageDialog.qml |   7 +-
+ app/gui/PcView.qml                 |  11 ++
+ app/gui/appmodel.cpp               | 137 +++++++++++++++++++----
+ app/gui/appmodel.h                 |  31 ++++++
+ app/gui/computermodel.cpp          |   7 ++
+ app/gui/computermodel.h            |   3 +-
+ app/qml.qrc                        |   2 +
+ app/streaming/session.cpp          |   2 +
+ 12 files changed, 353 insertions(+), 29 deletions(-)
 
 diff --git a/app/app.pro b/app/app.pro
 index c7e25d0..57c2fed 100644
@@ -77,19 +78,23 @@ index 96ac47e..84b8061 100644
      static
      void
 diff --git a/app/gui/AppView.qml b/app/gui/AppView.qml
-index d484e76..4eb8ba7 100644
+index d484e76..02520c3 100644
 --- a/app/gui/AppView.qml
 +++ b/app/gui/AppView.qml
-@@ -59,6 +59,8 @@ CenteredGridView {
+@@ -58,7 +58,12 @@ CenteredGridView {
+         }
      }
  
++    // Moonlight XR Native (lane library-160): the model is not the page's child, and would go on listening
++    StackView.onRemoved: appModel.destroy()
++
      StackView.onDeactivating: {
 +        wakeDialog.close()
 +        waitDialog.close()
          appModel.computerLost.disconnect(computerLost)
          activated = false
      }
-@@ -70,6 +72,71 @@ CenteredGridView {
+@@ -70,6 +75,71 @@ CenteredGridView {
          return model
      }
  
@@ -161,7 +166,7 @@ index d484e76..4eb8ba7 100644
      model: appModel
  
      delegate: NavigableItemDelegate {
-@@ -78,6 +145,7 @@ CenteredGridView {
+@@ -78,6 +148,7 @@ CenteredGridView {
  
          property alias appContextMenu: appContextMenuLoader.item
          property alias appNameText: appNameTextLoader.item
@@ -169,7 +174,7 @@ index d484e76..4eb8ba7 100644
  
          // Dim the app if it's hidden
          opacity: model.hidden ? 0.4 : 1.0
-@@ -182,6 +250,30 @@ CenteredGridView {
+@@ -182,6 +253,30 @@ CenteredGridView {
              }
          }
  
@@ -200,7 +205,7 @@ index d484e76..4eb8ba7 100644
          Loader {
              id: appNameTextLoader
              active: appIcon.isPlaceholder
-@@ -209,8 +301,26 @@ CenteredGridView {
+@@ -209,8 +304,26 @@ CenteredGridView {
              }
          }
  
@@ -227,7 +232,7 @@ index d484e76..4eb8ba7 100644
              var runningId = appModel.getRunningAppId()
              if (runningId !== 0 && runningId !== model.appid) {
                  if (quitExistingApp) {
-@@ -322,13 +432,13 @@ CenteredGridView {
+@@ -322,13 +435,13 @@ CenteredGridView {
                      parentMenu: appContextMenu
                      text: qsTr("Start in VR")
                      visible: SystemProperties.nativeVrHandoff && MlxrPrefs.flatWindowOn
@@ -243,7 +248,7 @@ index d484e76..4eb8ba7 100644
                  }
                  NavigableMenuItem {
                      parentMenu: appContextMenu
-@@ -336,6 +446,20 @@ CenteredGridView {
+@@ -336,6 +449,20 @@ CenteredGridView {
                      onTriggered: doQuitGame()
                      visible: model.running
                  }
@@ -264,7 +269,7 @@ index d484e76..4eb8ba7 100644
                  NavigableMenuItem {
                      parentMenu: appContextMenu
                      checkable: true
-@@ -406,5 +530,44 @@ CenteredGridView {
+@@ -406,5 +533,45 @@ CenteredGridView {
          onAccepted: quitApp()
      }
  
@@ -292,6 +297,7 @@ index d484e76..4eb8ba7 100644
 +        text: waiting ? qsTr("Waiting for %1...").arg(appGrid.objectName) :
 +                        qsTr("%1 did not come online.").arg(appGrid.objectName)
 +        showSpinner: waiting
++        returnAccepts: !waiting   // A pressed twice on "Wake it" would end the wait
 +        standardButtons: waiting ? Dialog.Cancel : Dialog.Ok
 +        modal: true
 +        closePolicy: Popup.CloseOnEscape
@@ -309,6 +315,34 @@ index d484e76..4eb8ba7 100644
 +
      ScrollBar.vertical: ScrollBar {}
  }
+diff --git a/app/gui/NavigableMessageDialog.qml b/app/gui/NavigableMessageDialog.qml
+index bf05528..30f3e04 100644
+--- a/app/gui/NavigableMessageDialog.qml
++++ b/app/gui/NavigableMessageDialog.qml
+@@ -9,6 +9,9 @@ NavigableDialog {
+     property alias showSpinner: dialogSpinner.visible
+     property alias imageSrc: dialogImage.source
+ 
++    // Moonlight XR Native (lane library-160): whether Return on the text says yes, or only on a button
++    property bool returnAccepts: true
++
+     property string helpText
+     property string helpUrl : "https://github.com/moonlight-stream/moonlight-docs/wiki/Troubleshooting"
+     property string helpTextSeparator : " "
+@@ -53,11 +56,11 @@ NavigableDialog {
+             Layout.maximumHeight: 400
+ 
+             Keys.onReturnPressed: {
+-                accept()
++                if (returnAccepts) accept()
+             }
+ 
+             Keys.onEnterPressed: {
+-                accept()
++                if (returnAccepts) accept()
+             }
+ 
+             Keys.onEscapePressed: {
 diff --git a/app/gui/PcView.qml b/app/gui/PcView.qml
 index 435f1c7..42f1884 100644
 --- a/app/gui/PcView.qml
@@ -332,7 +366,7 @@ index 435f1c7..42f1884 100644
                      parentMenu: pcContextMenu
                      text: qsTr("Test Network")
 diff --git a/app/gui/appmodel.cpp b/app/gui/appmodel.cpp
-index 14f40d6..725b78d 100644
+index 14f40d6..5c3d280 100644
 --- a/app/gui/appmodel.cpp
 +++ b/app/gui/appmodel.cpp
 @@ -1,4 +1,5 @@
@@ -341,11 +375,12 @@ index 14f40d6..725b78d 100644
  
  AppModel::AppModel(QObject *parent)
      : QAbstractListModel(parent)
-@@ -15,8 +16,10 @@ void AppModel::initialize(ComputerManager* computerManager, int computerIndex, b
+@@ -15,8 +16,11 @@ void AppModel::initialize(ComputerManager* computerManager, int computerIndex, b
  
      Q_ASSERT(computerIndex < m_ComputerManager->getComputers().count());
      m_Computer = m_ComputerManager->getComputers().at(computerIndex);
 -    m_CurrentGameId = m_Computer->currentGameId;
++    m_LibraryUuid = m_Computer->uuid;
 +    m_Offline = MlxrHandoff::enabled() && m_Computer->state != NvComputer::CS_ONLINE;
 +    m_CurrentGameId = m_Offline ? 0 : m_Computer->currentGameId;
      m_ShowHiddenGames = showHiddenGames;
@@ -353,7 +388,7 @@ index 14f40d6..725b78d 100644
  
      updateAppList(m_Computer->appList);
  }
-@@ -81,10 +84,10 @@ QVariant AppModel::data(const QModelIndex &index, int role) const
+@@ -81,10 +85,10 @@ QVariant AppModel::data(const QModelIndex &index, int role) const
      case NameRole:
          return app.name;
      case RunningRole:
@@ -366,7 +401,7 @@ index 14f40d6..725b78d 100644
      case HiddenRole:
          return app.hidden;
      case AppIdRole:
-@@ -93,6 +96,10 @@ QVariant AppModel::data(const QModelIndex &index, int role) const
+@@ -93,6 +97,10 @@ QVariant AppModel::data(const QModelIndex &index, int role) const
          return app.directLaunch;
      case AppCollectorGameRole:
          return app.isAppCollectorGame;
@@ -377,7 +412,7 @@ index 14f40d6..725b78d 100644
      default:
          return QVariant();
      }
-@@ -109,6 +116,8 @@ QHash<int, QByteArray> AppModel::roleNames() const
+@@ -109,6 +117,8 @@ QHash<int, QByteArray> AppModel::roleNames() const
      names[AppIdRole] = "appid";
      names[DirectLaunchRole] = "directLaunch";
      names[AppCollectorGameRole] = "appCollectorGame";
@@ -386,7 +421,7 @@ index 14f40d6..725b78d 100644
  
      return names;
  }
-@@ -177,32 +186,55 @@ void AppModel::updateAppList(QVector<NvApp> newList)
+@@ -177,32 +187,55 @@ void AppModel::updateAppList(QVector<NvApp> newList)
          }
      }
  
@@ -460,7 +495,7 @@ index 14f40d6..725b78d 100644
  }
  
  void AppModel::setAppHidden(int appIndex, bool hidden)
-@@ -250,6 +282,45 @@ void AppModel::setAppDirectLaunch(int appIndex, bool directLaunch)
+@@ -250,6 +283,46 @@ void AppModel::setAppDirectLaunch(int appIndex, bool directLaunch)
      m_ComputerManager->clientSideAttributeUpdated(m_Computer);
  }
  
@@ -498,7 +533,8 @@ index 14f40d6..725b78d 100644
 +
 +void AppModel::handleLibraryChanged(const QString& uuid)
 +{
-+    if (uuid == m_Computer->uuid) {
++    // never through m_Computer: a model can outlive its page and a deleted PC
++    if (uuid == m_LibraryUuid) {
 +        updateAppList(m_AllApps);
 +    }
 +}
@@ -506,7 +542,7 @@ index 14f40d6..725b78d 100644
  void AppModel::handleComputerStateChanged(NvComputer* computer)
  {
      // Ignore updates for computers that aren't ours
-@@ -259,7 +330,8 @@ void AppModel::handleComputerStateChanged(NvComputer* computer)
+@@ -259,7 +332,8 @@ void AppModel::handleComputerStateChanged(NvComputer* computer)
  
      // If the computer has gone offline or we've been unpaired,
      // signal the UI so we can go back to the PC view.
@@ -516,7 +552,7 @@ index 14f40d6..725b78d 100644
              m_Computer->pairState == NvComputer::PS_NOT_PAIRED) {
          emit computerLost();
          return;
-@@ -272,6 +344,21 @@ void AppModel::handleComputerStateChanged(NvComputer* computer)
+@@ -272,6 +346,21 @@ void AppModel::handleComputerStateChanged(NvComputer* computer)
          updateAppList(computer->appList);
      }
  
@@ -538,7 +574,7 @@ index 14f40d6..725b78d 100644
      // Finally, process changes to the active app
      if (computer->currentGameId != m_CurrentGameId) {
          // First, invalidate the running state of newly running game
-@@ -299,6 +386,10 @@ void AppModel::handleComputerStateChanged(NvComputer* computer)
+@@ -299,6 +388,10 @@ void AppModel::handleComputerStateChanged(NvComputer* computer)
          // Now update our internal state
          m_CurrentGameId = m_Computer->currentGameId;
      }
@@ -550,7 +586,7 @@ index 14f40d6..725b78d 100644
  
  void AppModel::handleBoxArtLoaded(NvComputer* computer, NvApp app, QUrl /* image */)
 diff --git a/app/gui/appmodel.h b/app/gui/appmodel.h
-index 9d85640..a1aeed3 100644
+index 9d85640..7c9c3f9 100644
 --- a/app/gui/appmodel.h
 +++ b/app/gui/appmodel.h
 @@ -3,6 +3,7 @@
@@ -621,11 +657,12 @@ index 9d85640..a1aeed3 100644
  private:
      void updateAppList(QVector<NvApp> newList);
  
-@@ -68,4 +96,6 @@ private:
+@@ -68,4 +96,7 @@ private:
      QVector<NvApp> m_VisibleApps, m_AllApps;
      int m_CurrentGameId;
      bool m_ShowHiddenGames;
 +    bool m_Offline = false;
++    QString m_LibraryUuid;
 +    QHash<int, MlxrLibrary::Mark> m_Marks;   // by app id
  };
 diff --git a/app/gui/computermodel.cpp b/app/gui/computermodel.cpp
