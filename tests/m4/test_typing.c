@@ -312,11 +312,28 @@ static void compact(void) {
     CHECK(flips == 0 && buttonsSeen == 0);
 }
 
+// Ctrl lit on the Compact keyboard as the session loses focus (the dashboard): not left down on the PC
+static void compactFocus(void) {
+    setUp(KB_LAYOUT_COMPACT);
+    c->kbState = KB_STATE_FN;
+    aim(L, KB_CODE_CTRL); steps(20);
+    pull(L, 1); steps(4); pull(L, 0); steps(4);
+    CHECK(is("+A2 ") && c->kbMods == KB_MOD_CTRL);
+    XrSessionState focused = c->sessionState;
+    c->sessionState = XR_SESSION_STATE_VISIBLE;
+    steps(4);
+    CHECK(is("-A2 ") && c->kbMods == 0);
+    c->sessionState = focused;
+    steps(4);
+    CHECK(is("") && c->kbMods == 0);
+}
+
 int main(void) {
     s = scene_new();
     c = s->ctx;
     full();
     compact();
+    compactFocus();
     scene_free(s);
     return checksDone("typing");
 }

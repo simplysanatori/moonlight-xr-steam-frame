@@ -2268,6 +2268,7 @@ static void gazeTrigger(XrCtx* ctx, const InputFrame* f) {
 // Drops whatever the pointer was holding once it stops being watched
 static void releaseInput(XrCtx* ctx, float* out) {
     ctx->buttonsDown = 0;
+    ctx->kbMods = 0;   // native, after Moonlight XR's: the PC is not left holding a lit Ctrl, Alt or Win
     ctx->beamVisible = 0;
     xrMouseOff(ctx);   // native (lane laser-mouse)
     xrEyeCalCancel(ctx, "the pointer is not read");   // native (lane eye-calibration)
