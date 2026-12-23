@@ -936,6 +936,40 @@ static void lettingGo(Scene* s) {
     syncSays = XR_SUCCESS;
     trigger(0);
     steps(s, 5);
+
+    // A panel up, the right hand on it: the left one's press on the picture beside it is the panel's too, so
+    // with the panel put away under it, still held, it clicks nothing on the PC. The next one does.
+    setUp(s, 3.6f, 3.0f, 0.0f);
+    c->kbOpen = 0;
+    c->exitConfirmOpen = 1;
+    c->exitPose = exitPromptPose(c, &c->exitW, &c->exitH);
+    int three = exitPromptHasDisconnect(c);
+    Vec3 cancel = onExit(c, three == 2 ? 0.74f : three ? 0.82f : 0.73f, three == 2 ? 0.80f : 0.71f);
+    for (int i = 0; i < 60; i++) {
+        aimed(1, cancel, i);
+        aimed(0, picturePoint(c, 0.15f, 0.2f), i);
+        step(s);
+    }
+    CHECK(c->beamHand == 1 && c->exitConfirmOpen);
+    hand[0].trigger = 1.0f;
+    steps(s, 5);
+    CHECK(c->exitConfirmOpen && out[IN_BUTTONS] == 0.0f);
+    trigger(1);
+    steps(s, 2);
+    CHECK(!c->exitConfirmOpen);
+    trigger(0);
+    for (int i = 0; i < 60; i++) {
+        aimed(0, picturePoint(c, 0.15f, 0.2f), i);
+        step(s);
+        CHECK(out[IN_BUTTONS] == 0.0f);
+    }
+    hand[0].trigger = 0.0f;
+    steps(s, 5);
+    hand[0].trigger = 1.0f;
+    steps(s, 5);
+    CHECK(out[IN_BUTTONS] == (float)VR_BUTTON_LEFT);
+    hand[0].trigger = 0.0f;
+    steps(s, 5);
 }
 
 int main(void) {

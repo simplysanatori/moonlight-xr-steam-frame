@@ -7391,6 +7391,9 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
         openReport(ctx, &f);
         ctx->kbOpen = 0;
     }
+    XrPosef modalPose;
+    float modalW, modalH;
+    int modal = modalPanel(ctx, &modalPose, &modalW, &modalH) != HOVER_NONE;
     if (ctx->pickerOpen) {
         updatePicker(ctx, &f);
     }
@@ -7422,6 +7425,13 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
         updateFurniture(ctx, &f);
         // Native: the launcher's list stands where the picture would
         updateLauncher(ctx, &f);
+    }
+    // Native: a press with a panel up is the panel's until it is let go, whichever hand's it is and wherever that
+    // one aims, or it would click the PC once the panel is put away under it
+    for (int h = 0; modal && h < SRC_COUNT; h++) {
+        if (ctx->triggerEdge[h]) {
+            swallowTrigger(ctx, h);
+        }
     }
     updateWristKeys(ctx, &f);   // native (lane deck-160)
     dismissKeyboard(ctx, &f);
