@@ -326,6 +326,7 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | Rumble on the headset controllers (Gamepad) | Stronger motor in both hands, Low motor left, high motor right | Stronger motor in both hands. Greyed with Enable rumble off. | `[vr] rumble_mix` |
 | Rumble strength on the headset controllers (Gamepad) | 0 to 100 % | 100 %. Greyed with Enable rumble off. | `[vr] rumble_intensity` |
 | Left rumble strength, Right rumble strength (Gamepad) | 0 to 100 % | 100 %. On top of the row above. Greyed with Enable rumble off. | `[vr] pad_rumble_left`, `pad_rumble_right` |
+| Keyboard (Input) | Headset, Steam | Headset. Steam opens Steam's keyboard for typing to the PC; see [Steam's keyboard](#steams-keyboard). Greyed with the Full keyboard, or with the head or eyes pointing. | `[vr] keyboard` (`headset`, `steam`) |
 | Headset keyboard size (Input) | Compact, Full (tenkeyless) | Compact. You can type with both controllers at once on either. | `[vr] keyboard_layout` |
 | Hold to lock Shift, Ctrl, Alt or Win (Input) | 200 to 1500 ms | 500 ms, on both keyboards | `[vr] keyboard_hold_ms` |
 | Accents and symbols (Input) | Text, Compose key | Text. Compose key is for a Linux PC, see [Accented letters](#accented-letters). | `[vr] accent_keys` |
@@ -563,6 +564,7 @@ The tab is greyed when 3D cannot run. It shows why: 3D is off in settings, the d
 | Aim dead zone | 0 to 20 | 2. Greyed unless Head locked is on. |
 | Motion aim | Off, On | Off. See [Motion aim](#motion-aim). |
 | Motion aim speed | 10 to 400 % | 100 %. |
+| Keyboard | Headset, Steam | Headset. What the bar's Keyboard button opens; see [Steam's keyboard](#steams-keyboard). |
 
 ### About
 
@@ -938,7 +940,7 @@ The mouse pointer lands on the left eye's half of the PC's desktop. The ambient 
 
 ## Controllers
 
-The cog's **Controls** tab has the controller rows together: **Mode**, **Mouse mode**, **Show controllers**, **Ray**, **Pointer sleep**, **Click steadiness**, **Click sound**, **Scroll speed**, **Mouse switching**, **PC Keys position**, the head aim rows and **Motion aim**.
+The cog's **Controls** tab has the controller rows together: **Mode**, **Mouse mode**, **Show controllers**, **Ray**, **Pointer sleep**, **Click steadiness**, **Click sound**, **Scroll speed**, **Mouse switching**, **PC Keys position**, the head aim rows, **Motion aim** and **Keyboard**.
 
 | Row | What it does |
 | --- | --- |
@@ -1020,7 +1022,7 @@ Those letters are typed when you let go of the trigger, so that holding one does
 
 The accented letters go to the PC as text, so they work on any Windows layout. Some games and sign-in screens ignore text sent this way. The Full keyboard has no accented forms: its keys stay down while you hold them, which games need.
 
-On a Linux PC with Apollo or Vibepollo, most apps don't take that text. With Sunshine it depends on the app. **Accents and symbols** set to **Compose key** on the flat window's Settings page (`[vr] accent_keys = compose`) sends the accented letters and the symbols as key presses instead.
+On a Linux PC with Apollo or Vibepollo, most apps don't take that text. With Sunshine it depends on the app. **Accents and symbols** set to **Compose key** on the flat window's Settings page (`[vr] accent_keys = compose`) sends the accented letters and the symbols as key presses instead. Short text you paste, and accents from Steam's keyboard, go that way too.
 
 - The PC has to be on the US layout, with Compose on Shift + Caps Lock. Omarchy comes that way. Elsewhere set the XKB option `compose:caps`.
 - Leave it on Text for a Windows PC, or a Linux PC with no Compose key there: an accent would turn Caps Lock on.
@@ -1051,6 +1053,8 @@ With the PC's own IME, stay on QWERTY and type romaji. The PC turns it into kana
 
 With **Japanese** picked, the Compact keyboard has the kana in the usual 50-sound order, from right to left, and the headset does the kanji. The PC needs no IME and can be on any Windows layout.
 
+The finished text goes to the PC as text. Most apps on a Linux PC with Apollo or Vibepollo don't take that, so use the PC's IME there.
+
 - **あ**, **ア**, **ABC**, **記号** and **Fn** on the left switch between hiragana, katakana, Latin letters, symbols and the F keys. The digits are in the top row.
 - **゛**, **゜** and **小** change the kana you just typed: か to が, は to ぱ, や to ゃ. Press again to change it back.
 - What you type shows on the line at the top of the keyboard. Nothing goes to the PC until you press Enter.
@@ -1062,6 +1066,16 @@ With **Japanese** picked, the Compact keyboard has the kana in the usual 50-soun
 It goes to the PC as text, which some games and sign-in screens ignore. Use romaji there.
 
 The conversion uses Anthy from the headset's SteamOS. Without it the keyboard types kana only and there is no 変換 key. The keys need the Noto Sans CJK font on the headset, and are the QWERTY ones without it. The Full keyboard shows the US letters.
+
+### Steam's keyboard
+
+Set **Keyboard** to **Steam** (the cog's Controls tab, or the launcher's Settings page under Input settings) to type to the PC with Steam's own keyboard. If you use another keyboard in place of Steam's, that one opens. The bar's Keyboard button, the `app:keyboard` binding and Y in a gamepad's mouse mode open and close it.
+
+- Letters, accents, emoji and finished Japanese or Korean words go to the PC as text. Enter, Backspace, Tab, Esc and the arrows go as keys.
+- While it's up, the controllers don't click or scroll on the PC, and the gamepad rests.
+- Opening one of the app's menus closes it.
+- Send keys, **Send text to PC** and the report's note always use the headset keyboard. So does typing with your head or eyes, and so does the **Full** size: go back to Compact for Steam's.
+- If Steam's keyboard doesn't open, you get a notice and the headset keyboard opens. The Keyboard row is then greyed and says why, until you start the stream again.
 
 <a id="host-keys-for-the-pc"></a>
 ## PC Keys

@@ -249,7 +249,7 @@
 // nothing. Every frame. As many as COG_OPTION_COUNT below, which the native
 // side checks when it builds.
 #define IN_MARKS    (IN_CLICK + 1)
-#define MARK_VALUES 30
+#define MARK_VALUES 31
 // 1 while the settings panel is up, fading out included, so Java keeps the
 // clock line over it up to the minute
 #define IN_COG_OPEN (IN_MARKS + MARK_VALUES)
@@ -846,12 +846,14 @@
 // Native (lane motionaim-160): Motion aim (Off, On; the mode at once, and the one a stream starts in) and its speed
 #define COG_CONTROLS_ROW_MOTION_AIM 13
 #define COG_CONTROLS_ROW_MOTION_SPEED 14
-#define COG_CONTROLS_ROW_COUNT 15
-// Fifteen rows and no reset button: the last band ends at 0.9696.
-#define COG_CONTROLS_ROW_V0 0.1420f
-#define COG_CONTROLS_ROW_STEP 0.0571f
-#define COG_CONTROLS_ROW_HALF 0.0282f
-#define COG_CONTROLS_CELL_HALF 0.024f
+// Native (lane steamkb-160): the keyboard for typing to the PC (Headset, Steam)
+#define COG_CONTROLS_ROW_KEYBOARD 15
+#define COG_CONTROLS_ROW_COUNT 16
+// Sixteen rows and no reset button: the last band ends at 0.9689.
+#define COG_CONTROLS_ROW_V0 0.1400f
+#define COG_CONTROLS_ROW_STEP 0.0535f
+#define COG_CONTROLS_ROW_HALF 0.0264f
+#define COG_CONTROLS_CELL_HALF 0.0225f
 // The scroll speed's places along its track, the flat Settings page's own
 // (percent: 50, 75, 100, 150, 200, 300, xr_layout.h scrollStepPercent)
 #define COG_SCROLL_STEPS 5
@@ -908,7 +910,9 @@
 #define COG_OPTION_MOTION_AIM 28
 // Native (lane perapp-160): the Screen tab's Look per app row, SETTING_PER_APP_LOOK: Off, On
 #define COG_OPTION_PER_APP_LOOK 29
-#define COG_OPTION_COUNT   30
+// Native (lane steamkb-160): Keyboard (Headset, Steam), [vr] keyboard, at once
+#define COG_OPTION_KEYBOARD 30
+#define COG_OPTION_COUNT   31
 #define COG_SHARPEN_CELLS 3
 #define COG_SUPERSAMPLE_CELLS 3
 // Off, then the stats window's styles: Full, Compact, Minimal, Graphs (stats_style full, hud, lite, graphs)
@@ -943,6 +947,7 @@
 #define COG_PER_APP_LOOK_CELLS 2   // native (lane perapp-160): Off, On
 #define COG_MOTION_AIM_CELLS 2
 #define COG_PC_KEYS_POS_CELLS 3
+#define COG_KEYBOARD_CELLS 2
 #define COG_SPLIT_CELLS 4     // native (lane screens-160): Off, Two, Three, Wide centre
 // The time and the battery on a strip just over the panel's top edge, drawn
 // (ui/panel_misc.c) when the minute or the battery moves. 3/8 of the panel's

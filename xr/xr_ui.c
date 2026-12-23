@@ -196,6 +196,7 @@ static CogState cogStateOf(XrCtx* ctx) {
         .seatRows = roomSeatRows(style),   // native (lane seat-rows)
         .seatSides = roomSeatSides(style),   // native (lane sofa-seat)
         .perAppOff = !ctx->perAppOn,   // native (lane perapp-160)
+        .steamKbWhy = xrSteamKbWhy(ctx),   // native (lane steamkb-160)
     };
     return state;
 }
@@ -1266,6 +1267,7 @@ int cogOptionValue(XrCtx* ctx, int option, int headLocked) {
     if (option == COG_OPTION_STATS_POS) return ctx->statsPosition;   // native (lane stats-view)
     if (option == COG_OPTION_PC_KEYS_POS) return ctx->pcKeysPosition;   // native (lane deck-160)
     if (option == COG_OPTION_MOTION_AIM) return ctx->motion.setting;   // native (lane motionaim-160)
+    if (option == COG_OPTION_KEYBOARD) return ctx->steamKb.setting;   // native (lane steamkb-160)
     if (option == COG_OPTION_MOUSE_MODE) {
         return ctx->mouseMode == MOUSE_MODE_RELATIVE ? 1 : 0;
     }
@@ -1327,6 +1329,12 @@ int cogApplyOption(XrCtx* ctx, int option, int cell) {
             xrMotionAimSet(ctx, cell != 0, "the panel");
         }
         return SETTING_MOTION_AIM;
+    }
+    if (option == COG_OPTION_KEYBOARD) {
+        // Native (lane steamkb-160): from the next time the keyboard is opened
+        ctx->steamKb.setting = cell == 1 ? KEYBOARD_STEAM : KEYBOARD_HEADSET;
+        LOGEV("keyboard: %s from the panel", cell == 1 ? "steam" : "headset");
+        return SETTING_KEYBOARD;
     }
     if (option == COG_OPTION_START_IN || option == COG_OPTION_FLAT_WINDOW) {
         // Native (lane flatvr-140): flatvr.ini, from the next stream (app/main.c writes it)

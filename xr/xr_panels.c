@@ -857,6 +857,7 @@ static void buildView(XrCtx* ctx, const Settings* live, UiView* v) {
     v->hint_kind = ctx->hintKind;   // native (1.3.3): the hand lock hint; (1.3.4) the passthrough sheets
     v->pt_hides = (xrPassthroughHidesModels(ctx) ? UI_PT_HIDES_CONTROLLERS : 0u)
                 | (xrPassthroughHidesGlow(ctx) ? UI_PT_HIDES_GLOW : 0u);   // native (1.3.4)
+    v->steam_kb_why = xrSteamKbWhy(ctx);   // native (lane steamkb-160)
     v->gun = ctx->lightgun.active;   // native (1.3.4): the light gun sets the pointer's rows
     v->cpu_all_already = ctx->cpuAllAlready;   // native (1.4.0)
     v->pad = ctx->padLive;   // Native (lane wave3-cards): the pad card, and the first-run card's wording
@@ -908,6 +909,7 @@ typedef struct {
     int tab, curveOk, stereoOk, showAim, roomEnv;
     UiHover hover;
     int gun;            // native (1.3.4)
+    int steamKbWhy;     // native (lane steamkb-160)
     unsigned ptHides;   // native (1.3.4)
     int accessEyes;
     int accessRow;
@@ -933,6 +935,7 @@ static void updateCog(XrCtx* ctx, XrPanels* p, const UiView* base) {
     k.roomEnv = v.room_env;
     k.hover = v.hover;
     k.gun = v.gun;
+    k.steamKbWhy = v.steam_kb_why;
     k.ptHides = v.pt_hides;
     k.accessEyes = v.access_eyes;
     k.accessRow = v.access_row;

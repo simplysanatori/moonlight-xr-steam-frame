@@ -103,7 +103,8 @@ void xrHostPosition(XrCtx* ctx, int position) {
 static int nothingOver(const XrCtx* ctx) {
     return ctx->launcher == LAUNCHER_NONE && ctx->splash.phase == SPLASH_GONE && !ctx->pickerOpen && !ctx->cogOpen
             && !ctx->exitConfirmOpen && !ctx->reportOpen && !ctx->hintOpen && !ctx->kofiOpen && !ctx->hostOpen
-            && !ctx->stereoPickOpen && ctx->panelFades[FADE_HOST].level <= 0.0f;
+            && !ctx->stereoPickOpen && ctx->panelFades[FADE_HOST].level <= 0.0f
+            && !xrSteamKbUp(ctx);   // its ray would press the sheet behind it
 }
 
 int keysFloatShown(const XrCtx* ctx) {
@@ -426,7 +427,7 @@ int wristKeysMay(const XrCtx* ctx) {
     return ctx->launcher == LAUNCHER_NONE && ctx->splash.phase == SPLASH_GONE && ctx->grabMode == GRAB_NONE
             && (ctx->pointerSource == POINTER_SOURCE_CONTROLLER || ctx->padMode || ctx->motion.live)
             && !ctx->pickerOpen && !ctx->cogOpen && !ctx->exitConfirmOpen && !ctx->reportOpen && !ctx->hintOpen
-            && !ctx->kofiOpen && !ctx->hostOpen && !ctx->stereoPickOpen
+            && !ctx->kofiOpen && !ctx->hostOpen && !ctx->stereoPickOpen && !xrSteamKbUp(ctx)
             && ctx->panelFades[FADE_HOST].level <= 0.0f;
 }
 

@@ -653,6 +653,7 @@ static const CogRow CONTROLS_ROWS[COG_CONTROLS_ROW_COUNT] = {
     [COG_CONTROLS_ROW_AIM_DEADZONE] = TRACK(HEAD_AIM_DEADZONE_MAX - HEAD_AIM_DEADZONE_MIN),
     [COG_CONTROLS_ROW_MOTION_AIM] = OPTION(COG_OPTION_MOTION_AIM, COG_MOTION_AIM_CELLS),   // native (lane motionaim-160)
     [COG_CONTROLS_ROW_MOTION_SPEED] = TRACK((MOTION_AIM_SPEED_MAX - MOTION_AIM_SPEED_MIN) / MOTION_AIM_SPEED_STEP),
+    [COG_CONTROLS_ROW_KEYBOARD] = OPTION(COG_OPTION_KEYBOARD, COG_KEYBOARD_CELLS),   // native (lane steamkb-160)
 };
 
 // Native (lane a11y-tab, a11y-2, eye-calibration)
@@ -806,6 +807,7 @@ int cogRowWhy(const CogState* state, int tab, int row) {
         if (state->gun && (row == COG_CONTROLS_ROW_SLEEP || row == COG_CONTROLS_ROW_STEADY)) {
             return COG_DEAD_BY_GUN;
         }
+        if (row == COG_CONTROLS_ROW_KEYBOARD) return state->steamKbWhy;   // native (lane steamkb-160)
     }
     return COG_LIVE;
 }

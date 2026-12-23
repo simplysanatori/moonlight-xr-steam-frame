@@ -261,6 +261,7 @@ typedef struct CogState {
     int zoomed;         // the picture is zoomed past 100 %
     int split;          // [screen] split is not off
     int perAppOff;      // native (lane perapp-160): Remember per app is off
+    int steamKbWhy;     // native (lane steamkb-160): COG_LIVE, or why Steam's keyboard can't be chosen (COG_DEAD_)
 } CogState;
 // Why a row can do nothing. COG_LIVE for one that can, and for every row of
 // the Accessibility tab, which has rules of its own (xr_access.h).
@@ -281,6 +282,11 @@ typedef struct CogState {
 #define COG_DEAD_BY_HEAD 13     // not with Head locked on, or on Follow
 #define COG_DEAD_BY_ZOOM 14     // not zoomed in
 #define COG_DEAD_BY_SPLIT 15    // not while the split shows
+// Native (lane steamkb-160): Steam's keyboard
+#define COG_DEAD_NO_STEAMVR 16  // the runtime is another one, or its OpenVR can't be had
+#define COG_DEAD_STEAMKB 17     // it was asked for and didn't open
+#define COG_DEAD_KB_HEAD 18     // the head or the eyes point, and only ours can be typed on with them
+#define COG_DEAD_KB_FULL 19     // the Full keyboard is ours
 int cogRowWhy(const CogState* state, int tab, int row);
 // What keeps the split from showing, whatever its mode: COG_LIVE for nothing
 int cogSplitWhy(const CogState* state);

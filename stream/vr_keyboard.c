@@ -33,7 +33,7 @@ void vrkb_init(VrKeyboard* k, VrKeyboardSink sink) {
     k->held = 0;
     k->heldKey = 0;
     memset(k->under, 0, sizeof(k->under));
-    k->compose = 0;
+    k->compose = k->single = 0;
 }
 
 // A key is up: the last one before it still down, under[0], is the held one again
@@ -243,6 +243,14 @@ static size_t utf8Length(const unsigned char* s, size_t left) {
     return n;
 }
 
+static int codePoint(const unsigned char* c, size_t n) {
+    int cp = n == 1 ? c[0] : c[0] & (0xFF >> (n + 1));
+    for (size_t i = 1; i < n; i++) {
+        cp = cp << 6 | (c[i] & 0x3F);
+    }
+    return cp;
+}
+
 size_t vrkb_type_text(VrKeyboard* k, const char* utf8, size_t maxBytes) {
     char chunk[VRKB_TEXT_CHUNK + 1];
     size_t have = 0, used = 0;
@@ -250,6 +258,14 @@ size_t vrkb_type_text(VrKeyboard* k, const char* utf8, size_t maxBytes) {
         return 0;
     }
     size_t total = strlen(utf8);
+    // Native (1.6.0): Apollo and Vibepollo on Linux type the characters of one event as one code, so it is one
+    // each, or its keys; of a long text neither, which common-c's input queue has no room for
+    size_t count = 0;
+    for (size_t i = 0; i < total && i < maxBytes; i++) {
+        count += ((unsigned char)utf8[i] & 0xC0) != 0x80;
+    }
+    int single = k->single && count <= VRKB_SINGLE_MAX;
+    int keys = single && k->compose && count <= VRKB_KEYS_MAX;
     while (used < total && used < maxBytes) {
         const unsigned char* c = (const unsigned char*)utf8 + used;
         size_t left = total - used;
@@ -277,6 +293,18 @@ size_t vrkb_type_text(VrKeyboard* k, const char* utf8, size_t maxBytes) {
         }
         if (n == 1 && c[0] < 0x20) {
             used++;      // another control character
+            continue;
+        }
+        if (single) {
+            memcpy(chunk, c, n);
+            chunk[n] = '\0';
+            used += n;
+            if (n == 1 && c[0] == ' ') {
+                press(k, 0x20, 0);
+            }
+            else if (!keys || k->held != 0 || !typeKeys(k, codePoint(c, n))) {
+                k->sink.text(k->sink.user, chunk);
+            }
             continue;
         }
         if (have + n > VRKB_TEXT_CHUNK) {

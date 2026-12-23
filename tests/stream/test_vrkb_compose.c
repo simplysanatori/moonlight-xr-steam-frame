@@ -177,6 +177,24 @@ int main(void) {
     g_log[0] = '\0';
     CHECK(vrkb_type_text(&g_kb, "caf\xC3\xA9", 4096) == 5 && strcmp(g_log, "t:caf\xC3\xA9") == 0);
 
+    // as with the setting on: a short one goes as keys, and one that is not in them a character at a time
+    g_kb.single = 1;
+    g_log[0] = '\0';
+    vrkb_type_text(&g_kb, "a \xC3\xA9", 4096);
+    CHECK(strcmp(g_log, "+41/0 -41/0 +20/0 -20/0 +10/0 +14/1 -14/1 -10/0 +de/0 -de/0 +45/0 -45/0 ") == 0);
+    g_log[0] = '\0';
+    vrkb_type_text(&g_kb, "\xE6\xBC\xA2\xE5\xAD\x97", 4096);
+    CHECK(strcmp(g_log, "t:\xE6\xBC\xA2t:\xE5\xAD\x97") == 0);
+    g_log[0] = '\0';
+    vrkb_type_text(&g_kb, "eleven char", 4096);
+    CHECK(strncmp(g_log, "t:e", 3) == 0 && strchr(g_log, '+') == strstr(g_log, "+20/0"));
+    static char longText[VRKB_SINGLE_MAX + 2];
+    memset(longText, 'x', VRKB_SINGLE_MAX + 1);
+    g_log[0] = '\0';
+    vrkb_type_text(&g_kb, longText, 4096);
+    CHECK(strncmp(g_log, "t:xx", 4) == 0 && strchr(g_log, '+') == NULL);
+    g_kb.single = 0;
+
     // every accented letter the keyboard offers has its keys, no two the same
     int seen = 0;
     char all[256][3];

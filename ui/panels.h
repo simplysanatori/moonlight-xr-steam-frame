@@ -193,6 +193,7 @@ typedef struct {
     const char* commit;          // may be NULL
     const char* log_path;        // shown shortened; NULL means the log is off
     int gun;                     // native (1.3.4): the light gun sets the pointer's rows (xr_lightgun.h)
+    int steam_kb_why;            // native (lane steamkb-160): COG_LIVE, or why the Keyboard row is greyed (COG_DEAD_)
     int cpu_all_already;         // native (1.4.0): the session gave every CPU, Use all CPU cores is hidden
     // Native (M4): the 3D tab's reason when stereo_ok is 0 (NULL: upstream's "3D is off in
     // settings"); picker tiles at or past env_live_cells drawn dimmed, "Later".

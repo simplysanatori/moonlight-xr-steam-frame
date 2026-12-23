@@ -588,7 +588,7 @@ static void testThePresetAccent(void) {
 // bands apart and every cell drawn inside its own band, clear of the reset
 // button where there is one and with a gap between neighbouring thumbs
 static void testTheRowsFit(void) {
-    static const int COUNTS[COG_TAB_COUNT] = { 12, 8, 20, 11, 15, 5, 0 };
+    static const int COUNTS[COG_TAB_COUNT] = { 12, 8, 20, 11, 16, 5, 0 };
     static const int RESET[COG_TAB_COUNT] = { 1, 1, 1, 1, 0, 0, 0 };
     for (int tab = 0; tab < COG_TAB_COUNT; tab++) {
         CHECK(cogTabRowCount(tab) == COUNTS[tab]);
@@ -644,6 +644,7 @@ static void testTheRowsFit(void) {
         { COG_TAB_CONTROLS, 9, COG_OPTION_PC_KEYS_POS, 3 },   // native (lane deck-160)
         { COG_TAB_CONTROLS, 10, COG_OPTION_HEAD_AIM, 2 },
         { COG_TAB_CONTROLS, 13, COG_OPTION_MOTION_AIM, 2 },   // native (lane motionaim-160)
+        { COG_TAB_CONTROLS, 15, COG_OPTION_KEYBOARD, 2 },   // native (lane steamkb-160)
     };
     int seen[COG_OPTION_COUNT] = { 0 };
     for (size_t i = 0; i < sizeof OPTIONS / sizeof OPTIONS[0]; i++) {
@@ -685,7 +686,8 @@ static void testTheRowsFit(void) {
           && COG_ROW3D_SEPARATION == 4 && COG_ROW3D_CONVERGENCE == 5 && COG_ROW3D_EDGE == 6 && COG_ROW3D_BALANCE == 10);
     CHECK(COG_CONTROLS_ROW_SCROLL == 7 && COG_CONTROLS_ROW_MOUSE_SWITCH == 8 && COG_CONTROLS_ROW_PC_KEYS == 9 && COG_CONTROLS_ROW_HEAD_AIM == 10
           && COG_CONTROLS_ROW_AIM_SENSITIVITY == 11 && COG_CONTROLS_ROW_AIM_DEADZONE == 12
-          && COG_CONTROLS_ROW_MOTION_AIM == 13 && COG_CONTROLS_ROW_MOTION_SPEED == 14);
+          && COG_CONTROLS_ROW_MOTION_AIM == 13 && COG_CONTROLS_ROW_MOTION_SPEED == 14
+          && COG_CONTROLS_ROW_KEYBOARD == 15);
     // The tab bar's slots run left to right with nothing between them
     for (int t = 0; t < COG_TAB_COUNT; t++) {
         CHECK(cogTabRight(t) - cogTabLeft(t) > 0.07f);
@@ -796,6 +798,11 @@ static void testWhichRowsAreLive(void) {
         CHECK(cogResetLive(&s, COG_TAB_SCREEN) == resizable);
         CHECK(cogResetLive(&s, COG_TAB_ROOM) && cogResetLive(&s, COG_TAB_PICTURE) && cogResetLive(&s, COG_TAB_3D));
     }
+    // Native (lane steamkb-160): the Keyboard row's own reason, and nobody else's
+    s = VOID_;
+    s.steamKbWhy = COG_DEAD_NO_STEAMVR;
+    CHECK(cogRowWhy(&s, COG_TAB_CONTROLS, COG_CONTROLS_ROW_KEYBOARD) == COG_DEAD_NO_STEAMVR);
+    CHECK(cogRowWhy(&s, COG_TAB_CONTROLS, COG_CONTROLS_ROW_MOTION_AIM) == COG_LIVE);
     // 3D off, and the PC's own pair
     s = VOID_;
     s.stereoOk = 0;

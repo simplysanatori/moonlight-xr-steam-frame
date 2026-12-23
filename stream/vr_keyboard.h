@@ -23,6 +23,8 @@ typedef struct VrKeyboard {
     // Native (lane hosttext-160): a character vrkb_type would send as text goes as keys: those of a US
     // keyboard, the accented letters with the Compose key ([vr] accent_keys). 0 after vrkb_init
     int compose;
+    // Native (1.6.0): vrkb_type_text sends a text that is not long a character at a time, a short one with compose as its keys. 0 after vrkb_init
+    int single;
 } VrKeyboard;
 
 void vrkb_init(VrKeyboard* k, VrKeyboardSink sink);
@@ -46,6 +48,9 @@ void vrkb_release_all(VrKeyboard* k);
 // UTF-8 are left out. Stops before the character that would pass maxBytes of the text; returns the
 // bytes of utf8 used (all of it when it fits), which the caller compares with strlen to say it was cut.
 #define VRKB_TEXT_CHUNK 64
+// The longest text sent a character at a time, and the longest as the keys (common-c queues 150 events, a letter is up to 12)
+#define VRKB_SINGLE_MAX 100
+#define VRKB_KEYS_MAX 10
 size_t vrkb_type_text(VrKeyboard* k, const char* utf8, size_t maxBytes);
 // The US layout's virtual key for punctuation with a key of its own, or 0
 short vrkb_punctuation_key(int code);
