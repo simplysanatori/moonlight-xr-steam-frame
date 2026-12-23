@@ -292,6 +292,7 @@ typedef struct {
 #define XR_HOSTACT_PASTE 1   // fetch the host's clipboard and type it
 #define XR_HOSTACT_COPY 2    // set the host's clipboard to a text
 #define XR_HOSTACT_CMD 3     // run server command number arg
+#define XR_HOSTACT_TYPE 4    // type a text, as the keyboard's own characters go (the Japanese layout)
 
 // "Send text to PC": the keyboard takes text instead of sending keys, into a field of its own, and
 // Enter sends it. Plain editing, so the tests reach all of it.

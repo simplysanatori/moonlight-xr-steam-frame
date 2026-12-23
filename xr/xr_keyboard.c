@@ -6,8 +6,10 @@
 #include "panels.h"
 #include "text.h"
 #include "xr_host.h"
+#include "xr_native.h"
 
 _Static_assert(KB_SOURCES == SRC_COUNT, "a hold for each source");
+_Static_assert(KANA_KEYS <= KB_KEY_LAYOUT, "the Japanese keys fit the tables");
 
 // The keyboard types characters into a field of ours (the report sheet's note, or the Host sheet's
 // "Send text to PC"): Compact, QWERTY, and nothing of it goes to the host as keys
@@ -20,7 +22,38 @@ int xrKeyboardLayout(XrCtx* ctx) {
 }
 
 int xrKeyboardMap(XrCtx* ctx) {
+    if (ctx->kbMap == KB_MAP_JAPANESE) {
+        // It makes text of its own, so our fields take it too; Send keys wants a key
+        return kanaFont() && !ctx->hostChord.active ? KB_MAP_JAPANESE : KB_MAP_QWERTY;
+    }
     return textEntry(ctx) || ctx->kbMap < 0 || ctx->kbMap >= KB_MAP_COUNT ? KB_MAP_QWERTY : ctx->kbMap;
+}
+
+int xrKeyboardKana(XrCtx* ctx) {
+    return xrKeyboardLayout(ctx) == KB_LAYOUT_COMPACT && xrKeyboardMap(ctx) == KB_MAP_JAPANESE;
+}
+
+float xrKeyboardScale(XrCtx* ctx) {
+    // The Japanese keys are smaller too: 13 across and two rows more
+    return xrKeyboardLayout(ctx) == KB_LAYOUT_FULL || xrKeyboardKana(ctx) ? KB_FULL_SCALE : 1.0f;
+}
+
+static void fillKana(XrCtx* ctx) {
+    kanaView(&ctx->kana, &ctx->kanaShown);
+    ctx->kanaRev = ctx->kana.rev;
+    ctx->kbKeyCount = KANA_KEYS;
+    for (int k = 0; k < KANA_KEYS; k++) {
+        kanaKeyRect(&ctx->kanaShown, k, &ctx->kbKeyRects[k * 4]);
+        for (int sheet = 0; sheet < KB_STATE_COUNT; sheet++) {
+            ctx->kbCodes[sheet][k] = kanaKeyCode(&ctx->kanaShown, k);
+        }
+    }
+    if (!textEntry(ctx)) {
+        kanaChipRect(&ctx->kbKeyRects[KB_KEY_LAYOUT * 4]);
+        for (int sheet = 0; sheet < KB_STATE_COUNT; sheet++) {
+            ctx->kbCodes[sheet][KB_KEY_LAYOUT] = KB_CODE_LAYOUT;
+        }
+    }
 }
 
 void xrKeyboardFillTables(XrCtx* ctx) {
@@ -38,6 +71,9 @@ void xrKeyboardFillTables(XrCtx* ctx) {
                 ctx->kbCodes[sheet][k] = r[2] > r[0] ? kbfKeyCode(k) : 0;
             }
         }
+    }
+    else if (xrKeyboardKana(ctx)) {
+        fillKana(ctx);
     }
     else {
         ctx->kbKeyCount = ui_kb_key_count();
@@ -109,6 +145,7 @@ void xrKeyboardSync(XrCtx* ctx, float* out) {
     ctx->kbHoverKey = -1;
     ctx->kbKeyDown = 0;
     kbHoldInit(&ctx->kbHold);
+    kanaReset(&ctx->kana);   // meant for where the keyboard typed until now
     xrKeyboardFillTables(ctx);
     if (ctx->kbOpen) {
         kbPlace(ctx);
@@ -208,6 +245,13 @@ static int keyLetter(XrCtx* ctx, int key) {
 static int compactPress(XrCtx* ctx, float* out, int key, int code, int hand, int64_t now) {
     KbHold* k = &ctx->kbHold;
     int type = 0;
+    if (xrKeyboardKana(ctx) && kanaPress(&ctx->kana, code, ctx->reportOpen ? 0 : kbStickyMods(&ctx->kbSticky, ctx->kbMods))
+            == KANA_TOOK) {
+        if (code == 8 && ctx->kana.len > 0) {
+            kbRepeatStart(k, hand, code, 0, now);
+        }
+        return 1;
+    }
     if (kbHoldPick(k, key, code, &type)) {
         if (type != 0) {
             typeCode(out, type, 0);
@@ -325,13 +369,94 @@ static void compactHolds(XrCtx* ctx, float* out, int64_t now, int live) {
             }
             else {
                 int code = kbRepeatTick(k, h, now);
-                if (code != 0) {
+                if (code != 0 && xrKeyboardKana(ctx) && kanaPress(&ctx->kana, code, ctx->kbMods) == KANA_TOOK) {
+                    if (ctx->kana.len == 0) {
+                        kbRepeatStop(k, h);   // it does not go on into what the PC has
+                    }
+                }
+                else if (code != 0) {
                     typeCode(out, code, ctx->kbMods);
                 }
             }
         }
     }
     memset(ctx->kbAt, 0, sizeof(ctx->kbAt));
+}
+
+// Native (1.6.0): the Japanese layout. What is composed is dropped when the keyboard
+// goes away, the headset comes off or the layout changes (xrKeyboardSync): each can
+// happen by accident, and text sent then would land where nobody is looking
+static void kanaFrame(XrCtx* ctx, int live) {
+    static KanaResult answer;
+    XrKana* k = &ctx->kana;
+    int kana = xrKeyboardKana(ctx);
+    if (!kana || !ctx->kbOpen || !live || ctx->launcher != LAUNCHER_NONE) {
+        if (ctx->kanaUp) {
+            kanaReset(k);
+        }
+        ctx->kanaUp = 0;
+    }
+    else {
+        if (!ctx->kanaUp && ctx->kanaConv == NULL && !ctx->kanaTold) {
+            ctx->kanaConv = kanaConvStart(getenv("MLXR_ANTHY_LIB"), NULL);
+        }
+        ctx->kanaUp = 1;
+        int state = ctx->kanaConv != NULL ? kanaConvState(ctx->kanaConv) : KANACONV_NONE;
+        if (state != KANACONV_LOADING && !ctx->kanaTold) {
+            ctx->kanaTold = 1;
+            const char* why = ctx->kanaConv != NULL ? kanaConvWhy(ctx->kanaConv) : "no thread";
+            if (state == KANACONV_READY) {
+                LOGI("Japanese keyboard: converts with %s", why);
+            }
+            else {
+                LOGW("Japanese keyboard: no conversion to kanji (%s)", why);
+                xrPanelsNotice(ctx, ui_str(UIS_NATIVE_KANA_NO_CONVERT));
+            }
+        }
+        kanaSetConvert(k, state == KANACONV_READY);
+        if (state == KANACONV_READY) {
+            if (k->askNew && kanaConvAsk(ctx->kanaConv, &k->ask)) {
+                k->askNew = 0;
+            }
+            if (kanaConvPoll(ctx->kanaConv, &answer)) {
+                kanaAnswer(k, &answer);
+            }
+        }
+    }
+    if (kana && k->rev != ctx->kanaRev) {
+        int moved = ctx->kanaShown.sheet != k->sheet || ctx->kanaShown.converted || k->converted;
+        fillKana(ctx);
+        if (moved) {
+            memset(ctx->kbWait, 0, sizeof(ctx->kbWait));   // a press that waited was on another key
+        }
+    }
+}
+
+int xrKeyboardKanaField(XrCtx* ctx) {
+    if (!textEntry(ctx)) {
+        return 0;
+    }
+    const char* at = ctx->kana.out;
+    const char* end = at + ctx->kana.outLen;
+    uint32_t cp;
+    while (at < end) {
+        at += ui_utf8_decode(at, end, &cp);
+        if (ctx->reportOpen) {
+            xrPanelsReportKey(ctx, (int)cp);
+        }
+        else {
+            xrHostComposeFeed(ctx, (int)cp);
+        }
+    }
+    return 1;
+}
+
+void xrKeyboardStop(XrCtx* ctx) {
+    kanaConvStop(ctx->kanaConv);
+    ctx->kanaConv = NULL;
+    ctx->kanaTold = 0;
+    ctx->kanaUp = 0;
+    kanaReset(&ctx->kana);
 }
 
 void xrKeyboardFrame(XrCtx* ctx, float* out, int64_t now, int live) {
@@ -344,6 +469,7 @@ void xrKeyboardFrame(XrCtx* ctx, float* out, int64_t now, int live) {
         }
         compactSticky(ctx, now, live);
         compactHolds(ctx, out, now, live);
+        kanaFrame(ctx, live);
         return;
     }
     if (!ctx->kbOpen || !live || ctx->launcher != LAUNCHER_NONE) {

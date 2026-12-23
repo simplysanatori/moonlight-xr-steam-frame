@@ -19,6 +19,16 @@ int xrKeyboardLayout(XrCtx* ctx);
 // but QWERTY while the report sheet is up, whose note field takes the code of
 // a key as the character it types
 int xrKeyboardMap(XrCtx* ctx);
+// Whether the Compact keyboard is the Japanese one (xr_kana.h): the choice, with its
+// font there. The text fields of our own have it too, a combo (Send keys) has not
+int xrKeyboardKana(XrCtx* ctx);
+// How much larger than Compact the keyboard showing hangs
+float xrKeyboardScale(XrCtx* ctx);
+// What the Japanese keyboard committed (ctx->kana.out), into the field of our own that is
+// open. Returns 0 with none open: then it is the PC's
+int xrKeyboardKanaField(XrCtx* ctx);
+// The end of the session: the conversion's thread
+void xrKeyboardStop(XrCtx* ctx);
 // Fills kbKeyCount, kbKeyRects and kbCodes for the layout showing
 void xrKeyboardFillTables(XrCtx* ctx);
 // The start of an input pass, and again at its end: when the layout showing

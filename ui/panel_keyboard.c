@@ -8,6 +8,7 @@
 
 #include "panels_int.h"
 #include "xr_kbfull.h"
+#include "xr_kana.h"
 #include "xr_kbhold.h"
 
 #define VK(c) (KB_CODE_VK + (c))
@@ -211,6 +212,7 @@ static const Key* const SHEETS_BY_MAP[KB_MAP_COUNT][KB_STATE_COUNT] = {
     { RU_LOWER, RU_UPPER, SYMBOLS, FN },
     { UK_LOWER, UK_UPPER, SYMBOLS, FN },
     { KO_LOWER, KO_UPPER, KO_SYMBOLS, KO_FN },
+    { LOWER, UPPER, SYMBOLS, FN },   // Japanese without its font; with it the keys are xr_kana.h's
 };
 
 static int mapOf(int map) { return (unsigned)map < KB_MAP_COUNT ? map : KB_MAP_QWERTY; }
@@ -257,6 +259,34 @@ int ui_kb_hangul_start(char* msg, size_t cap) {
     kbfSetHangulFont(has);
     if (has) snprintf(msg, cap, "keyboard letters: Korean%s%s", reg[0] ? ", from " : "", reg);
     else snprintf(msg, cap, "keyboard letters: Korean needs Noto Sans CJK, which is not under %s: the keys say the US letters", root);
+    return has;
+}
+
+int ui_kb_japanese_start(char* msg, size_t cap) {
+    UiFont* font = ui_font_default();
+    const char* root = getenv("MLXR_SYSTEM_FONT_DIR");
+    if (!root || !*root) root = "/usr/share/fonts";
+    char reg[512] = "", med[512] = "";
+    int ri = 0, mi = 0, has = 0;
+    // every character the keys say, and a few of the ones they are turned into
+    for (int pass = 0; font && !has && pass < 2; pass++) {
+        if (pass == 1 && (ui_font_has_fallback(font)
+                || !ui_font_find_cjk(root, "JP", reg, sizeof reg, &ri, med, sizeof med, &mi)
+                || !ui_font_set_fallback(font, reg, ri, med[0] ? med : NULL, mi))) break;
+        has = ui_font_covers(font, UI_WEIGHT_REGULAR, "日本語漢字短長", NULL);
+        KanaView v;
+        memset(&v, 0, sizeof v);
+        for (v.sheet = 0; v.sheet < KANA_SHEETS; v.sheet++) {
+            for (int i = 0; has && i < KANA_GRID_KEYS; i++) {
+                const char* l = kanaKeyLabel(&v, i);
+                if (l && (l[0] != '@' || !l[1])) has = ui_font_covers(font, UI_WEIGHT_REGULAR, l, NULL);
+            }
+        }
+        if (!has && pass == 1) ui_font_clear_fallback(font);
+    }
+    kanaSetFont(has);
+    if (has) snprintf(msg, cap, "keyboard letters: Japanese%s%s", reg[0] ? ", from " : "", reg);
+    else snprintf(msg, cap, "keyboard letters: Japanese needs Noto Sans CJK, which is not under %s: the keyboard is the QWERTY one", root);
     return has;
 }
 
@@ -392,6 +422,17 @@ static void keyPill(Dc* dc, float x0, float y0, float y1, const char* text) {
     dc_text_left_mid(dc, UI_WEIGHT_REGULAR, 20.0f, x0 + 18, y0 + 8 + th * 0.5f, 0xFF141416u, text);
 }
 
+// The chip that flips to the Full keyboard
+static void chip(Dc* dc, const float r[4]) {
+    float x0 = r[0] * dc->nw, y0 = r[1] * dc->nh, x1 = r[2] * dc->nw, y1 = r[3] * dc->nh;
+    int hot = dc_hover(dc, UI_HIT_BUTTON, UI_BTN_KB_LAYOUT, -1);
+    dc_fill_rrect(dc, x0, y0, x1, y1, 10.0f, hot ? 0x44FFFFFFu : 0x14FFFFFFu);
+    dc_stroke_rrect(dc, x0, y0, x1, y1, 10.0f, 2.0f, hot ? 0x90FFFFFFu : 0x40FFFFFFu);
+    dc_text_fit_center(dc, UI_WEIGHT_REGULAR, 20.0f, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f,
+                       x1 - x0 - 6.0f, 0xCCFFFFFFu, ui_str(UIS_NATIVE_KEY_FULL));
+    dc_hit_uv(dc, UI_HIT_BUTTON, UI_BTN_KB_LAYOUT, 0, r[0], r[1], r[2], r[3], 1);
+}
+
 // ---- the Full keyboard ------------------------------------------------------------------
 
 static const char* fullText(const char* l) {
@@ -474,10 +515,86 @@ static void panelFull(Dc* dc) {
     }
 }
 
+// ---- the Japanese layout (xr_kana.h) -------------------------------------------------------
+
+static void kanaPanel(Dc* dc) {
+    const UiView* v = dc->v;
+    const KanaView* kv = &v->kana;
+    dc_sheet(dc, 32.0f, 0xF0141416u);
+    // The line: what is composed, or what one of our own fields has
+    float r[4];
+    kanaLineRect(r);
+    float x0 = r[0] * dc->nw, y0 = r[1] * dc->nh, x1 = r[2] * dc->nw, y1 = r[3] * dc->nh, mid = (y0 + y1) * 0.5f;
+    dc_fill_rrect(dc, x0, y0, x1, y1, 10.0f, 0x66000000u);
+    dc_stroke_rrect(dc, x0, y0, x1, y1, 10.0f, 2.0f, kv->composing ? 0xB09CC9FFu : 0x30FFFFFFu);
+    if (kv->composing && !kv->converted) {
+        dc_text_left_mid(dc, UI_WEIGHT_REGULAR, 28.0f, x0 + 14.0f, mid, 0xFFFFFFFFu, kv->text);
+        float end = x0 + 14.0f + dc_text_width(dc, UI_WEIGHT_REGULAR, 28.0f, kv->text);
+        dc_line(dc, x0 + 14.0f, y1 - 9.0f, end, y1 - 9.0f, 2.0f, 0x90FFFFFFu);
+        dc_line(dc, end + 4.0f, y0 + 11.0f, end + 4.0f, y1 - 11.0f, 2.5f, 0xFF9CC9FFu);
+    } else if (!kv->composing && v->kb_compose) {
+        dc_text_left_mid(dc, UI_WEIGHT_REGULAR, 24.0f, x0 + 14.0f, mid, 0xA0FFFFFFu,
+                         v->kb_compose_text[0] ? v->kb_compose_text : ui_str(UIS_HOST_COMPOSE_PROMPT));
+    }
+    for (int i = 0; i < KANA_KEYS; i++) {
+        int code = kanaKeyCode(kv, i);
+        const char* label = kanaKeyLabel(kv, i);
+        if (code == 0 || !label) continue;
+        kanaKeyRect(kv, i, r);
+        x0 = r[0] * dc->nw, y0 = r[1] * dc->nh, x1 = r[2] * dc->nw, y1 = r[3] * dc->nh;
+        int bit = kbModifierBit(code);
+        int locked = (bit && (v->kb_locked & bit)) || (code == KANA_CODE_SHIFT && kv->caps == 2);
+        int lit = locked || (bit && (v->kb_mods & bit)) || (code == KANA_CODE_SHIFT && kv->caps)
+               || (code <= KANA_CODE_HIRA && code >= KANA_CODE_FN && KANA_CODE_HIRA - code == kv->sheet)
+               || (code <= KANA_CODE_CAND && code > KANA_CODE_CAND - KANA_CAND_KEYS && KANA_CODE_CAND - code == kv->candOn);
+        int seg = i >= KANA_KEY_SEG && i < KANA_KEY_MEDIA;
+        int hot = dc_hover(dc, UI_HIT_KEY, i, -1);
+        uint32_t ink = lit ? 0xFF141416u : 0xFFFFFFFFu;
+        if (seg) {
+            // The segments sit on the line, underlined, the one the candidates are for lit
+            int on = i - KANA_KEY_SEG == kv->segOn;
+            if (on || hot) dc_fill_rrect(dc, x0, y0 + 4.0f, x1, y1 - 4.0f, 8.0f, on ? 0x889CC9FFu : 0x44FFFFFFu);
+            dc_line(dc, x0 + 6.0f, y1 - 9.0f, x1 - 6.0f, y1 - 9.0f, on ? 4.0f : 2.0f, on ? 0xFF9CC9FFu : 0x90FFFFFFu);
+        } else {
+            dc_fill_rrect(dc, x0, y0, x1, y1, 10.0f, locked ? 0xEE9CC9FFu : lit ? 0xEEFFFFFFu : hot ? 0x44FFFFFFu : 0x28FFFFFFu);
+            dc_stroke_rrect(dc, x0, y0, x1, y1, 10.0f, 2.0f,
+                            locked ? 0xFFCFE4FFu : lit ? 0xFFFFFFFFu : hot ? 0x90FFFFFFu : 0x50FFFFFFu);
+        }
+        float cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f;
+        const char* text = resolve(label);
+        if (isMedia(label)) {
+            mediaIcon(dc, label, cx, cy, ink);
+        } else if (text[0] == '@' && text[1]) {
+            arrow(dc, text, cx, cy, ink);
+        } else {
+            int grid = i < KANA_GRID_KEYS && ui_utf8_count(text, -1) == 1;
+            float size = grid ? 32.0f : seg || i >= KANA_KEY_CAND ? 28.0f : 21.0f;
+            while (size > 13.0f && dc_text_width(dc, UI_WEIGHT_REGULAR, size, text) > x1 - x0 - 6.0f) size -= 1.0f;
+            dc_text_fit_center(dc, UI_WEIGHT_REGULAR, size, cx, cy, x1 - x0 - 4.0f, ink, text);
+        }
+        dc_hit_uv(dc, UI_HIT_KEY, i, code, r[0], r[1], r[2], r[3], 1);
+    }
+    if (kv->converted && (kv->moreBefore || kv->moreAfter)) {
+        // more of the phrase at an end of the line
+        kanaLineRect(r);
+        x0 = r[0] * dc->nw, x1 = r[2] * dc->nw;
+        if (kv->moreBefore) dc_line(dc, x0 + 1.0f, r[1] * dc->nh + 10.0f, x0 + 1.0f, r[3] * dc->nh - 10.0f, 5.0f, 0xFF9CC9FFu);
+        if (kv->moreAfter) dc_line(dc, x1 - 1.0f, r[1] * dc->nh + 10.0f, x1 - 1.0f, r[3] * dc->nh - 10.0f, 5.0f, 0xFF9CC9FFu);
+    }
+    if (v->kb_chip) {
+        kanaChipRect(r);
+        chip(dc, r);
+    }
+}
+
 void panel_keyboard(Dc* dc) {
     const UiView* v = dc->v;
     if (v->kb_layout == KB_LAYOUT_FULL) {
         panelFull(dc);
+        return;
+    }
+    if (v->kana.on) {
+        kanaPanel(dc);
         return;
     }
     int sheet = v->kb_sheet < 0 || v->kb_sheet >= KB_STATE_COUNT ? KB_STATE_LOWER : v->kb_sheet;
@@ -575,12 +692,6 @@ void panel_keyboard(Dc* dc) {
     if (v->kb_chip) {
         float r[4];
         ui_kb_layout_chip_rect(r);
-        float x0 = r[0] * dc->nw, y0 = r[1] * dc->nh, x1 = r[2] * dc->nw, y1 = r[3] * dc->nh;
-        int hot = dc_hover(dc, UI_HIT_BUTTON, UI_BTN_KB_LAYOUT, -1);
-        dc_fill_rrect(dc, x0, y0, x1, y1, 10.0f, hot ? 0x44FFFFFFu : 0x14FFFFFFu);
-        dc_stroke_rrect(dc, x0, y0, x1, y1, 10.0f, 2.0f, hot ? 0x90FFFFFFu : 0x40FFFFFFu);
-        dc_text_fit_center(dc, UI_WEIGHT_REGULAR, 20.0f, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f,
-                           x1 - x0 - 6.0f, 0xCCFFFFFFu, ui_str(UIS_NATIVE_KEY_FULL));
-        dc_hit_uv(dc, UI_HIT_BUTTON, UI_BTN_KB_LAYOUT, 0, r[0], r[1], r[2], r[3], 1);
+        chip(dc, r);
     }
 }

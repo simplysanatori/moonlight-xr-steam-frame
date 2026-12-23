@@ -284,7 +284,7 @@ The Frame's video is 8-bit SDR and the stream never goes above the headset's rat
 | Mouse mode (Input) | Absolute, Relative | Absolute. See [Relative mouse](#relative-mouse). |
 | Head turns the game's camera (first-person games), Head camera speed (Input) | on, off; 4 to 30 px a degree | off, 8. See [Head-look](#head-look-experimental). |
 | Pointer, Dwell click, Dwell click style, Dot size (Accessibility) | Controller, Head, Eyes (experimental); Off, 0.6, 0.9, 1.2, 1.5 s; Simple, Radial menu; 50 to 300 % | Controller, Off, Simple, 100 %. See [Accessibility](#accessibility). Pointing at a row (or giving it a gamepad's focus) shows what it does. |
-| Headset keyboard layout | QWERTY (US), AZERTY (French), QWERTZ (German), Russian, Ukrainian, Korean | QWERTY. The PC must be on the same Windows layout, see [Keyboard layouts](#azerty-and-qwertz). |
+| Headset keyboard layout | QWERTY (US), AZERTY (French), QWERTZ (German), Russian, Ukrainian, Korean, Japanese | QWERTY. The PC must be on the same Windows layout (Japanese works on any), see [Keyboard layouts](#azerty-and-qwertz). |
 | Enable rumble | on, off | on. Gamepads and the headset controllers. |
 | Enable forward/back mouse buttons | on, off | on |
 | Check the PC before streaming (Host) | on, off | on. See [Check before a stream](#check-before-a-stream). |
@@ -1022,18 +1022,38 @@ The accented letters go to the PC as text, so they work on any Windows layout. S
 <a id="azerty-and-qwertz"></a>
 ### Keyboard layouts
 
-The headset keyboard can show French (AZERTY), German (QWERTZ), Russian, Ukrainian or Korean letters. Pick it in the launcher's Settings page under Input settings ("Headset keyboard layout"), or set `[vr] keyboard_keymap` in `config.ini` to `qwerty` (the default), `azerty`, `qwertz`, `russian`, `ukrainian` or `korean`.
+The headset keyboard can show French (AZERTY), German (QWERTZ), Russian, Ukrainian, Korean or [Japanese](#japanese-keyboard) letters. Pick it in the launcher's Settings page under Input settings ("Headset keyboard layout"), or set `[vr] keyboard_keymap` in `config.ini` to `qwerty` (the default), `azerty`, `qwertz`, `russian`, `ukrainian`, `korean` or `japanese`.
 
-**The PC has to be on the matching Windows keyboard layout.** The keys do not send letters. Like a real keyboard, each one sends the position of a key on a US keyboard, and Windows turns that position into a character with the layout the PC is set to. This is the same for a Bluetooth keyboard. With AZERTY picked and the PC on a US layout, the key labelled "a" types "q". Pick the layout here that is active on the PC (Windows: Settings, Time & language, Language & region, Typing, and the language bar). The keyboard cannot see the PC's layout, so it does not switch by itself.
+**The PC has to be on the matching Windows keyboard layout**, except for Japanese. The keys do not send letters. Like a real keyboard, each one sends the position of a key on a US keyboard, and Windows turns that position into a character with the layout the PC is set to. This is the same for a Bluetooth keyboard. With AZERTY picked and the PC on a US layout, the key labelled "a" types "q". Pick the layout here that is active on the PC (Windows: Settings, Time & language, Language & region, Typing, and the language bar). The keyboard cannot see the PC's layout, so it does not switch by itself.
 
 - **AZERTY** matches Windows "French (France)". The number row shows `& é " ' ( - è _ ç à`, and the Shift sheet shows the digits. The Compact keyboard has `ù` on the symbols sheet and the letter `m` at the end of the bottom letter row. The `^` key of the Full keyboard is a dead key, as on a real French keyboard.
 - **QWERTZ** matches Windows "German (Germany)". The Compact keyboard has `ä ö ü ß` and the capitals on the symbols sheet, and the brackets `[ ] { } \ |`, `<` and `>` on the Fn sheet. `^` and the acute accent are dead keys on the Full keyboard, as on a real German keyboard: press a letter after them, or space for the accent alone.
 - **Russian** matches Windows "Russian". The Compact keyboard has the digits on the symbols sheet, because the letters need the number row.
 - **Ukrainian** matches Windows "Ukrainian (Enhanced)". The older "Ukrainian" layout has other characters on the key left of 1. The digits are on the symbols sheet here too.
 - **Korean** matches Windows "Korean" with the Microsoft IME, which puts the syllables together on the PC. The **한/영** key (beside Esc on Full, on the Fn sheet on Compact) switches between Hangul and English. The Korean letters need the Noto Sans CJK font on the headset. Without it the keys say the US letters, type the same, and the 한/영 key says **Han**.
-- For Japanese, stay on QWERTY and type romaji: the PC's Japanese IME turns it into kana and kanji.
 - The Full keyboard grows the extra key that French and German keyboards have beside the left Shift (`<` and `>`), so the left Shift is shorter. For the characters on AltGr (`@`, `#`, `{`, `[`, `|`, `\`, `€`), tap the right Alt: Windows reads it as AltGr on these layouts. The Compact keyboard types those characters as text, which works on any layout.
-- The report sheet's note field and **Send text to PC** always show the QWERTY keys in the headset.
+- The report sheet's note field and **Send text to PC** always show the QWERTY keys in the headset, or the Japanese ones if you picked those.
+
+<a id="japanese-keyboard"></a>
+### Japanese
+
+There are two ways to type Japanese.
+
+With the PC's own IME, stay on QWERTY and type romaji. The PC turns it into kana and kanji.
+
+With **Japanese** picked, the Compact keyboard has the kana in the usual 50-sound order, from right to left, and the headset does the kanji. The PC needs no IME and can be on any Windows layout.
+
+- **あ**, **ア**, **ABC**, **記号** and **Fn** on the left switch between hiragana, katakana, Latin letters, symbols and the F keys. The digits are in the top row.
+- **゛**, **゜** and **小** change the kana you just typed: か to が, は to ぱ, や to ゃ. Press again to change it back.
+- What you type shows on the line at the top of the keyboard. Nothing goes to the PC until you press Enter.
+- **変換** converts it to kanji. Press it again for the next candidate, or press a candidate in the top row, which also moves on to the next part of the phrase. Press a part on the line to go to it. **短** and **長** make that part shorter or longer.
+- Backspace or Esc goes back to the kana. Typing on sends what was converted and starts the next word.
+- Closing the keyboard, changing its layout or taking the headset off drops what you haven't sent.
+- With Ctrl, Alt or Win on, the letters go to the PC as keys.
+
+It goes to the PC as text, which some games and sign-in screens ignore. Use romaji there.
+
+The conversion uses Anthy from the headset's SteamOS. Without it the keyboard types kana only and there is no 変換 key. The keys need the Noto Sans CJK font on the headset, and are the QWERTY ones without it. The Full keyboard shows the US letters.
 
 <a id="host-keys-for-the-pc"></a>
 ## PC Keys
@@ -1428,7 +1448,7 @@ A crash waits in `~/.local/state/moonlight-xr` until you answer the offer, for 7
 | `[vr] click_steadiness` | `off`, `normal`, `steady` | `normal`. The Controls tab's Click steadiness row. |
 | `[vr] keyboard_hold_ms` | 200 to 1500 | 500 |
 | `[ui] language` | `auto`, `en`, `cs`, `da`, `de`, `es`, `fi`, `fr`, `it`, `nb`, `nl`, `pl`, `pt-BR`, `sv`, `tr`, `ru`, `uk`, `ja`, `ko`, `zh-CN`, `zh-TW` | `auto`. The headset's language, read at start; see [Language](#language). |
-| `[vr] keyboard_keymap` | `qwerty`, `azerty` (French), `qwertz` (German), `russian`, `ukrainian`, `korean`. What the headset keyboard's keys say. The PC must be on the matching Windows layout. | `qwerty` |
+| `[vr] keyboard_keymap` | `qwerty`, `azerty` (French), `qwertz` (German), `russian`, `ukrainian`, `korean`, `japanese`. What the headset keyboard's keys say. The PC must be on the matching Windows layout, except for `japanese`. | `qwerty` |
 | `[vr] depth_source` | `zipdepth` (ZipDepth Full), `zipdepth-light` (ZipDepth Light), `off` | `zipdepth` (1.4.0's `zipdepth-int8` reads as `zipdepth-light`; `midas` is gone and a file that still says it gets `zipdepth`) |
 | `[3d] stereo_source` | `depth`, `sbs`, `top-bottom` | `depth`. The 3D tab's 3D source row (Depth model, SBS, Top-bottom). See [SBS 3D](#sbs-3d). |
 | `[3d] sbs_full` | `true`, `false` | `false`. The PC's pair has a full-size picture per eye (3840x1080 side by side, 1920x2160 top-bottom). |

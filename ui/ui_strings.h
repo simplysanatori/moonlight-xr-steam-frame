@@ -466,7 +466,9 @@
     X(NATIVE_LOWER_BODY, "native_lower_body", "%d Mbps, for this stream only") \
     X(NATIVE_LOWER_TRY, "native_lower_try", "Try") \
     X(NATIVE_LOWER_CLOSE, "native_lower_close", "Close") \
-    X(NATIVE_LOWER_TRYING, "native_lower_trying", "Reconnecting at %d Mbps…")
+    X(NATIVE_LOWER_TRYING, "native_lower_trying", "Reconnecting at %d Mbps…") \
+    /* native (lane kana-160): the Japanese keyboard without Anthy on the headset */ \
+    X(NATIVE_KANA_NO_CONVERT, "native_kana_no_convert", "No kanji conversion on this headset")
 
 typedef enum {
 #define X(id, key, en) UIS_##id,

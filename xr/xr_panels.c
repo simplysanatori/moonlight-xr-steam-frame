@@ -836,6 +836,9 @@ static void buildView(XrCtx* ctx, const Settings* live, UiView* v) {
     if (ctx->hostCompose.active) {
         xrHostComposeTail(ctx->hostCompose.text, 14, v->kb_compose_text, sizeof(v->kb_compose_text));
     }
+    if (xrKeyboardKana(ctx)) {
+        v->kana = ctx->kanaShown;
+    }
     v->kb_caps = ctx->kbFull.caps;
     v->kb_chip = !ctx->reportOpen && !ctx->hostCompose.active;   // a text field of ours stays Compact
     v->version = MLXR_VERSION;   // the top-level VERSION file, through CMake
@@ -977,14 +980,14 @@ static void updateKeyboard(XrCtx* ctx, XrPanels* p, const UiView* base) {
         return;
     }
     struct {
-        int k[13];
+        int k[14];
         char tail[sizeof(base->kb_compose_text)];
     } k;
     memset(&k, 0, sizeof(k));
-    int keys[13] = { ctx->kbState, ctx->kbMods, ctx->kbLayoutShown, ctx->kbFull.oneshot,
+    int keys[14] = { ctx->kbState, ctx->kbMods, ctx->kbLayoutShown, ctx->kbFull.oneshot,
                      ctx->kbFull.locked, ctx->kbFull.caps, ctx->reportOpen, ctx->kbSticky.locked,
                      base->kb_chord, ctx->hostChord.mods, base->kb_compose,
-                     ctx->kbHold.row, ctx->kbHold.rowFirst };
+                     ctx->kbHold.row, ctx->kbHold.rowFirst, ctx->kanaRev };
     memcpy(k.k, keys, sizeof(keys));
     snprintf(k.tail, sizeof(k.tail), "%s", base->kb_compose_text);   // what "Send text to PC" has typed
     if (!keyChanged(p, UI_PANEL_KEYBOARD, &k, sizeof(k))) {

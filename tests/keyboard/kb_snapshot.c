@@ -68,7 +68,7 @@ int main(int argc, char** argv) {
     flat(&st, "kb-full-caps-shift", &v);
 
     // The other key maps: the four Compact sheets, and the Full keyboard plain and with Shift
-    static const char* const MAP_NAMES[KB_MAP_COUNT] = { "qwerty", "azerty", "qwertz", "russian", "ukrainian", "korean" };
+    static const char* const MAP_NAMES[KB_MAP_COUNT] = { "qwerty", "azerty", "qwertz", "russian", "ukrainian", "korean", "japanese" };
     char msg[640];
     ui_kb_hangul_start(msg, sizeof msg);
     static const char* const SHEET_NAMES[] = { "lower", "upper", "symbols", "fn" };
@@ -92,6 +92,35 @@ int main(int argc, char** argv) {
     }
     v.kb_map = KB_MAP_QWERTY;
     v.kb_oneshot = 0;
+
+    // The Japanese keyboard's own sheets (xr_kana.h), and a phrase converted on it
+    if (ui_kb_japanese_start(msg, sizeof msg)) {
+        static XrKana k;
+        static KanaResult res;
+        kanaReset(&k);
+        kanaSetConvert(&k, 1);
+        v.kb_layout = KB_LAYOUT_COMPACT;
+        for (int sheet = 0; sheet < KANA_SHEETS; sheet++) {
+            char name[64];
+            kanaPress(&k, KANA_CODE_HIRA - sheet, 0);
+            if (sheet == 0) for (int i = 0; i < 3; i++) kanaPress(&k, 0x304B + i * 2, 0);
+            kanaView(&k, &v.kana);
+            snprintf(name, sizeof name, "kb-kana-%d", sheet);
+            flat(&st, name, &v);
+        }
+        kanaPress(&k, KANA_CODE_HIRA, 0);
+        kanaPress(&k, KANA_CODE_CONVERT, 0);
+        kanaResultInit(&res, k.asked);
+        kanaResultSeg(&res, 2);
+        kanaResultAdd(&res, "書き");
+        kanaResultAdd(&res, "柿");
+        kanaResultSeg(&res, 1);
+        kanaResultAdd(&res, "区");
+        kanaAnswer(&k, &res);
+        kanaView(&k, &v.kana);
+        flat(&st, "kb-kana-converted", &v);
+        v.kana.on = 0;
+    }
 
     // In the space, with the ray on a key
     Scene* s = scene_new();

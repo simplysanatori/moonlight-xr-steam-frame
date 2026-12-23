@@ -25,6 +25,7 @@
 #include "xr_radial.h"
 #include "xr_cards.h"
 #include "xr_hostkeys.h"
+#include "xr_kana.h"
 #include "xr_keys.h"
 #include "xr_layout.h"
 #include "xr_shared.h"
@@ -187,6 +188,7 @@ typedef struct {
     int host_chosen;
     int kb_compose;
     char kb_compose_text[64];
+    KanaView kana;               // native (1.6.0): the Japanese layout (kana.on), as its keys are (xr_kana.h)
     const char* version;         // About tab ("0.1.0"), NULL for none
     const char* commit;          // may be NULL
     const char* log_path;        // shown shortened; NULL means the log is off
@@ -388,6 +390,8 @@ const char* ui_kb_map_key_label(int map, int sheet, int index);
 // ui_font_default) gets the system's Noto Sans CJK for the jamo unless it has them, and
 // kbfSetHangulFont is told. Returns 1 with them, 0 without; msg gets a line for the log.
 int ui_kb_hangul_start(char* msg, size_t cap);
+// The same for the Japanese one, from the font's Japanese face: kanaSetFont is told
+int ui_kb_japanese_start(char* msg, size_t cap);
 // The Compact keyboard's chip (in the half key of room beside the home row)
 void ui_kb_layout_chip_rect(float rect[4]);
 

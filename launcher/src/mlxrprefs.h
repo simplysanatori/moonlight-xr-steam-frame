@@ -87,7 +87,7 @@ class MlxrPrefs : public QObject
     Q_PROPERTY(int depthGlobal MEMBER depthGlobal NOTIFY changed)
     Q_PROPERTY(bool flipFaceButtons MEMBER flipFaceButtons NOTIFY changed)   // [vr] flip_face_buttons
     // [vr] keyboard_keymap: what the headset keyboard's keys say, "qwerty" (default), "azerty", "qwertz", "russian",
-    // "ukrainian" or "korean"
+    // "ukrainian", "korean" or "japanese"
     Q_PROPERTY(QString keyboardKeymap MEMBER keyboardKeymap NOTIFY changed)
     // Which notices the headset's toast says: "all", "important" or "off" ([vr] notices)
     Q_PROPERTY(QString notices MEMBER notices NOTIFY changed)

@@ -492,7 +492,7 @@ void MlxrPrefs::load()
     depthGlobal = globalOk ? qBound(0, global, 200) : 100;
     flipFaceButtons = iniBool(iniValue(ini, "vr", "flip_face_buttons", "false"));
     keyboardKeymap = iniValue(ini, "vr", "keyboard_keymap", "qwerty").trimmed().toLower();
-    if (!QStringList({ "azerty", "qwertz", "russian", "ukrainian", "korean" }).contains(keyboardKeymap)) {
+    if (!QStringList({ "azerty", "qwertz", "russian", "ukrainian", "korean", "japanese" }).contains(keyboardKeymap)) {
         keyboardKeymap = "qwerty";
     }
     // the VR client takes the name or its index; anything else is its default, all

@@ -453,6 +453,8 @@ MAP = [
     ("native_host_edit_keys", NATIVE),
     ("native_host_edit_name", NATIVE),
     ("native_host_edit_failed", NATIVE),
+    # native (lane kana-160): the Japanese keyboard without Anthy on the headset
+    ("native_kana_no_convert", NATIVE),
 ]
 
 # Keys of lanes not merged into main yet, all written for this port: listed so that their merges

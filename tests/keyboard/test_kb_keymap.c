@@ -172,7 +172,7 @@ static int printable(int code) {
     return code > 0 && code != 8 && code != 9 && code != 13 && code != 32;
 }
 
-static const char* MAP_NAMES[KB_MAP_COUNT] = { "qwerty", "azerty", "qwertz", "russian", "ukrainian", "korean" };
+static const char* MAP_NAMES[KB_MAP_COUNT] = { "qwerty", "azerty", "qwertz", "russian", "ukrainian", "korean", "japanese" };
 
 // The letters of a map's language, each once on the letter sheets: lower, then upper
 static const char* const ALPHABET[KB_MAP_COUNT][2] = {
@@ -182,6 +182,8 @@ static const char* const ALPHABET[KB_MAP_COUNT][2] = {
     { "абвгдеёжзийклмнопрстуфхцчшщъыьэюя", "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ" },
     { "абвгґдеєжзиіїйклмнопрстуфхцчшщьюя'", "АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯ" },
     { "ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔㅁㄴㅇㄹㅎㅗㅓㅏㅣㅋㅌㅊㅍㅠㅜㅡ", "ㅃㅉㄸㄲㅆㅒㅖ" },
+    // these tables are what it falls back on without its font (test_kb_kana.c has the rest)
+    { "abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ" },
 };
 
 // ---- Compact -------------------------------------------------------------------------------------
