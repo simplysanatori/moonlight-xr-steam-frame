@@ -97,7 +97,8 @@ const Own kOwn[] = {
 
 // config.ini: the keys of MlxrPrefs' table (vrKeyTable()) and these, which have rows of their own.
 // Not here: [stream] host and app, [vr] opentrack_host (a PC's address), [debug], what the headset keeps by itself
-// and the [screen.<hash>] sections of single apps (they are keyed by PC and app).
+// and the [screen.<hash>] sections of single apps (they are keyed by PC and app). Their looks,
+// [screen.look.<hash>], are a part of their own ("looks"), there when there are any.
 const char* const kIniKeys[] = {
     "stream.aspect", "stream.resolution", "stream.custom_width", "stream.custom_height", "stream.fps",
     "stream.bitrate_kbps", "stream.codec", "stream.audio_config", "stream.frame_pacing", "stream.network_path",
@@ -133,6 +134,26 @@ bool iniValueOk(const QString& v)
 {
     static const QRegularExpression re("\\A[A-Za-z0-9_.:#+-]{0,64}\\z");
     return re.match(v).hasMatch();
+}
+
+// Native (lane perapp-160): the apps' own looks, "hash" -> { key: value }. Which keys a look has is the VR client's
+// (ui/settings.c LOOK_KEYS), and it ignores any other, so here a key is one word of the kind it writes.
+const int kMaxLooks = 32;
+const int kMaxLookKeys = 32;
+
+bool lookOk(const QString& hash, const QJsonValue& v)
+{
+    static const QRegularExpression name("\\A[0-9a-f]{8}\\z"), key("\\A[a-z0-9_]{1,40}\\z");
+    const QJsonObject o = v.toObject();
+    if (!name.match(hash).hasMatch() || !v.isObject() || o.size() > kMaxLookKeys) {
+        return false;
+    }
+    for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
+        if (!key.match(it.key()).hasMatch() || !it.value().isString() || !iniValueOk(it.value().toString())) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool textOk(const QString& t)
@@ -211,6 +232,65 @@ QMap<QString, QString> activeLines(const QByteArray& text)
         }
     }
     return m;
+}
+
+const char* const kLookSection = "screen.look.";
+
+QJsonObject looksIn(const QMap<QString, QString>& lines)
+{
+    QMap<QString, QJsonObject> looks;
+    for (auto it = lines.constBegin(); it != lines.constEnd(); ++it) {
+        const QString hash = it.key().section('.', 2, 2);
+        const QString key = it.key().section('.', 3);
+        if (!it.key().startsWith(kLookSection)) {
+            continue;
+        }
+        QJsonObject o = looks.value(hash);
+        o.insert(key, it.value());
+        if (lookOk(hash, o) && (looks.contains(hash) || looks.size() < kMaxLooks)) {
+            looks.insert(hash, o);
+        }
+    }
+    QJsonObject out;
+    for (auto it = looks.constBegin(); it != looks.constEnd(); ++it) {
+        out.insert(it.key(), it.value());
+    }
+    return out;
+}
+
+// The looks of config.ini replaced with the backup's
+bool putLooks(const QString& path, const QJsonObject& looks)
+{
+    Raw r;
+    if (!readRaw(path, &r)) {
+        return false;
+    }
+    if (looksIn(activeLines(r.data)) == looks) {
+        return true;
+    }
+    QByteArrayList keep;
+    bool in = false;
+    for (const QByteArray& bytes : r.data.split('\n')) {
+        const QString line = QString::fromUtf8(bytes).trimmed();
+        if (line.startsWith('[') && line.contains(']')) {
+            in = line.mid(1, line.indexOf(']') - 1).trimmed().toLower().startsWith(kLookSection);
+        }
+        if (!in) {
+            keep << bytes;
+        }
+    }
+    while (!keep.isEmpty() && keep.last().trimmed().isEmpty()) {
+        keep.removeLast();
+    }
+    QByteArray text = keep.join('\n') + (keep.isEmpty() ? "" : "\n");
+    for (auto it = looks.constBegin(); it != looks.constEnd(); ++it) {
+        text += "\n[" + QByteArray(kLookSection) + it.key().toUtf8() + "]\n";
+        const QJsonObject o = it.value().toObject();
+        for (auto k = o.constBegin(); k != o.constEnd(); ++k) {
+            text += k.key().toUtf8() + " = " + k.value().toString().toUtf8() + "\n";
+        }
+    }
+    return writeRaw(path, text);
 }
 
 // Takes a key's active lines out, so that the default is in force again
@@ -318,6 +398,10 @@ QString compose(QJsonObject* out)
     out->insert("settings", settings);
     out->insert("config", config);
     out->insert("flatvr", flat);
+    const QJsonObject looks = looksIn(lines);
+    if (!looks.isEmpty()) {   // a version without them refuses a part it does not know
+        out->insert("looks", looks);
+    }
     out->insert("profiles", MlxrProfiles::get()->backupProfiles());
     if (bind.existed) {
         const QString text = QString::fromUtf8(bind.data);
@@ -339,7 +423,7 @@ QString check(const QJsonObject& o)
     if (o.value("version").toDouble() != kVersion) {
         return QObject::tr("This backup is from another version of the app.");
     }
-    static const QStringList top = { "app", "version", "settings", "config", "flatvr", "profiles", "bindings" };
+    static const QStringList top = { "app", "version", "settings", "config", "flatvr", "profiles", "bindings", "looks" };
     for (const QString& k : o.keys()) {
         if (!top.contains(k)) {
             return bad;
@@ -376,6 +460,17 @@ QString check(const QJsonObject& o)
     }
     if (!MlxrProfiles::backupProfilesOk(o.value("profiles").toArray())) {
         return bad;
+    }
+    if (o.contains("looks")) {
+        const QJsonObject looks = o.value("looks").toObject();
+        if (!o.value("looks").isObject() || looks.size() > kMaxLooks) {
+            return bad;
+        }
+        for (auto it = looks.constBegin(); it != looks.constEnd(); ++it) {
+            if (!lookOk(it.key(), it.value())) {
+                return bad;
+            }
+        }
     }
     if (o.contains("bindings")) {
         const QJsonValue b = o.value("bindings");
@@ -427,6 +522,9 @@ bool apply(const QJsonObject& o)
         }
     }
 
+    if (o.contains("looks") && !putLooks(ini, o.value("looks").toObject())) {
+        return false;
+    }
     if (o.contains("bindings") && !writeRaw(dir + "/bindings.ini", o.value("bindings").toString().toUtf8())) {
         return false;
     }

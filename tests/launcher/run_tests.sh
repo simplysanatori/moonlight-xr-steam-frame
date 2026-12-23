@@ -454,10 +454,19 @@ expect "profile: virtual display and scale factor" "$out" "--virtual-display --s
 expect "profile: its network path" "$out" "--network adapter"
 expect "profile: a side by side source goes over a tag in the app's name" "$out" "SELFTEST: env: MLXR_3D_SOURCE_FROM=profile"
 refute "profile: a fixed rate, no --fps match" "$out" "--fps match"
+refute "look per app off: no names handed over" "$out" "MLXR_STREAM_"
 expect "profile: the Settings page's values after" "$out" "after: width=2560 height=1440 fps=90 bitrateKbps=80000"
 expect "profile: the launcher settings back after" "$(echo "$out" | grep 'SELFTEST: after:')" "virtualDisplay=false scaleFactor=100"
 expect "profile: the network path back after" "$(echo "$out" | grep 'SELFTEST: after:')" "networkPath=auto"
 cmp -s "$ini" "$t/ini.profile" && ok "profile: config.ini as it was after the stream" || { fail "profile: config.ini not put back"; diff "$t/ini.profile" "$ini"; }
+# lane perapp-160: with looks kept per app the client gets the names early, and the looks stay under a profile
+printf '\n[screen]\nper_app_look = true\n\n[screen.look.0000ab12]\nstereo_source = top-bottom\nseparation = 9\n' >> "$ini"
+cp "$ini" "$t/ini.look"
+lout="$(pplan "gaming-pc:Desktop")"
+expect "look per app: the PC's name handed over" "$lout" "SELFTEST: env: MLXR_STREAM_PC=gaming-pc"
+expect "look per app: and the app's" "$lout" "SELFTEST: env: MLXR_STREAM_APP=Desktop"
+cmp -s "$ini" "$t/ini.look" && ok "look per app: a profile leaves the looks as they were" || { fail "look per app: config.ini not put back"; diff "$t/ini.look" "$ini"; }
+cp "$t/ini.profile" "$ini"
 expect "profile: the config.ini keys are logged" "$(cat "$t/stderr")" "MLXR_LAUNCHER_PROFILE: using Game for gaming-pc / Desktop"
 out="$(pplan "gaming-pc:Assassin's Creed Origins")"
 expect "profile for the PC's other apps: Desktop" "$out" "SELFTEST: profile: Desktop"
@@ -534,9 +543,21 @@ expect "backup: bindings.ini" "$json" 'right.x = key:a'
 expect "backup: the profiles" "$json" '"name": "Kept"'
 expect "backup: a profile's gamepad tuning, held to its range" "$json" '"vr.pad_deadzone_left": "30"'
 expect "backup: a profile's gyro as mouse" "$json" '"vr.gyro_mouse": "trigger"'
+refute "backup: no part for the apps' looks when there are none" "$json" '"looks"'
+# lane perapp-160: with looks they are a part of their own, held to their form
+printf '\n[screen.look.0000ab12]\npicture_gamma = 80\nstereo_source = sbs\n\n[screen.look.SECRET-APP]\nglow = true\n' >> "$dir/config.ini"
+sed -i 's/^distance_cm = 280$/distance_cm = 280\nper_app_look = true/' "$dir/config.ini"
+rm "$b"
+out="$(pops 'backup')"
+expect "backup: made with looks" "$out" "backup -> ok"
+json="$(cat "$b")"
+expect "backup: the switch" "$json" '"screen.per_app_look": "true"'
+expect "backup: an app's look" "$json" '"0000ab12"'
+expect "backup: and its values" "$json" '"picture_gamma": "80"'
+refute "backup: no name in a look's section" "$json" SECRET
 # change everything, then restore
 setconf width=1920
-printf '[vr]\nnotices = off\nshow_ray = false\nopentrack_host = SECRET-ADDRESS\n' > "$dir/config.ini"
+printf '[vr]\nnotices = off\nshow_ray = false\nopentrack_host = SECRET-ADDRESS\n\n[screen.look.ffff0001]\nglow = true\n' > "$dir/config.ini"
 printf '[pointer]\nright.x = key:b\n' > "$dir/bindings.ini"
 cp "$CONF" "$t/conf.changed"; cp "$dir/config.ini" "$t/ini.changed"; cp "$dir/bindings.ini" "$t/bind.changed"
 unchanged() { # what
@@ -557,6 +578,10 @@ tamper unknown-part 'd["files"]={"../x":"y"}'
 tamper two-lines 'd["config"]["vr.notices"]="all\n[stream]\nhost = x"'
 tamper out-of-range 'd["settings"]["width"]=100000'
 tamper bad-profile 'd["profiles"][0]["values"]["nonsense"]=1'
+tamper look-name 'd["looks"]={"../x":{"glow":"true"}}'
+tamper look-key 'd["looks"]={"0000ab12":{"x\n[stream]\nhost":"y"}}'
+tamper look-value 'd["looks"]={"0000ab12":{"glow":"true\n[stream]"}}'
+tamper too-many-looks 'd["looks"]={"%08x" % i: {"glow":"true"} for i in range(33)}'
 tamper too-large 'd["bindings"]="#"*600000'
 ln -s "$b" "$docs/Moonlight XR Settings link.json"
 out="$(pops 'restore|Moonlight XR Settings link.json~restore|../Documents/x.json~backups')"
@@ -573,6 +598,8 @@ copy="$(echo "$out" | sed -n 's/^SELFTEST: copy: //p')"
 expect "restore: what was there is kept first" "$(cat "$docs/$copy")" '"width": 1920'
 grep -q '^width=2560$' "$CONF" && grep -q 'right.x = key:a' "$dir/bindings.ini" && grep -q '^distance_cm = 280$' "$dir/config.ini" \
     && grep -q '^notices = important$' "$dir/config.ini" && ok "restore: the settings are back" || { fail "restore"; cat "$dir/config.ini"; }
+[ "$(sed -n '/^\[screen.look.0000ab12\]$/,/^$/p' "$dir/config.ini" | grep -c '^picture_gamma = 80$\|^stereo_source = sbs$')" = 2 ] \
+    && ! grep -q 'ffff0001' "$dir/config.ini" && ok "restore: the apps' looks are the backup's" || { fail "restore: looks"; cat "$dir/config.ini"; }
 refute "restore: a key the backup does not have is at its default again" "$(cat "$dir/config.ini")" "show_ray"
 grep -q '^opentrack_host = SECRET-ADDRESS$' "$dir/config.ini" && grep -q 'SECRET-LASTPC' "$CONF" && grep -q '^certificate=' "$CONF" \
     && ok "restore: what a backup does not hold is left alone" || fail "restore: touched what it does not hold"
