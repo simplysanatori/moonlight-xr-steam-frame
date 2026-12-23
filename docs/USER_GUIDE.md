@@ -91,7 +91,7 @@ It works like Moonlight on a PC.
 | --- | --- |
 | PC list | Your PCs. A PC on the same network appears by itself. The **+** button (Add PC manually) adds one by address. Select a PC to pair with it or to open its apps. |
 | Pairing | Moonlight shows a PIN. Type it on the Sunshine or Apollo PIN page (`https://localhost:47990` on the PC). The dialog closes when pairing is done. |
-| App list | The apps your PC offers. Select one to start it. A running app has **Resume Game** and **Quit Game** in its menu. Every app's menu has **Stream settings profile...**, which opens the [Stream profiles](#stream-profiles) page for that app, and, with **Flat window** on, **Start in VR** and **Start in Flat** (see [Flat and VR](#flat-and-vr)). |
+| App list | The apps your PC offers. Select one to start it. A running app has **Resume Game** and **Quit Game** in its menu. Every app's menu has **Stream settings profile...**, which opens the [Stream profiles](#stream-profiles) page for that app, and, with **Flat window** on, **Start in VR** and **Start in Flat** (see [Flat and VR](#flat-and-vr)). **Favourite** in the menu moves an app to the front, see [Favourites and recent apps](#favourites-and-recent-apps). |
 | Settings | The cog at the top. See [Settings page](#settings-page). |
 
 With a gamepad (in Game Mode the Steam Frame controllers count as one, through Steam Input):
@@ -102,7 +102,7 @@ With a gamepad (in Game Mode the Steam Frame controllers count as one, through S
 | Right thumbstick | Scrolls the page you are on (the PC list, the app list, the Settings page) up and down; not while the window is docked in the SteamVR dashboard, which keeps that input, so undock it first. The further you push it, the faster it scrolls; a light touch does nothing. With a list dialog open it scrolls that list. When you let go and the item you had was scrolled away, the first item in sight takes the focus, so the next press carries on from what you see. |
 | A | Select, or switch a Settings row. |
 | B | Back, or close a dialog. |
-| X | An app's menu (Resume, Quit, Stream settings profile...). |
+| X | An app's menu (Resume, Quit, Favourite, Stream settings profile...). |
 | Y, Menu | Settings. |
 
 While a stream starts, the window shows a tip: "Tip: Press Start+Select+L1+R1 to disconnect your session". With no gamepad connected it names Ctrl+Alt+Shift+Q instead.
@@ -118,6 +118,18 @@ If you used the Moonlight flatpak on the Frame before, its PC list and pairing a
 ### Updates
 
 Once a day at most, the flat window asks GitHub for this project's latest release (`api.github.com`, nothing else). When it is newer than the installed version, an update button (the round arrow icon) appears at the top, with "Update available for Moonlight XR for Frame: Version N" for a few seconds; it opens the release page, in Steam's browser in Game Mode. Nothing is downloaded or installed: update as under "Update" in the readme. No information about you, the headset or your PCs is sent, and if GitHub cannot be reached nothing is shown (`moonlight-launcher.log` has one `MLXR_LAUNCHER_UPDATE: check failed` line). Between checks the last answer is used. Turn it off with **Check for updates** (General settings).
+
+### Favourites and recent apps
+
+**Favourite** in an app's menu puts a star on it and moves it to the front of the app list. The last five apps you streamed come next, newest first, with a clock on them. The rest stay in alphabetical order. An app counts once its stream has shown in the headset. Each PC has its own favourites and recent apps, and deleting the PC deletes them. They aren't in **Back up settings**.
+
+### Apps of a PC that is asleep
+
+**View All Apps** in an offline PC's menu shows the apps and box art saved the last time it was online. Pick one, select **Yes**, and the PC is woken with Wake-on-LAN. The app starts once the PC answers. **Cancel** stops waiting, and after 2 minutes it gives up. The PC has to be set up for Wake-on-LAN. If its MAC address isn't saved, turn the PC on yourself while it waits.
+
+### What's New
+
+The page button at the top of the PC list, or **What's New** in Settings (Misc), shows the changes in this version. It has a dot until you open it. It never opens by itself.
 
 ### Test Stream
 
@@ -293,6 +305,7 @@ The Frame's video is 8-bit SDR and the stream never goes above the headset's rat
 | Enable full screen (UI) | on, off | Takes effect at the next start. |
 | Language (Misc) | Automatic and 28 languages | Automatic. The flat window's own language. |
 | Headset language (Misc) | Automatic, English and 19 more | Automatic. The headset's own menus, see [Language](#language). |
+| What's New (Misc) | Press | See [What's New](#whats-new). |
 
 ### Headset settings on this page
 
