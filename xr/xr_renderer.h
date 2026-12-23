@@ -1532,6 +1532,7 @@ typedef struct XrCtx {
     float bringBackRadius;
     float bringBackCurve;
     int perAppOn;
+    int perAppLookOn;   // native (lane perapp-160): and its look
     int angularLockOn;
     int lockActive;
     float lockBaseWidth;

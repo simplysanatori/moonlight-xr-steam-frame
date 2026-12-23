@@ -22,13 +22,42 @@ static pthread_mutex_t g_identityLock = PTHREAD_MUTEX_INITIALIZER;
 static char g_identityHost[UI_STR_MAX];
 static char g_identityApp[UI_STR_MAX];
 static unsigned g_identityGen;
+static int g_identityOver;   // native (lane perapp-160): the stream they named is over
 
 void xrSetStreamIdentity(const char* host, const char* app) {
     pthread_mutex_lock(&g_identityLock);
     snprintf(g_identityHost, sizeof(g_identityHost), "%s", host ? host : "");
     snprintf(g_identityApp, sizeof(g_identityApp), "%s", app ? app : "");
     g_identityGen++;
+    g_identityOver = 0;
     pthread_mutex_unlock(&g_identityLock);
+}
+
+void xrStreamIdentityEnd(void) {
+    pthread_mutex_lock(&g_identityLock);
+    g_identityOver = 1;
+    pthread_mutex_unlock(&g_identityLock);
+}
+
+// Native (lane perapp-160): the flat window (launcher/src/mlxrhandoff.cpp) and a fresh process (app/main.c) hand the
+// names over before the PC has said them, so that the first frame has the app's own room and picture
+void xrLookStart(Settings* s) {
+    char host[UI_STR_MAX], app[UI_STR_MAX];
+    pthread_mutex_lock(&g_identityLock);
+    int named = g_identityGen != 0, over = g_identityOver;
+    snprintf(host, sizeof(host), "%s", g_identityHost);
+    snprintf(app, sizeof(app), "%s", g_identityApp);
+    pthread_mutex_unlock(&g_identityLock);
+    if (!named) {
+        const char* pc = getenv("MLXR_STREAM_PC");
+        const char* name = getenv("MLXR_STREAM_APP");
+        if (pc == NULL || name == NULL || !*pc || !*name) return;
+        snprintf(host, sizeof(host), "%s", pc);
+        snprintf(app, sizeof(app), "%s", name);
+    }
+    if (over) return;
+    settings_look_begin(s, settings_app_hash(host, app));
+    if (s->look_app && settings_look_find(s, s->look_app)) LOGEV("look kept for this app in force from the start");
 }
 
 void xrStreamIdentityHost(char* out, size_t cap) {
@@ -495,17 +524,69 @@ static void layoutIntoContext(XrCtx* ctx, Settings* s) {
     }
 }
 
+// Native (lane perapp-160): what a look holds (settings.c LOOK_KEYS) and the context has a copy of. The rest, such as
+// the crop's shape and the Size, is read from the settings each frame.
+void xrLookIntoContext(XrCtx* ctx, const Settings* s) {
+    int picture[PICTURE_VALUES];
+    for (int row = 0; row < PICTURE_VALUES; row++) picture[row] = settings_picture_value(s, row);
+    xrSetPicture(ctx, picture);
+    ctx->ambilightOn = s->glow;
+    ctx->ambiIntensity = (float)s->glow_level / 100.0f;
+    ctx->glowSpread = s->glow_spread;
+    for (int style = ROOM_STYLE_FIRST; style <= ROOM_STYLE_LAST; style++) {
+        ctx->roomGlow[style] = s->room[style - ROOM_STYLE_FIRST].glow;
+        ctx->roomSeat[style] = s->room[style - ROOM_STYLE_FIRST].seat;
+    }
+    int cell = xrCellForEnvironment(settings_environment_id(s));
+    if (cell != ctx->pickerChoice) {
+        xrSetEnvironment(ctx, cell);
+        ctx->passthrough = cell == ENV_CELL_PASSTHROUGH;
+        resetDepthGovernor(ctx, "environment changed");
+    }
+    xrPictureEdgesFrom(ctx, s);
+    int presets[COG_PRESET_CELLS];
+    ui_presets_for(s, presets);
+    xrSetDepthDefaults(ctx, settings_model_default_separation(s), 50, presets);
+    ctx->separationPref = ctx->panelSeparation = ctx->separationCurrent = separationOf(settings_separation_units(s));
+    ctx->convergence = (float)settings_convergence_percent(s) / 100.0f;
+    xrDepthLook(ctx, s);
+}
+
+// Native (lane perapp-160): the look the app now streaming should have against the one in force: another app, the
+// stream over, or a switch turned. One comparison on every other frame.
+static void lookFrame(XrCtx* ctx, Settings* s, int over) {
+    unsigned want = over || !settings_look_wanted(s) ? 0 : ctx->identityGen ? ctx->layoutHash : s->look_app;
+    if (want == s->look_app) return;
+    settings_look_begin(s, want);
+    // Off mid-stream: the depth the layout has for this app is in force again, as with the look never on
+    const AppLayout* kept = !want && !over && s->per_app ? settings_layout_find(s, ctx->layoutHash) : NULL;
+    if (kept != NULL && ctx->layoutSeenValid) {
+        AppLayout now, seen;
+        settings_layout_snapshot(s, &now);
+        seenGet(ctx, &seen);
+        now.separation = seen.separation = kept->separation;
+        now.convergence = seen.convergence = kept->convergence;
+        settings_layout_apply(s, &now);
+        seenSet(ctx, &seen);
+    }
+    xrLookIntoContext(ctx, s);
+    LOGEV("look: %s", !want ? "the general settings" : settings_look_find(s, want) ? "the one kept for this app"
+                                                                                   : "this app has none, the general settings");
+}
+
 // A new stream's PC and app: what was kept for the last one is written first,
 // then the layout kept for this one, if there is one, is put in force. An app
 // with none starts from what is in force.
 static int identityFrame(XrCtx* ctx, Settings* s) {
     pthread_mutex_lock(&g_identityLock);
     unsigned gen = g_identityGen;
+    int over = g_identityOver;
     char host[UI_STR_MAX], app[UI_STR_MAX];
     snprintf(host, sizeof(host), "%s", g_identityHost);
     snprintf(app, sizeof(app), "%s", g_identityApp);
     pthread_mutex_unlock(&g_identityLock);
     if (gen == ctx->identityGen) {
+        lookFrame(ctx, s, over);
         return 0;
     }
     ctx->identityGen = gen;
@@ -517,6 +598,7 @@ static int identityFrame(XrCtx* ctx, Settings* s) {
     }
     ctx->layoutPending = 0;
     ctx->layoutHash = settings_app_hash(host, app);
+    lookFrame(ctx, s, over);   // before the layout, which leaves the look's own alone
     const AppLayout* kept = s->per_app ? settings_layout_find(s, ctx->layoutHash) : NULL;
     if (kept != NULL) {
         AppLayout copy = *kept;
@@ -570,6 +652,7 @@ int xrLayoutFrame(XrCtx* ctx, Settings* s, int64_t now) {
     ctx->followLeashDeg = s->follow_leash_deg;
     ctx->angularLockOn = s->angular_lock;
     ctx->perAppOn = s->per_app;
+    ctx->perAppLookOn = s->per_app_look;
     xrPictureEdgesFrom(ctx, s);
     locateHead(ctx);
     int save = identityFrame(ctx, s);

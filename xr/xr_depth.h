@@ -105,6 +105,9 @@ int xrStream3dStoreSource(XrCtx* ctx, int source, int setting);
 // GPU work (after the device is idle) and starts again with it, the 3D
 // waiting flat for its first map. 1 when the change is under way.
 int xrDepthChangeModel(XrCtx* ctx, int source);
+// Native (lane perapp-160): the settings' 3D source and depth model, after another app's look (or none) went into them.
+// The next xrStream3dFrame takes the source in, with a tag in the app's name over it as ever.
+void xrDepthLook(XrCtx* ctx, const struct Settings* s);
 // The depth_source in force for the 3D tab's row: the model chosen last, or
 // the session's, as its config.ini value; -1 for none (the 3D off, SBS)
 int xrDepthModelSource(XrCtx* ctx);

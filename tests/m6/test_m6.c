@@ -1233,6 +1233,110 @@ static void testTag(void) {
     m6_ctx_free(ctx);
 }
 
+// ---- look (lane perapp-160) -------------------------------------------------------------------
+
+// Where the 3D comes from with an app's own look: a tag in its name, a stream profile on SBS or top-bottom (it is in
+// config.ini, so in the settings) and the look's own source, each there or not. A profile's pair keeps the tag from
+// being read and the look goes over it; else the tag, at the stream's start; else the look, else the settings.
+static void testLook(void) {
+    static const int WANT[8] = {   // tag 4, profile 2, look 1
+        STEREO_SOURCE_DEPTH, STEREO_SOURCE_TB, STEREO_SOURCE_SBS, STEREO_SOURCE_TB,
+        STEREO_SOURCE_SBS, STEREO_SOURCE_SBS, STEREO_SOURCE_SBS, STEREO_SOURCE_TB,
+    };
+    for (int live = 0; live < 2; live++) {
+        for (int i = 0; i < 8; i++) {
+            const char* app = i & 4 ? "Game [HSBS]" : "Game";
+            Settings s;
+            settings_defaults(&s);
+            s.per_app_look = 1;
+            s.stereo = 1;
+            settings_look_begin(&s, settings_app_hash("Desk PC", app));
+            if (i & 1) s.stereo_source = STEREO_SOURCE_TB;
+            settings_look_keep(&s);
+            settings_look_begin(&s, 0);
+            if (i & 2) s.stereo_source = STEREO_SOURCE_SBS;
+            Settings was = s;
+            // the names before the session, or the session first and the stream started in it
+            XrCtx* ctx = live ? m6_ctx(&g, &FAKE, assets, &s) : NULL;
+            tagStart(&s, app, (i & 2) != 0);
+            if (!live) {
+                xrLookStart(&s);
+                ctx = m6_ctx(&g, &FAKE, assets, &s);
+                CHECK(ctx->stereoSource == WANT[i]);   // from the first frame
+            }
+            for (int f = 0; f < 3; f++) tagFrame(ctx, &s);
+            CHECK(ctx->stereoSource == WANT[i] && ctx->stereoLive);
+            CHECK(ctx->stereoMode == (WANT[i] == STEREO_SOURCE_DEPTH ? DEPTH_MODE_MODEL : DEPTH_MODE_SBS));
+            CHECK(settings_look_keep(&s) == 0);
+            // over: as it was, for every other app
+            xrStream3dEnd();
+            xrStreamIdentityEnd();
+            tagFrame(ctx, &s);
+            CHECK(ctx->stereoSource == was.stereo_source && s.stereo_source == was.stereo_source);
+            CHECK(memcmp(s.looks, was.looks, sizeof(s.looks)) == 0);
+            m6_ctx_free(ctx);
+        }
+    }
+
+    // A source picked in a tagged stream that is not the tag's is the app's own, not everyone's; the tag starts the next
+    Settings s;
+    settings_defaults(&s);
+    s.per_app_look = 1;
+    XrCtx* ctx = m6_ctx(&g, &FAKE, assets, &s);
+    tagStart(&s, "Game [SBS]", 0);
+    tagFrame(ctx, &s);
+    float out[IN_SLOTS];
+    sourceCell(ctx, STEREO_SOURCE_TB, out);
+    CHECK(xrStoreSetting(ctx, &s, (int)out[IN_SETTING], (int)out[IN_SETTING_VALUE]) == 1);
+    CHECK(settings_look_keep(&s) == 1);
+    tagFrame(ctx, &s);
+    CHECK(ctx->stereoSource == STEREO_SOURCE_TB && s.stereo_source == STEREO_SOURCE_TB);
+    xrStream3dEnd();
+    tagStart(&s, "Desktop", 0);
+    tagFrame(ctx, &s);
+    CHECK(ctx->stereoSource == STEREO_SOURCE_DEPTH && s.stereo_source == STEREO_SOURCE_DEPTH);
+    tagStart(&s, "Game [SBS]", 0);
+    tagFrame(ctx, &s);
+    CHECK(ctx->stereoSource == STEREO_SOURCE_SBS && ctx->sbsFull);
+    xrStream3dEnd();
+
+    // The depth model: another app's is asked for once, and the first comes back
+    tagStart(&s, "Light", 0);
+    tagFrame(ctx, &s);
+    int full = ctx->depthModel;
+    CHECK(xrDepthModelSource(ctx) == DEPTH_SOURCE_FULL && ctx->depthModelNext == 0);
+    CHECK(xrDepthChangeModel(ctx, DEPTH_SOURCE_LIGHT) && xrStoreSetting(ctx, &s, SETTING_DEPTH_SOURCE, DEPTH_SOURCE_LIGHT));
+    CHECK(settings_look_keep(&s) == 1);
+    uint64_t fid = 0;
+    frames(ctx, 1, &fid, 0);
+    CHECK(ctx->depthModel != full);
+    tagStart(&s, "Desktop", 0);
+    tagFrame(ctx, &s);
+    CHECK(xrDepthModelSource(ctx) == DEPTH_SOURCE_FULL && ctx->depthModelNext > 0);
+    frames(ctx, 1, &fid, 0);
+    CHECK(ctx->depthModel == full && ctx->depthModelNext == 0);
+    tagFrame(ctx, &s);
+    CHECK(ctx->depthModelNext == 0);
+    // general Off, the app's own a model, and back
+    xrStreamIdentityEnd();
+    tagFrame(ctx, &s);
+    s.depth_source = 1;
+    xrDepthLook(ctx, &s);
+    tagFrame(ctx, &s);
+    CHECK(ctx->stereoMode == DEPTH_MODE_OFF && !ctx->stereoLive && ctx->depthReason[0]);
+    tagStart(&s, "Light", 0);
+    tagFrame(ctx, &s);
+    CHECK(ctx->stereoMode == DEPTH_MODE_MODEL && xrDepthModelSource(ctx) == DEPTH_SOURCE_LIGHT && !ctx->depthReason[0]);
+    frames(ctx, 2, &fid, 0);
+    xrStream3dEnd();
+    xrStreamIdentityEnd();
+    tagFrame(ctx, &s);
+    CHECK(ctx->stereoMode == DEPTH_MODE_OFF && s.depth_source == 1);
+    frames(ctx, 2, &fid, 0);
+    xrSetStreamIdentity("", "");
+    m6_ctx_free(ctx);
+}
+
 // ---- ipd (lane sbs-ipd) -----------------------------------------------------------------------
 
 static void readyToWarp(XrCtx* ctx, uint64_t* fid) {
@@ -1560,6 +1664,7 @@ int main(int argc, char** argv) {
     if (all || !strcmp(group, "budget")) testBudget();
     if (all || !strcmp(group, "sbs")) testSbs();
     if (all || !strcmp(group, "tag")) testTag();
+    if (all || !strcmp(group, "look")) testLook();
     if (all || !strcmp(group, "ipd")) testIpd();
     if (all || !strcmp(group, "params")) testParams();
     if (all || !strcmp(group, "model")) testModelRow();

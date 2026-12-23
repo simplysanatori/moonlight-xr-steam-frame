@@ -1221,7 +1221,136 @@ static void edgeFade(void) {
     scene_free(s);
 }
 
+// Native (lane perapp-160): [screen] per_app_look. One pass of the session's frame (dispatchInput): a setting stored and
+// what changed taken by the look, as its saveSettings does, then the layout's turn
+static void lookStep(XrCtx* c, Settings* s, int setting, int value, int64_t* now) {
+    if (setting >= 0) CHECK(xrStoreSetting(c, s, setting, value));
+    settings_look_keep(s);
+    *now += 1000000000LL;
+    if (xrLayoutFrame(c, s, *now)) settings_look_keep(s);
+    CHECK(settings_look_keep(s) == 0);
+}
+
+static void perAppLook(void) {
+    Scene* sc = scene_new();
+    XrCtx* c = sc->ctx;
+    Settings* s = &sc->settings;
+    int64_t now = 900000000000LL;
+    unsigned a = settings_app_hash("Desk PC", "Look A"), b = settings_app_hash("Desk PC", "Look B");
+    scene_frame(sc, NULL);
+    s->environment = xrEnvironmentSetting(ENV_CELL_VOID);
+    s->passthrough = 0;
+    xrApplySettings(c, s);
+
+    // Off: a change is the general setting's, and another app has it
+    xrSetStreamIdentity("Desk PC", "Look A");
+    lookStep(c, s, SETTING_PICTURE_GAMMA, 120, &now);
+    CHECK(s->look_app == 0 && s->look_count == 0 && s->picture_gamma == 120);
+
+    // On from the row: the app has none, so nothing moves; then what is pressed is its own
+    float out[IN_SLOTS];
+    for (int i = 0; i < IN_SLOTS; i++) out[i] = -1.0f;
+    cogApplyCell(c, COG_TAB_SCREEN, COG_SCREEN_ROW_PER_APP_LOOK, 1, out);
+    CHECK(out[IN_SETTING] == (float)SETTING_PER_APP_LOOK && cogCellInForce(c, COG_TAB_SCREEN, COG_SCREEN_ROW_PER_APP_LOOK) == 1);
+    lookStep(c, s, SETTING_PER_APP_LOOK, 1, &now);
+    CHECK(s->look_app == a && s->look_count == 0 && s->picture_gamma == 120);
+    lookStep(c, s, SETTING_PICTURE_GAMMA, 80, &now);
+    lookStep(c, s, SETTING_AMBILIGHT, 1, &now);
+    lookStep(c, s, SETTING_SEPARATION, 13, &now);
+    s->environment = xrEnvironmentSetting(ENV_CELL_HOME_THEATER);   // the picker
+    xrSetEnvironment(c, ENV_CELL_HOME_THEATER);
+    lookStep(c, s, -1, 0, &now);
+    CHECK(s->look_count == 1 && settings_look_find(s, a) != NULL);
+
+    // Another app: the general picture and room are back in the context, and its own change stays with it
+    xrSetStreamIdentity("Desk PC", "Look B");
+    lookStep(c, s, -1, 0, &now);
+    CHECK(s->look_app == b && c->pictureUnits[PICTURE_GAMMA] == 120 && !c->ambilightOn);
+    CHECK(c->pickerChoice == ENV_CELL_VOID && c->separationPref == separationOf(settings_separation_units(s)) && s->separation != 13);
+    lookStep(c, s, SETTING_PICTURE_CONTRAST, 70, &now);
+    xrSetStreamIdentity("Desk PC", "Look A");
+    lookStep(c, s, -1, 0, &now);
+    CHECK(c->pictureUnits[PICTURE_GAMMA] == 80 && c->pictureUnits[PICTURE_CONTRAST] == 100 && c->ambilightOn);
+    CHECK(c->pickerChoice == ENV_CELL_HOME_THEATER && !c->passthrough && c->separationPref == separationOf(13));
+
+    // Nothing for it on the frames after, and a reconnect (the same names again) is the same app
+    xrSetStreamIdentity("Desk PC", "Look A");
+    Settings before = *s;
+    for (int i = 0; i < 4; i++) lookStep(c, s, -1, 0, &now);
+    CHECK(settings_equal(&before, s) && s->look_app == a);
+
+    // The next session of the same process (the flat window's turn) has it from its first frame
+    Scene* two = scene_new();
+    xrLookStart(s);
+    xrApplySettings(two->ctx, s);
+    CHECK(two->ctx->pictureUnits[PICTURE_GAMMA] == 80 && two->ctx->pickerChoice == ENV_CELL_HOME_THEATER);
+    scene_free(two);
+
+    // The stream over, back in the headset's list: general, and a change there is everyone's
+    xrStreamIdentityEnd();
+    lookStep(c, s, -1, 0, &now);
+    CHECK(s->look_app == 0 && c->pictureUnits[PICTURE_GAMMA] == 120 && c->pickerChoice == ENV_CELL_VOID);
+    lookStep(c, s, SETTING_PICTURE_GAMMA, 110, &now);
+    xrSetStreamIdentity("Desk PC", "Look B");
+    lookStep(c, s, -1, 0, &now);
+    CHECK(c->pictureUnits[PICTURE_GAMMA] == 110 && c->pictureUnits[PICTURE_CONTRAST] == 70);
+
+    // The switch off and on again mid-stream, by either row
+    lookStep(c, s, SETTING_PER_APP_LOOK, 0, &now);
+    CHECK(s->look_app == 0 && c->pictureUnits[PICTURE_CONTRAST] == 100 && s->look_count == 2);
+    lookStep(c, s, SETTING_PER_APP_LOOK, 1, &now);
+    CHECK(s->look_app == b && c->pictureUnits[PICTURE_CONTRAST] == 70);
+    lookStep(c, s, SETTING_PER_APP, 0, &now);
+    CHECK(s->look_app == 0 && c->pictureUnits[PICTURE_CONTRAST] == 100);
+    lookStep(c, s, SETTING_PER_APP, 1, &now);
+    CHECK(c->pictureUnits[PICTURE_CONTRAST] == 70);
+
+    // Forget: this app's look, seen at once; the other's stays
+    lookStep(c, s, SETTING_FORGET_LAYOUT, 0, &now);
+    CHECK(c->pictureUnits[PICTURE_CONTRAST] == 100 && s->look_app == b);
+    CHECK(settings_look_find(s, b) == NULL && settings_look_find(s, a) != NULL);
+    xrStreamIdentityEnd();
+    lookStep(c, s, -1, 0, &now);
+    scene_free(sc);
+}
+
+// The names handed over in the environment (the flat window, a fresh process), before any stream: runs first, while no
+// stream has had a name
+static void lookFromTheStart(void) {
+    Scene* sc = scene_new();
+    Settings* s = &sc->settings;
+    unsigned hash = settings_app_hash("Desk PC", "Early");
+    s->per_app_look = 1;
+    s->picture_gamma = 100;
+    settings_look_begin(s, hash);
+    s->picture_gamma = 70;
+    s->environment = xrEnvironmentSetting(ENV_CELL_HOME_THEATER);
+    s->passthrough = 0;
+    settings_look_keep(s);
+    settings_look_begin(s, 0);
+    xrLookStart(s);
+    CHECK(s->look_app == 0);   // no names, no look
+    setenv("MLXR_STREAM_PC", "desk pc", 1);
+    setenv("MLXR_STREAM_APP", "Early", 1);
+    xrLookStart(s);
+    CHECK(s->look_app == hash && s->picture_gamma == 70);
+    xrApplySettings(sc->ctx, s);
+    CHECK(sc->ctx->pictureUnits[PICTURE_GAMMA] == 70 && sc->ctx->pickerChoice == ENV_CELL_HOME_THEATER);
+    // it stays until the stream has its names, and no stream after all puts the general settings back
+    xrLayoutFrame(sc->ctx, s, 800000000000LL);
+    CHECK(s->look_app == hash && sc->ctx->pictureUnits[PICTURE_GAMMA] == 70);
+    xrStreamIdentityEnd();
+    xrLayoutFrame(sc->ctx, s, 801000000000LL);
+    CHECK(s->look_app == 0 && sc->ctx->pictureUnits[PICTURE_GAMMA] == 100);
+    xrLookStart(s);
+    CHECK(s->look_app == 0);
+    unsetenv("MLXR_STREAM_PC");
+    unsetenv("MLXR_STREAM_APP");
+    scene_free(sc);
+}
+
 int main(void) {
+    lookFromTheStart();
     rowsAreCells();
     pairSwitch();
     crop();
@@ -1236,6 +1365,7 @@ int main(void) {
     follow();
     angularLock();
     perApp();
+    perAppLook();
     zoomMemory();
     return checksDone("m4 place");
 }

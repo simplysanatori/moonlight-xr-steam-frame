@@ -588,7 +588,7 @@ static void testThePresetAccent(void) {
 // bands apart and every cell drawn inside its own band, clear of the reset
 // button where there is one and with a gap between neighbouring thumbs
 static void testTheRowsFit(void) {
-    static const int COUNTS[COG_TAB_COUNT] = { 11, 8, 20, 11, 13, 5, 0 };
+    static const int COUNTS[COG_TAB_COUNT] = { 12, 8, 20, 11, 13, 5, 0 };
     static const int RESET[COG_TAB_COUNT] = { 1, 1, 1, 1, 0, 0, 0 };
     for (int tab = 0; tab < COG_TAB_COUNT; tab++) {
         CHECK(cogTabRowCount(tab) == COUNTS[tab]);
@@ -615,7 +615,8 @@ static void testTheRowsFit(void) {
     CHECK(MARK_VALUES == COG_OPTION_COUNT);
     static const struct { int tab, row, option, cells; } OPTIONS[] = {
         { COG_TAB_SCREEN, 7, COG_OPTION_HEAD_LOCK, 3 },
-        { COG_TAB_SCREEN, 10, COG_OPTION_VR_RATE, 2 },   // native (lane vrrate)
+        { COG_TAB_SCREEN, 9, COG_OPTION_PER_APP_LOOK, 2 },   // native (lane perapp-160)
+        { COG_TAB_SCREEN, 11, COG_OPTION_VR_RATE, 2 },   // native (lane vrrate)
         { COG_TAB_ROOM, 1, COG_OPTION_AMBILIGHT, 2 },
         { COG_TAB_ROOM, 5, COG_OPTION_ROOM_LIGHT, 2 },
         { COG_TAB_ROOM, 7, COG_OPTION_SEAT, 2 },   // native (lane seat-rows)
@@ -670,8 +671,8 @@ static void testTheRowsFit(void) {
     int none;
     CHECK(!cogOptionRow(-1, &none, &none) && !cogOptionRow(COG_OPTION_COUNT, &none, &none));
     CHECK(COG_SLIDER_SIZE == 5 && COG_SCREEN_TRACK_ROWS == COG_SLIDER_COUNT);
-    CHECK(COG_SCREEN_ROW_PRESET == 6 && COG_SCREEN_ROW_PER_APP == 8 && COG_SCREEN_ROW_LOCK == 9
-          && COG_SCREEN_ROW_VR_RATE == 10);
+    CHECK(COG_SCREEN_ROW_PRESET == 6 && COG_SCREEN_ROW_PER_APP == 8 && COG_SCREEN_ROW_PER_APP_LOOK == 9
+          && COG_SCREEN_ROW_LOCK == 10 && COG_SCREEN_ROW_VR_RATE == 11);
     CHECK(COG_ROOM_ROW_BG_DIM == 0 && COG_ROOM_ROW_GLOW_LEVEL == 2 && COG_ROOM_ROW_GLOW_SPREAD == 3
           && COG_ROOM_ROW_BRIGHTNESS == 4 && COG_ROOM_ROW_LIGHT_LEVEL == 6);
     CHECK(PICTURE_VALUES == 4 && COG_PICTURE_ROW_SHARPEN == PICTURE_VALUES);
@@ -760,6 +761,14 @@ static void testWhichRowsAreLive(void) {
     for (int row = 0; row < COG_SCREEN_ROW_COUNT; row++) {
         CHECK(cogRowWhy(&s, COG_TAB_SCREEN, row) == (row == COG_SCREEN_ROW_PRESET || row == COG_SLIDER_CURVE ? COG_DEAD_BY_SPLIT : COG_LIVE));
     }
+    // Native (lane perapp-160): Look per app is part of Remember per app, in a room too
+    for (int room = 0; room < 2; room++) {
+        s = VOID_;
+        s.inRoom = room;
+        s.perAppOff = 1;
+        CHECK(cogRowWhy(&s, COG_TAB_SCREEN, COG_SCREEN_ROW_PER_APP_LOOK) == COG_DEAD_GREYED);
+        CHECK(cogRowWhy(&s, COG_TAB_SCREEN, COG_SCREEN_ROW_PER_APP) == COG_LIVE);
+    }
     // A room: Size and Remember per app where the room can be sized, the
     // second alone where it cannot; the Room tab whole; head aim not
     for (int resizable = 0; resizable < 2; resizable++) {
@@ -769,7 +778,7 @@ static void testWhichRowsAreLive(void) {
         s.headLocked = 1;
         s.curveOk = resizable;   // the room's word is the one given
         for (int row = 0; row < COG_SCREEN_ROW_COUNT; row++) {
-            int live = row == COG_SCREEN_ROW_PER_APP || row == COG_SCREEN_ROW_VR_RATE || (row == COG_SLIDER_SIZE && resizable);
+            int live = row == COG_SCREEN_ROW_PER_APP || row == COG_SCREEN_ROW_PER_APP_LOOK || row == COG_SCREEN_ROW_VR_RATE || (row == COG_SLIDER_SIZE && resizable);
             CHECK(cogRowWhy(&s, COG_TAB_SCREEN, row) == (live ? COG_LIVE : COG_DEAD_BY_ROOM));
         }
         // native (lane seat-rows): the seat row only with more than one row of seats

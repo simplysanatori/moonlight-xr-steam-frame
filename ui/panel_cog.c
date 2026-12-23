@@ -268,11 +268,13 @@ static const struct {
     [COG_OPTION_PC_KEYS_POS] = { UIS_ROW_PC_KEYS_POS, OPT_PC_KEYS_POS },   // native (lane deck-160)
     [COG_OPTION_VR_RATE] = { UIS_ROW_VR_RATE, OPT_OFF_ON },   // native (lane vrrate)
     [COG_OPTION_SPLIT] = { UIS_ROW_SPLIT, OPT_SPLIT },   // native (lane screens-160)
+    [COG_OPTION_PER_APP_LOOK] = { UIS_ROW_PER_APP_LOOK, OPT_OFF_ON },   // native (lane perapp-160)
 };
 
 static const char* row_name(int tab, int row) {
     static const UiStr SCREEN[COG_SCREEN_ROW_COUNT] = { UIS_ROW_DISTANCE, UIS_ROW_HEIGHT, UIS_ROW_TILT, UIS_ROW_ROTATE,
-        UIS_ROW_CURVE, UIS_ROW_SIZE, UIS_ROW_PRESET, UIS_ROW_HEAD_LOCKED, UIS_ROW_PER_APP, UIS_ROW_ANGULAR_LOCK,
+        UIS_ROW_CURVE, UIS_ROW_SIZE, UIS_ROW_PRESET, UIS_ROW_HEAD_LOCKED, UIS_ROW_PER_APP,
+        UIS_ROW_PER_APP_LOOK, UIS_ROW_ANGULAR_LOCK,
         UIS_ROW_VR_RATE };
     static const UiStr ROOM[COG_ROOM_ROW_COUNT] = { UIS_ROW_BACKGROUND, UIS_ROW_GLOW, UIS_ROW_GLOW_LEVEL,
         UIS_ROW_GLOW_SPREAD, UIS_ROW_ROOM_BRIGHTNESS, UIS_ROW_SCREEN_LIGHT, UIS_ROW_LIGHT_LEVEL, UIS_ROW_SEAT };
@@ -364,6 +366,8 @@ static void tab_screen(Dc* dc) {
             track_line(dc, y, 0x30FFFFFFu);
             chevrons(dc, y, 0, cell_half_of(dc, COG_TAB_SCREEN));
             dead_hits(dc, COG_TAB_SCREEN, row);
+        } else if (why == COG_DEAD_GREYED) {   // native (lane perapp-160)
+            greyed_option_row(dc, COG_TAB_SCREEN, row);
         } else if (why != COG_LIVE) {
             dead_row(dc, COG_TAB_SCREEN, row, name, why);
         } else if (cogRowOption(COG_TAB_SCREEN, row) >= 0) {

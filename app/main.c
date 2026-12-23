@@ -155,6 +155,7 @@ static struct {
     int want;
     char host[128];
     char app[16];
+    char pcName[UI_STR_MAX], appName[UI_STR_MAX];   // native (lane perapp-160)
 } g_fresh;
 static atomic_int g_linkDown;
 // Native (lane streaming-160): the lower bitrate offer after a failed reconnect series (stream/lower_rate.h): the
@@ -1756,7 +1757,10 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
         stream_stop();
         xr_app_release_video();
         stream_close_video();
-        if (!reconnect) xrStream3dEnd();
+        if (!reconnect) {
+            xrStream3dEnd();
+            xrStreamIdentityEnd();
+        }
         setLastError("The stream could not connect (check the host's firewall and ports)");
         return -1;
     }
@@ -1834,7 +1838,10 @@ static void stopStream(Net* n, int quitHost) {
         stream_close_video();
     }
     // Native (lane sbs-ipd): after its last picture; a client about to exit has nothing to put back
-    if (!g_args.exitToCaller) xrStream3dEnd();
+    if (!g_args.exitToCaller) {
+        xrStream3dEnd();
+        xrStreamIdentityEnd();   // native (lane perapp-160): the app's look goes with its last picture
+    }
     // Always restore the hotspot if this stream turned it off (even when ending after linkDown)
     mlxr_hotspot_end(&g_hotspotGuard);
     atomic_store(&g_linkDown, 0);
@@ -2124,8 +2131,8 @@ static void presenceTickWorker(int streaming) {
     }
 }
 
-// --host/--app: the PC and app the command line named
-static void autostart(Net* n) {
+// --host/--app: the PC and app the command line named. 1 when the app is about to start.
+static int autostart(Net* n) {
     int pc = -1;
     for (size_t i = 0; i < n->hosts.n && pc < 0; i++) {
         mlxr_host_record* r = &n->hosts.v[i];
@@ -2141,11 +2148,11 @@ static void autostart(Net* n) {
         MLOG_E("no paired host matching %s in %s/hosts.ini", g_args.host, n->dir);
         xr_app_notice("No paired host: pair with mlxr-cli");
         if (g_args.exitToCaller) endForCaller(EXIT_NO_HOST, "No paired host matches %s", g_args.host);
-        return;
+        return 0;
     }
     if (g_args.exitToCaller && !hasCert(n, pc)) {
         endForCaller(EXIT_NO_HOST, "%s is not paired with the VR client (no server certificate)", n->hosts.v[pc].name);
-        return;
+        return 0;
     }
     if (g_args.wake) {
         wake(&n->hosts.v[pc]);
@@ -2162,7 +2169,7 @@ static void autostart(Net* n) {
         launcher_pc_status(&g_launch, pc, UI_PC_OFFLINE, 1, 0);
         pthread_mutex_unlock(&g_lock);
         if (g_args.exitToCaller) endForCaller(EXIT_HOST_UNREACHABLE, "%s is unreachable (is the PC on?)", n->hosts.v[pc].name);
-        return;
+        return 0;
     }
     LaunchApp apps[LAUNCH_MAX_APPS];
     int na = fetchApps(n, pc, apps, LAUNCH_MAX_APPS);
@@ -2189,6 +2196,7 @@ static void autostart(Net* n) {
         if (na < 0) endForCaller(EXIT_FAILED, "Could not get the app list of %s", n->hosts.v[pc].name);
         else endForCaller(EXIT_NO_APP, "%s has no app \"%s\"", n->hosts.v[pc].name, want);
     }
+    return appId >= 0;
 }
 
 static void* worker(void* arg) {
@@ -2207,7 +2215,8 @@ static void* worker(void* arg) {
         else {
             n->haveId = 1;
             loadHosts(n);
-            if (g_args.host) autostart(n);
+            // native (lane perapp-160): no stream after all, so no look of its app's (xrLookStart)
+            if (g_args.host && !autostart(n)) xrStreamIdentityEnd();
         }
     }
     int64_t lastRefresh = 0, lastUsbScan = 0;
@@ -2259,6 +2268,14 @@ static void* worker(void* arg) {
                 snprintf(g_fresh.host, sizeof(g_fresh.host), "%s", r->uuid[0] ? r->uuid : r->name);
                 snprintf(g_fresh.app, sizeof(g_fresh.app), "%d", c.appId);
                 g_fresh.want = 1;
+                // native (lane perapp-160): the names too, for its look from the first frame (xrLookStart)
+                snprintf(g_fresh.pcName, sizeof(g_fresh.pcName), "%s", r->name);
+                g_fresh.appName[0] = 0;
+                pthread_mutex_lock(&g_lock);
+                for (int i = 0; i < g_launch.appCount; i++) {
+                    if (g_launch.apps[i].id == c.appId) snprintf(g_fresh.appName, sizeof(g_fresh.appName), "%s", g_launch.apps[i].name);
+                }
+                pthread_mutex_unlock(&g_lock);
                 MLOG_I("foveated rendering: Valve's layer is %s in this process and the setting has it %s: app %d on %s "
                        "starts in a fresh process", fdmApplied ? "off" : "on", fdmWant ? "off" : "on", c.appId, r->name);
                 xr_app_request_quit();
@@ -2618,6 +2635,9 @@ static void freshProcess(int argc, char** argv) {
     long maxFd = sysconf(_SC_OPEN_MAX);
     if (maxFd < 0 || maxFd > 65536) maxFd = 65536;
     for (int fd = 3; fd < (int)maxFd; fd++) close(fd);
+    // native (lane perapp-160): xrLookStart
+    setenv("MLXR_STREAM_PC", g_fresh.pcName, 1);
+    setenv("MLXR_STREAM_APP", g_fresh.appName, 1);
     execv(exe, args);
     MLOG_E("foveated rendering: could not start a fresh process: %s", strerror(errno));
     xrLogFlush();
@@ -3059,6 +3079,8 @@ int main(int argc, char** argv) {
     // Native (lane aspect-ratio): config.ini's widths are the picture's real width, as older versions keep them; the
     // Size from them, at the picture this stream shows (one eye's of a full-size pair). Nothing is written here, so
     // a version before 1.3.3 finds the file as it left it.
+    // native (lane perapp-160): before anything reads the picture or the room, the look of the app about to stream
+    xrLookStart(&g_settings);
     {
         int pw = cfg.videoWidth, ph = cfg.videoHeight;
         // native (lane picture-160): with the 3D off too, when the whole pair is shown (xrPictureShape)

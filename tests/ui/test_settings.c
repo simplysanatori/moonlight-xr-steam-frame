@@ -1746,6 +1746,216 @@ static void test_layouts(void) {
     CHECK(settings_layout_find(&w, 7)->head_follow == 0);
 }
 
+// Native (lane perapp-160): an app's own look ([screen] per_app_look): an overlay, only of what changed in the app
+static int look_int(const Settings* s, unsigned hash, const char* key) {
+    int v = -999;
+    return settings_look_value(settings_look_find(s, hash), key, &v) ? v : -999;
+}
+
+static void test_looks(void) {
+    const char* const* keys;
+    int n = settings_look_keys(&keys);
+    CHECK(n == 24);
+    for (int i = 0; i < n; i++) {
+        const SettingDesc* d = settings_find(keys[i]);
+        CHECK(d != NULL && d->type != SET_STR);
+        // a look holds them as shorts, and names them without the section
+        CHECK(d->min >= -32768 && d->max <= 32767);
+        for (int j = 0; j < i; j++) CHECK(strcmp(settings_find(keys[j])->key, d->key) != 0);
+    }
+
+    // Off, as it comes: nothing is in force and nothing is kept
+    Settings s, was;
+    settings_defaults(&s);
+    CHECK(!s.per_app_look && !settings_look_wanted(&s));
+    was = s;
+    CHECK(settings_look_begin(&s, 0xa1) == 0 && s.look_app == 0);
+    s.picture_gamma = 150;
+    CHECK(settings_look_keep(&s) == 0 && s.look_count == 0);
+    char* plain = settings_to_text(&s);
+    CHECK(strstr(plain, "\n[screen.look.") == NULL && strstr(plain, "\npicture_gamma = 150\n") != NULL);
+    free(plain);
+    // and it takes Remember per app
+    s = was;
+    s.per_app_look = 1;
+    s.per_app = 0;
+    CHECK(!settings_look_wanted(&s) && settings_look_begin(&s, 0xa1) == 0 && s.look_app == 0);
+    s.per_app = 1;
+
+    // An app with none has the general settings; what changes is its own, and the file's own keys stay general
+    s.glow = 1;
+    s.picture_gamma = 120;
+    CHECK(settings_look_begin(&s, 0xa1) == 0 && s.look_app == 0xa1);
+    CHECK(settings_look_keep(&s) == 0 && s.look_count == 0);
+    s.picture_gamma = 80;
+    s.environment = 4;
+    s.passthrough = 0;
+    s.stereo_source = STEREO_SOURCE_TB;
+    s.depth_source = DEPTH_SOURCE_LIGHT;
+    s.separation = 13;
+    s.edge_sharpness = 50;   // not a look's: everywhere
+    CHECK(settings_look_keep(&s) == 1 && settings_look_keep(&s) == 0);
+    CHECK(s.look_count == 1 && look_int(&s, 0xa1, "vr.picture_gamma") == 80 && look_int(&s, 0xa1, "vr.environment") == 4);
+    CHECK(look_int(&s, 0xa1, "display.glow") == -999 && look_int(&s, 0xa1, "3d.edge_sharpness") == -999);
+    CHECK(look_int(&s, 0xa1, "3d.convergence") == -999);
+    char* text = settings_to_text(&s);
+    char* at = strstr(text, "\n[screen.look.000000a1]\n");
+    CHECK(at != NULL);
+    if (at) {
+        CHECK(strstr(at, "\npicture_gamma = 80\n") && strstr(at, "\nstereo_source = top-bottom\n") && strstr(at, "\nseparation = 13\n"));
+        CHECK(strstr(at, "\ndepth_source = zipdepth-light\n") && !strstr(at, "\nglow = "));
+    }
+    Settings back;
+    SettingsLoadInfo info;
+    settings_defaults(&back);
+    settings_from_text(&back, text, &info);
+    CHECK(info.unknown == 0 && info.bad == 0 && back.look_app == 0);
+    CHECK(back.picture_gamma == 120 && back.environment == was.environment && back.stereo_source == was.stereo_source);
+    CHECK(back.depth_source == was.depth_source && back.separation == was.separation && back.edge_sharpness == 50);
+    CHECK(back.look_count == 1 && memcmp(&back.looks[0], &s.looks[0], sizeof(AppLook)) == 0);
+    CHECK(settings_layout_find(&back, 0xa1) == NULL);   // no layout for having a look
+    // a start with it: the app's own, and written again nothing has moved
+    CHECK(settings_look_begin(&back, 0xa1) == 1 && back.picture_gamma == 80 && back.stereo_source == STEREO_SOURCE_TB);
+    CHECK(back.depth_source == DEPTH_SOURCE_LIGHT && back.glow == 1);
+    CHECK(settings_look_keep(&back) == 0);
+    char* again = settings_to_text(&back);
+    CHECK(strcmp(text, again) == 0);
+    free(again);
+
+    // Another app, then the first again, then none
+    CHECK(settings_look_begin(&s, 0xb2) == 1 && s.picture_gamma == 120 && s.environment == was.environment);
+    s.glow_level = 80;
+    CHECK(settings_look_keep(&s) == 1 && s.look_count == 2);
+    CHECK(settings_look_begin(&s, 0xa1) == 1 && s.picture_gamma == 80 && s.glow_level == was.glow_level);
+    // changed and not saved yet as the next app comes: still kept
+    s.picture_saturation = 60;
+    settings_look_begin(&s, 0);
+    CHECK(s.look_app == 0 && s.picture_saturation == was.picture_saturation && look_int(&s, 0xa1, "picture_saturation") == 60);
+    // the general setting moves on, and only the app without its own follows
+    s.picture_gamma = 140;
+    settings_look_begin(&s, 0xb2);
+    CHECK(s.picture_gamma == 140 && s.glow_level == 80);
+    settings_look_begin(&s, 0xa1);
+    CHECK(s.picture_gamma == 80);
+
+    // Forget: the general settings at once, and a change after it is the app's again
+    CHECK(settings_look_forget(&s, 0xa1) == 1 && s.look_app == 0xa1 && s.picture_gamma == 140 && s.look_count == 1);
+    CHECK(settings_look_keep(&s) == 0 && settings_look_forget(&s, 0xa1) == 0);
+    s.picture_gamma = 90;
+    CHECK(settings_look_keep(&s) == 1 && look_int(&s, 0xa1, "vr.picture_gamma") == 90 && look_int(&s, 0xa1, "vr.environment") == -999);
+
+    // The switch off: general, the looks kept in the file and not used
+    s.per_app_look = 0;
+    CHECK(settings_look_begin(&s, 0xa1) == 1 && s.look_app == 0 && s.picture_gamma == 140 && s.look_count == 2);
+    s.picture_gamma = 130;
+    CHECK(settings_look_keep(&s) == 0 && look_int(&s, 0xa1, "vr.picture_gamma") == 90);
+    char* off = settings_to_text(&s);
+    CHECK(strstr(off, "\npicture_gamma = 130\n") && strstr(off, "[screen.look.000000a1]\n"));
+    free(off);
+    free(text);
+
+    // The depth is in the layout too: with a look in force the layout neither has it nor sets it
+    settings_defaults(&s);
+    s.separation = 5;
+    AppLayout l = layout_of(120, 160, 1);
+    l.separation = 14;
+    CHECK(settings_layout_store(&s, 0xa1, &l) == 1);
+    s.per_app_look = 1;
+    settings_look_begin(&s, 0xa1);
+    s.separation = 9;
+    settings_look_keep(&s);
+    AppLayout snap;
+    settings_layout_snapshot(&s, &snap);
+    CHECK(snap.separation == 5);
+    settings_layout_apply(&s, settings_layout_find(&s, 0xa1));
+    CHECK(s.separation == 9 && s.screen_distance_cm == 120);
+    snap.distance_cm = 200;
+    CHECK(settings_layout_store(&s, 0xa1, &snap) == 1);
+    CHECK(settings_layout_find(&s, 0xa1)->separation == 14 && settings_layout_find(&s, 0xa1)->distance_cm == 200);
+
+    // The oldest goes past APP_LOOK_MAX, and one that changes is the newest
+    settings_defaults(&s);
+    s.per_app_look = 1;
+    for (int i = 1; i <= APP_LOOK_MAX; i++) {
+        settings_look_begin(&s, 0x100 + (unsigned)i);
+        s.picture_contrast = 60 + i;
+        settings_look_keep(&s);
+    }
+    settings_look_begin(&s, 0x101);
+    s.picture_contrast = 140;
+    settings_look_keep(&s);
+    settings_look_begin(&s, 0x500);
+    s.picture_contrast = 141;
+    settings_look_keep(&s);
+    CHECK(s.look_count == APP_LOOK_MAX && settings_look_find(&s, 0x102) == NULL);
+    CHECK(look_int(&s, 0x101, "picture_contrast") == 140 && look_int(&s, 0x500, "picture_contrast") == 141);
+    settings_look_begin(&s, 0);
+    char* big = settings_to_text(&s);
+    settings_defaults(&back);
+    settings_from_text(&back, big, &info);
+    CHECK(settings_equal(&s, &back) && info.bad == 0 && info.unknown == 0);
+    free(big);
+}
+
+// Native (lane perapp-160): what a hand or a damaged file left in a look is passed over, the rest of the file read
+static void test_looks_damaged(void) {
+    Settings s, d;
+    settings_defaults(&d);
+    settings_defaults(&s);
+    SettingsLoadInfo info;
+    settings_from_text(&s,
+        "[screen.look.zz]\nglow = true\npicture_gamma = 150\n"          // no hash
+        "[screen.look.]\nglow = true\n"
+        "[screen.look.123456789]\nglow = true\n"                        // too long for one
+        "[screen.look.0]\nglow = true\n"
+        "[look.12]\n"
+        "[screen.look.12]\n"
+        "picture_gamma = wide\nglow = perhaps\ncodec = av1\nnonsense = 3\nstereo_source = sideways\n= 4\nedge_fade\n"
+        "[SCREEN.LOOK.0000AB12]\n"
+        "picture_gamma = 99999\nglow_level = 63\nseparation = -40\nenvironment = synthwave\nroom_5_seat = 1\ncrop_left = 10\n"
+        "[vr]\npicture_contrast = 90\n", &info);
+    CHECK(s.picture_contrast == 90 && s.glow == d.glow && s.picture_gamma == d.picture_gamma && s.codec == d.codec);
+    CHECK(s.look_count == 1 && settings_look_find(&s, 0x12) == NULL && s.layout_count == 0);
+    CHECK(info.bad >= 3 && info.unknown >= 5);
+    s.per_app_look = 1;
+    CHECK(settings_look_begin(&s, 0xab12) == 1);
+    CHECK(s.picture_gamma == settings_find("picture_gamma")->max && s.glow_level == 65 && s.room[1].seat == 1 && s.screen_crop_left == 10);
+    CHECK(s.separation == settings_find("3d.separation")->min);
+    CHECK(settings_look_keep(&s) == 0);   // held to its steps is not a change
+    // more of them than there is room for: the last ones
+    settings_defaults(&s);
+    char text[64 * 64], *p = text;
+    for (int i = 1; i <= 50; i++) p += sprintf(p, "[screen.look.%x]\nedge_fade = %d\n", i, i);
+    settings_from_text(&s, text, &info);
+    CHECK(s.look_count == APP_LOOK_MAX && settings_look_find(&s, 18) == NULL && look_int(&s, 50, "edge_fade") == 50);
+}
+
+// Native (lane perapp-160): a stream profile (launcher/src/mlxrprofiles.cpp) has written its values into config.ini for
+// the stream and takes back those it finds as it left them: a save in the stream must leave them so
+static void test_looks_profile(void) {
+    Settings s;
+    settings_defaults(&s);
+    // general gamma 110 is the file's; the profile's 3D, over it
+    settings_from_text(&s, "[screen]\nper_app_look = true\n[vr]\npicture_gamma = 110\n[3d]\nseparation = 12\nconvergence = 70\nstereo_source = sbs\n"
+                           "[screen.look.a1]\nseparation = 6\npicture_gamma = 130\n", NULL);
+    settings_look_begin(&s, 0xa1);
+    // the app's own, the profile's where it has none
+    CHECK(s.separation == 6 && s.convergence == 70 && s.stereo_source == STEREO_SOURCE_SBS && s.picture_gamma == 130);
+    s.convergence = 55;
+    s.stereo_source = STEREO_SOURCE_DEPTH;
+    settings_look_keep(&s);
+    char* text = settings_to_text(&s);
+    char* look = strstr(text, "\n[screen.look.000000a1]\n");
+    CHECK(look != NULL);
+    if (look) {
+        CHECK(strstr(look, "\nconvergence = 55\n") && strstr(look, "\nseparation = 6\n") && strstr(look, "\nstereo_source = depth\n"));
+        *look = 0;
+        CHECK(strstr(text, "\nseparation = 12\n") && strstr(text, "\nconvergence = 70\n") && strstr(text, "\nstereo_source = sbs\n"));
+        CHECK(strstr(text, "\npicture_gamma = 110\n"));
+    }
+    free(text);
+}
+
 // Native (lane aspect-ratio): config.ini's width_cm stays the picture's real width, which versions before 1.3.3
 // read and write; size_cm (the Size, a 16:9 picture's width at the same height) sits beside it. A start reads the
 // file at the picture it streams (start), a save writes it (save); an older version reads width_cm and writes it
@@ -2481,6 +2691,9 @@ int main(void) {
     test_surroundings();
     test_follow_and_lock_settings();
     test_layouts();
+    test_looks();
+    test_looks_damaged();
+    test_looks_profile();
     test_screen_size_versions();
     test_screen_size_at_the_cap();
     test_screen_size_held();

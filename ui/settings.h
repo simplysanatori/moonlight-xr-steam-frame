@@ -71,6 +71,17 @@ typedef struct {
     int size_cm, file_width_cm;
 } AppLayout;
 
+// Native (lane perapp-160): an app's own look ([screen] per_app_look). Only what was changed in that app is kept, has
+// a bit for each, and everything else stays the general setting (or the stream profile's, which is in config.ini by
+// the time it is read). settings.c LOOK_KEYS says which settings these are, one [screen.look.<hash>] section an app.
+#define APP_LOOK_MAX 32
+#define APP_LOOK_KEYS_MAX 32
+typedef struct {
+    unsigned hash;        // settings_app_hash of the PC and app; never 0 in a slot in use
+    unsigned has;
+    short v[APP_LOOK_KEYS_MAX];
+} AppLook;
+
 typedef struct Settings {
     // [stream]
     char host[UI_STR_MAX];
@@ -247,6 +258,7 @@ typedef struct Settings {
     int screen_picture_w, screen_picture_h;   // the picture the sizes show at; 0 before settings_screen_picture
     int screen_loaded_w, screen_loaded_h;     // the picture they were read at
     int per_app;              // native: remember the layout per PC and app
+    int per_app_look;         // native (lane perapp-160): and its look, with per_app on
     // Native (lane picture-160): percent cut off each edge of the PC's picture
     int screen_crop_left, screen_crop_right, screen_crop_top, screen_crop_bottom;
     int screen_edge_fade;       // and how far its edges fade into what is behind it, percent
@@ -267,6 +279,14 @@ typedef struct Settings {
     // [screen.<hash>] the layouts remembered per PC and app, the oldest first
     AppLayout layouts[APP_LAYOUT_MAX];
     int layout_count;
+
+    // Native (lane perapp-160): [screen.look.<hash>], the oldest first. look_app is the app whose look is in force (0
+    // none): the settings above then hold its values, look_general what they are everywhere else, which is what the
+    // file's own keys get, and look_seen what they were when last looked at (settings_look_keep)
+    AppLook looks[APP_LOOK_MAX];
+    int look_count;
+    unsigned look_app;
+    short look_general[APP_LOOK_KEYS_MAX], look_seen[APP_LOOK_KEYS_MAX];
 
     // [rooms] per room
     RoomSettings room[ROOM_COUNT];
@@ -456,6 +476,20 @@ int settings_layout_same(const AppLayout* a, const AppLayout* b);
 int settings_layout_store(Settings* s, unsigned hash, const AppLayout* l);
 // Drops the layout under a hash. Returns 1 when there was one.
 int settings_layout_forget(Settings* s, unsigned hash);
+
+// Native (lane perapp-160): an app's own look. begin puts it in force over the general settings (hash 0, or
+// per_app_look or per_app off: puts the general ones back), the last app's having gone first; the same app again
+// does nothing. keep, run before each save, takes what changed since into the look of the app in force. forget drops
+// an app's look, and the general settings are in force again. The layout above leaves the settings a look holds alone
+// while one is in force. All return 1 when something changed.
+int settings_look_wanted(const Settings* s);
+const AppLook* settings_look_find(const Settings* s, unsigned hash);
+int settings_look_begin(Settings* s, unsigned hash);
+int settings_look_keep(Settings* s);
+int settings_look_forget(Settings* s, unsigned hash);
+// The settings a look holds, "section.key", in LOOK_KEYS order, and an app's own value of one (0 when it has none)
+int settings_look_keys(const char* const** keys);
+int settings_look_value(const AppLook* l, const char* key, int* value);
 // Native (lane wave6-i18n): the ui_strings.h language the [ui] language setting picks (auto: the
 // process's locale); 0 is English
 int settings_ui_language(const Settings* s);

@@ -90,6 +90,8 @@
 #define SETTING_PC_KEYS_POS 79
 // Native (lane screens-160): the Picture tab's Split screen row, its cell (SPLIT_), [screen] split
 #define SETTING_SPLIT 80
+// Native (lane perapp-160): [screen] per_app_look
+#define SETTING_PER_APP_LOOK 81
 // Not upstream's: the knob's name for xr_display.c's log lines
 #define PROP_REFRESH "the refresh knob"
 
@@ -134,6 +136,14 @@ int xrLayoutFrame(XrCtx* ctx, Settings* s, int64_t nowNs);
 // The PC and app now streaming, as the names the layout is keyed by (the
 // worker thread calls this when a stream starts). NULL or empty app: none.
 void xrSetStreamIdentity(const char* host, const char* app);
+// Native (lane perapp-160): the stream is over (or did not start) and the app goes on, so the general settings are in
+// force again; any thread
+void xrStreamIdentityEnd(void);
+// The app's look (settings_look_begin) in force before the first frame: the names the flat window or a fresh process
+// handed over, or, for the headset taking over a stream that runs, the ones set. Nothing without either.
+void xrLookStart(Settings* s);
+// What a look holds, from the settings into the context, as the panels' own presses put it there
+void xrLookIntoContext(XrCtx* ctx, const Settings* s);
 // Native (lane wave6-splash): the PC's name as set above ("" before any stream)
 void xrStreamIdentityHost(char* out, size_t cap);
 // "Bring here": the screen comes to where the head looks, the same size and

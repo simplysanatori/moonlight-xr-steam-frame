@@ -356,6 +356,7 @@ static const SettingDesc TABLE[] = {
     DI("screen", "back_width_cm", screen_back_width_cm, 0, 800, 0, "native: the same placement's width, centimetres (0 none remembered: the switch goes to the Cinema preset from Desk)"),
     DI("screen", "back_size_cm", screen_back_size_cm, 0, 800, 0, "native (lane aspect-ratio): the same placement's Size, as size_cm is to width_cm (0 none)"),
     DB("screen", "per_app", per_app, 1, "native: Screen tab, Remember per app: each PC and app keeps its own placement, head lock and 3D state in a [screen.<hash>] section; an app with none starts from the settings in force"),
+    DB("screen", "per_app_look", per_app_look, 0, "native: Screen tab, Look per app: with per_app on, each PC and app also keeps the picture values, glow, crop, edge fade, room, seat, 3D source, depth model, depth and convergence changed while it streams, in a [screen.look.<hash>] section; an app with none uses the settings here"),
     DB("screen", "angular_lock", angular_lock, 1, "native: Screen tab, Angular-size lock: pushing or pulling the held screen with the thumbsticks resizes it to look the same size"),
     DI("screen", "crop_left", screen_crop_left, 0, 25, 0, "native (lane picture-160): percent cut off the left edge of the PC's picture, of each eye's half with a PC's 3D pair; what is left fills the screen, which takes its shape"),
     DI("screen", "crop_right", screen_crop_right, 0, 25, 0, "native: the same off the right edge, percent"),
@@ -454,6 +455,7 @@ static int default_of(const SettingDesc* d) {
 static int clamp_int(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 static void layout_clamp(AppLayout* l);
 static void sizes_held(Settings* s);
+static int look_index(const SettingDesc* d);
 
 int settings_get(const Settings* s, const SettingDesc* d) {
     return *(const int*)((const char*)s + d->offset);
@@ -525,6 +527,7 @@ void settings_clamp(Settings* s) {
     if (s->resolution != SETTINGS_RESOLUTION_CUSTOM) s->aspect = SETTINGS_RESOLUTION_PRESETS[s->resolution].aspect;
     s->layout_count = clamp_int(s->layout_count, 0, APP_LAYOUT_MAX);
     for (int i = 0; i < s->layout_count; i++) layout_clamp(&s->layouts[i]);
+    s->look_count = clamp_int(s->look_count, 0, APP_LOOK_MAX);
     // Native (lane aspect-ratio): once the picture is known, each Size is one width_cm can say at it
     sizes_held(s);
 }
@@ -538,7 +541,8 @@ int settings_equal(const Settings* a, const Settings* b) {
             return 0;
         }
     }
-    if (a->layout_count != b->layout_count) return 0;
+    if (a->layout_count != b->layout_count || a->look_count != b->look_count) return 0;
+    if (memcmp(a->looks, b->looks, sizeof(AppLook) * (size_t)clamp_int(a->look_count, 0, APP_LOOK_MAX)) != 0) return 0;
     return memcmp(a->layouts, b->layouts, sizeof(AppLayout) * (size_t)clamp_int(a->layout_count, 0, APP_LAYOUT_MAX)) == 0;
 }
 
@@ -567,6 +571,13 @@ static const SettingDesc* layout_desc(int i) {
     static const SettingDesc* cache[sizeof(LAYOUT_KEYS) / sizeof(LAYOUT_KEYS[0])];
     if (!cache[i]) cache[i] = settings_find(LAYOUT_KEYS[i].setting);
     return cache[i];
+}
+
+// Native (lane perapp-160): the LOOK_KEYS index of a layout's key, -1 for one no look holds
+static int layout_look(int i) {
+    static signed char cache[sizeof(LAYOUT_KEYS) / sizeof(LAYOUT_KEYS[0])];   // index + 2, 0 not looked up yet
+    if (!cache[i]) cache[i] = (signed char)(look_index(layout_desc(i)) + 2);
+    return cache[i] - 2;
 }
 
 static int* layout_field(AppLayout* l, int i) { return (int*)((char*)l + LAYOUT_KEYS[i].offset); }
@@ -604,13 +615,16 @@ const AppLayout* settings_layout_find(const Settings* s, unsigned hash) {
 void settings_layout_snapshot(const Settings* s, AppLayout* out) {
     memset(out, 0, sizeof(*out));
     for (int i = 0; i < LAYOUT_KEY_COUNT; i++) {
-        *layout_field(out, i) = settings_get(s, layout_desc(i));
+        // native (lane perapp-160): what the app's look holds is the look's to keep, not the layout's
+        int look = s->look_app ? layout_look(i) : -1;
+        *layout_field(out, i) = look >= 0 ? s->look_general[look] : settings_get(s, layout_desc(i));
     }
     layout_clamp(out);
 }
 
 void settings_layout_apply(Settings* s, const AppLayout* l) {
     for (int i = 0; i < LAYOUT_KEY_COUNT; i++) {
+        if (s->look_app && layout_look(i) >= 0) continue;   // native (lane perapp-160)
         settings_set(s, layout_desc(i), *layout_cfield(l, i));
     }
     settings_clamp(s);
@@ -645,6 +659,10 @@ int settings_layout_store(Settings* s, unsigned hash, const AppLayout* l) {
     layout_clamp(&copy);
     for (int i = 0; i < s->layout_count && i < APP_LAYOUT_MAX; i++) {
         if (s->layouts[i].hash != hash) continue;
+        // native (lane perapp-160): kept as they were for when per_app_look is off again
+        for (int k = 0; k < LAYOUT_KEY_COUNT && s->look_app; k++) {
+            if (layout_look(k) >= 0) *layout_field(&copy, k) = *layout_cfield(&s->layouts[i], k);
+        }
         if (settings_layout_same(&s->layouts[i], &copy)) return 0;
         layout_remove_at(s, i);
         break;
@@ -663,6 +681,135 @@ int settings_layout_forget(Settings* s, unsigned hash) {
     return 0;
 }
 
+// ---- per PC and app looks (native, lane perapp-160) ----------------------------------------------------
+// What an app keeps of its own with per_app_look on. This list is the one place: a setting added here is kept, put
+// back, read and written with the rest (xr_place.c lookIntoContext is what shows one that the context has a copy of).
+// The key's name is what the section has, so no two may share it.
+static const char* const LOOK_KEYS[] = {
+    "vr.picture_brightness", "vr.picture_contrast", "vr.picture_gamma", "vr.picture_saturation",
+    "display.glow", "display.glow_level", "display.glow_spread",
+    "screen.crop_left", "screen.crop_right", "screen.crop_top", "screen.crop_bottom", "screen.edge_fade",
+    "vr.environment", "vr.passthrough",   // the picker sets both
+    "rooms.room_4_seat", "rooms.room_5_seat", "rooms.room_6_seat",
+    "rooms.room_4_glow", "rooms.room_5_glow", "rooms.room_6_glow",   // the Glow row in a room
+    "3d.stereo_source", "vr.depth_source", "3d.separation", "3d.convergence",
+};
+#define LOOK_KEY_COUNT ((int)(sizeof(LOOK_KEYS) / sizeof(LOOK_KEYS[0])))
+_Static_assert(sizeof(LOOK_KEYS) / sizeof(LOOK_KEYS[0]) <= APP_LOOK_KEYS_MAX, "a look has a bit and a value for each key");
+
+static const SettingDesc* look_desc(int i) {
+    static const SettingDesc* cache[sizeof(LOOK_KEYS) / sizeof(LOOK_KEYS[0])];
+    if (!cache[i]) cache[i] = settings_find(LOOK_KEYS[i]);
+    return cache[i];
+}
+
+static int look_index(const SettingDesc* d) {
+    for (int i = 0; i < LOOK_KEY_COUNT; i++) {
+        if (look_desc(i) == d) return i;
+    }
+    return -1;
+}
+
+int settings_look_keys(const char* const** keys) {
+    if (keys) *keys = LOOK_KEYS;
+    return LOOK_KEY_COUNT;
+}
+
+int settings_look_wanted(const Settings* s) { return s->per_app && s->per_app_look; }
+
+const AppLook* settings_look_find(const Settings* s, unsigned hash) {
+    for (int i = 0; hash && i < s->look_count && i < APP_LOOK_MAX; i++) {
+        if (s->looks[i].hash == hash) return &s->looks[i];
+    }
+    return NULL;
+}
+
+int settings_look_value(const AppLook* l, const char* key, int* value) {
+    int i = look_index(settings_find(key));
+    if (!l || i < 0 || !(l->has & (1u << i))) return 0;
+    if (value) *value = l->v[i];
+    return 1;
+}
+
+static void look_remove_at(Settings* s, int at) {
+    for (int i = at; i + 1 < s->look_count; i++) s->looks[i] = s->looks[i + 1];
+    s->look_count--;
+    memset(&s->looks[s->look_count], 0, sizeof(AppLook));
+}
+
+// An app's look moved to the end, the last to be dropped, or a new one there
+static AppLook* look_slot(Settings* s, unsigned hash) {
+    AppLook l = { .hash = hash };
+    for (int i = 0; i < s->look_count; i++) {
+        if (s->looks[i].hash != hash) continue;
+        l = s->looks[i];
+        look_remove_at(s, i);
+        break;
+    }
+    if (s->look_count >= APP_LOOK_MAX) look_remove_at(s, 0);
+    s->looks[s->look_count] = l;
+    return &s->looks[s->look_count++];
+}
+
+// The general values, with l's over them (NULL none), in force. 1 when a setting changed.
+static int look_into(Settings* s, const AppLook* l) {
+    int changed = 0;
+    for (int i = 0; i < LOOK_KEY_COUNT; i++) {
+        const SettingDesc* d = look_desc(i);
+        int was = settings_get(s, d);
+        settings_set(s, d, l && (l->has & (1u << i)) ? l->v[i] : s->look_general[i]);
+        changed |= settings_get(s, d) != was;
+    }
+    return changed;
+}
+
+static int look_show(Settings* s, const AppLook* l) {
+    int changed = look_into(s, l);
+    settings_clamp(s);
+    for (int i = 0; i < LOOK_KEY_COUNT; i++) s->look_seen[i] = (short)settings_get(s, look_desc(i));
+    return changed;
+}
+
+int settings_look_begin(Settings* s, unsigned hash) {
+    if (!settings_look_wanted(s)) hash = 0;
+    if (hash == s->look_app) return 0;
+    int changed = 0;
+    if (s->look_app) {
+        settings_look_keep(s);
+        changed = look_show(s, NULL);
+    }
+    s->look_app = hash;
+    if (hash) {
+        for (int i = 0; i < LOOK_KEY_COUNT; i++) s->look_general[i] = (short)settings_get(s, look_desc(i));
+        changed |= look_show(s, settings_look_find(s, hash));
+    }
+    return changed;
+}
+
+int settings_look_keep(Settings* s) {
+    AppLook* l = NULL;
+    for (int i = 0; s->look_app && i < LOOK_KEY_COUNT; i++) {
+        int v = settings_get(s, look_desc(i));
+        if (v == s->look_seen[i]) continue;
+        if (!l) l = look_slot(s, s->look_app);
+        l->has |= 1u << i;
+        l->v[i] = s->look_seen[i] = (short)v;
+    }
+    return l != NULL;
+}
+
+int settings_look_forget(Settings* s, unsigned hash) {
+    int changed = 0;
+    for (int i = 0; hash && i < s->look_count; i++) {
+        if (s->looks[i].hash != hash) continue;
+        look_remove_at(s, i);
+        changed = 1;
+        break;
+    }
+    if (hash && hash == s->look_app) changed |= look_show(s, NULL);
+    return changed;
+}
+
 int settings_head_lock_cell(const Settings* s) {
     return s->head_locked ? 1 : (s->head_follow ? 2 : 0);
 }
@@ -673,6 +820,15 @@ static unsigned layout_section_hash(const char* section) {
     char* end;
     unsigned long v = strtoul(section + 7, &end, 16);
     return *end || v == 0 || v > 0xFFFFFFFFul ? 0 : (unsigned)v;
+}
+
+// "screen.look.<hex>", the section of one app's look, 0 when it is not one. Named so that a version without looks takes
+// it for a layout's section it cannot read and leaves its keys alone.
+static unsigned look_section_hash(const char* section) {
+    if (strncasecmp(section, "screen.look.", 12) != 0 || !isxdigit((unsigned char)section[12])) return 0;
+    char* end;
+    unsigned long v = strtoul(section + 12, &end, 16);
+    return *end || v > 0xFFFFFFFFul ? 0 : (unsigned)v;
 }
 
 // ---- text form -------------------------------------------------------------------------
@@ -741,6 +897,16 @@ char* settings_to_text(const Settings* s) {
     // native (lane aspect-ratio): with the sizes in force, the copy that has the real widths (settings_screen_picture)
     Settings* real = screen_widths_out(s);
     if (real) s = real;
+    // native (lane perapp-160): with an app's look in force, the general values it stands over
+    if (s->look_app) {
+        if (!real) {
+            real = malloc(sizeof *real);
+            if (!real) return NULL;
+            *real = *s;
+            s = real;
+        }
+        look_into(real, NULL);
+    }
     Buf b = { 0 };
     buf_add(&b, "# Moonlight XR Native settings.\n"
                 "#\n"
@@ -780,6 +946,25 @@ char* settings_to_text(const Settings* s) {
         }
         if (l->size_cm > 0) buf_add(&b, "size_cm = %d\n", l->size_cm);   // native (lane aspect-ratio)
     }
+    // native (lane perapp-160)
+    Settings* scratch = s->look_count > 0 ? malloc(sizeof *scratch) : NULL;
+    if (scratch) *scratch = *s;
+    for (int n = 0; scratch && n < s->look_count && n < APP_LOOK_MAX; n++) {
+        const AppLook* l = &s->looks[n];
+        buf_add(&b, "\n[screen.look.%08x]\n", l->hash);
+        if (n == 0) {
+            buf_add(&b, "# An app's own look (Look per app on the Screen tab), one section for each PC and app, named\n"
+                        "# as the layouts are: only the settings changed in that app. The others are the ones above.\n");
+        }
+        for (int i = 0; i < LOOK_KEY_COUNT; i++) {
+            if (!(l->has & (1u << i))) continue;
+            char val[UI_STR_MAX + 8];
+            settings_set(scratch, look_desc(i), l->v[i]);
+            value_text(scratch, look_desc(i), val, sizeof val);
+            buf_add(&b, "%s = %s\n", look_desc(i)->key, val);
+        }
+    }
+    free(scratch);
     free(real);
     return b.p ? b.p : strdup("");
 }
@@ -890,6 +1075,7 @@ void settings_from_text(Settings* s, const char* text, SettingsLoadInfo* info) {
     char section[64] = "";
     AppLayout* layout = NULL;   // the slot a [screen.<hash>] section fills
     int in_layout = 0;
+    unsigned look = 0;   // native (lane perapp-160): the app a [screen.look.<hash>] section is
     if (!text) return;
     if (strncmp(text, "\xEF\xBB\xBF", 3) == 0) text += 3;   // a byte order mark from an editor
     const char* p = text;
@@ -910,7 +1096,8 @@ void settings_from_text(Settings* s, const char* text, SettingsLoadInfo* info) {
             snprintf(section, sizeof section, "%s", trim(l + 1));
             layout = NULL;
             in_layout = strncasecmp(section, "screen.", 7) == 0 && section[7];
-            if (in_layout) {
+            look = look_section_hash(section);
+            if (in_layout && !look) {
                 unsigned hash = layout_section_hash(section);
                 if (hash) {
                     layout = (AppLayout*)settings_layout_find(s, hash);
@@ -934,6 +1121,22 @@ void settings_from_text(Settings* s, const char* text, SettingsLoadInfo* info) {
         char* val = trim(eq + 1);
         size_t vl = strlen(val);
         if (vl >= 2 && val[0] == '"' && val[vl - 1] == '"') { val[vl - 1] = 0; val++; }
+        if (look) {
+            // native (lane perapp-160): one of an app's own, read as the setting itself is
+            int li = -1;
+            for (int i = 0; i < LOOK_KEY_COUNT && li < 0; i++) {
+                if (streq_ci(look_desc(i)->key, key)) li = i;
+            }
+            if (li < 0) { info->unknown++; continue; }
+            Settings one;
+            if (!apply_value(&one, look_desc(li), val, info)) { info->bad++; continue; }
+            AppLook* al = (AppLook*)settings_look_find(s, look);
+            if (!al) al = look_slot(s, look);
+            al->has |= 1u << li;
+            al->v[li] = (short)settings_get(&one, look_desc(li));
+            info->applied++;
+            continue;
+        }
         if (in_layout) {
             // a remembered layout's key: never one of the settings in force
             int found = -1;
@@ -1675,6 +1878,7 @@ int settings_option_cell(const Settings* s, const SessionToggles* t, int option)
     case COG_OPTION_HOTSPOT: return s->hotspot_off != 0;   // native (lane flatfix2): Off, On
     case COG_OPTION_VR_RATE: return s->vr_rate_restart != 0;   // native (lane vrrate): Off, On
     case COG_OPTION_SPLIT: return clamp_int(s->screen_split, 0, 3);   // native (lane screens-160)
+    case COG_OPTION_PER_APP_LOOK: return s->per_app_look != 0;   // native (lane perapp-160): Off, On
     case COG_OPTION_TEN_BIT: return s->ten_bit || s->hdr;   // native (lane hdr10): Off, On (On while HDR is)
     case COG_OPTION_HDR: return s->hdr != 0;
     default: return -1;
