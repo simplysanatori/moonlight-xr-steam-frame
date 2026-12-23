@@ -76,6 +76,7 @@ void statsGraphBuild(StatsGraph* g, const SysHistory* h, const FrameRing* r, flo
     static const float HI[STATS_LANES] = { 100.0f, 100.0f, 0.0f, 100.0f };
     memset(g, 0, sizeof(*g));
     statsGraphFrames(g, r);
+    g->cursorAge = g->worstMs = SYS_NONE;
     g->fps = g->low1Fps = g->missed = g->latencyMs = g->mbps = g->watts = g->gpuMhz = SYS_NONE;
     if (g->frames > 0) {
         FrameFigures f;
@@ -115,5 +116,98 @@ void statsGraphBuild(StatsGraph* g, const SysHistory* h, const FrameRing* r, flo
         g->mbps = readOr(newest->mbps);
         g->watts = readOr(newest->watts);
         g->gpuMhz = readOr(newest->gpuMhz);
+    }
+}
+
+// ---- native (lane diag-160): the last minutes
+
+static float netOf(const DiagSample* s, int lane) {
+    switch (lane) {
+    case STATS_NET_RTT: return readOr(s->rttMs);
+    case STATS_NET_JITTER: return readOr(s->jitterMs);
+    case STATS_NET_LOSS: return readOr(s->load.lossPct);
+    default: return readOr(s->recvFps);
+    }
+}
+
+// The first of from, twice it, twice that and so on that most fits under
+static float scaleOver(float from, float most) {
+    while (from < most && from < 1e6f) {
+        from *= 2.0f;
+    }
+    return from;
+}
+
+void statsGraphDiag(StatsGraph* g, const DiagRing* d, int paused, int ago, int network) {
+    const DiagSample* at = diagRingAt(d, paused ? ago : 0);
+    if (at == NULL) {
+        return;
+    }
+    // The two minutes the moment is in, as whole pages back from the newest
+    float pickedAge = paused ? diagRingAge(d, ago) : 0.0f;
+    float right = floorf(pickedAge / STATS_GRAPH_HISTORY_S) * STATS_GRAPH_HISTORY_S;
+    g->network = network;
+    if (paused) {
+        g->cursorAge = pickedAge - right;
+        for (int c = 0; c < STATS_GRAPH_COLS; c++) {
+            g->colLo[c] = g->colHi[c] = SYS_NONE;
+        }
+        g->frames = at->frames;
+        g->targetMs = at->targetMs > 0.0f ? readOr(at->targetMs) : SYS_NONE;
+        g->topMs = g->targetMs > 0.0f ? g->targetMs * STATS_GRAPH_PERIODS : 1000.0f / 30.0f;
+        g->frameMs = readOr(at->frameMs);
+        g->worstMs = readOr(at->worstMs);
+        g->low1Fps = readOr(at->low1Fps);
+        g->missed = at->frames > 0 ? (float)at->missed : SYS_NONE;
+        g->fps = readOr(at->load.fps);
+        g->latencyMs = readOr(at->load.latencyMs);
+        g->mbps = readOr(at->load.mbps);
+        g->watts = readOr(at->load.watts);
+        g->gpuMhz = readOr(at->load.gpuMhz);
+    }
+    if (!paused && !network) {
+        return;
+    }
+    float most[STATS_LANES] = { 0.0f, 0.0f, 0.0f, 0.0f }, asked = 0.0f;
+    for (int l = 0; l < STATS_LANES; l++) {
+        g->lane[l].on = 0;
+        g->lane[l].now = network ? netOf(at, l) : laneOf(&at->load, l);
+    }
+    g->samples = 0;
+    for (int k = d->count - 1; k >= 0; k--) {
+        const DiagSample* s = diagRingAt(d, k);
+        float age = diagRingAge(d, k) - right;
+        if (age < 0.0f || age > STATS_GRAPH_HISTORY_S || g->samples == SYS_HISTORY) {
+            continue;
+        }
+        g->age[g->samples] = age;
+        for (int l = 0; l < STATS_LANES; l++) {
+            float v = network ? netOf(s, l) : laneOf(&s->load, l);
+            g->lane[l].v[g->samples] = v;
+            g->lane[l].on |= statsRead(v);
+            if (v > most[l]) most[l] = v;
+        }
+        g->samples++;
+        if (s->askedFps > asked) asked = s->askedFps;
+        if (paused && s->frames > 0) {
+            // A second is as wide as it is on the lanes
+            const float perS = (float)STATS_GRAPH_COLS / STATS_GRAPH_HISTORY_S;
+            int c1 = STATS_GRAPH_COLS - 1 - (int)(age * perS), c0 = c1 - (int)perS;
+            for (int c = c1; c >= 0 && c >= c0; c--) {
+                g->colLo[c] = readOr(s->frameMs);
+                g->colHi[c] = readOr(s->worstMs);
+            }
+            g->frames += g->frames == 0;   // the picked second may have had none
+        }
+    }
+    if (network) {
+        for (int l = 0; l < STATS_LANES; l++) g->lane[l].lo = 0.0f;
+        g->lane[STATS_NET_RTT].hi = scaleOver(DIAG_JITTER_MS * 2.0f, most[STATS_NET_RTT]);
+        g->lane[STATS_NET_JITTER].hi = scaleOver(DIAG_JITTER_MS * 2.0f, most[STATS_NET_JITTER]);
+        g->lane[STATS_NET_LOSS].hi = scaleOver(DIAG_LOSS_PCT * 5.0f, most[STATS_NET_LOSS]);
+        g->lane[STATS_NET_RECEIVED].hi = fmaxf(fmaxf(asked, most[STATS_NET_RECEIVED]) * 1.1f, 1.0f);
+    }
+    else {
+        g->lane[STATS_LANE_GPU_MEM].hi = statsMemTop(0.0f, most[STATS_LANE_GPU_MEM]);
     }
 }
