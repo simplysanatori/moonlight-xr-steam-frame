@@ -970,6 +970,32 @@ static void lettingGo(Scene* s) {
     CHECK(out[IN_BUTTONS] == (float)VR_BUTTON_LEFT);
     hand[0].trigger = 0.0f;
     steps(s, 5);
+
+    // The headset taken off with the button down and the session still focused: it comes up, and nothing
+    // pressed while it is off gets there
+    setUp(s, 3.6f, 3.0f, 0.0f);
+    c->kbOpen = 0;
+    hand[1].pose = aimAt(RIGHT, picturePoint(c, 0.5f, 0.5f));
+    steps(s, 20);
+    trigger(1);
+    steps(s, 5);
+    CHECK(out[IN_BUTTONS] == (float)VR_BUTTON_LEFT);
+    c->headsetOff = 1;
+    step(s);
+    CHECK(out[IN_BUTTONS] == 0.0f && out[IN_HIT] == 0.0f);
+    trigger(0);
+    steps(s, 5);
+    trigger(1);
+    steps(s, 5);
+    CHECK(out[IN_BUTTONS] == 0.0f);
+    c->headsetOff = 0;
+    trigger(0);
+    steps(s, 30);
+    trigger(1);
+    steps(s, 5);
+    CHECK(out[IN_BUTTONS] == (float)VR_BUTTON_LEFT);
+    trigger(0);
+    steps(s, 5);
 }
 
 int main(void) {

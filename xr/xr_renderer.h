@@ -1260,6 +1260,7 @@ typedef struct XrCtx {
     // Gamepad mode (M3: the pad's state is worked out as upstream does, but
     // nothing sends it to the host yet)
     int padMode;
+    int headsetOff;   // native: XR_EXT_user_presence says nobody wears it, so nothing is read
     float padDeadzone;
     PadTune padTune;   // native (1.6.0): each hand's own
     int padShortcut;

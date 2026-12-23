@@ -6125,7 +6125,7 @@ static void updateHeadAim(XrCtx* ctx, int headLocked, float* out) {
     int who = headMouseWho(headAimSwitchOn(ctx->headAimSetting, ctx->headAimFlipped),
                            ctx->headLookOn, !ctx->padMode, headLocked, roomEffective(ctx) > 0);
     int active = who != HEAD_MOUSE_OFF;
-    int paused = !ctx->sessionRunning || ctx->sessionState != XR_SESSION_STATE_FOCUSED
+    int paused = !ctx->sessionRunning || ctx->sessionState != XR_SESSION_STATE_FOCUSED || ctx->headsetOff
             || ctx->splash.phase != SPLASH_GONE || !ctx->placementValid || panelUp(ctx)
             || (who == HEAD_MOUSE_LOOK && ctx->headLookHold);
     int tracked = 0;
@@ -6785,7 +6785,7 @@ static void handBack(XrCtx* ctx, float* out) {
         out[IN_PAD_RY] = (float)ctx->pad.rightY;
         out[IN_REPORT_ZONE] = ctx->reportOpen ? (float)ctx->reportHoverZone : -1.0f;
         // Native: the Full keyboard's held key, repeat and modifiers
-        xrKeyboardFrame(ctx, out, nowNs(), ctx->inputReady
+        xrKeyboardFrame(ctx, out, nowNs(), ctx->inputReady && !ctx->headsetOff
                         && ctx->sessionState == XR_SESSION_STATE_FOCUSED);
         // However the keyboard went away, it lets go of what it held
         if (!ctx->kbOpen && ctx->kbMods != 0) {
@@ -7285,13 +7285,14 @@ void xrUpdateInput(XrCtx* ctx, float distance, float quadWidth, float curvature,
     // Anything held has to come back up when pointing stops, or the host is
     // left with a stuck button. Nothing is pointed at under the splash either:
     // it hides everything a press could land on. The pad lets go the same way.
+    // Native, after Moonlight XR's: nor with the headset off, which the session can stay focused through.
     if (ctx == NULL || !ctx->inputReady || !ctx->placementValid
-            || ctx->sessionState != XR_SESSION_STATE_FOCUSED
+            || ctx->sessionState != XR_SESSION_STATE_FOCUSED || ctx->headsetOff
             || ctx->splash.phase != SPLASH_GONE) {
         if (ctx != NULL) {
             releaseInput(ctx, out);
             xrSteamRest(ctx);   // native (lane steam-controller)
-            restPad(ctx, "the session is not focused");
+            restPad(ctx, ctx->headsetOff ? "the headset is off" : "the session is not focused");
             updateRumble(ctx, 0);
         }
         handBack(ctx, out);
