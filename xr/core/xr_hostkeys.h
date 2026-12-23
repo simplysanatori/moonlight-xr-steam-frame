@@ -95,13 +95,16 @@ typedef struct {
 const XrHostQuick* xrHostQuick(int i);
 
 // ---- macros ------------------------------------------------------------------------------------
-#define XR_MACRO_MAX 16
+// Native (lane pckeys-160): four pages of the sheet's eight. Upstream's deck has three pages of nine, of which
+// the sheet's quick actions cover most.
+#define XR_MACRO_MAX 32
 #define XR_MACRO_NAME 28
 
 typedef struct {
     char name[XR_MACRO_NAME];
     int confirm;
     XrHostSeq seq;
+    int line;   // native (lane pckeys-160): its line of the file, from 1
 } XrMacro;
 
 typedef struct {
@@ -123,10 +126,10 @@ int xrMacrosLoadFile(XrMacros* m, const char* path);
 // $MLXR_CONFIG_DIR/macros.ini, else ~/.config/moonlight-xr/macros.ini
 const char* xrMacrosDefaultPath(char* buf, size_t cap);
 
-// The sequence a cell plays, whether it asks first, and what to call it
-// (label, cap bytes). Returns the cell's kind; XR_HOST_CELL_KEYS has no
+// The sequence a cell plays, with the macros' page (0 to 3) showing, whether it asks first, and what to call
+// it (label, cap bytes). Returns the cell's kind; XR_HOST_CELL_KEYS has no
 // sequence of its own (it opens the keyboard in chord mode).
-int xrHostCellSeq(int cell, const XrMacros* macros, XrHostSeq* seq, int* confirm, char* label,
+int xrHostCellSeq(int cell, int macroPage, const XrMacros* macros, XrHostSeq* seq, int* confirm, char* label,
                   size_t cap);
 
 // The KBF_ bit of a modifier key's virtual key (Shift, Ctrl, Alt, Win, either
@@ -231,6 +234,43 @@ int xrHostZoneAtPage(float u, float v, int page, int macros, int commands, int c
 void xrHostWristPageRect(float r[4]);
 int xrHostWristZoneAt(float u, float v, int page, int macros, int commands, int confirm);
 
+// ---- the macros' pages and the page that edits them (lane pckeys-160) ------------------------------------
+// Eight macros to a page, on the main page and on the one that edits them. The header's numbered buttons are
+// there with a ninth macro, not before.
+#define XR_HOST_MACRO_PAGES (XR_MACRO_MAX / XR_HOST_MACRO_SLOTS)
+#define XR_HOST_ZONE_MACROS 110   // and up: the macros' page 1, 2...
+int xrHostMacroPages(int macros);
+int xrHostMacrosOnPage(int macros, int page);
+void xrHostMacroPageRect(int page, float r[4]);
+
+// The page that edits them, reached by the PC page's last cell of the first row. Its first row is what it
+// does, to the macro chosen; the macros are in the cells they have on the main page.
+#define XR_HOST_PAGE_EDIT 2
+#define XR_HOST_PC_EDIT 4
+#define XR_HOST_CELL_EDIT 6
+#define XR_HOST_EDIT_ADD 0
+#define XR_HOST_EDIT_RENAME 1
+#define XR_HOST_EDIT_LEFT 2
+#define XR_HOST_EDIT_RIGHT 3
+#define XR_HOST_EDIT_REMOVE 4
+#define XR_HOST_CELL_ACTION 7
+#define XR_HOST_CELL_ACTION_OFF 8   // drawn dim, no zone: nothing chosen, no room, or nowhere to move to
+// chosen: the macro picked, or -1
+int xrHostEditCellKind(int cell, int macros, int macroPage, int chosen);
+
+// The sheet as it shows, and what a point on it is on: every page, the macros' pages, and its three places
+// (a wrist has no Close)
+typedef struct {
+    int page;        // XR_HOST_PAGE_
+    int macros;      // all of them
+    int macroPage;
+    int chosen;
+    int commands;
+    int confirm;
+    int wrist;
+} XrHostSheet;
+int xrHostSheetZone(const XrHostSheet* s, float u, float v);
+
 // What the host offers, which the app learns from serverinfo when a stream starts and the PC page
 // shows. cmdWhy is why there are no commands to run (XR_HOSTINFO_*), 0 when there are.
 #define XR_HOSTINFO_OK 0
@@ -259,6 +299,7 @@ typedef struct {
 typedef struct {
     int active;
     int len;
+    int most;   // native (lane pckeys-160): bytes it takes, for a macro's name; 0 for all there is room for
     char text[XR_COMPOSE_MAX];
 } XrHostCompose;
 

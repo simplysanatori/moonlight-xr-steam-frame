@@ -941,8 +941,8 @@
 #define COG_HDR_CELLS 2
 #define COG_VR_RATE_CELLS 2
 #define COG_PER_APP_LOOK_CELLS 2   // native (lane perapp-160): Off, On
-#define COG_PC_KEYS_POS_CELLS 2
 #define COG_MOTION_AIM_CELLS 2
+#define COG_PC_KEYS_POS_CELLS 3
 #define COG_SPLIT_CELLS 4     // native (lane screens-160): Off, Two, Three, Wide centre
 // The time and the battery on a strip just over the panel's top edge, drawn
 // (ui/panel_misc.c) when the minute or the battery moves. 3/8 of the panel's

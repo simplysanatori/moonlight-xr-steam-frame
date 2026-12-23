@@ -375,7 +375,13 @@ static void chordText(const UiView* v, char* out, size_t cap) {
             strncat(out, "+", cap - strlen(out) - 1);
         }
     }
-    if (!out[0]) snprintf(out, cap, "%s", ui_str(UIS_HOST_SEND_KEYS_SHORT));
+    if (!out[0]) snprintf(out, cap, "%s", ui_str(v->kb_chord == 2 ? UIS_HOST_EDIT_KEYS : UIS_HOST_SEND_KEYS_SHORT));
+}
+
+// The end of what is typed for "Send text to PC" or a macro's name, or what to do
+static const char* composeText(const UiView* v) {
+    return v->kb_compose_text[0] ? v->kb_compose_text
+                                 : ui_str(v->kb_compose == 2 ? UIS_HOST_EDIT_NAME : UIS_HOST_COMPOSE_PROMPT);
 }
 
 // A lit pill at the left end of a key, for what is held or being typed
@@ -462,7 +468,7 @@ static void panelFull(Dc* dc) {
         // Native (1.4.0): "Send to PC" in the flat window types into a field, shown on the space bar as the
         // Compact keyboard shows it
         if (v->kb_compose && k->vk == 0x20) {
-            keyPill(dc, x0, y0, y1, v->kb_compose_text[0] ? v->kb_compose_text : ui_str(UIS_HOST_COMPOSE_PROMPT));
+            keyPill(dc, x0, y0, y1, composeText(v));
         }
         dc_hit_uv(dc, UI_HIT_KEY, i, kbfKeyCode(i), r[0], r[1], r[2], r[3], 1);
     }
@@ -542,7 +548,7 @@ void panel_keyboard(Dc* dc) {
         }
         if (code == 32 && v->kb_compose) {
             // Send text to PC: the end of what is typed, or what to do
-            keyPill(dc, x0, y0, y1, v->kb_compose_text[0] ? v->kb_compose_text : ui_str(UIS_HOST_COMPOSE_PROMPT));
+            keyPill(dc, x0, y0, y1, composeText(v));
         } else if (code == 32 && v->kb_chord) {
             // Send keys is waiting for a combo: what it has so far
             char said[64];

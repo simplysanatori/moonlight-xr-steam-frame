@@ -336,7 +336,8 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | Scroll speed (Input) | 50 to 300 % (press to step) | 100 %. The thumbstick's scroll in pointer mode. | `[vr] scroll_speed` |
 | Mouse speed (Input) | 25 to 400 % | 100 %. Greyed unless Mouse mode is Relative. | `[vr] mouse_speed` |
 | Mouse switching (Input) | on, off | on. Holding a mouse's middle button 3 s switches it to the free pointer; see [A mouse in the headset](#a-mouse-in-the-headset). | `[vr] mouse_switching` |
-| PC Keys position (Input) | Panel, On wrist | Panel. On wrist puts the PC Keys sheet on your left controller too; see [On your wrist](#pc-keys-on-your-wrist). | `[vr] pc_keys_position` (`panel`, `wrist`) |
+| PC Keys position (Input) | Panel, On wrist, Floating | Panel. On wrist puts the PC Keys sheet on a controller too; see [On your wrist](#pc-keys-on-your-wrist). Floating leaves it open; see [Beside the screen](#pc-keys-floating). | `[vr] pc_keys_position` (`panel`, `wrist`, `floating`) |
+| PC Keys wrist (Input) | Left, Right | Left. Which wrist the sheet is on with On wrist. The other controller presses it. | `[vr] pc_keys_wrist` (`left`, `right`) |
 | Motion aim, Motion aim speed (Input) | Off, On; 10 to 400 % | Off, 100 %. See [Motion aim](#motion-aim). The speed is greyed with it Off. | `[vr] motion_aim`, `motion_aim_speed` |
 | Show controllers (Input) | Off, Frame, Gun, Your own model (press to step) | Off. See [Controllers](#controllers). | `[vr] controller_model` |
 | Head aim, Aim sensitivity, Aim dead zone (Input) | on, off; 1 to 30 px/°; 0 to 20 °/s | off, 8, 2 | `[vr] head_aim`, `head_aim_sensitivity`, `head_aim_deadzone` |
@@ -554,7 +555,7 @@ The tab is greyed when 3D cannot run. It shows why: 3D is off in settings, the d
 | Click sound | Off, On | On |
 | Scroll speed | 50 to 300 % | 100 %. The thumbstick's scroll in pointer mode. |
 | Mouse switching | Off, On | On. Hold a mouse's middle button for 3 seconds to switch it between the PC and a free pointer; see [A mouse in the headset](#a-mouse-in-the-headset). Off, the mouse is always the PC's and the middle button is an ordinary click. Takes effect at once. |
-| PC Keys position | Panel, On wrist | Panel. On wrist puts the PC Keys sheet on your left controller too. It shows while you turn that wrist to face you; see [On your wrist](#pc-keys-on-your-wrist). |
+| PC Keys position | Panel, On wrist, Floating | Panel. On wrist puts the PC Keys sheet on your left controller too. It shows while you turn that wrist to face you; see [On your wrist](#pc-keys-on-your-wrist). Floating leaves the sheet open beside the screen; see [Beside the screen](#pc-keys-floating). In `config.ini`: `pc_keys_wrist` (`left`, `right`) picks the wrist. |
 | Head aim | Off, On | Off. Needs Head locked (Screen tab); not in a room. |
 | Aim sensitivity | 1 to 30 | 8. Greyed unless Head locked is on. |
 | Aim dead zone | 0 to 20 | 2. Greyed unless Head locked is on. |
@@ -1053,20 +1054,36 @@ The **PC Keys** sheet is a grid of keys to send to the PC, for the ones a headse
 | Alt+F4 | Alt+F4 | Close the window. It asks first: **Send** or **Cancel**. |
 | Send keys... | Whatever you type next | Opens the headset keyboard waiting for one combo. Tap the modifiers (Ctrl, Alt, Win, Shift), then the key: the whole combo goes once. Hide cancels. |
 
-After those come your own macros, up to eight.
+After those come your own macros. With more than eight, numbered buttons in the header turn their pages.
 
 In the header, left of **Close**, **Clipboard, commands** opens a second page of the sheet (**Back** returns; **Close** is there too): the PC's clipboard and the commands the PC offers. Both need an Apollo PC; see [Clipboard and PC commands](#clipboard-and-pc-commands-apollo) for what to set up on it.
 
 <a id="pc-keys-on-your-wrist"></a>
 ### On your wrist
 
-Set **PC Keys position** to **On wrist** (the cog's Controls tab, or the flat window's Settings page under Input settings) and the sheet is on your left controller too. It shows while you turn that wrist to face you. Point at a cell with the right controller, pull the trigger and let it go on the same cell. The sheet stays up until you turn your wrist away, so it has no **Close**.
+Set **PC Keys position** to **On wrist** (the cog's Controls tab, or the flat window's Settings page under Input settings) and the sheet is on your left controller too. It shows while you turn that wrist to face you. Point at a cell with the other controller, pull the trigger and let it go on the same cell. The sheet stays up until you turn your wrist away, so it has no **Close**.
 
-It works in pointer mode and in gamepad mode. In gamepad mode the right controller's ray shows only while it is on the sheet, and a trigger pulled there doesn't reach the game. **Send keys...** and **Send text to PC** open the headset keyboard, so in gamepad mode they switch to pointer mode first.
+For the right wrist, set **PC Keys wrist** to **Right** in the flat window, or `pc_keys_wrist = right` under `[vr]` in `config.ini`. The left controller presses it then.
 
-If the stats are on your wrist too, the sheet is on the other side of it. The sheet doesn't show while a menu is open, or while your head or eyes are the pointer. The bar's **Host** button and `app:host` open the ordinary sheet.
+It works in pointer mode and in gamepad mode. In gamepad mode the pressing controller's ray shows only while it is on the sheet, and a trigger pulled there doesn't reach the game. **Send keys...** and **Send text to PC** open the headset keyboard, so in gamepad mode they switch to pointer mode first.
+
+If the stats are on your wrist too, the sheet is on the other side of it. With the sheet on your right wrist, the stats on the left one hide while it is up. The sheet doesn't show while a menu is open, or while your head or eyes are the pointer. The bar's **Host** button and `app:host` open the ordinary sheet.
+
+<a id="pc-keys-floating"></a>
+### Beside the screen
+
+Set **PC Keys position** to **Floating** and the bar's **Host** button (or `app:host`) opens the sheet to the right of the screen, where it stays open after each key. In pointer mode, hold a **grip** on it to move it, like the stats window: the stick brings it closer or makes it bigger. It goes back beside the screen when the screen is recentred or reset, and in the next session. **Close** or the **Host** button puts it away.
+
+A key goes when you let go of the trigger on the same cell. The rest of the screen works as usual, and the press never clicks anything on the PC. In gamepad mode either controller's ray shows while it is on the sheet, and its trigger doesn't reach the game. The sheet hides while a menu is open.
 
 ### Macros
+
+To add one in the headset, open the sheet, then **Clipboard, commands**, then **Edit macros**:
+
+- **Add** opens the headset keyboard. Press the keys (the modifiers, then the key), type a name and press Enter. With no name it is called by its keys. Hide cancels.
+- Pick a macro, then **Rename**, **Move left**, **Move right** or **Remove**. Remove asks first.
+
+A macro added this way is one combo. For more steps, edit the file. Comments and the other lines in it stay as they are.
 
 Macros live in `macros.ini` next to `config.ini` (`~/.config/moonlight-xr/macros.ini`, or `$MLXR_CONFIG_DIR/macros.ini`). The PC Keys sheet reads it each time it opens, so you can edit it and open the sheet again without restarting. A line is `name = steps`. The steps are separated by spaces or commas:
 
@@ -1088,7 +1105,7 @@ Paste and send = ctrl+v, wait:150, enter
 Lock PC = !win+l
 ```
 
-A line that is not right is left out, the rest still work, and `moonlight.log` names the first one and why. Up to 16 macros of 32 steps each; the sheet shows the first eight.
+A line that is not right is left out, the rest still work, and `moonlight.log` names the first one and why. Up to 32 macros of 32 steps each.
 
 ### Clipboard and PC commands (Apollo)
 

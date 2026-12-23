@@ -64,6 +64,22 @@ static Vec3 corner(XrPosef p, float x, float y, float w, float h) {
     return (Vec3){ v.x + p.position.x, v.y + p.position.y, v.z + p.position.z };
 }
 
+// The right wrist's place is the left's in a mirror, with writing that still reads from left to right
+static void mirrored(void) {
+    const float h = WRIST_KEYS_W * (float)XR_HOST_TEX_H / (float)XR_HOST_TEX_W;
+    XrPosef l = wristWindowLocal(STATS_WRIST_BACK, WRIST_KEYS_W, WRIST_KEYS_UP), r = wristKeysMirror(l);
+    for (int c = 0; c < 4; c++) {
+        float x = c & 1 ? 1.0f : -1.0f, y = c & 2 ? 1.0f : -1.0f;
+        Vec3 a = corner(l, x, y, WRIST_KEYS_W, h), b = corner(r, -x, y, WRIST_KEYS_W, h);
+        CHECK(fabsf(a.x + b.x) < 1e-5f && fabsf(a.y - b.y) < 1e-5f && fabsf(a.z - b.z) < 1e-5f);
+    }
+    Vec3 n = quatRotate(l.orientation, (Vec3){ 0, 0, 1 }), m = quatRotate(r.orientation, (Vec3){ 0, 0, 1 });
+    CHECK(fabsf(n.x + m.x) < 1e-5f && fabsf(n.y - m.y) < 1e-5f && fabsf(n.z - m.z) < 1e-5f);
+    // Held to play it faces away as well
+    XrPosef aim = { { 0, 0, 0, 1 }, { 0.25f, -0.4f, -0.35f } };
+    CHECK(!statsWristFaces(statsWristFacingDeg(wristWindowPose(aim, r), (XrVector3f){ 0, 0, 0 }), 0));
+}
+
 static void place(void) {
     CHECK(wristKeysSide(0, STATS_WRIST_BACK) == STATS_WRIST_BACK);
     CHECK(wristKeysSide(0, STATS_WRIST_INSIDE) == STATS_WRIST_BACK);
@@ -116,6 +132,7 @@ static void zones(void) {
 int main(void) {
     presses();
     place();
+    mirrored();
     zones();
     return checksDone("wristkeys");
 }

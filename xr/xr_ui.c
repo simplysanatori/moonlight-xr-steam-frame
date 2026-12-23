@@ -10,6 +10,7 @@
 #include "xr_renderer.h"
 #include "xr_native.h"
 #include "xr_keyboard.h"
+#include "xr_host.h"
 #include "xr_depth.h"
 #include "../video/vk_import.h"
 #include "../input/gamepads.h"          // native (lane streaming-160): the lower bitrate offer
@@ -414,7 +415,10 @@ int statsShown(XrCtx* ctx) {
 // Native (lane stats-view)
 int statsWristShown(XrCtx* ctx) {
     return ctx->statsPosition == STATS_POS_WRIST && ctx->statsWrist.shown && ctx->overlayVisible
-            && ctx->overlayHasContent && ctx->overlayW > 0 && ctx->overlayH > 0;
+            && ctx->overlayHasContent && ctx->overlayW > 0 && ctx->overlayH > 0
+            // Native (lane pckeys-160): the left controller presses the PC Keys sheet on the right wrist, and the
+            // stats on it would be in the way
+            && !(ctx->pcKeysWrist == PC_KEYS_WRIST_RIGHT && wristKeysUp(ctx));
 }
 
 int statsDrawn(XrCtx* ctx) {
@@ -1309,8 +1313,8 @@ int cogApplyOption(XrCtx* ctx, int option, int cell) {
     }
     if (option == COG_OPTION_PC_KEYS_POS) {
         // Native (lane deck-160)
-        ctx->pcKeysPosition = cell == 1 ? PC_KEYS_WRIST : PC_KEYS_PANEL;
-        LOGEV("PC Keys position: %s from the panel", cell == 1 ? "on wrist" : "panel");
+        xrHostPosition(ctx, cell);
+        LOGEV("PC Keys position: %s from the panel", cell == 1 ? "on wrist" : cell == 2 ? "floating" : "panel");
         return SETTING_PC_KEYS_POS;
     }
     if (option == COG_OPTION_MOTION_AIM) {

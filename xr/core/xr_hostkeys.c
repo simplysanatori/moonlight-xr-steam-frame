@@ -402,6 +402,7 @@ int xrMacrosParse(XrMacros* m, const char* text) {
             continue;
         }
         snprintf(out->name, sizeof(out->name), "%s", name);
+        out->line = lineNo;
         m->count++;
     }
     return m->count;
@@ -448,10 +449,10 @@ int xrMacrosLoadFile(XrMacros* m, const char* path) {
     return 1;
 }
 
-int xrHostCellSeq(int cell, const XrMacros* macros, XrHostSeq* seq, int* confirm, char* label,
+int xrHostCellSeq(int cell, int macroPage, const XrMacros* macros, XrHostSeq* seq, int* confirm, char* label,
                   size_t cap) {
     int count = macros != NULL ? macros->count : 0;
-    int kind = xrHostCellKind(cell, count);
+    int kind = xrHostCellKind(cell, xrHostMacrosOnPage(count, macroPage));
     seq->count = 0;
     *confirm = 0;
     if (cap > 0) {
@@ -468,7 +469,7 @@ int xrHostCellSeq(int cell, const XrMacros* macros, XrHostSeq* seq, int* confirm
         snprintf(label, cap, "%s", q->label);
     }
     else if (kind == XR_HOST_CELL_MACRO) {
-        const XrMacro* mac = &macros->macro[cell - XR_HOST_MACRO_FIRST];
+        const XrMacro* mac = &macros->macro[macroPage * XR_HOST_MACRO_SLOTS + cell - XR_HOST_MACRO_FIRST];
         *seq = mac->seq;
         *confirm = mac->confirm;
         snprintf(label, cap, "%s", mac->name);
@@ -706,6 +707,9 @@ int xrHostPcCellKind(int cell, int commands) {
     if (cell == XR_HOST_PC_COPY) {
         return XR_HOST_CELL_COPY;
     }
+    if (cell == XR_HOST_PC_EDIT) {
+        return XR_HOST_CELL_EDIT;   // native (lane pckeys-160)
+    }
     int n = cell - XR_HOST_PC_CMD_FIRST;
     if (n >= 0 && n < XR_HOST_CMD_SLOTS && n < commands && cell < XR_HOST_CELLS) {
         return XR_HOST_CELL_CMD;
@@ -753,6 +757,73 @@ int xrHostWristZoneAt(float u, float v, int page, int macros, int commands, int 
     }
     int zone = xrHostZoneAtPage(u, v, page, macros, commands, confirm);
     return zone == XR_HOST_ZONE_CLOSE || zone == XR_HOST_ZONE_PAGE ? XR_HOST_ZONE_NONE : zone;
+}
+
+// ---- the macros' pages and the page that edits them -----------------------------------------------------
+
+int xrHostMacroPages(int macros) {
+    int pages = (macros + XR_HOST_MACRO_SLOTS - 1) / XR_HOST_MACRO_SLOTS;
+    return pages < 1 ? 1 : pages > XR_HOST_MACRO_PAGES ? XR_HOST_MACRO_PAGES : pages;
+}
+
+int xrHostMacrosOnPage(int macros, int page) {
+    int n = page < 0 || page >= XR_HOST_MACRO_PAGES ? 0 : macros - page * XR_HOST_MACRO_SLOTS;
+    return n < 0 ? 0 : n > XR_HOST_MACRO_SLOTS ? XR_HOST_MACRO_SLOTS : n;
+}
+
+void xrHostMacroPageRect(int page, float r[4]) {
+    // between the title and the button to the PC page, on the wrist too
+    float x = 250.0f + 72.0f * (float)page;
+    uv(x, 22.0f, x + 62.0f, 70.0f, r);
+}
+
+int xrHostEditCellKind(int cell, int macros, int macroPage, int chosen) {
+    if (cell >= XR_HOST_MACRO_FIRST) {
+        return xrHostCellKind(cell, xrHostMacrosOnPage(macros, macroPage));
+    }
+    int on = chosen >= 0 && chosen < macros;
+    switch (cell) {
+        case XR_HOST_EDIT_ADD:
+            on = macros < XR_MACRO_MAX;
+            break;
+        case XR_HOST_EDIT_LEFT:
+            on = on && chosen > 0;
+            break;
+        case XR_HOST_EDIT_RIGHT:
+            on = on && chosen < macros - 1;
+            break;
+        case XR_HOST_EDIT_RENAME:
+        case XR_HOST_EDIT_REMOVE:
+            break;
+        default:
+            return XR_HOST_CELL_NONE;
+    }
+    return on ? XR_HOST_CELL_ACTION : XR_HOST_CELL_ACTION_OFF;
+}
+
+int xrHostSheetZone(const XrHostSheet* s, float u, float v) {
+    float r[4];
+    int onPage = xrHostMacrosOnPage(s->macros, s->macroPage);
+    int pages = s->page != XR_HOST_PAGE_PC && !s->confirm ? xrHostMacroPages(s->macros) : 1;
+    for (int i = 0; pages > 1 && i < pages; i++) {
+        xrHostMacroPageRect(i, r);
+        if (inRect(r, u, v)) {
+            return XR_HOST_ZONE_MACROS + i;
+        }
+    }
+    int zone = s->wrist ? xrHostWristZoneAt(u, v, s->page, onPage, s->commands, s->confirm)
+                        : xrHostZoneAtPage(u, v, s->page, onPage, s->commands, s->confirm);
+    if (s->page != XR_HOST_PAGE_EDIT || zone >= XR_HOST_CELLS) {
+        return zone;
+    }
+    for (int cell = 0; !s->confirm && cell < XR_HOST_CELLS; cell++) {
+        int kind = xrHostEditCellKind(cell, s->macros, s->macroPage, s->chosen);
+        xrHostCellRect(cell, r);
+        if (kind != XR_HOST_CELL_NONE && kind != XR_HOST_CELL_ACTION_OFF && inRect(r, u, v)) {
+            return cell;
+        }
+    }
+    return XR_HOST_ZONE_NONE;
 }
 
 // ---- "Send text to PC" -----------------------------------------------------------------------------
@@ -806,7 +877,7 @@ int xrHostComposeKey(XrHostCompose* c, int code) {
     }
     char enc[4];
     int n = utf8Put(code, enc);
-    if (c->len + n < XR_COMPOSE_MAX) {
+    if (c->len + n <= (c->most > 0 ? c->most : XR_COMPOSE_MAX - 1)) {
         memcpy(c->text + c->len, enc, (size_t)n);
         c->len += n;
         c->text[c->len] = '\0';

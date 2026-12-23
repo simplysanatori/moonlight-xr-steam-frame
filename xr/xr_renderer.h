@@ -237,6 +237,7 @@ static inline float nativePointerTunable(const char* env, float def) {
 #define GRAB_KBMOVE 3
 // Native (owner's request): the stats window held by a grip, in place and turn
 #define GRAB_STATSMOVE 4
+#define GRAB_KEYSMOVE 5   // native (lane pckeys-160): the floating PC Keys sheet, by a grip anywhere on it
 
 // Widened along with the grid so a cell stays about the size it was at three
 // columns: five of them now
@@ -1686,13 +1687,25 @@ typedef struct XrCtx {
     int pcKeysPosition;
     StatsWrist keysWrist;
     XrPosef keysPose;
-    WristKeysPress keysPress;
+    WristKeysPress keysPress[SRC_COUNT];
     int keysLive;
     int keysNear;
     int keysOver;
     int keysWoken;
     int hostDrawnWrist;
     int keysSettle;
+    // Native (lane pckeys-160): keysPress is each source's own, keysOver and keysWoken a bit for each. The sheet as
+    // the rays have it (keysPose) is keysW by keysH. pcKeysWrist is [vr] pc_keys_wrist (PC_KEYS_WRIST_). Floating
+    // (PC_KEYS_FLOAT): keysFloat, it is open; its place beside the picture goes by keysHomeFor, and once a grip
+    // has moved it (keysMoved, for the session) it is keysMovedPose, keysScale its size
+    float keysW, keysH;
+    int pcKeysWrist;
+    int keysFloat;
+    int keysMoved;
+    XrPosef keysMovedPose;
+    int keysHead;   // its place is in the head's frame (head locked)
+    float keysScale;
+    float keysHomeFor[12];
     // Native (lane wave3-cards): the first-run controls card (PLAN 3.9) and the pad card
     // (PLAN 2b.6), xr_padcard.c. *Up is what the frame wants drawn, *Ready that the panel's art has
     // landed in the atlas. The pad card is held in the lap (padLive is the pad as last read).
@@ -1712,6 +1725,14 @@ typedef struct XrCtx {
     XrHostCompose hostCompose;
     int hostActKind, hostActArg;
     char hostActText[XR_COMPOSE_MAX];
+    // Native (lane pckeys-160): the page of macros showing; the one picked on the page that edits them, or -1;
+    // and what the keyboard is up for (XR_HOSTEDIT_): a new macro's keys (hostEditSteps, macros.ini's way) then
+    // its name (hostEditName offers the keys' own), or another name for the one hostEditName has
+    int hostMacroPage;
+    int hostChosen;
+    int hostEditStep;
+    char hostEditSteps[64];
+    char hostEditName[XR_MACRO_NAME];
     // Native: the Compact keyboard's locked modifiers, and what each hand holds
     KbSticky kbSticky;
     // Native (1.6.0): its letters that wait for the accented forms, its repeating

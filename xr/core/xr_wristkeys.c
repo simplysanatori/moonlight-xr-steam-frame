@@ -5,6 +5,13 @@ int wristKeysSide(int statsOnWrist, int statsSide) {
     return statsOnWrist && statsSide != STATS_WRIST_INSIDE ? STATS_WRIST_INSIDE : STATS_WRIST_BACK;
 }
 
+XrPosef wristKeysMirror(XrPosef local) {
+    local.position.x = -local.position.x;
+    local.orientation.y = -local.orientation.y;
+    local.orientation.z = -local.orientation.z;
+    return local;
+}
+
 int wristKeysHold(WristKeysPress* p, int over, float trigger) {
     if (trigger < WRIST_KEYS_REST) {
         p->elsewhere = p->mine = 0;

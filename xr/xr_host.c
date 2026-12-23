@@ -2,12 +2,28 @@
 // GPLv3.
 #include "xr_host.h"
 
+#include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 
+#include "ui_strings.h"
 #include "xr_keyboard.h"
+#include "xr_macroedit.h"
+#include "xr_native.h"
+
+// macros.ini as it is now, on a page there still is
+static int readMacros(XrCtx* ctx) {
+    int got = xrMacrosLoadFile(&ctx->macros, NULL);
+    int pages = xrHostMacroPages(ctx->macros.count);
+    if (ctx->hostMacroPage < 0 || ctx->hostMacroPage >= pages) {
+        ctx->hostMacroPage = ctx->hostMacroPage < 0 ? 0 : pages - 1;
+    }
+    ctx->hostChosen = -1;
+    return got;
+}
 
 void xrHostLoadMacros(XrCtx* ctx) {
-    int got = xrMacrosLoadFile(&ctx->macros, NULL);
+    int got = readMacros(ctx);
     if (got < 0) {
         LOGI("macros.ini could not be read");
     }
@@ -36,6 +52,14 @@ XrPosef hostSheetPose(XrCtx* ctx, float* outWidth, float* outHeight) {
 void xrHostOpen(XrCtx* ctx) {
     xrHostLoadMacros(ctx);
     ctx->hostPage = XR_HOST_PAGE_MAIN;
+    if (ctx->pcKeysPosition == PC_KEYS_FLOAT) {
+        ctx->keysFloat = 1;   // native (lane pckeys-160)
+        memset(ctx->keysHomeFor, 0, sizeof(ctx->keysHomeFor));
+        ctx->hostReady = 1;
+        xrHostClose(ctx);
+        LOGEV("host sheet open beside the picture");
+        return;
+    }
     ctx->hostOpen = 1;
     ctx->hostReady = 1;
     ctx->hostConfirm = -1;
@@ -50,9 +74,124 @@ void xrHostClose(XrCtx* ctx) {
     ctx->hostHoverZone = XR_HOST_ZONE_NONE;
 }
 
+// ---- the sheet left open beside the picture (lane pckeys-160) ----------------------------------------------
+
+void xrHostToggle(XrCtx* ctx) {
+    if (ctx->hostOpen || (ctx->pcKeysPosition == PC_KEYS_FLOAT && ctx->keysFloat)) {
+        ctx->keysFloat = 0;
+        xrHostClose(ctx);
+    }
+    else {
+        xrHostOpen(ctx);
+    }
+}
+
+void xrHostPosition(XrCtx* ctx, int position) {
+    position = position == PC_KEYS_WRIST || position == PC_KEYS_FLOAT ? position : PC_KEYS_PANEL;
+    if (position == ctx->pcKeysPosition) {
+        return;
+    }
+    ctx->pcKeysPosition = position;
+    memset(ctx->keysPress, 0, sizeof(ctx->keysPress));
+    ctx->keysFloat = 0;
+    if (ctx->grabMode == GRAB_KEYSMOVE) {
+        ctx->grabMode = GRAB_NONE;
+    }
+}
+
+// Nothing that takes every ray, and a picture to be beside
+static int nothingOver(const XrCtx* ctx) {
+    return ctx->launcher == LAUNCHER_NONE && ctx->splash.phase == SPLASH_GONE && !ctx->pickerOpen && !ctx->cogOpen
+            && !ctx->exitConfirmOpen && !ctx->reportOpen && !ctx->hintOpen && !ctx->kofiOpen && !ctx->hostOpen
+            && !ctx->stereoPickOpen && ctx->panelFades[FADE_HOST].level <= 0.0f;
+}
+
+int keysFloatShown(const XrCtx* ctx) {
+    return ctx->pcKeysPosition == PC_KEYS_FLOAT && ctx->keysFloat && nothingOver(ctx);
+}
+
+int keysFloatUp(const XrCtx* ctx) {
+    return keysFloatShown(ctx) && !ctx->hostDrawnWrist;
+}
+
+int keysSheetUp(const XrCtx* ctx) {
+    return wristKeysUp(ctx) || keysFloatUp(ctx);
+}
+
+#define FLOAT_NEAR 0.85f       // of the way to the picture, and of the panel's size: it looks as large
+#define FLOAT_GAP 0.05f        // radians between the picture's edge and the sheet
+#define FLOAT_FURTHEST 1.05f   // and the furthest from the middle of what is up, so the head need not turn round
+
+static float wrapped(float a) {
+    return atan2f(sinf(a), cosf(a));
+}
+
+// Right of the picture, or of the rightmost of the split's screens, turned to the head. Read off the head once and
+// kept while the picture stays as it is, so it does not sway with the head.
+static void floatHome(XrCtx* ctx) {
+    XrPosef pose = furniturePose(ctx);
+    float width = furnitureWidth(ctx);
+    int curved = furnitureCurved(ctx);
+    float key[12] = { pose.position.x, pose.position.y, pose.position.z, pose.orientation.x, pose.orientation.y,
+                      pose.orientation.z, pose.orientation.w, width, curved ? ctx->screenRadius : 0.0f,
+                      (float)ctx->split.live, (float)(ctx->headLockedPref && roomEffective(ctx) <= 0), 1.0f };
+    if (memcmp(key, ctx->keysHomeFor, sizeof(key)) == 0) {
+        return;
+    }
+    memcpy(ctx->keysHomeFor, key, sizeof(key));
+    Vec3 eye = { ctx->headPos.x, ctx->headPos.y, ctx->headPos.z };
+    Vec3 to = { pose.position.x - eye.x, pose.position.y - eye.y, pose.position.z - eye.z };
+    float dist = sqrtf(vecDot(to, to));
+    float yaw = atan2f(to.x, -to.z), pitch = atan2f(to.y, sqrtf(to.x * to.x + to.z * to.z));
+    float lo = 0.0f, hi = 0.0f;   // how far left and right of its middle the picture goes
+    int screens = ctx->split.live ? splitCount(ctx->split.live) : 1;
+    for (int i = 0; i < screens; i++) {
+        SplitPlace at = { pose, width, 0.0f };
+        if (ctx->split.live) {
+            xrSplitPlace(ctx, i, &at);
+        }
+        for (int side = -1; side <= 1; side += 2) {
+            Vec3 edge = { at.width * 0.5f * (float)side, 0.0f, 0.0f };
+            if (curved) {
+                edge.x = curveArcX(ctx->screenRadius, edge.x);
+                edge.z = curveSpanDepth(ctx->screenRadius, edge.x, edge.x);
+            }
+            Vec3 p = quatRotate(at.pose.orientation, edge);
+            float a = wrapped(atan2f(at.pose.position.x + p.x - eye.x, -(at.pose.position.z + p.z - eye.z)) - yaw);
+            lo = fminf(lo, a);
+            hi = fmaxf(hi, a);
+        }
+    }
+    dist = fmaxf(dist, 0.3f) * FLOAT_NEAR;
+    float half = atanf(width * HOST_WIDTH_FRAC * FLOAT_NEAR * 0.5f / dist);
+    yaw += fminf(hi + FLOAT_GAP + half, (lo + hi) * 0.5f + FLOAT_FURTHEST);
+    Vec3 z = { -sinf(yaw) * cosf(pitch), -sinf(pitch), cosf(yaw) * cosf(pitch) }, up = { 0.0f, 1.0f, 0.0f };
+    Vec3 x = vecNorm(vecCross(up, z));
+    ctx->keysPose.position = (XrVector3f){ eye.x - z.x * dist, eye.y - z.y * dist, eye.z - z.z * dist };
+    ctx->keysPose.orientation = quatFromBasis(x, vecCross(z, x), z);
+}
+
+void keysFloatPlace(XrCtx* ctx) {
+    int head = ctx->headLockedPref && roomEffective(ctx) <= 0;
+    if (head != ctx->keysHead) {
+        ctx->keysHead = head;
+        ctx->keysMoved = 0;   // where it was left was in the other frame
+    }
+    float scale = ctx->keysMoved && ctx->keysScale > 0.0f ? ctx->keysScale : 1.0f;
+    ctx->keysW = furnitureWidth(ctx) * HOST_WIDTH_FRAC * FLOAT_NEAR * scale;
+    ctx->keysH = ctx->keysW * (float)XR_HOST_TEX_H / (float)XR_HOST_TEX_W;
+    if (ctx->keysMoved) {
+        ctx->keysPose = ctx->keysMovedPose;
+        memset(ctx->keysHomeFor, 0, sizeof(ctx->keysHomeFor));   // beside the picture afresh, once it is put back
+        return;
+    }
+    floatHome(ctx);
+}
+
 int xrHostZone(XrCtx* ctx, float u, float v) {
-    return xrHostZoneAtPage(u, v, ctx->hostPage, ctx->macros.count, ctx->hostInfo.cmdCount,
-                            ctx->hostConfirm >= 0);
+    XrHostSheet s = { ctx->hostPage, ctx->macros.count, ctx->hostMacroPage, ctx->hostChosen, ctx->hostInfo.cmdCount,
+                      ctx->hostConfirm >= 0, 0 };
+    return xrHostSheetZone(&s, u, v);
 }
 
 // Starts the sequence of a cell
@@ -60,6 +199,153 @@ static void play(XrCtx* ctx, const XrHostSeq* seq, const char* label) {
     if (xrHostRunStart(&ctx->hostRun, seq)) {
         LOGEV("host sends %s", label);
     }
+}
+
+// The keyboard up for one combo, or for text of our own (compose), and what a macro has of it (XR_HOSTEDIT_)
+static void typing(XrCtx* ctx, int compose, int step) {
+    xrHostChordStop(&ctx->hostChord);
+    xrHostComposeStop(&ctx->hostCompose);
+    if (compose) {
+        xrHostComposeStart(&ctx->hostCompose);
+    }
+    else {
+        xrHostChordStart(&ctx->hostChord);
+    }
+    ctx->hostEditStep = step;
+    if (!ctx->kbOpen) {
+        ctx->kbOpen = 1;
+        ctx->kbState = KB_STATE_LOWER;
+        ctx->kbMods = 0;
+        kbPlace(ctx);
+    }
+}
+
+// ---- the macros edited (lane pckeys-160) -------------------------------------------------------------------
+
+// One change to macros.ini as it is now, whoever wrote it last; the macros read again. Says so if it cannot be.
+static int editFile(XrCtx* ctx, int action, const char* name, const char* with) {
+    char path[1024];
+    char* was = xrMacroFileRead(xrMacrosDefaultPath(path, sizeof(path)));
+    char* text = was == NULL ? NULL
+               : action == XR_HOST_EDIT_ADD ? xrMacroTextAdd(was, name, with)
+               : action == XR_HOST_EDIT_RENAME ? xrMacroTextRename(was, name, with)
+               : action == XR_HOST_EDIT_REMOVE ? xrMacroTextRemove(was, name) : xrMacroTextSwap(was, name, with);
+    int ok = text != NULL && xrMacroFileWrite(path, text);
+    free(was);
+    free(text);
+    readMacros(ctx);
+    if (!ok) {
+        xrPanelsNotice(ctx, ui_str(UIS_HOST_EDIT_FAILED));
+    }
+    LOGEV("macros.ini: %s, %d macros", ok ? "saved" : "not saved", ctx->macros.count);
+    return ok;
+}
+
+// The macro of that name picked, and its page showing
+static void choose(XrCtx* ctx, const char* name) {
+    ctx->hostChosen = -1;
+    for (int i = 0; i < ctx->macros.count; i++) {
+        if (strcmp(ctx->macros.macro[i].name, name) == 0) {
+            ctx->hostChosen = i;
+            ctx->hostMacroPage = i / XR_HOST_MACRO_SLOTS;
+        }
+    }
+}
+
+// Back to the page that edits them, once the keyboard is done with
+static void editShow(XrCtx* ctx) {
+    ctx->hostEditStep = XR_HOSTEDIT_NONE;
+    if (ctx->pcKeysPosition == PC_KEYS_PANEL && !ctx->hostOpen) {
+        xrHostOpen(ctx);
+    }
+    ctx->hostPage = XR_HOST_PAGE_EDIT;
+    ctx->hostConfirm = -1;
+}
+
+int xrHostEditChord(XrCtx* ctx, int vk, int mods) {
+    if (ctx->hostEditStep != XR_HOSTEDIT_KEYS) {
+        return 0;
+    }
+    char own[64];
+    xrMacroSteps(vk, mods, ctx->hostEditSteps, sizeof(ctx->hostEditSteps));
+    xrMacroStepsName(vk, mods, own, sizeof(own));
+    snprintf(ctx->hostEditName, sizeof(ctx->hostEditName), "%.*s", XR_MACRO_NAME - 1, own);
+    typing(ctx, 1, XR_HOSTEDIT_NAME);
+    ctx->hostCompose.most = XR_MACRO_NAME - 1;
+    return 1;
+}
+
+// Enter: the macro added, by its keys if no name was typed, or renamed
+static void editNamed(XrCtx* ctx) {
+    int step = ctx->hostEditStep;
+    char typed[XR_COMPOSE_MAX], name[XR_MACRO_NAME];
+    snprintf(typed, sizeof(typed), "%s", ctx->hostCompose.text);
+    editShow(ctx);
+    readMacros(ctx);
+    if (step == XR_HOSTEDIT_NAME) {
+        if (!xrMacroNameClean(&ctx->macros, typed, -1, name)
+                && !xrMacroNameClean(&ctx->macros, ctx->hostEditName, -1, name)) {
+            return;
+        }
+        editFile(ctx, XR_HOST_EDIT_ADD, name, ctx->hostEditSteps);
+    }
+    else {
+        choose(ctx, ctx->hostEditName);
+        if (!xrMacroNameClean(&ctx->macros, typed, ctx->hostChosen, name) || strcmp(name, ctx->hostEditName) == 0) {
+            return;   // nothing typed, or no change: it keeps its name
+        }
+        editFile(ctx, XR_HOST_EDIT_RENAME, ctx->hostEditName, name);
+    }
+    choose(ctx, name);
+}
+
+// A press on the page that edits them, or its question. Returns 1 if the zone was one of its own.
+static int editPress(XrCtx* ctx, int zone) {
+    int n = ctx->hostChosen;
+    char name[XR_MACRO_NAME] = "";
+    if (n >= 0 && n < ctx->macros.count) {
+        snprintf(name, sizeof(name), "%s", ctx->macros.macro[n].name);
+    }
+    if (zone == XR_HOST_ZONE_CONFIRM_SEND) {
+        ctx->hostConfirm = -1;
+        if (name[0] != '\0') {
+            editFile(ctx, XR_HOST_EDIT_REMOVE, name, NULL);
+        }
+        return 1;
+    }
+    int kind = xrHostEditCellKind(zone, ctx->macros.count, ctx->hostMacroPage, n);
+    if (kind == XR_HOST_CELL_MACRO) {
+        int hit = ctx->hostMacroPage * XR_HOST_MACRO_SLOTS + zone - XR_HOST_MACRO_FIRST;
+        ctx->hostChosen = hit == n ? -1 : hit;
+        return 1;
+    }
+    if (kind != XR_HOST_CELL_ACTION) {
+        return 0;
+    }
+    switch (zone) {
+        case XR_HOST_EDIT_ADD:
+            xrHostClose(ctx);
+            typing(ctx, 0, XR_HOSTEDIT_KEYS);
+            LOGEV("macros: a new one, waiting for its keys");
+            break;
+        case XR_HOST_EDIT_RENAME:
+            xrHostClose(ctx);
+            snprintf(ctx->hostEditName, sizeof(ctx->hostEditName), "%s", name);
+            typing(ctx, 1, XR_HOSTEDIT_RENAME);
+            ctx->hostCompose.most = XR_MACRO_NAME - 1;
+            ctx->hostCompose.len = snprintf(ctx->hostCompose.text, sizeof(ctx->hostCompose.text), "%s", name);
+            break;
+        case XR_HOST_EDIT_REMOVE:
+            ctx->hostConfirm = zone;
+            break;
+        default: {
+            char other[XR_MACRO_NAME];
+            snprintf(other, sizeof(other), "%s", ctx->macros.macro[zone == XR_HOST_EDIT_LEFT ? n - 1 : n + 1].name);
+            editFile(ctx, zone, name, other);
+            choose(ctx, name);
+        }
+    }
+    return 1;
 }
 
 // ---- the PC page (lane wave4-apollo) --------------------------------------------------------------
@@ -92,18 +378,15 @@ static int pcPress(XrCtx* ctx, int zone) {
         case XR_HOST_CELL_COPY:
             // The keyboard takes text for a field of its own; Enter sends it (xrHostComposeFeed)
             xrHostClose(ctx);
-            xrHostChordStop(&ctx->hostChord);
-            xrHostComposeStart(&ctx->hostCompose);
-            if (!ctx->kbOpen) {
-                ctx->kbOpen = 1;
-                ctx->kbState = KB_STATE_LOWER;
-                ctx->kbMods = 0;
-                kbPlace(ctx);
-            }
+            typing(ctx, 1, XR_HOSTEDIT_NONE);
             LOGEV("host: send text to the PC clipboard, waiting for text");
             return 1;
         case XR_HOST_CELL_CMD:
             ctx->hostConfirm = zone;   // a command always asks first
+            return 1;
+        case XR_HOST_CELL_EDIT:
+            ctx->hostPage = XR_HOST_PAGE_EDIT;
+            ctx->hostChosen = -1;
             return 1;
         default:
             return 0;
@@ -115,6 +398,12 @@ int xrHostComposeFeed(XrCtx* ctx, int code) {
         return 0;
     }
     if (xrHostComposeKey(&ctx->hostCompose, code) == XR_COMPOSE_SEND) {
+        if (ctx->hostEditStep != XR_HOSTEDIT_NONE) {
+            editNamed(ctx);
+            xrHostComposeStop(&ctx->hostCompose);
+            ctx->kbOpen = 0;
+            return 1;
+        }
         if (ctx->hostCompose.len > 0) {
             act(ctx, XR_HOSTACT_COPY, 0, ctx->hostCompose.text);
             LOGEV("host: %d bytes typed for the PC clipboard", ctx->hostCompose.len);
@@ -131,11 +420,11 @@ int xrHostPress(XrCtx* ctx, float u, float v, int* tick) {
     return pressZone(ctx, xrHostZone(ctx, u, v), tick);
 }
 
-// ---- the sheet on the left wrist (lane deck-160) ---------------------------------------------------------
+// ---- the sheet on a wrist (lane deck-160) ---------------------------------------------------------
 
 int wristKeysMay(const XrCtx* ctx) {
     return ctx->launcher == LAUNCHER_NONE && ctx->splash.phase == SPLASH_GONE && ctx->grabMode == GRAB_NONE
-            && (ctx->pointerSource == POINTER_SOURCE_CONTROLLER || ctx->padMode)
+            && (ctx->pointerSource == POINTER_SOURCE_CONTROLLER || ctx->padMode || ctx->motion.live)
             && !ctx->pickerOpen && !ctx->cogOpen && !ctx->exitConfirmOpen && !ctx->reportOpen && !ctx->hintOpen
             && !ctx->kofiOpen && !ctx->hostOpen && !ctx->stereoPickOpen
             && ctx->panelFades[FADE_HOST].level <= 0.0f;
@@ -155,22 +444,24 @@ float wristKeysHeight(void) {
 }
 
 void xrHostWristNear(XrCtx* ctx) {
-    xrMacrosLoadFile(&ctx->macros, NULL);   // what is wrong with it is said as the sheet opens from the bar
+    readMacros(ctx);   // what is wrong with it is said as the sheet opens from the bar
     ctx->hostPage = XR_HOST_PAGE_MAIN;
     ctx->hostConfirm = -1;
     ctx->hostHoverZone = XR_HOST_ZONE_NONE;
 }
 
 int xrHostWristZone(XrCtx* ctx, float u, float v) {
-    return xrHostWristZoneAt(u, v, ctx->hostPage, ctx->macros.count, ctx->hostInfo.cmdCount,
-                             ctx->hostConfirm >= 0);
+    XrHostSheet s = { ctx->hostPage, ctx->macros.count, ctx->hostMacroPage, ctx->hostChosen, ctx->hostInfo.cmdCount,
+                      ctx->hostConfirm >= 0, 1 };
+    return xrHostSheetZone(&s, u, v);
 }
 
 void xrHostWristPress(XrCtx* ctx, int zone, int* tick) {
-    int typing = ctx->hostPage == XR_HOST_PAGE_PC
+    int types = ctx->hostPage == XR_HOST_PAGE_PC
             ? xrHostPcCellKind(zone, ctx->hostInfo.cmdCount) == XR_HOST_CELL_COPY
-            : xrHostCellKind(zone, ctx->macros.count) == XR_HOST_CELL_KEYS;
-    if (typing && ctx->padMode) {
+            : ctx->hostPage == XR_HOST_PAGE_EDIT ? zone == XR_HOST_EDIT_ADD || zone == XR_HOST_EDIT_RENAME
+            : zone == XR_HOST_CELL_SEND_KEYS;
+    if (types && ctx->padMode) {
         setPadMode(ctx, 0, "the PC Keys sheet on the wrist, for the keyboard");
     }
     pressZone(ctx, zone, tick);
@@ -183,12 +474,17 @@ static int pressZone(XrCtx* ctx, int zone, int* tick) {
     }
     *tick = 1;
     if (zone == XR_HOST_ZONE_CLOSE) {
+        ctx->keysFloat = 0;
         xrHostClose(ctx);
         return zone;
     }
     if (zone == XR_HOST_ZONE_PAGE) {
-        ctx->hostPage = ctx->hostPage == XR_HOST_PAGE_PC ? XR_HOST_PAGE_MAIN : XR_HOST_PAGE_PC;
+        ctx->hostPage = ctx->hostPage != XR_HOST_PAGE_MAIN ? XR_HOST_PAGE_MAIN : XR_HOST_PAGE_PC;
         ctx->hostConfirm = -1;
+        return zone;
+    }
+    if (zone >= XR_HOST_ZONE_MACROS && zone < XR_HOST_ZONE_MACROS + XR_HOST_MACRO_PAGES) {
+        ctx->hostMacroPage = zone - XR_HOST_ZONE_MACROS;
         return zone;
     }
     if (zone == XR_HOST_ZONE_CONFIRM_CANCEL) {
@@ -199,30 +495,28 @@ static int pressZone(XrCtx* ctx, int zone, int* tick) {
         pcPress(ctx, zone);
         return zone;
     }
+    if (ctx->hostPage == XR_HOST_PAGE_EDIT) {
+        editPress(ctx, zone);
+        return zone;
+    }
     XrHostSeq seq;
     int confirm = 0;
     char label[XR_MACRO_NAME + 8];
     if (zone == XR_HOST_ZONE_CONFIRM_SEND) {
         int cell = ctx->hostConfirm;
         ctx->hostConfirm = -1;
-        if (xrHostCellSeq(cell, &ctx->macros, &seq, &confirm, label, sizeof(label))
+        if (xrHostCellSeq(cell, ctx->hostMacroPage, &ctx->macros, &seq, &confirm, label, sizeof(label))
                 != XR_HOST_CELL_NONE) {
             play(ctx, &seq, label);
         }
         xrHostClose(ctx);
         return zone;
     }
-    int kind = xrHostCellSeq(zone, &ctx->macros, &seq, &confirm, label, sizeof(label));
+    int kind = xrHostCellSeq(zone, ctx->hostMacroPage, &ctx->macros, &seq, &confirm, label, sizeof(label));
     if (kind == XR_HOST_CELL_KEYS) {
         // Send keys: the keyboard up, one combo, sent whole
         xrHostClose(ctx);
-        xrHostChordStart(&ctx->hostChord);
-        if (!ctx->kbOpen) {
-            ctx->kbOpen = 1;
-            ctx->kbState = KB_STATE_LOWER;
-            ctx->kbMods = 0;
-            kbPlace(ctx);
-        }
+        typing(ctx, 0, XR_HOSTEDIT_NONE);
         LOGEV("host: send keys, waiting for a combo");
     }
     else if (kind != XR_HOST_CELL_NONE) {
@@ -245,6 +539,7 @@ void xrHostFrame(XrCtx* ctx, float* out, int64_t now, int live) {
         xrHostChordStop(&ctx->hostChord);
         xrHostComposeStop(&ctx->hostCompose);
         ctx->hostActKind = XR_HOSTACT_NONE;
+        ctx->hostEditStep = XR_HOSTEDIT_NONE;
         return;
     }
     if (!ctx->kbOpen && ctx->hostChord.active) {
@@ -253,6 +548,10 @@ void xrHostFrame(XrCtx* ctx, float* out, int64_t now, int live) {
     // Hide, or nothing reaching the host, ends "Send text to PC" with nothing sent
     if (ctx->hostCompose.active && !ctx->kbOpen) {
         xrHostComposeStop(&ctx->hostCompose);
+    }
+    // and a macro's keys or name, with nothing saved: back to the page it was asked from
+    if (ctx->hostEditStep != XR_HOSTEDIT_NONE && !ctx->hostChord.active && !ctx->hostCompose.active) {
+        editShow(ctx);
     }
     if (!xrHostRunBusy(&ctx->hostRun) || out == NULL || out[IN_KEY] >= 0.0f) {
         return;

@@ -138,6 +138,9 @@ static int chordPress(XrCtx* ctx, int code) {
         LOGI("send keys: modifiers 0x%02x", ctx->hostChord.mods);
         return 1;
     }
+    if (r == XR_CHORD_SEND && xrHostEditChord(ctx, vk, mods)) {
+        return 1;   // native (lane pckeys-160): a new macro's keys
+    }
     if (r == XR_CHORD_SEND) {
         XrHostSeq seq;
         memset(&seq, 0, sizeof(seq));

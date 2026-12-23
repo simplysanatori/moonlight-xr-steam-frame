@@ -440,6 +440,19 @@ MAP = [
     ("native_lower_try", NATIVE),
     ("native_lower_close", NATIVE),
     ("native_lower_trying", NATIVE),
+    # native (lane pckeys-160): PC Keys left open beside the screen, and its macros edited there
+    ("native_pc_keys_floating", NATIVE),
+    ("native_host_edit", NATIVE),
+    ("native_host_edit_add", NATIVE),
+    ("native_host_edit_rename", NATIVE),
+    ("native_host_edit_left", NATIVE),
+    ("native_host_edit_right", NATIVE),
+    ("native_host_edit_remove", NATIVE),
+    ("native_host_edit_hint", NATIVE),
+    ("native_host_edit_remove_q", NATIVE),
+    ("native_host_edit_keys", NATIVE),
+    ("native_host_edit_name", NATIVE),
+    ("native_host_edit_failed", NATIVE),
 ]
 
 # Keys of lanes not merged into main yet, all written for this port: listed so that their merges

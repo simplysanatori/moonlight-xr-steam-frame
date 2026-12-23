@@ -309,6 +309,7 @@ void ui_view_init(UiView* v, const Settings* s) {
     v->kb_sheet = KB_STATE_LOWER;
     v->env_live_cells = ENV_CELL_COUNT;
     v->host_confirm = -1;
+    v->host_chosen = -1;
     v->access_eyes = ACCESS_EYES_UNAVAILABLE;
     v->access_row = -1;
     v->access_cal = -1;

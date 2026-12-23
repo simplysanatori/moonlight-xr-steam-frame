@@ -8,6 +8,7 @@
 #include "xr_pad_bridge.h"
 #include "../input/gamepads.h"
 #include "xr_keyboard.h"
+#include "xr_host.h"
 #include "xr_depth.h"
 #include "mlxr_log.h"
 #include "xr_stream_prefs.h"
@@ -336,7 +337,8 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     ctx->statsStyle = s->stats_style >= STATS_STYLE_FULL && s->stats_style <= STATS_STYLE_GRAPHS ? s->stats_style : STATS_STYLE_FULL;
     // Native (lane stats-view)
     ctx->statsPosition = s->stats_position == STATS_POS_WRIST ? STATS_POS_WRIST : STATS_POS_FRONT;
-    ctx->pcKeysPosition = s->pc_keys_position == PC_KEYS_WRIST ? PC_KEYS_WRIST : PC_KEYS_PANEL;   // native (lane deck-160)
+    xrHostPosition(ctx, s->pc_keys_position);   // native (lane deck-160)
+    ctx->pcKeysWrist = s->pc_keys_wrist == PC_KEYS_WRIST_RIGHT ? PC_KEYS_WRIST_RIGHT : PC_KEYS_WRIST_LEFT;
     ctx->statsWristSide = s->stats_wrist_side == STATS_WRIST_INSIDE ? STATS_WRIST_INSIDE : STATS_WRIST_BACK;
     ctx->sharpenMode = s->sharpening;
     ctx->supersampleMode = s->supersampling;
@@ -506,6 +508,7 @@ void xrSettingsFromCtx(XrCtx* ctx, Settings* s) {
     s->stats_style = ctx->statsStyle;
     s->stats_position = ctx->statsPosition;   // native (lane stats-view)
     s->pc_keys_position = ctx->pcKeysPosition;   // native (lane deck-160)
+    s->pc_keys_wrist = ctx->pcKeysWrist;         // native (lane pckeys-160)
     s->motion_aim = ctx->motion.setting;   // native (lane motionaim-160)
     s->motion_aim_speed = ctx->motion.speed;
     s->sharpening = ctx->sharpenMode;
@@ -616,7 +619,7 @@ int xrStoreSetting(XrCtx* ctx, Settings* s, int setting, int value) {
         if (value > 0) s->stats_style = STATS_STYLE_FULL + value - 1;
         break;
     case SETTING_STATS_POS: s->stats_position = value == STATS_POS_WRIST; break;   // native (lane stats-view)
-    case SETTING_PC_KEYS_POS: s->pc_keys_position = value == PC_KEYS_WRIST; break;   // native (lane deck-160)
+    case SETTING_PC_KEYS_POS: s->pc_keys_position = value == PC_KEYS_WRIST || value == PC_KEYS_FLOAT ? value : PC_KEYS_PANEL; break;   // native (lane deck-160)
     case SETTING_MOTION_AIM: s->motion_aim = value != 0; break;   // native (lane motionaim-160)
     case SETTING_MOTION_AIM_SPEED: s->motion_aim_speed = value; break;
     case SETTING_AMBILIGHT: s->glow = value != 0; break;

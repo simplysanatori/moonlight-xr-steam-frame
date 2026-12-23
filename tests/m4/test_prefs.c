@@ -325,6 +325,7 @@ static void storeSettings(void) {
         { SETTING_STATS, 1, &s.stats, 1 },
         { SETTING_STATS_POS, 1, &s.stats_position, 1 },
         { SETTING_PC_KEYS_POS, 1, &s.pc_keys_position, 1 },
+        { SETTING_PC_KEYS_POS, 2, &s.pc_keys_position, 2 },
         { SETTING_MOTION_AIM, 1, &s.motion_aim, 1 },
         { SETTING_MOTION_AIM_SPEED, 250, &s.motion_aim_speed, 250 },
         { SETTING_AMBILIGHT, 0, &s.glow, 0 },

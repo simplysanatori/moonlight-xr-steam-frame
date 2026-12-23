@@ -210,7 +210,8 @@ typedef struct Settings {
     int stats_position;    // native (lane stats-view): 0 in front (the picture's corner), 1 on the left wrist (xr_statswrist.h STATS_POS_)
     int stats_wrist_side;  // native (lane stats-view): 0 the back of the wrist, 1 the inside (STATS_WRIST_)
     int session_history;   // native (lane diag-160): the last streams of each PC and app kept, for the Graphs stats' History
-    int pc_keys_position;  // native (lane deck-160): [vr] the PC Keys sheet: 0 its panel, 1 on the left wrist (xr_wristkeys.h PC_KEYS_)
+    int pc_keys_position;  // native (lane deck-160): [vr] the PC Keys sheet: 0 its panel, 1 on a wrist, 2 floating (xr_wristkeys.h PC_KEYS_)
+    int pc_keys_wrist;     // native (lane pckeys-160): [vr] the wrist it is on: 0 left, 1 right (PC_KEYS_WRIST_)
     int glow;              // ambilight
     int glow_level;        // percent, five percent steps
     int glow_spread;       // native (issue #7): Room tab Glow spread, the glow's reach, percent of its most (GLOW_SPREAD_)

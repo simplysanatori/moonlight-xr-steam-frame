@@ -22,7 +22,7 @@ int xrHostZone(XrCtx* ctx, float u, float v);
 // keys puts the keyboard up in chord mode, Close puts the sheet away. 1 in
 // *tick if the press is one to click for.
 int xrHostPress(XrCtx* ctx, float u, float v, int* tick);
-// Native (lane deck-160): the sheet on the left wrist, [vr] pc_keys_position. Its page, question, hover and
+// Native (lane deck-160): the sheet on a wrist, [vr] pc_keys_position. Its page, question, hover and
 // atlas slot are the sheet's own: only one of the two is ever up. wristKeysMay: nothing is in its way (a
 // panel, the launcher, the head pointing); wristKeysUp: it is up, drawn and pressable; wristKeysDrawn:
 // worth keeping its drawing current, as it nears the eyes.
@@ -40,6 +40,24 @@ void xrHostWristPress(XrCtx* ctx, int zone, int* tick);
 // PC" has it. Returns 1 if the field took it (so it does not go to the host), 0 when nothing is
 // composing. Enter sends what was typed (hostActKind XR_HOSTACT_COPY) and puts the keyboard away.
 int xrHostComposeFeed(XrCtx* ctx, int code);
+// Native (lane pckeys-160): the sheet left open beside the picture (PC_KEYS_FLOAT). xrHostOpen opens it, Close or
+// xrHostToggle (app:host, the bar's button) shuts it. keysFloatShown: its drawing is wanted; keysFloatUp: it is
+// up, drawn and pressable (not under a panel, the launcher or the splash). xrHostPosition sets pc_keys_position.
+void xrHostToggle(XrCtx* ctx);
+void xrHostPosition(XrCtx* ctx, int position);
+int keysFloatShown(const XrCtx* ctx);
+int keysFloatUp(const XrCtx* ctx);
+// Where it is now and its size: beside the picture, or where it was left
+void keysFloatPlace(XrCtx* ctx);
+// The wrist's or the floating one
+int keysSheetUp(const XrCtx* ctx);
+// Native (lane pckeys-160): the macros edited from the sheet. xrHostEditChord: the combo pressed on the keyboard
+// is a new macro's (1), or it is to be sent (0). XR_HOSTEDIT_ is hostEditStep.
+#define XR_HOSTEDIT_NONE 0
+#define XR_HOSTEDIT_KEYS 1
+#define XR_HOSTEDIT_NAME 2
+#define XR_HOSTEDIT_RENAME 3
+int xrHostEditChord(XrCtx* ctx, int vk, int mods);
 // Once an input pass: lets the sequence playing put its next event in the key
 // slot of out. live is 0 when nothing is being read, which lets go of it.
 void xrHostFrame(XrCtx* ctx, float* out, int64_t now, int live);

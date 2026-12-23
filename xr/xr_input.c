@@ -1083,6 +1083,11 @@ void resetKeyboardPlacement(XrCtx* ctx) {
         ctx->statsMoved = 0;
         LOGI("stats window back in the picture's corner");
     }
+    if (ctx->keysMoved) {
+        // Native (lane pckeys-160): and the PC Keys sheet left open, beside the picture
+        ctx->keysMoved = 0;
+        LOGI("PC Keys sheet back beside the picture");
+    }
     if (!ctx->kbMoved) {
         return;
     }
@@ -1603,7 +1608,8 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         if (!stillHeld || !stillThere) {
             // Persist where it ended up, not every frame of the drag. The
             // keyboard's place is the session's, not a preference.
-            if (ctx->grabMode != GRAB_KBMOVE && ctx->grabMode != GRAB_STATSMOVE) {
+            if (ctx->grabMode != GRAB_KBMOVE && ctx->grabMode != GRAB_STATSMOVE
+                    && ctx->grabMode != GRAB_KEYSMOVE) {
                 ctx->poseDirty = 1;
             }
             if (ctx->grabMode == GRAB_MOVE) {
@@ -1620,6 +1626,9 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
             }
             else if (ctx->grabMode == GRAB_STATSMOVE) {
                 sayGrabPush(ctx, &ctx->statsPose);
+            }
+            else if (ctx->grabMode == GRAB_KEYSMOVE) {
+                sayGrabPush(ctx, &ctx->keysPose);
             }
             ctx->grabMode = GRAB_NONE;
             ctx->grabByGaze = 0;
@@ -1644,7 +1653,10 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
                 && ctx->gripEdge[hand] && statsShown(ctx) && hover != HOVER_KBPANEL
                 && !ctx->pickerOpen && !ctx->cogOpen && !ctx->exitConfirmOpen && !ctx->reportOpen
                 && !ctx->hintOpen && !ctx->kofiOpen && !ctx->hostOpen && !ctx->stereoPickOpen;
-        int winGrab = kbBar || statsGrab;
+        // Native (lane pckeys-160): the PC Keys sheet left open, the same way (its trigger is its cells')
+        int keysGrab = hover == HOVER_WRISTKEYS && hand >= 0 && hand < HAND_COUNT && ctx->gripEdge[hand]
+                && keysFloatUp(ctx);
+        int winGrab = kbBar || statsGrab || keysGrab;
         if (!winGrab && roomStyle > 0 && (hover != HOVER_CORNER || !roomResizable(roomStyle))) {
             return;
         }
@@ -1669,7 +1681,7 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         // edge here and stays the PC's drag. Gamepad mode, the eyes and the stats window as before.
         // Native (lane laser-mouse): and the free mouse's left button, in every mode
         int mouse = hand == SRC_MOUSE;
-        int onHandle = !statsGrab && (mouse || (hand < HAND_COUNT && !ctx->padMode))
+        int onHandle = !statsGrab && !keysGrab && (mouse || (hand < HAND_COUNT && !ctx->padMode))
                 && (hover == HOVER_BAR || hover == HOVER_CORNER);
         int byTrigger = ctx->triggerEdge[hand] && (offPicture || kbBar || onHandle)
                 && (mouse || lightgunTriggerMayGrab(&ctx->lightgun, hover == HOVER_BAR || kbBar));
@@ -1688,9 +1700,9 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         int mover = hand;
         ctx->grabByGaze = hand == SRC_GAZE;
         // What is held: the picture, or the keyboard when its bar is
-        XrPosef heldPose = kbBar ? ctx->kbPose : statsGrab ? ctx->statsPose : ctx->screenPose;
-        float heldW = kbBar ? ctx->kbW : statsGrab ? ctx->statsW : ctx->screenWidth;
-        float heldH = kbBar ? ctx->kbH : statsGrab ? ctx->statsH : height;
+        XrPosef heldPose = kbBar ? ctx->kbPose : statsGrab ? ctx->statsPose : keysGrab ? ctx->keysPose : ctx->screenPose;
+        float heldW = kbBar ? ctx->kbW : statsGrab ? ctx->statsW : keysGrab ? ctx->keysW : ctx->screenWidth;
+        float heldH = kbBar ? ctx->kbH : statsGrab ? ctx->statsH : keysGrab ? ctx->keysH : height;
         float heldR = winGrab ? 0.0f : ctx->screenRadius;
         int heldCurved = winGrab ? 0 : curved;
         if (ctx->grabByGaze) {
@@ -1719,6 +1731,16 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         ctx->grabHeight = heldH;
         ctx->grabRadius = heldR;
 
+        if (keysGrab) {
+            ctx->grabMode = GRAB_KEYSMOVE;
+            grabPushStart(ctx, &heldPose, awayFromHead(ctx, &heldPose));
+            if (!ctx->keysMoved) {
+                ctx->keysScale = 1.0f;
+            }
+            ctx->keysMoved = 1;
+            ctx->keysMovedPose = ctx->keysPose;
+            return;
+        }
         if (statsGrab) {
             ctx->grabMode = GRAB_STATSMOVE;
             grabPushStart(ctx, &heldPose, panelHomeAway(ctx, 1));
@@ -1785,13 +1807,14 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
     }
 
     int h = ctx->grabHand;
-    if (ctx->grabMode == GRAB_KBMOVE || ctx->grabMode == GRAB_STATSMOVE) {
+    if (ctx->grabMode == GRAB_KBMOVE || ctx->grabMode == GRAB_STATSMOVE || ctx->grabMode == GRAB_KEYSMOVE) {
+        int keys = ctx->grabMode == GRAB_KEYSMOVE;   // native (lane pckeys-160)
         // (The stats window is carried the same way, by a grip anywhere on it.)
         // The keyboard goes where the hand takes it, turn and all: the rigid
         // attach the picture's bar uses for where it goes, but with the
         // hand's turn carried to which way it faces too, so it can be laid
         // at an angle. The eyes can only slide it.
-        XrPosef* kb = ctx->grabMode == GRAB_STATSMOVE ? &ctx->statsPose : &ctx->kbPose;
+        XrPosef* kb = keys ? &ctx->keysPose : ctx->grabMode == GRAB_STATSMOVE ? &ctx->statsPose : &ctx->kbPose;
         if (ctx->grabByGaze) {
             Vec3 travel = vecSub(gazeHandPos(ctx, aims, h), ctx->grabHandStart);
             Vec3 carry = gazeDragCarry(ctx, &ctx->grabRamp, travel, ctx->lastInputNs);
@@ -1824,7 +1847,7 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         // Native (owner's request): the holding stick east and west resizes
         // it about its middle, for the session
         int stats = ctx->grabMode == GRAB_STATSMOVE;
-        float* scale = stats ? &ctx->statsScale : &ctx->kbScale;
+        float* scale = keys ? &ctx->keysScale : stats ? &ctx->statsScale : &ctx->kbScale;
         float away = awayFromHead(ctx, kb);
         float k = panelReach(away) / panelReach(ctx->grabAway);
         ctx->grabAway = away;
@@ -1833,7 +1856,13 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         }
         float grow = grabGrowStep(grabHoldingStick(ctx, sticks), dt);
         if (grow != 1.0f) {
-            ctx->grabGrow *= growPanel(ctx, roomEffective(ctx) > 0, (stats ? ctx->statsW : ctx->kbW) * k, scale, grow);
+            ctx->grabGrow *= growPanel(ctx, roomEffective(ctx) > 0, (keys ? ctx->keysW : stats ? ctx->statsW : ctx->kbW) * k, scale,
+                                       grow);
+        }
+        if (keys) {
+            ctx->keysMovedPose = *kb;
+            keysFloatPlace(ctx);
+            return;
         }
         if (ctx->grabMode == GRAB_STATSMOVE) {
             ctx->statsMovedPose = *kb;
@@ -2025,7 +2054,7 @@ static Vec3 furniturePoint(XrCtx* ctx, int hover, float u, float v, XrPosef scre
         return screenPoint(u, v, ctx->hostPose, ctx->hostW, ctx->hostH, 0.0f, 0);
     }
     if (hover == HOVER_WRISTKEYS) {
-        return screenPoint(u, v, ctx->keysPose, WRIST_KEYS_W, wristKeysHeight(), 0.0f, 0);
+        return screenPoint(u, v, ctx->keysPose, ctx->keysW, ctx->keysH, 0.0f, 0);
     }
     if (hover == HOVER_STATSKEYS) {
         return screenPoint(u, v, ctx->statsPose, ctx->statsW, ctx->statsH, 0.0f, 0);
@@ -2095,7 +2124,7 @@ typedef struct {
     float hitV[SRC_COUNT];
     int hovers[SRC_COUNT];
     int onStats[SRC_COUNT];   // native: the ray is on the stats window
-    int keysUp;   // native (lane deck-160): the PC Keys sheet is on the wrist for the right ray to land on
+    unsigned keysUp;   // native (lane deck-160): the sources whose ray may land on the PC Keys sheet, a bit each
     int corners[SRC_COUNT];
     int on[SRC_COUNT];        // native (lane screens-160): the split's screen the hit is on, 0 with none up
     int moved;
@@ -2159,11 +2188,16 @@ static int gazeActionActive(XrCtx* ctx) {
     return XR_SUCCEEDED(xrGetActionStatePose(ctx->session, &get, &state)) && state.isActive;
 }
 
+// Native (lane pckeys-160): the controller that presses the PC Keys sheet on the other's wrist, or -1 with none there
+static int keysPresser(const XrCtx* ctx) {
+    return ctx->pcKeysPosition != PC_KEYS_WRIST ? -1 : ctx->pcKeysWrist == PC_KEYS_WRIST_RIGHT ? HAND_LEFT : HAND_RIGHT;
+}
+
 // Whether a hand is the pad's rather than the pointer's: gamepad mode, with a
 // controller in it. Hands that are tracked instead point as they always do.
 static int padHand(XrCtx* ctx, int h) {
-    // Native (lane deck-160): but for the right one's ray while it is on the PC Keys sheet on the wrist
-    return controllersAway(ctx) && ctx->profileKind[h] == PROFILE_CONTROLLER && !(h == HAND_RIGHT && ctx->keysWoken);
+    // Native (lane deck-160): but for one whose ray is on the PC Keys sheet, on the wrist or left open
+    return controllersAway(ctx) && ctx->profileKind[h] == PROFILE_CONTROLLER && !(ctx->keysWoken & (1 << h));
 }
 
 // Native (owner's report): the eyes with nothing to press with. In gamepad mode the
@@ -2578,21 +2612,27 @@ static int statsKeyAt(XrCtx* ctx, float u, float v) {
     return keys ? diagKeyAt(u * (float)ctx->overlayW, v * (float)ctx->overlayH, rowY, keys) : DIAG_KEY_NONE;
 }
 
+// Native (lane deck-160): the PC Keys sheet on the wrist or left open (lane pckeys-160), if the ray lands on it
+static int keysHover(XrCtx* ctx, InputFrame* f, int h) {
+    float u, v;
+    if (!(f->keysUp & (1u << h)) || !screenProject(f->aimPoses[h], ctx->keysPose, ctx->keysW, ctx->keysH, 0.0f, 0, &u, &v)
+            || u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f) {
+        return 0;
+    }
+    f->hovers[h] = HOVER_WRISTKEYS;
+    f->hitU[h] = u;
+    f->hitV[h] = v;
+    f->onStats[h] = 0;
+    return 1;
+}
+
 // Where a source's ray lands: the keyboard, the picture and its furniture, or
 // in a room the picture and the stand in
 static void hoverSource(XrCtx* ctx, InputFrame* f, int h) {
-    // Native (lane deck-160): the PC Keys sheet on the left wrist, in front of everything, and the right
+    // Native (lane deck-160): the PC Keys sheet on the wrist, in front of everything, and the other
     // controller's ray alone
-    if (h == HAND_RIGHT && f->keysUp && ctx->profileKind[h] == PROFILE_CONTROLLER) {
-        float u, v;
-        if (screenProject(f->aimPoses[h], ctx->keysPose, WRIST_KEYS_W, wristKeysHeight(), 0.0f, 0, &u, &v)
-                && u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f) {
-            f->hovers[h] = HOVER_WRISTKEYS;
-            f->hitU[h] = u;
-            f->hitV[h] = v;
-            f->onStats[h] = 0;
-            return;
-        }
+    if (ctx->pcKeysPosition == PC_KEYS_WRIST && ctx->profileKind[h] == PROFILE_CONTROLLER && keysHover(ctx, f, h)) {
+        return;
     }
     // The keyboard is not modal, but it does own the ground it covers: it
     // hangs in front of the bar, so a ray that lands on it must not reach the
@@ -2615,6 +2655,9 @@ static void hoverSource(XrCtx* ctx, InputFrame* f, int h) {
         f->hovers[h] = HOVER_KBBAR;
         f->hitU[h] = kbU;
         f->hitV[h] = kbV;
+    }
+    else if (ctx->pcKeysPosition == PC_KEYS_FLOAT && keysHover(ctx, f, h)) {
+        return;   // native (lane pckeys-160): left open, in front of the picture and the stats, not of the keyboard
     }
     else if (ctx->split.live) {
         splitHover(ctx, f, h);
@@ -3396,8 +3439,13 @@ static void updatePointerWake(XrCtx* ctx, InputFrame* f) {
         ctx->pointerAwake = 1;
         ctx->stillFor = 0.0f;
     }
-    // Native (lane deck-160): and a ray on the PC Keys sheet on the wrist is, in either mode
-    if (f->hovers[HAND_RIGHT] == HOVER_WRISTKEYS) {
+    // Native (lane deck-160): and a ray on the PC Keys sheet on the wrist is, in either mode, or in gamepad mode
+    // on the one left open (which a controller lying in the lap may point at like any panel)
+    int onKeys = 0;
+    for (int h = 0; h < HAND_COUNT; h++) {
+        onKeys |= (f->hovers[h] == HOVER_WRISTKEYS && (ctx->pcKeysPosition == PC_KEYS_WRIST || controllersAway(ctx))) << h;
+    }
+    if (onKeys) {
         ctx->pointerAwake = 1;
         ctx->stillFor = 0.0f;
     }
@@ -3416,9 +3464,11 @@ static void updatePointerWake(XrCtx* ctx, InputFrame* f) {
     }
 
     updateControllerClocks(ctx, f);
-    if (f->hovers[HAND_RIGHT] == HOVER_WRISTKEYS && ctx->pointerAwake) {
-        ctx->aimClock[HAND_RIGHT].awake = 1;   // native (lane deck-160)
-        ctx->aimClock[HAND_RIGHT].stillFor = 0.0f;
+    for (int h = 0; h < HAND_COUNT; h++) {
+        if ((onKeys & (1 << h)) && ctx->pointerAwake) {
+            ctx->aimClock[h].awake = 1;   // native (lane deck-160)
+            ctx->aimClock[h].stillFor = 0.0f;
+        }
     }
 }
 
@@ -3549,11 +3599,16 @@ static void pickPointingSource(XrCtx* ctx, InputFrame* f) {
         }
         // (Not while something is carried: that is the other hand's, and nothing is pressed in it)
         in->edge[h] = ctx->triggerEdge[h] && ctx->grabMode == GRAB_NONE;
-        // Native (lane deck-160): the right ray on the PC Keys sheet on the wrist has the pointer, as on a panel,
+        // Native (lane deck-160): the ray on the PC Keys sheet on the wrist has the pointer, as on a panel,
         // but for what another hand holds. (Its press is not an edge to anything else: wristKeysClaim.)
-        if (f->hovers[HAND_RIGHT] == HOVER_WRISTKEYS) {
-            if (h == HAND_RIGHT) in->edge[h] = ctx->triggerDown[h] && ctx->grabMode == GRAB_NONE;
+        int presser = keysPresser(ctx);
+        if (presser >= 0 && f->hovers[presser] == HOVER_WRISTKEYS) {
+            if (h == presser) in->edge[h] = ctx->triggerDown[h] && ctx->grabMode == GRAB_NONE;
             else if (!in->holds[h]) in->hover[h] = PICK_OFF;
+        }
+        else if (f->hovers[h] == HOVER_WRISTKEYS && panel == HOVER_NONE) {
+            // (lane pckeys-160) On the one left open a press takes the pointer, as on the picture beside it
+            in->edge[h] = ctx->triggerDown[h] && !ctx->keysPress[h].down && ctx->grabMode == GRAB_NONE;
         }
         if (h < HAND_COUNT && ctx->profileKind[h] == PROFILE_CONTROLLER) {
             in->awake[h] = ctx->aimClock[h].awake;
@@ -4765,7 +4820,7 @@ static void updateFurniture(XrCtx* ctx, InputFrame* f) {
         // Native (lane wave2-bind-wire): the Host sheet (docs/dev/host.md)
         ctx->hostButtonHot = 1;
         if (ctx->triggerEdge[f->hand]) {
-            xrHostOpen(ctx);
+            xrHostToggle(ctx);
             // The press belonged to the button, not to the host behind it
             swallowTrigger(ctx, f->hand);
         }
@@ -4862,6 +4917,7 @@ enum {
     BEAM_BY_FURNITURE,   // the furniture, a panel or the keyboard under the ray (beamToFurniture)
     BEAM_BY_SCREEN,      // the picture (sendPointer)
     BEAM_BY_ROOM,        // the free beam into the room (beamIntoRoom)
+    BEAM_BY_KEYSMOVE,    // the PC Keys sheet held
 };
 
 static const char* beamByName(int by) {
@@ -4872,6 +4928,7 @@ static const char* beamByName(int by) {
         case BEAM_BY_FURNITURE: return "the panel or furniture under the ray";
         case BEAM_BY_SCREEN: return "the picture";
         case BEAM_BY_ROOM: return "the free beam";
+        case BEAM_BY_KEYSMOVE: return "the held PC Keys sheet";
         default: return "nothing this frame";
     }
 }
@@ -4900,7 +4957,7 @@ const char* xrHoverKindName(int hover) {
         [HOVER_KOFI] = "the Ko-fi sheet", [HOVER_KBBAR] = "the keyboard's bar",
         [HOVER_STATS] = "the stats window", [HOVER_HOSTBUTTON] = "the Host button",
         [HOVER_HOST] = "the Host sheet", [HOVER_HEREBUTTON] = "Bring here",
-        [HOVER_STEREOPICK] = "the 3D menu", [HOVER_WRISTKEYS] = "the PC Keys sheet on the wrist",
+        [HOVER_STEREOPICK] = "the 3D menu", [HOVER_WRISTKEYS] = "the PC Keys sheet",
         [HOVER_STATSKEYS] = "the keys under the stats",
     };
     if (hover < 0 || hover >= (int)(sizeof(names) / sizeof(names[0])) || names[hover] == NULL) {
@@ -4948,6 +5005,12 @@ static void beamToHandle(XrCtx* ctx, InputFrame* f) {
     if (f->headValid) {
         Vec3 local;
         local.z = 0.0f;
+        if (ctx->grabMode == GRAB_KEYSMOVE) {
+            beamFrom(ctx, f, ctx->grabHand, BEAM_BY_KEYSMOVE);
+            ctx->beamEnd = ctx->keysPose.position;
+            ctx->beamVisible = 1;
+            return;
+        }
         if (ctx->grabMode == GRAB_STATSMOVE) {
             // The ray ends in the middle of the window it holds
             beamFrom(ctx, f, ctx->grabHand, BEAM_BY_STATSMOVE);
@@ -5250,13 +5313,8 @@ static void bindAppCommand(XrCtx* ctx, int code, float* out) {
         case XR_BIND_APP_ZOOMOUT: xrZoomStep(ctx, -1); break;
         case XR_BIND_APP_ZOOMRESET: xrZoomStep(ctx, 0); break;
         case XR_BIND_APP_HOST:
-            if (ctx->hostOpen) {
-                xrHostClose(ctx);
-            }
-            else {
-                xrHostOpen(ctx);
-            }
-            LOGI("host sheet %s from a binding", ctx->hostOpen ? "open" : "closed");
+            xrHostToggle(ctx);
+            LOGI("host sheet %s from a binding", ctx->hostOpen || ctx->keysFloat ? "open" : "closed");
             break;
         default:
             break;
@@ -5429,7 +5487,8 @@ static void bindPointerStep(XrCtx* ctx, const InputFrame* f, float* out) {
     // controllers; Menu reaches the bindings only once it cannot be that
     xrPointerBackStep(ctx, &down, f->now, out);
     if (ctx->grabMode != GRAB_NONE || ctx->statsOver || f->hover == HOVER_BAR
-            || f->hover == HOVER_CORNER || f->hover == HOVER_KBBAR) {
+            || f->hover == HOVER_CORNER || f->hover == HOVER_KBBAR
+            || (f->hover == HOVER_WRISTKEYS && ctx->pcKeysPosition == PC_KEYS_FLOAT)) {
         down &= ~(XR_BIND_BIT(XR_BIND_SRC_LEFT_GRIP) | XR_BIND_BIT(XR_BIND_SRC_RIGHT_GRIP));
     }
     bindModeFrame(ctx, XR_BIND_MODE_POINTER, down, out);
@@ -6710,10 +6769,14 @@ static void updatePad(XrCtx* ctx, float* out) {
     padChordApply(&ctx->padChord, &raw[HAND_LEFT], &raw[HAND_RIGHT], &seen[HAND_LEFT],
                   &seen[HAND_RIGHT]);
     xrGrabKeepSticks(ctx, raw, seen);
-    // Native (lane deck-160): the right trigger is the PC Keys sheet's on the wrist, or the game's, never both
-    if (ctx->pcKeysPosition == PC_KEYS_WRIST
-            && wristKeysHold(&ctx->keysPress, ctx->keysOver, raw[HAND_RIGHT].trigger) && controllersAway(ctx)) {
-        seen[HAND_RIGHT].trigger = 0.0f;
+    // Native (lane deck-160): a trigger that may press the PC Keys sheet is the sheet's or the game's, never both
+    for (int h = 0; h < HAND_COUNT; h++) {
+        int presses = h == keysPresser(ctx)
+                || (ctx->pcKeysPosition == PC_KEYS_FLOAT && ctx->profileKind[h] == PROFILE_CONTROLLER);
+        if (presses && wristKeysHold(&ctx->keysPress[h], (ctx->keysOver & (1 << h)) != 0, raw[h].trigger)
+                && controllersAway(ctx)) {
+            seen[h].trigger = 0.0f;
+        }
     }
     for (int h = 0; h < HAND_COUNT; h++) {
         ctx->padGrip[h] = padGripDown(seen[h].grip, ctx->padGrip[h]);
@@ -7112,25 +7175,27 @@ static void updateDwell(XrCtx* ctx, InputFrame* f) {
     }
 }
 
-// Native (lane stats-view): what is on the left controller goes by its aim pose as the runtime gives it for
+// Native (lane stats-view): what is on a controller goes by its aim pose as the runtime gives it for
 // this frame, not the ray's smoothed one, as the controller's model is drawn (xr_model.c), so it does not swim
 // against the hand. A bare hand has none.
-static int leftAimNow(XrCtx* ctx, XrPosef* aim) {
+static int wristAimNow(XrCtx* ctx, int h, XrPosef* aim) {
     XrSpaceLocation loc = { XR_TYPE_SPACE_LOCATION };
-    XrSpace space = ctx->aimSpaces[HAND_LEFT];
-    int live = ctx->profileKind[HAND_LEFT] == PROFILE_CONTROLLER && space != XR_NULL_HANDLE
-            && actionPoseActive(ctx, ctx->aimAction, HAND_LEFT)
+    XrSpace space = ctx->aimSpaces[h];
+    int live = ctx->profileKind[h] == PROFILE_CONTROLLER && space != XR_NULL_HANDLE
+            && actionPoseActive(ctx, ctx->aimAction, h)
             && XR_SUCCEEDED(locateSpace(ctx, space, ctx->localSpace, ctx->predictedDisplayTime, &loc))
             && controllerPoseLive(1, (unsigned)loc.locationFlags);
     *aim = loc.pose;
     return live;
 }
 
-// Native (lane deck-160): nothing of the PC Keys sheet on the wrist this frame. A trigger pulled on it stays
+// Native (lane deck-160): nothing of the PC Keys sheet to press this frame. A trigger pulled on it stays
 // its own until it is let go (wristKeysHold).
 static void wristKeysRest(XrCtx* ctx) {
     statsWristReset(&ctx->keysWrist);
-    ctx->keysPress.pressed = 0;
+    for (int h = 0; h < SRC_COUNT; h++) {
+        ctx->keysPress[h].pressed = 0;
+    }
     ctx->keysOver = 0;
     ctx->keysWoken = 0;
     ctx->keysNear = 0;
@@ -7152,18 +7217,46 @@ void xrStatsWristFrame(XrCtx* ctx, int64_t now) {
         return;
     }
     XrPosef aim;
-    int live = leftAimNow(ctx, &aim);
+    int live = wristAimNow(ctx, HAND_LEFT, &aim);
     statsWristStep(w, live, aim, ctx->headPose.position, ctx->statsWristSide, now);
 }
 
+// Native (lane pckeys-160): the PC Keys sheet left open, placed and found by every source's ray but those pressing
+// elsewhere. In gamepad mode both controllers' rays are read while it is up, to see whether one is on it.
+static void floatKeysPlace(XrCtx* ctx, InputFrame* f) {
+    if (!keysFloatShown(ctx)) {
+        if (ctx->keysOver) {
+            wristKeysRest(ctx);
+        }
+        return;
+    }
+    keysFloatPlace(ctx);
+    if (!keysFloatUp(ctx)) {
+        return;
+    }
+    for (int h = 0; h < SRC_COUNT; h++) {
+        f->keysUp |= (unsigned)!ctx->keysPress[h].elsewhere << h;
+    }
+    for (int h = 0; h < HAND_COUNT && controllersAway(ctx); h++) {
+        ctx->keysWoken |= (ctx->profileKind[h] == PROFILE_CONTROLLER && (f->keysUp & (1u << h))) << h;
+    }
+}
+
 // Native (lane deck-160): the PC Keys sheet on the wrist, placed before the rays are read, so the ray, the dot
-// on it and the sheet are one frame's. In gamepad mode the right ray is read while it is up.
+// on it and the sheet are one frame's. In gamepad mode the other controller's ray is read while it is up.
 static void wristKeysPlace(XrCtx* ctx, InputFrame* f) {
     ctx->keysWoken = 0;
+    if (ctx->pcKeysPosition == PC_KEYS_FLOAT) {
+        if (ctx->keysWrist.hold.have) {
+            wristKeysRest(ctx);
+        }
+        floatKeysPlace(ctx, f);
+        return;
+    }
     if (ctx->pcKeysPosition != PC_KEYS_WRIST) {
         if (ctx->keysWrist.hold.have || ctx->keysOver) {
             wristKeysRest(ctx);
-            memset(&ctx->keysPress, 0, sizeof(ctx->keysPress));
+            memset(ctx->keysPress, 0, sizeof(ctx->keysPress));
         }
         return;
     }
@@ -7173,60 +7266,90 @@ static void wristKeysPlace(XrCtx* ctx, InputFrame* f) {
         return;
     }
     XrPosef aim;
-    int live = leftAimNow(ctx, &aim);
-    int side = wristKeysSide(ctx->statsPosition == STATS_POS_WRIST && ctx->overlayVisible, ctx->statsWristSide);
+    const int h = keysPresser(ctx), wears = HAND_LEFT + HAND_RIGHT - h;
+    int live = wristAimNow(ctx, wears, &aim);
+    int side = wristKeysSide(wears == HAND_LEFT && ctx->statsPosition == STATS_POS_WRIST && ctx->overlayVisible,
+                             ctx->statsWristSide);
+    XrPosef local = wristWindowLocal(side, WRIST_KEYS_W, WRIST_KEYS_UP);
     wristWindowStep(&ctx->keysWrist, live, aim, f->xform.head.position,
-                    wristWindowLocal(side, WRIST_KEYS_W, WRIST_KEYS_UP), f->now);
+                    wears == HAND_RIGHT ? wristKeysMirror(local) : local, f->now);
     int near = wristKeysDrawn(ctx);
     if (near && !ctx->keysNear) {
         xrHostWristNear(ctx);
     }
     ctx->keysNear = near;
     ctx->keysPose = ctx->keysWrist.pose;
-    f->keysUp = wristKeysUp(ctx) && !ctx->keysPress.elsewhere && intoFrame(&f->xform, &ctx->keysPose);
-    ctx->keysWoken = f->keysUp && controllersAway(ctx);
+    ctx->keysW = WRIST_KEYS_W;
+    ctx->keysH = wristKeysHeight();
+    if (wristKeysUp(ctx) && !ctx->keysPress[h].elsewhere && intoFrame(&f->xform, &ctx->keysPose)) {
+        f->keysUp = 1u << h;
+        ctx->keysWoken = controllersAway(ctx) ? 1 << h : 0;
+    }
 }
 
-// After the rays are read: off the sheet the right controller is the pad's again, and a trigger pulled on the
-// sheet is no press to anything else until it is let go
+// A source's trigger pulled on the sheet is no press to anything else until it is let go. (A controller's is known
+// from its own reading, updatePad; a hand's, the eyes' or the mouse's here, on the sheet left open.)
+static void keysClaimPress(XrCtx* ctx, const InputFrame* f, int h) {
+    WristKeysPress* p = &ctx->keysPress[h];
+    if (ctx->pcKeysPosition == PC_KEYS_FLOAT && (h >= HAND_COUNT || ctx->profileKind[h] != PROFILE_CONTROLLER)) {
+        wristKeysHold(p, f->hovers[h] == HOVER_WRISTKEYS, ctx->triggerDown[h] ? 1.0f : 0.0f);
+    }
+    if (p->mine && ctx->triggerDown[h]) {
+        swallowTrigger(ctx, h);
+        ctx->triggerEdge[h] = 0;
+    }
+}
+
+// After the rays are read: off the sheet a controller is the pad's again
 static void wristKeysClaim(XrCtx* ctx, InputFrame* f) {
-    const int h = HAND_RIGHT;
-    if (ctx->keysWoken) {
+    for (int h = 0; h < HAND_COUNT; h++) {
+        if (!(ctx->keysWoken & (1 << h))) {
+            continue;
+        }
         // The pad's stick and grip, on the sheet or off it
         f->stick[h] = (XrVector2f){ 0.0f, 0.0f };
         f->grab[h] = 0.0f;
         if (f->hovers[h] != HOVER_WRISTKEYS) {
-            ctx->keysWoken = 0;
+            ctx->keysWoken &= ~(1 << h);
             ctx->triggerDown[h] = ctx->triggerEdge[h] = 0;
             ctx->aimTracked[h] = 0;
             f->hovers[h] = HOVER_NONE;
             f->onStats[h] = 0;
             f->aimValid[h] = 0;
             f->handMoved[h] = 0;
-            f->moved = f->handMoved[HAND_LEFT];
+            f->moved = f->handMoved[HAND_LEFT] || f->handMoved[HAND_RIGHT];
         }
     }
-    if (ctx->keysPress.mine && ctx->triggerDown[h]) {
-        ctx->triggerSwallowed[h] = 1;
-        ctx->triggerEdge[h] = 0;
+    for (int h = 0; h < SRC_MOUSE; h++) {
+        keysClaimPress(ctx, f, h);
     }
 }
 
-// The sheet on the wrist: the cell under the ray, and a press on it as the trigger comes up
+// The sheet on the wrist or left open: the cell under the ray, and a press on it as the trigger comes up
 static void updateWristKeys(XrCtx* ctx, InputFrame* f) {
-    if (ctx->pcKeysPosition != PC_KEYS_WRIST) {
+    if (ctx->pcKeysPosition != PC_KEYS_WRIST && ctx->pcKeysPosition != PC_KEYS_FLOAT) {
         return;
     }
-    const int h = HAND_RIGHT;
-    ctx->keysOver = f->hovers[h] == HOVER_WRISTKEYS;
-    int on = ctx->keysOver && f->hand == h && wristKeysUp(ctx);
-    int zone = on ? xrHostWristZone(ctx, f->hitU[h], f->hitV[h]) : XR_HOST_ZONE_NONE;
-    if (wristKeysDrawn(ctx)) {
-        ctx->hostHoverZone = zone;
+    int floats = ctx->pcKeysPosition == PC_KEYS_FLOAT;
+    int fired = XR_HOST_ZONE_NONE, hovered = XR_HOST_ZONE_NONE;
+    ctx->keysOver = 0;
+    for (int h = 0; h < SRC_COUNT; h++) {
+        int over = f->hovers[h] == HOVER_WRISTKEYS;
+        int zone = XR_HOST_ZONE_NONE;
+        ctx->keysOver |= over << h;
+        if (over && f->hand == h && keysSheetUp(ctx) && ctx->grabMode == GRAB_NONE) {
+            zone = floats ? xrHostZone(ctx, f->hitU[h], f->hitV[h]) : xrHostWristZone(ctx, f->hitU[h], f->hitV[h]);
+            hovered = zone;
+        }
+        // A pose held through lost tracking presses nothing
+        int sure = h >= HAND_COUNT || (ctx->profileKind[h] == PROFILE_CONTROLLER ? ctx->aimSrc[h] == AIM_POSE
+                                                                                 : ctx->aimSrc[h] != AIM_HELD);
+        int press = wristKeysPress(&ctx->keysPress[h], sure ? zone : XR_HOST_ZONE_NONE, ctx->triggerDown[h]);
+        fired = press >= 0 ? press : fired;
     }
-    // A pose held through lost tracking presses nothing
-    int fired = wristKeysPress(&ctx->keysPress, ctx->aimSrc[h] == AIM_POSE ? zone : XR_HOST_ZONE_NONE,
-                               ctx->triggerDown[h]);
+    if (floats ? keysFloatShown(ctx) : wristKeysDrawn(ctx)) {
+        ctx->hostHoverZone = hovered;
+    }
     if (fired < 0) {
         return;
     }
@@ -7266,6 +7389,7 @@ static void pointerPass(XrCtx* ctx, InputFrame* f) {
     updateLockGesture(ctx, f);
     applyHandLock(ctx, f);
     mouseSource(ctx, f);   // native (lane laser-mouse)
+    keysClaimPress(ctx, f, SRC_MOUSE);   // native (lane pckeys-160)
     updatePointerWake(ctx, f);
     pickPointingSource(ctx, f);
     splitPoint(ctx, f, f->hand, f->hover);   // native (lane screens-160)
@@ -8049,7 +8173,7 @@ static void motionFrame(XrCtx* ctx, int64_t now, float* out) {
     XrBindEdges e;
     xrBindRunStep(&ctx->bindRun, t, down, &e);
     // The ray on the PC Keys sheet on the wrist is not aiming either
-    int hold = ctx->keysWoken, fine = 0;
+    int hold = (ctx->keysWoken >> HAND_RIGHT) & 1, fine = 0;
     for (int i = 0; i < e.heldCount; i++) {
         hold |= e.held[i].kind == XR_BIND_ACT_APP && e.held[i].code == XR_BIND_APP_LOOKHOLD;
         fine |= e.held[i].kind == XR_BIND_ACT_APP && e.held[i].code == XR_BIND_APP_AIMFINE;

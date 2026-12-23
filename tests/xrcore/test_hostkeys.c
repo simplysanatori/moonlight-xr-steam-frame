@@ -37,7 +37,7 @@ static void testQuick(void) {
         XrHostSeq seq;
         int confirm = -1;
         char label[40];
-        CHECK(xrHostCellSeq(i, NULL, &seq, &confirm, label, sizeof(label)) == XR_HOST_CELL_QUICK);
+        CHECK(xrHostCellSeq(i, 0, NULL, &seq, &confirm, label, sizeof(label)) == XR_HOST_CELL_QUICK);
         CHECK(seq.count == 1 && seq.step[0].kind == XR_HOST_STEP_TAP && seq.step[0].vk == q->vk
               && seq.step[0].mods == q->mods && confirm == q->confirm && strcmp(label, q->label) == 0);
     }
@@ -139,11 +139,11 @@ static void testParse(void) {
     XrHostSeq seq;
     int confirm;
     char label[40];
-    CHECK(xrHostCellSeq(XR_HOST_MACRO_FIRST + 4, &g_m, &seq, &confirm, label, sizeof(label)) == XR_HOST_CELL_MACRO);
+    CHECK(xrHostCellSeq(XR_HOST_MACRO_FIRST + 4, 0, &g_m, &seq, &confirm, label, sizeof(label)) == XR_HOST_CELL_MACRO);
     CHECK(confirm == 1 && strcmp(label, "Close it") == 0 && seq.count == 1);
-    CHECK(xrHostCellSeq(XR_HOST_MACRO_FIRST + 6, &g_m, &seq, &confirm, label, sizeof(label)) == XR_HOST_CELL_NONE
+    CHECK(xrHostCellSeq(XR_HOST_MACRO_FIRST + 6, 0, &g_m, &seq, &confirm, label, sizeof(label)) == XR_HOST_CELL_NONE
           && seq.count == 0 && label[0] == '\0');
-    CHECK(xrHostCellSeq(XR_HOST_CELL_SEND_KEYS, &g_m, &seq, &confirm, label, sizeof(label)) == XR_HOST_CELL_KEYS
+    CHECK(xrHostCellSeq(XR_HOST_CELL_SEND_KEYS, 0, &g_m, &seq, &confirm, label, sizeof(label)) == XR_HOST_CELL_KEYS
           && seq.count == 0);
 
     // no section needed; names and key names are case blind; a name twice keeps the first
@@ -389,7 +389,8 @@ static void testPcPage(void) {
     // cell kinds: two clipboard entries, then one cell per command, at most 8
     CHECK(xrHostPcCellKind(XR_HOST_PC_PASTE, 0) == XR_HOST_CELL_PASTE);
     CHECK(xrHostPcCellKind(XR_HOST_PC_COPY, 0) == XR_HOST_CELL_COPY);
-    CHECK(xrHostPcCellKind(2, 3) == XR_HOST_CELL_NONE && xrHostPcCellKind(4, 3) == XR_HOST_CELL_NONE);
+    CHECK(xrHostPcCellKind(2, 3) == XR_HOST_CELL_NONE && xrHostPcCellKind(3, 3) == XR_HOST_CELL_NONE
+          && xrHostPcCellKind(XR_HOST_PC_EDIT, 0) == XR_HOST_CELL_EDIT);
     CHECK(xrHostPcCellKind(XR_HOST_PC_CMD_FIRST, 0) == XR_HOST_CELL_NONE);
     CHECK(xrHostPcCellKind(XR_HOST_PC_CMD_FIRST, 1) == XR_HOST_CELL_CMD);
     CHECK(xrHostPcCellKind(XR_HOST_PC_CMD_FIRST + 1, 1) == XR_HOST_CELL_NONE);
@@ -478,7 +479,93 @@ static void testCompose(void) {
     CHECK(strlen(out) == 4);
 }
 
+// The macros' pages and the page that edits them (lane pckeys-160)
+static int sheetZone(int page, int macros, int macroPage, int chosen, int wrist, const float r[4]) {
+    XrHostSheet s = { page, macros, macroPage, chosen, 0, 0, wrist };
+    return xrHostSheetZone(&s, (r[0] + r[2]) * 0.5f, (r[1] + r[3]) * 0.5f);
+}
+
+static void testMacroPages(void) {
+    CHECK(XR_HOST_MACRO_PAGES == 4 && XR_HOST_MACRO_PAGES * XR_HOST_MACRO_SLOTS == XR_MACRO_MAX);
+    static const int PAGES[][2] = { { 0, 1 }, { 8, 1 }, { 9, 2 }, { 16, 2 }, { 17, 3 }, { 32, 4 }, { 40, 4 } };
+    for (int i = 0; i < 7; i++) CHECK(xrHostMacroPages(PAGES[i][0]) == PAGES[i][1]);
+    CHECK(xrHostMacrosOnPage(11, 0) == 8 && xrHostMacrosOnPage(11, 1) == 3 && xrHostMacrosOnPage(11, 2) == 0
+          && xrHostMacrosOnPage(11, -1) == 0 && xrHostMacrosOnPage(99, 4) == 0);
+    float r[4], o[4];
+    for (int wrist = 0; wrist < 2; wrist++) {
+        for (int i = 0; i < XR_HOST_MACRO_PAGES; i++) {
+            xrHostMacroPageRect(i, r);
+            // clear of the header's other buttons and of the grid
+            if (wrist) xrHostWristPageRect(o); else xrHostPageRect(o);
+            CHECK(r[2] < o[0]);
+            xrHostCellRect(0, o);
+            CHECK(r[3] < o[1]);
+            CHECK(sheetZone(XR_HOST_PAGE_MAIN, 32, 0, -1, wrist, r) == XR_HOST_ZONE_MACROS + i);
+            CHECK(sheetZone(XR_HOST_PAGE_EDIT, 32, 0, -1, wrist, r) == XR_HOST_ZONE_MACROS + i);
+            CHECK(sheetZone(XR_HOST_PAGE_MAIN, 9, 0, -1, wrist, r) == (i < 2 ? XR_HOST_ZONE_MACROS + i : XR_HOST_ZONE_NONE));
+            CHECK(sheetZone(XR_HOST_PAGE_MAIN, 8, 0, -1, wrist, r) == XR_HOST_ZONE_NONE);
+            CHECK(sheetZone(XR_HOST_PAGE_PC, 32, 0, -1, wrist, r) == XR_HOST_ZONE_NONE);
+        }
+    }
+    // With eight or fewer the main page is what it was
+    for (int n = 0; n <= 8; n++) {
+        for (float v = 0.01f; v < 1.0f; v += 0.03f) {
+            for (float u = 0.01f; u < 1.0f; u += 0.02f) {
+                XrHostSheet s = { XR_HOST_PAGE_MAIN, n, 0, -1, 0, 0, 0 };
+                CHECK(xrHostSheetZone(&s, u, v) == xrHostZoneAtPage(u, v, XR_HOST_PAGE_MAIN, n, 0, 0));
+                s.wrist = 1;
+                CHECK(xrHostSheetZone(&s, u, v) == xrHostWristZoneAt(u, v, XR_HOST_PAGE_MAIN, n, 0, 0));
+            }
+        }
+    }
+    // Page 2's first cell is the ninth
+    char text[2048];
+    int len = 0;
+    for (int i = 0; i < 20; i++) len += snprintf(text + len, sizeof(text) - (size_t)len, "M%d = F%d\n", i + 1, i + 1);
+    CHECK(xrMacrosParse(&g_m, text) == 20 && g_m.macro[8].line == 9);
+    XrHostSeq seq;
+    int confirm;
+    char label[40];
+    CHECK(xrHostCellSeq(XR_HOST_MACRO_FIRST, 1, &g_m, &seq, &confirm, label, sizeof(label)) == XR_HOST_CELL_MACRO
+          && strcmp(label, "M9") == 0 && seq.step[0].vk == 0x78);
+    CHECK(xrHostCellSeq(XR_HOST_MACRO_FIRST + 3, 2, &g_m, &seq, &confirm, label, sizeof(label)) == XR_HOST_CELL_MACRO
+          && strcmp(label, "M20") == 0);
+    CHECK(xrHostCellSeq(XR_HOST_MACRO_FIRST + 4, 2, &g_m, &seq, &confirm, label, sizeof(label)) == XR_HOST_CELL_NONE);
+    // Editing: nothing to do to a macro until one is chosen, nowhere left of the first or right of the last
+    for (int a = XR_HOST_EDIT_RENAME; a <= XR_HOST_EDIT_REMOVE; a++) {
+        CHECK(xrHostEditCellKind(a, 9, 0, -1) == XR_HOST_CELL_ACTION_OFF);
+        CHECK(xrHostEditCellKind(a, 9, 0, 4) == XR_HOST_CELL_ACTION);
+        CHECK((xrHostEditCellKind(a, 9, 0, 0) == XR_HOST_CELL_ACTION) == (a != XR_HOST_EDIT_LEFT));
+        CHECK((xrHostEditCellKind(a, 9, 0, 8) == XR_HOST_CELL_ACTION) == (a != XR_HOST_EDIT_RIGHT));
+        xrHostCellRect(a, r);
+        CHECK(sheetZone(XR_HOST_PAGE_EDIT, 9, 0, 4, 0, r) == a && sheetZone(XR_HOST_PAGE_EDIT, 9, 0, -1, 1, r) == XR_HOST_ZONE_NONE);
+    }
+    CHECK(xrHostEditCellKind(XR_HOST_EDIT_ADD, 0, 0, -1) == XR_HOST_CELL_ACTION
+          && xrHostEditCellKind(XR_HOST_EDIT_ADD, XR_MACRO_MAX, 0, -1) == XR_HOST_CELL_ACTION_OFF);
+    xrHostCellRect(7, r);   // a quick action's cell on the main page, nothing here
+    CHECK(sheetZone(XR_HOST_PAGE_EDIT, 9, 0, 4, 0, r) == XR_HOST_ZONE_NONE);
+    xrHostCellRect(XR_HOST_MACRO_FIRST + 1, r);
+    CHECK(sheetZone(XR_HOST_PAGE_EDIT, 9, 0, -1, 0, r) == XR_HOST_MACRO_FIRST + 1
+          && sheetZone(XR_HOST_PAGE_EDIT, 9, 1, -1, 0, r) == XR_HOST_ZONE_NONE);
+    xrHostPageRect(r);
+    CHECK(sheetZone(XR_HOST_PAGE_EDIT, 9, 0, -1, 0, r) == XR_HOST_ZONE_PAGE);
+    xrHostCloseRect(r);
+    CHECK(sheetZone(XR_HOST_PAGE_EDIT, 9, 0, -1, 0, r) == XR_HOST_ZONE_CLOSE);
+    xrHostConfirmSendRect(r);
+    XrHostSheet ask = { XR_HOST_PAGE_EDIT, 9, 0, 3, 0, 1, 0 };
+    CHECK(xrHostSheetZone(&ask, (r[0] + r[2]) * 0.5f, (r[1] + r[3]) * 0.5f) == XR_HOST_ZONE_CONFIRM_SEND);
+    xrHostCellRect(0, r);
+    CHECK(xrHostSheetZone(&ask, (r[0] + r[2]) * 0.5f, (r[1] + r[3]) * 0.5f) == XR_HOST_ZONE_NONE);
+    // a macro's name takes its own bytes and no more
+    XrHostCompose c;
+    xrHostComposeStart(&c);
+    c.most = 3;
+    for (int i = 0; i < 5; i++) xrHostComposeKey(&c, 'a' + i);
+    CHECK(strcmp(c.text, "abc") == 0);
+}
+
 int main(void) {
+    testMacroPages();
     testPcPage();
     testCompose();
     testQuick();
