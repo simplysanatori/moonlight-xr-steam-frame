@@ -758,11 +758,8 @@ static void testWhichRowsAreLive(void) {
     s = VOID_;
     s.split = 1;
     for (int row = 0; row < COG_SCREEN_ROW_COUNT; row++) {
-        CHECK(cogRowWhy(&s, COG_TAB_SCREEN, row) == (row == COG_SCREEN_ROW_PRESET ? COG_DEAD_BY_SPLIT : COG_LIVE));
+        CHECK(cogRowWhy(&s, COG_TAB_SCREEN, row) == (row == COG_SCREEN_ROW_PRESET || row == COG_SLIDER_CURVE ? COG_DEAD_BY_SPLIT : COG_LIVE));
     }
-    // native (lane looks-160): the Curve row is the split's own curve then, where anything can curve
-    s.curveOk = 0;
-    CHECK(cogRowWhy(&s, COG_TAB_SCREEN, COG_SLIDER_CURVE) == COG_DEAD_NO_CURVE);
     // A room: Size and Remember per app where the room can be sized, the
     // second alone where it cannot; the Room tab whole; head aim not
     for (int resizable = 0; resizable < 2; resizable++) {

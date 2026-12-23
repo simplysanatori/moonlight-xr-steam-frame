@@ -769,8 +769,8 @@ int cogRowWhy(const CogState* state, int tab, int row) {
             return row == COG_SCREEN_ROW_PER_APP || row == COG_SCREEN_ROW_VR_RATE
                     || (row == COG_SLIDER_SIZE && state->roomResizable) ? COG_LIVE : COG_DEAD_BY_ROOM;
         }
-        // Native (lane screens-160): the presets place the single screen
-        if (state->split && cogSplitWhy(state) == COG_LIVE && row == COG_SCREEN_ROW_PRESET) {
+        // Native (lane screens-160): the split's screens are flat, and the presets place the single screen
+        if (state->split && cogSplitWhy(state) == COG_LIVE && (row == COG_SLIDER_CURVE || row == COG_SCREEN_ROW_PRESET)) {
             return COG_DEAD_BY_SPLIT;
         }
         return row == COG_SLIDER_CURVE && !state->curveOk ? COG_DEAD_NO_CURVE : COG_LIVE;

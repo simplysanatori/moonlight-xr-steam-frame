@@ -698,7 +698,7 @@ static void addSplitLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layer
 // that shows one-eye quads; the Frame never takes it.
 static void addVideoLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layers,
                            const XrFrameIn* in) {
-    if (ctx->split.live && !xrPictureProjected(ctx)) {
+    if (ctx->split.live) {
         addSplitLayers(ctx, view, layers, in);
         return;
     }
@@ -1950,12 +1950,8 @@ int xrPictureCurved(XrCtx* ctx) {
 }
 
 int xrPictureProjected(XrCtx* ctx) {
-    if (!ctx->cylinderSupported || ctx->launcher != LAUNCHER_NONE) {
+    if (!ctx->cylinderSupported || ctx->launcher != LAUNCHER_NONE || ctx->split.live) {
         return 0;
-    }
-    // Native (lane screens-160): a split's screens are quads (lane looks-160: but with a curve)
-    if (ctx->split.live) {
-        return xrPictureCurved(ctx);
     }
     return ctx->stereoMode != DEPTH_MODE_OFF || xrPictureCurved(ctx);
 }

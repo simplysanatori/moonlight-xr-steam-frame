@@ -120,11 +120,6 @@ XrQuaternionf xrSplitFacing(const XrCtx* ctx);
 int xrSplitMoved(XrCtx* ctx);
 void xrSplitFromSettings(XrCtx* ctx, const Settings* s);
 int xrSplitSave(XrCtx* ctx, Settings* s);
-// Native (lane looks-160): the screens' curve from the Curve row, 0..1; the selected screen's radius put back to it
-// after something moved or sized the screen; and the frame the bar's row has under a screen
-void xrSplitSetCurve(XrCtx* ctx, float curve);
-void xrSplitBend(XrCtx* ctx);
-BarFrame xrSplitBar(const SplitPlace* at);
 
 // The curve the panel or the preference asks for (xr_ui.c): what is stored,
 // whether or not the launcher's flat list has the picture's place now

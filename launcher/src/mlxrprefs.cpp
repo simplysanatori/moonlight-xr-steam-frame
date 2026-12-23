@@ -132,7 +132,6 @@ const VrKey kVrKeys[] = {
     { "stream.lower_bitrate_offer", 'b', 1, 0, 1, nullptr },
     { "screen.split", 'e', 0, 0, 3, "off|two|three|wide-centre" },
     { "screen.corner_radius", 'i', 0, 0, 25, nullptr },   // Native (lane looks-160)
-    { "screen.split_curve", 'i', 0, 0, 100, nullptr },
 };
 
 // Native (lane laser-mouse, 1.4.0): the keys older versions drop from config.ini, which the VR client keeps in

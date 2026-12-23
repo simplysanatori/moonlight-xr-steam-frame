@@ -2,10 +2,10 @@
 // three screens. Where the picture is cut, the arrangement round the seat, the
 // order the screens are drawn and hit in, and the text config.ini keeps an
 // arrangement as. The cuts and the idea of one stack for the drawing and the
-// hit test are Moonlight XR's (xr_desktop.c), and so is a curve for each screen.
-// Native: a screen keeps its height rather than its width (its width follows
-// the shape of its part of the picture), one curve goes for all of them, and
-// the default arrangement is screens whose edges meet, flat or curved.
+// hit test are Moonlight XR's (xr_desktop.c). Native: the screens are flat, a
+// screen keeps its height rather than its width (its width follows the shape
+// of its part of the picture), and the default arrangement is flat screens
+// whose edges meet.
 //
 // Plain arithmetic, no OpenXR calls and no context (tests/xrcore/test_split.c).
 
@@ -33,17 +33,11 @@ typedef struct {
     int selected;
 } SplitLayout;
 
-// A screen as it is drawn; radius 0 flat, else a cylinder's as the single screen's (xr_math.h screenProject)
+// A screen as it is drawn
 typedef struct {
     XrPosef pose;
     float width, height;
-    float radius;
 } SplitPlace;
-
-// Native (lane looks-160): a screen's radius for a curve of 0..1, 0 for flat. The single screen's sum, off how far
-// the screen is from the seat now: four times that at the least curve, that itself at the most, which wraps it round
-// the seat.
-float splitRadius(XrPosef pose, float curve);
 
 // How many screens a mode has, 1 for off
 int splitCount(int mode);
@@ -55,8 +49,8 @@ void splitRegion(int mode, int i, int pictureW, int* x, int* w);
 float splitU(int mode, int i, int pictureW, float u);
 float splitLocalU(int mode, int i, int pictureW, float u);
 
-// The default arrangement for a picture of that shape (width over height), with that curve
-void splitArrange(SplitLayout* layout, int mode, float aspect, float curve);
+// The default arrangement for a picture of that shape (width over height)
+void splitArrange(SplitLayout* layout, int mode, float aspect);
 // The whole arrangement turned about the seat until its middle is at a heading
 // of yaw radians (positive to the left)
 void splitRecentre(SplitLayout* layout, int mode, float yaw);

@@ -60,9 +60,9 @@ BarFrame barFrame(XrCtx* ctx) {
     frame.pose = ctx->screenPose;
     if (ctx->split.live) {
         // Native (lane screens-160): under the selected screen, the size it has under a 16:9 one
-        SplitPlace at;
-        xrSplitPlace(ctx, xrSplitSelected(ctx), &at);
-        return xrSplitBar(&at);
+        frame.width = xrScreenFrameWidth(ctx);
+        frame.height = xrScreenHeight(ctx);
+        return frame;
     }
     frame.curved = effectiveCurvature(ctx) > 0.01f && ctx->cylinderSupported;
     frame.radius = ctx->screenRadius;
@@ -148,11 +148,11 @@ float effectiveCurvature(XrCtx* ctx) {
     // Native: the launcher's list is a flat quad (its art cannot be sampled
     // for the curved pass), so the picture's place is flat while it is up;
     // the stored curve is xrCurveSetting's
-    if (ctx->launcher != LAUNCHER_NONE) {
+    // Native (lane screens-160): and a split's screens are flat, each a quad of its own
+    if (ctx->launcher != LAUNCHER_NONE || ctx->split.live) {
         return 0.0f;
     }
-    // Native (lane looks-160): a split's screens have a curve of their own
-    return ctx->split.live ? ctx->split.curve : xrCurveSetting(ctx);
+    return xrCurveSetting(ctx);
 }
 
 // Native: the curve the panel or the preference asks for, launcher or not
@@ -1141,9 +1141,6 @@ static void screenSlider(XrCtx* ctx, int slider, float pu) {
         // alone, so this only rolls: the tilt and the yaw come back unchanged
         ctx->screenPose.orientation = quatNorm(quatMul(turn, ctx->screenPose.orientation));
     }
-    else if (slider == COG_SLIDER_CURVE && ctx->split.live) {
-        xrSplitSetCurve(ctx, t);   // native (lane looks-160): the split's own
-    }
     else if (slider == COG_SLIDER_CURVE) {
         ctx->panelCurve = t;
         // The radius updatePlacement would have picked for this curve, so a
@@ -1701,10 +1698,6 @@ void cogDragEnded(XrCtx* ctx, float* out) {
             out[IN_SETTING_VALUE] = (float)roomScreenPercent(ctx, style);
             LOGEV("room %d screen percent %d from the panel", style, roomScreenPercent(ctx, style));
         }
-    }
-    else if (face == COG_TAB_SCREEN && slider == COG_SLIDER_CURVE && ctx->split.live) {
-        // Native (lane looks-160): a split's curve is written by xrSplitSave, and has moved no screen
-        LOGEV("split screen: curve %d %% from the panel", (int)lroundf(ctx->split.curve * 100.0f));
     }
     else if (face == COG_TAB_SCREEN) {
         // The placement is saved from the pose the frame hands back
