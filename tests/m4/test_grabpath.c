@@ -14,9 +14,10 @@
 #include <time.h>
 #include <unistd.h>
 
+static XrResult syncSays = XR_SUCCESS;
 XrResult XRAPI_CALL xrSyncActions(XrSession session, const XrActionsSyncInfo* info) {
     (void)session; (void)info;
-    return XR_SUCCESS;
+    return syncSays;
 }
 
 #define FRAME_NS 6944444LL
@@ -917,6 +918,101 @@ static void beams(Scene* s) {
     useGun(s->ctx, 0, 0);
 }
 
+// ---- what is let go, and what never reaches the PC ----
+static void lettingGo(Scene* s) {
+    XrCtx* c = s->ctx;
+
+    // The controllers cannot be read: a hold of the bar ends there, as with the focus gone
+    setUp(s, 3.6f, 3.0f, 0.0f);
+    c->kbOpen = 0;
+    hand[1].pose = aimAt(RIGHT, barPoint(c));
+    steps(s, 20);
+    trigger(1);
+    steps(s, 5);
+    CHECK(c->grabMode == GRAB_MOVE);
+    syncSays = XR_ERROR_RUNTIME_FAILURE;
+    step(s);
+    CHECK(c->grabMode == GRAB_NONE && out[IN_BUTTONS] == 0.0f);
+    syncSays = XR_SUCCESS;
+    trigger(0);
+    steps(s, 5);
+
+    // A panel up, the right hand on it: the left one's press on the picture beside it is the panel's too, so
+    // with the panel put away under it, still held, it clicks nothing on the PC. The next one does.
+    setUp(s, 3.6f, 3.0f, 0.0f);
+    c->kbOpen = 0;
+    c->exitConfirmOpen = 1;
+    c->exitPose = exitPromptPose(c, &c->exitW, &c->exitH);
+    int three = exitPromptHasDisconnect(c);
+    Vec3 cancel = onExit(c, three == 2 ? 0.74f : three ? 0.82f : 0.73f, three == 2 ? 0.80f : 0.71f);
+    for (int i = 0; i < 60; i++) {
+        aimed(1, cancel, i);
+        aimed(0, picturePoint(c, 0.15f, 0.2f), i);
+        step(s);
+    }
+    CHECK(c->beamHand == 1 && c->exitConfirmOpen);
+    hand[0].trigger = 1.0f;
+    steps(s, 5);
+    CHECK(c->exitConfirmOpen && out[IN_BUTTONS] == 0.0f);
+    trigger(1);
+    steps(s, 2);
+    CHECK(!c->exitConfirmOpen);
+    trigger(0);
+    for (int i = 0; i < 60; i++) {
+        aimed(0, picturePoint(c, 0.15f, 0.2f), i);
+        step(s);
+        CHECK(out[IN_BUTTONS] == 0.0f);
+    }
+    hand[0].trigger = 0.0f;
+    steps(s, 5);
+    hand[0].trigger = 1.0f;
+    steps(s, 5);
+    CHECK(out[IN_BUTTONS] == (float)VR_BUTTON_LEFT);
+    hand[0].trigger = 0.0f;
+    steps(s, 5);
+
+    // The headset taken off with the button down and the session still focused: it comes up, and nothing
+    // pressed while it is off gets there
+    setUp(s, 3.6f, 3.0f, 0.0f);
+    c->kbOpen = 0;
+    hand[1].pose = aimAt(RIGHT, picturePoint(c, 0.5f, 0.5f));
+    steps(s, 20);
+    trigger(1);
+    steps(s, 5);
+    CHECK(out[IN_BUTTONS] == (float)VR_BUTTON_LEFT);
+    c->headsetOff = 1;
+    step(s);
+    CHECK(out[IN_BUTTONS] == 0.0f && out[IN_HIT] == 0.0f);
+    trigger(0);
+    steps(s, 5);
+    trigger(1);
+    steps(s, 5);
+    CHECK(out[IN_BUTTONS] == 0.0f);
+    c->headsetOff = 0;
+    trigger(0);
+    steps(s, 30);
+    trigger(1);
+    steps(s, 5);
+    CHECK(out[IN_BUTTONS] == (float)VR_BUTTON_LEFT);
+    trigger(0);
+    steps(s, 5);
+
+    // A recentre with panels up brings them round with the picture
+    setUp(s, 3.6f, 3.0f, 0.0f);
+    float side[10] = { 2.0f, 0.0f, -2.0f, 0.0f, -0.38268343f, 0.0f, 0.92387953f, 3.6f, 2.5f, -1.0f };
+    xrSetScreenPose(c, side);
+    c->cogOpen = c->exitConfirmOpen = 1;
+    c->cogPose = cogPanelPose(c, &c->cogW, &c->cogH);
+    c->exitPose = exitPromptPose(c, &c->exitW, &c->exitH);
+    recentreScreen(c);
+    float w, h;
+    XrPosef cog = cogPanelPose(c, &w, &h), quit = exitPromptPose(c, &w, &h);
+    CHECK(fabsf(c->cogPose.position.x - cog.position.x) < 1e-4f && fabsf(c->cogPose.position.z - cog.position.z) < 1e-4f);
+    CHECK(fabsf(c->exitPose.position.x - quit.position.x) < 1e-4f
+          && fabsf(c->exitPose.position.z - quit.position.z) < 1e-4f);
+    c->cogOpen = c->exitConfirmOpen = 0;
+}
+
 int main(void) {
     setenv("XR_LOADER_DEBUG", "none", 1);
     Scene* s = scene_new();
@@ -926,6 +1022,7 @@ int main(void) {
     twoHandsOnPanel(s);
     stereoButton(s);
     beams(s);
+    lettingGo(s);
     scene_free(s);
     return checksDone("m4 grabpath");
 }

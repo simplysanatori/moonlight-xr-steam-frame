@@ -2016,6 +2016,7 @@ static void handleSessionStateChange(XrCtx* ctx, XrSessionState newState, const 
             beginInfo.primaryViewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
             if (checkXr(xrBeginSession(ctx->session, &beginInfo), "xrBeginSession")) {
                 ctx->sessionRunning = 1;
+                ctx->headsetOff = 0;   // native: a runtime that knows better says so after this
                 ctx->sessionBegins++;
                 LOGEV("session begun (%d begun, %d ended)", ctx->sessionBegins, ctx->sessionEnds);
                 displaySessionBegun(ctx);
@@ -2082,6 +2083,7 @@ static void pollEvents(XrCtx* ctx, const XrAppHooks* hk) {
                 // Native (lane wave3-session): the headset off or on
                 const XrEventDataUserPresenceChangedEXT* up = (const XrEventDataUserPresenceChangedEXT*)&event;
                 LOGEV("user presence: headset %s", up->isUserPresent ? "on" : "off");
+                ctx->headsetOff = !up->isUserPresent;
                 if (hk->presence) hk->presence(hk->user, up->isUserPresent ? 1 : 0);
                 break;
             }

@@ -246,10 +246,46 @@ void gpSetClock(Gamepads* g, int64_t (*fn)(void*), void* user) {
 
 static int64_t nowNs(const Gamepads* g) { return g->clock ? g->clock(g->clockUser) : monotonicNs(NULL); }
 
+// Native, after Moonlight XR's: the pads that are a mouse share the PC's one mouse and its arrow keys, so one
+// letting go (or leaving the mode, or unplugged) must not let go what another holds (lock held)
+static int pmShared(uint8_t* n, int down) {
+    if (down) return (*n)++ == 0;
+    return *n == 0 || --*n == 0;
+}
+static void pmMove(void* u, int dx, int dy) {
+    Gamepads* g = u;
+    if (g->pmOut.move) g->pmOut.move(g->pmOut.user, dx, dy);
+}
+static void pmButton(void* u, int button, int down) {
+    Gamepads* g = u;
+    if (pmShared(&g->pmButtons[button & 7], down) && g->pmOut.button) g->pmOut.button(g->pmOut.user, button, down);
+}
+static void pmScroll(void* u, int amount) {
+    Gamepads* g = u;
+    if (g->pmOut.scroll) g->pmOut.scroll(g->pmOut.user, amount);
+}
+static void pmHScroll(void* u, int amount) {
+    Gamepads* g = u;
+    if (g->pmOut.hscroll) g->pmOut.hscroll(g->pmOut.user, amount);
+}
+static void pmKey(void* u, int vk, int down) {
+    Gamepads* g = u;
+    if (pmShared(&g->pmKeys[vk & 255], down) && g->pmOut.key) g->pmOut.key(g->pmOut.user, vk, down);
+}
+static void pmKeyboard(void* u) {
+    Gamepads* g = u;
+    if (g->pmOut.keyboard) g->pmOut.keyboard(g->pmOut.user);
+}
+static void pmMode(void* u, int on) {
+    Gamepads* g = u;
+    if (g->pmOut.mode) g->pmOut.mode(g->pmOut.user, on);
+}
+
 void gpSetPadMouseSink(Gamepads* g, const PadMouseSink* sink) {
     pthread_mutex_lock(&g->lock);
-    memset(&g->pmSink, 0, sizeof(g->pmSink));
-    if (sink) g->pmSink = *sink;
+    memset(&g->pmOut, 0, sizeof(g->pmOut));
+    if (sink) g->pmOut = *sink;
+    g->pmSink = (PadMouseSink){ pmMove, pmButton, pmScroll, pmHScroll, pmKey, pmKeyboard, pmMode, g };
     pthread_mutex_unlock(&g->lock);
 }
 

@@ -1125,6 +1125,36 @@ int updatePlacement(XrCtx* ctx, float distance, float quadWidth, float curvature
     return reseeded;
 }
 
+// Native, after Moonlight XR's: what is up stands where it opened, off a screen that has just come round, so it
+// comes round too
+static void replacePanels(XrCtx* ctx) {
+    if (ctx->cogOpen) {
+        ctx->cogPose = cogPanelPose(ctx, &ctx->cogW, &ctx->cogH);
+    }
+    if (ctx->kbOpen) {
+        kbPlace(ctx);
+    }
+    if (ctx->exitConfirmOpen) {
+        ctx->exitPose = ctx->lowerKbps != 0 ? lowerOfferPose(ctx, &ctx->exitW, &ctx->exitH)
+                                            : exitPromptPose(ctx, &ctx->exitW, &ctx->exitH);
+    }
+    if (ctx->reportOpen) {
+        ctx->reportPose = reportSheetPose(ctx, &ctx->reportW, &ctx->reportH);
+    }
+    if (ctx->hintOpen) {
+        ctx->hintPose = handHintPose(ctx, &ctx->hintW, &ctx->hintH);
+    }
+    if (ctx->kofiOpen) {
+        ctx->kofiPose = kofiSheetPose(ctx, &ctx->kofiW, &ctx->kofiH);
+    }
+    if (ctx->hostOpen) {
+        ctx->hostPose = hostSheetPose(ctx, &ctx->hostW, &ctx->hostH);
+    }
+    if (ctx->stereoPickOpen) {
+        ctx->stereoPickPose = stereoPickPose(ctx, &ctx->stereoPickW, &ctx->stereoPickH);
+    }
+}
+
 // Recentring is the user saying where forward is. The screen comes round to
 // straight ahead of the new forward, and how far away, how big and how curved
 // it is stay as they were set. A room hangs its own picture on its wall, so
@@ -1141,6 +1171,7 @@ void recentreScreen(XrCtx* ctx) {
         // Native (lane screens-160): the arrangement comes round as one
         xrSplitRecentre(ctx, 0.0f);
         resetKeyboardPlacement(ctx);
+        replacePanels(ctx);
         LOGEV("recentred: the split's screens turned to straight ahead");
         return;
     }
@@ -1158,6 +1189,7 @@ void recentreScreen(XrCtx* ctx) {
     }
     // Native (owner's request): the keyboard goes back under the screen too
     resetKeyboardPlacement(ctx);
+    replacePanels(ctx);
     Vec3 back = { 0.0f, 0.0f, 1.0f };
     Vec3 fwd = quatRotate(was.orientation, back);
     XrVector3f p = pose->position;
@@ -2268,6 +2300,7 @@ static void gazeTrigger(XrCtx* ctx, const InputFrame* f) {
 // Drops whatever the pointer was holding once it stops being watched
 static void releaseInput(XrCtx* ctx, float* out) {
     ctx->buttonsDown = 0;
+    ctx->kbMods = 0;   // native, after Moonlight XR's: the PC is not left holding a lit Ctrl, Alt or Win
     ctx->beamVisible = 0;
     xrMouseOff(ctx);   // native (lane laser-mouse)
     xrEyeCalCancel(ctx, "the pointer is not read");   // native (lane eye-calibration)
@@ -5139,6 +5172,7 @@ static void bindRecentre(XrCtx* ctx) {
         XrPosef* pose = ctx->roomHoldingScreen ? &ctx->savedScreenPose : &ctx->screenPose;
         *pose = poseRecentredTo(*pose, yaw);
     }
+    replacePanels(ctx);
     LOGEV("recentred from a binding, to the head's heading %.1f deg",
           yaw * 180.0f / (float)M_PI);
 }
@@ -6126,7 +6160,7 @@ static void updateHeadAim(XrCtx* ctx, int headLocked, float* out) {
     int who = headMouseWho(headAimSwitchOn(ctx->headAimSetting, ctx->headAimFlipped),
                            ctx->headLookOn, !ctx->padMode, headLocked, roomEffective(ctx) > 0);
     int active = who != HEAD_MOUSE_OFF;
-    int paused = !ctx->sessionRunning || ctx->sessionState != XR_SESSION_STATE_FOCUSED
+    int paused = !ctx->sessionRunning || ctx->sessionState != XR_SESSION_STATE_FOCUSED || ctx->headsetOff
             || ctx->splash.phase != SPLASH_GONE || !ctx->placementValid || panelUp(ctx)
             || (who == HEAD_MOUSE_LOOK && ctx->headLookHold);
     int tracked = 0;
@@ -6786,7 +6820,7 @@ static void handBack(XrCtx* ctx, float* out) {
         out[IN_PAD_RY] = (float)ctx->pad.rightY;
         out[IN_REPORT_ZONE] = ctx->reportOpen ? (float)ctx->reportHoverZone : -1.0f;
         // Native: the Full keyboard's held key, repeat and modifiers
-        xrKeyboardFrame(ctx, out, nowNs(), ctx->inputReady
+        xrKeyboardFrame(ctx, out, nowNs(), ctx->inputReady && !ctx->headsetOff
                         && ctx->sessionState == XR_SESSION_STATE_FOCUSED);
         // However the keyboard went away, it lets go of what it held
         if (!ctx->kbOpen && ctx->kbMods != 0) {
@@ -7286,13 +7320,14 @@ void xrUpdateInput(XrCtx* ctx, float distance, float quadWidth, float curvature,
     // Anything held has to come back up when pointing stops, or the host is
     // left with a stuck button. Nothing is pointed at under the splash either:
     // it hides everything a press could land on. The pad lets go the same way.
+    // Native, after Moonlight XR's: nor with the headset off, which the session can stay focused through.
     if (ctx == NULL || !ctx->inputReady || !ctx->placementValid
-            || ctx->sessionState != XR_SESSION_STATE_FOCUSED
+            || ctx->sessionState != XR_SESSION_STATE_FOCUSED || ctx->headsetOff
             || ctx->splash.phase != SPLASH_GONE) {
         if (ctx != NULL) {
             releaseInput(ctx, out);
             xrSteamRest(ctx);   // native (lane steam-controller)
-            restPad(ctx, "the session is not focused");
+            restPad(ctx, ctx->headsetOff ? "the headset is off" : "the session is not focused");
             updateRumble(ctx, 0);
         }
         handBack(ctx, out);
@@ -7306,8 +7341,10 @@ void xrUpdateInput(XrCtx* ctx, float distance, float quadWidth, float curvature,
     XrActionsSyncInfo sync = { XR_TYPE_ACTIONS_SYNC_INFO };
     sync.countActiveActionSets = 1;
     sync.activeActionSets = &active;
-    if (XR_FAILED(xrSyncActions(ctx->session, &sync))) {
-        ctx->buttonsDown = 0;
+    // Native, after Moonlight XR's: XR_SESSION_NOT_FOCUSED is no failure, but it reads nothing either
+    if (xrSyncActions(ctx->session, &sync) != XR_SUCCESS) {
+        out[IN_MOUSE_DX] = out[IN_MOUSE_DY] = 0.0f;
+        releaseInput(ctx, out);
         restPad(ctx, "the controllers could not be read");
         updateRumble(ctx, 0);
         handBack(ctx, out);
@@ -7390,6 +7427,9 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
         openReport(ctx, &f);
         ctx->kbOpen = 0;
     }
+    XrPosef modalPose;
+    float modalW, modalH;
+    int modal = modalPanel(ctx, &modalPose, &modalW, &modalH) != HOVER_NONE;
     if (ctx->pickerOpen) {
         updatePicker(ctx, &f);
     }
@@ -7421,6 +7461,13 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
         updateFurniture(ctx, &f);
         // Native: the launcher's list stands where the picture would
         updateLauncher(ctx, &f);
+    }
+    // Native: a press with a panel up is the panel's until it is let go, whichever hand's it is and wherever that
+    // one aims, or it would click the PC once the panel is put away under it
+    for (int h = 0; modal && h < SRC_COUNT; h++) {
+        if (ctx->triggerEdge[h]) {
+            swallowTrigger(ctx, h);
+        }
     }
     updateWristKeys(ctx, &f);   // native (lane deck-160)
     dismissKeyboard(ctx, &f);
