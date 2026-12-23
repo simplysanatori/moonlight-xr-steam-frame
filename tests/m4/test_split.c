@@ -731,18 +731,32 @@ static void budget(void) {
     c->hostDrawnWrist = 0;
     keysFloatPlace(c);
     int first = -1;
-    for (int bar = 0; bar < 5; bar++) {
-        c->hoverKind = bar == 1 ? HOVER_BAR : bar == 2 ? HOVER_HOSTBUTTON : bar == 3 ? HOVER_WRISTKEYS : HOVER_NONE;
-        c->kbOpen = bar == 4;
+    for (int bar = 0; bar < 6; bar++) {   // the last has the keyboard up and the ray on the bar, whose row is away then
+        c->hoverKind = bar == 1 || bar == 5 ? HOVER_BAR : bar == 2 ? HOVER_HOSTBUTTON : bar == 3 ? HOVER_WRISTKEYS : HOVER_NONE;
+        c->kbOpen = bar >= 4;
         if (c->kbOpen) kbPlace(c);
         scene_ray_to(s, HAND, (Vec3){ 0.0f, -1.0f, -2.4f });
         for (int f = 0; f < 12; f++) scene_frame(s, "stats");   // past the frames a place that changed is settled in
         const XrCompositionLayerQuad* q[8];
-        int beam = slotAt(s, ATLAS_BEAM), models = 0;
+        int beam = slotAt(s, ATLAS_BEAM), models = 0, pills = 0, cells[5] = { 0 };
+        UiRectPx strip = xrAtlasRect(UI_PANEL_BUTTON_ATLAS), pill = xrAtlasRect(ATLAS_HANDLE);
         for (uint32_t i = 0; i < s->out.count; i++) {
             const XrCompositionLayerProjection* p = (const XrCompositionLayerProjection*)s->out.order[i];
             models += p->type == XR_TYPE_COMPOSITION_LAYER_PROJECTION && p->viewCount == 2 && p->views[0].subImage.swapchain == c->modelSwapchain[0];
         }
+        for (uint32_t i = 0; i < s->out.count; i++) {
+            const XrCompositionLayerQuad* b = (const XrCompositionLayerQuad*)s->out.order[i];
+            if (b->type != XR_TYPE_COMPOSITION_LAYER_QUAD) continue;
+            XrOffset2Di o = b->subImage.imageRect.offset;
+            pills += o.x == pill.x && o.y == pill.y;
+            static const int FACES[] = { BTN_CELL_COG, BTN_CELL_EXIT, BTN_CELL_ENV, BTN_CELL_KB, BTN_CELL_HOST };
+            for (int k = 0; k < 5; k++) {
+                int x, y;
+                buttonCellOrigin(FACES[k], &x, &y);
+                if (o.x == strip.x + x && o.y == strip.y + y && b->subImage.imageRect.extent.width == BUTTON_TEX) cells[k]++;
+            }
+        }
+        if (bar == 1 || bar == 2) CHECK(cells[0] && cells[1] && cells[2] && cells[3] && cells[4] && pills == 1);
         printf("split in three, PC Keys open, state %d: %u layers%s\n", bar, s->out.count, models ? "" : ", no controller");
         CHECK(s->out.count <= 16 && videos(s, q) == 3);
         CHECK(slotAt(s, UI_PANEL_HOST) >= 0 && slotAt(s, ATLAS_OVERLAY) >= 0);

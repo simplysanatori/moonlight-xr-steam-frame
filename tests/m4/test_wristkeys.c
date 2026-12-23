@@ -724,6 +724,76 @@ static void floating(void) {
     CHECK(buttons != 0);   // the triggers are the PC's again
 }
 
+// A pose or a point of the sheet's frame, in the world
+static Vec3 intoWorld(Vec3 p) {
+    if (!locked) return p;
+    Vec3 o = quatRotate(head.orientation, p);
+    return (Vec3){ o.x + head.position.x, o.y + head.position.y, o.z + head.position.z };
+}
+
+// Opened with the head anywhere, the screen in the room or locked to the head: right of it as the head sees it,
+// facing the head, and pressed where it is drawn
+static void floatingFromAnywhere(void) {
+    for (int lock = 0; lock < 2; lock++) {
+        setUp(PC_KEYS_FLOAT);
+        locked = lock;
+        head = (XrPosef){ axisAngleQuat((Vec3){ 0, 1, 0 }, 0.25f), { 0.3f, 0.1f, 0.2f } };
+        step(20);
+        xrHostToggle(c);
+        step(10);
+        CHECK(floatQuad() != NULL);
+        Vec3 eye = lock ? (Vec3){ 0, 0, 0 } : (Vec3){ 0.3f, 0.1f, 0.2f };
+        float h = c->screenWidth * (float)c->videoHeight / (float)c->videoWidth;
+        Vec3 edge = vecSub(screenPoint(1.0f, 0.5f, c->screenPose, c->screenWidth, h, 0.0f, 0), eye);
+        Vec3 near = vecSub(at(c->keysPose, -c->keysW * 0.5f, 0.0f), eye);
+        CHECK(atan2f(near.x, -near.z) > atan2f(edge.x, -edge.z));
+        Vec3 out = quatRotate(c->keysPose.orientation, (Vec3){ 0, 0, 1 });
+        Vec3 mid = { c->keysPose.position.x, c->keysPose.position.y, c->keysPose.position.z };
+        CHECK(vecDot(out, vecNorm(vecSub(eye, mid))) > 0.999f);
+        float r[4];
+        xrHostCellRect(0, r);
+        pointAt(intoWorld(at(c->keysPose, ((r[0] + r[2]) * 0.5f - 0.5f) * c->keysW, (0.5f - (r[1] + r[3]) * 0.5f) * c->keysH)));
+        step(30);
+        CHECK(c->hoverKind == HOVER_WRISTKEYS && c->hostHoverZone == 0);
+        forget();
+        pull(5);
+        CHECK(keys == 1 && lastKey == 0x1B && buttons == 0 && floatQuad() != NULL);
+    }
+    locked = 0;
+}
+
+// The head as the pointer: a controller's trigger and the dwell each press a cell once, and neither is a click
+static void floatingByHead(void) {
+    for (int dwell = 0; dwell < 2; dwell++) {
+        setUp(PC_KEYS_FLOAT);
+        xrHostToggle(c);
+        step(10);
+        xrSetPointerSource(c, POINTER_SOURCE_HEAD, dwell ? 800 : 0);
+        float r[4];
+        xrHostCellRect(0, r);
+        head = aimAt((Vec3){ 0, 0, 0 }, at(c->keysPose, ((r[0] + r[2]) * 0.5f - 0.5f) * c->keysW,
+                                           (0.5f - (r[1] + r[3]) * 0.5f) * c->keysH));
+        forget();
+        step(dwell ? 200 : 100);   // (the hand that pointed has the pointer a moment longer)
+        CHECK(c->hoverKind == HOVER_WRISTKEYS && c->hostHoverZone == 0);
+        if (!dwell) pull(5);
+        step(20);
+        CHECK(keys == 1 && lastKey == 0x1B && buttons == 0 && floatQuad() != NULL);
+        // looked away with the trigger still down: no key, and the PC gets no press of it
+        forget();
+        if (!dwell) {
+            hand[P].trigger = 1.0f;
+            step(5);
+            head = (XrPosef){ { 0, 0, 0, 1 }, { 0, 0, 0 } };
+            step(30);
+            hand[P].trigger = 0.0f;
+            step(10);
+            CHECK(keys == 0 && buttons == 0);
+        }
+        xrSetPointerSource(c, POINTER_SOURCE_CONTROLLER, 0);
+    }
+}
+
 static void floatingGamepad(void) {
     setUp(PC_KEYS_FLOAT);
     PadOutSink sink = { onArrival, onState, NULL, NULL };
@@ -901,6 +971,8 @@ int main(void) {
     headLocked();
     W = L, P = R;
     floating();
+    floatingFromAnywhere();
+    floatingByHead();
     floatingGamepad();
     ordinarySheet();
     headLocked();

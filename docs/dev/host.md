@@ -35,7 +35,7 @@ The stats are on the left controller. On the same wrist the sheet takes the othe
 
 - `keysFloatPlace`: right of the picture or of the split's rightmost screen, at most 60 degrees from their middle, read off the head once. A grip (`GRAB_KEYSMOVE`) moves it for the session; `resetKeyboardPlacement` puts it back.
 - A trigger pulled elsewhere has no ray on it until it is let go, so a drag crosses it. One pulled on it is swallowed until it is let go.
-- One layer more. Over the limit while it is up, the bar's held places, the bar's clock and the controllers go before the toast. `budget` in `tests/m4/test_split.c` has the split in three, the stats, the keyboard and the toast with it.
+- One layer more. The most there is is 18, split in three with the ray on the bar and a toast up: the toast and the controllers go until the ray is off the bar (without the sheet the toast alone goes). With the keyboard up the bar's row does not show. `budget` in `tests/m4/test_split.c` has the split in three, the stats, the keyboard and the toast with it.
 
 ## Macro pages and editing (lane pckeys-160)
 

@@ -1789,19 +1789,6 @@ void xrBuildLayers(XrCtx* ctx, const XrFrameIn* in, XrFrameOut* out) {
     uint32_t wanted = layers->count; // native (issue #5): before any drop, for xrLayerStatsLine
     // Over the limit: upstream's order of what goes first (the toast, the
     // controller models, the hover ring, the cog button, the clock strip)
-    // Native (lane pckeys-160): with the PC Keys sheet left open, one layer more than a frame could have, the
-    // held places, the bar's clock and the controllers go ahead of the toast, which says something
-    if (keysFloatUp(ctx)) {
-        while (layers->count > (uint32_t)ctx->maxLayerCount && layers->heldCount > 0) {
-            dropLayer(layers, layers->held[--layers->heldCount]);
-        }
-        if (layers->count > (uint32_t)ctx->maxLayerCount) {
-            dropLayer(layers, &layers->cogClock);
-        }
-        if (layers->count > (uint32_t)ctx->maxLayerCount) {
-            dropLayer(layers, &layers->models);
-        }
-    }
     if (layers->count > (uint32_t)ctx->maxLayerCount) {
         dropLayer(layers, &layers->toast);
     }

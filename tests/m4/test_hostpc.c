@@ -292,6 +292,7 @@ static void testEditing(Scene* s) {
     // The first one ever: Add, its keys on the keyboard, its name
     unlink(macrosPath);
     xrHostOpen(c);
+    memset(&c->hostInfo, 0, sizeof(c->hostInfo));   // a Sunshine PC, nothing on the clipboard page to use
     toEditPage(c);
     CHECK(pressCell(c, XR_HOST_EDIT_RENAME, &tick) == XR_HOST_ZONE_NONE);   // nothing to rename
     CHECK(pressCell(c, XR_HOST_EDIT_ADD, &tick) == XR_HOST_EDIT_ADD);
