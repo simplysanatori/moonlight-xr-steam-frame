@@ -536,6 +536,20 @@ The version, the log file, **Support simplysanatori on Ko-fi**, and **Report a P
 
 The Stats row on the Picture tab (Off, Full, Compact, Minimal, Graphs) turns the overlay on and picks its style. In `config.ini` that is `stats` (`true` or `false`) and `stats_style` (`[display]`): `full` is every line the session writes, with the video's codec, 10-bit and HDR, `hud` (Compact) is a few lines (latency with its parts, round trip, loss, bit rate, frame rate, and the compositor's frame times and dropped frames when SteamVR reports them), and `lite` (Minimal) is one line: `54 Mb/s | 11 ms | dec 3.1 | loss 0.2% | 90 fps` (speed, latency from the host's capture to the end of decoding, decode time, frames lost on the network, pictures drawn a second). `graphs` (Graphs) draws the frame time over the last 5 seconds, and GPU use, CPU use, GPU memory and temperature over the last 2 minutes. `stats = hud` in the file means stats on in the Compact style. While stats are on and a stream is up, `perf-<date>-<time>.csv` next to `vrtiming.log` gets a row every 5 seconds with the figures and the settings they were measured in (size, rate, bit rate, codec, display rate, 3D, room, sharpening), for comparing runs.
 
+#### Finding out why a game stuttered
+
+Graphs keeps the last 5 minutes. With the stats in front and the controllers as a pointer, press the buttons under them with the trigger:
+
+- **Pause** holds the graphs and **Live** lets them go on. The arrows step a second back or forward, or run while held. The figures, the time and the white line are the second you picked. The frame time then covers 2 minutes, from each second's average up to its worst frame.
+- **Network** swaps the four small graphs for the round trip, its jitter, the frames lost and the frames received. **Headset** swaps them back.
+- **History** lists the last eight streams of the same app on the same PC: date, length, mode and codec, average and 1% low frame rate, missed frames, loss and highest temperature.
+
+The line over the buttons says what stands out in that second and the ones beside it, or in the last 5 seconds while the graphs run, and what to try. It goes by the numbers alone, so take it as a place to start. "Nothing stands out" means none of them was out of line.
+
+On the wrist the graphs have the line but no buttons.
+
+The list is in `~/.config/moonlight-xr/session-history.txt`, written once when a stream of 10 seconds or more ends. It holds no PC name, app name or address, and it is not in the report zip. `session_history = false` under `[display]` in `config.ini` stops it. Delete the file to clear it.
+
 Over the cog the clock strip also shows the headset's battery (a cell, the percentage, a bolt while it charges; read every 30 seconds, nothing on a PC with no battery) and a **Slow connection** badge once the connection has been poor, or more than 1.5 % of frames lost, for 5 seconds on end. The badge goes when it has been fine for 5 seconds. The Compact line starts with `!` or says slow connection while it is up.
 
 ## Accessibility

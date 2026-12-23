@@ -1995,6 +1995,9 @@ static Vec3 furniturePoint(XrCtx* ctx, int hover, float u, float v, XrPosef scre
     if (hover == HOVER_WRISTKEYS) {
         return screenPoint(u, v, ctx->keysPose, WRIST_KEYS_W, wristKeysHeight(), 0.0f, 0);
     }
+    if (hover == HOVER_STATSKEYS) {
+        return screenPoint(u, v, ctx->statsPose, ctx->statsW, ctx->statsH, 0.0f, 0);
+    }
     return screenPoint(u, v, screenPose, ctx->screenWidth, height, radius, curved);
 }
 
@@ -2529,6 +2532,13 @@ static Vec3 wholePoint(XrCtx* ctx, const InputFrame* f, int h, float u, float v)
     return screenPoint(u, v, at.pose, at.width, at.height, f->radius, f->curved);
 }
 
+// Native (lane diag-160): the key at a point of the stats window, of those its drawing has and that do something now
+static int statsKeyAt(XrCtx* ctx, float u, float v) {
+    int keys = ctx->statsKeys & xrStatsKeys(ctx);
+    float rowY = (float)(ctx->overlayH - DIAG_KEY_H - UI_STATS_KEYS_PAD);
+    return keys ? diagKeyAt(u * (float)ctx->overlayW, v * (float)ctx->overlayH, rowY, keys) : DIAG_KEY_NONE;
+}
+
 // Where a source's ray lands: the keyboard, the picture and its furniture, or
 // in a room the picture and the stand in
 static void hoverSource(XrCtx* ctx, InputFrame* f, int h) {
@@ -2598,10 +2608,19 @@ static void hoverSource(XrCtx* ctx, InputFrame* f, int h) {
     f->onStats[h] = 0;
     if (statsShown(ctx) && !onKeyboard && !onKbBar) {
         float su, sv;
-        if (screenProjectTwoSided(f->aimPoses[h], ctx->statsPose, ctx->statsW, ctx->statsH, 0.0f, 0, &su, &sv, NULL)
+        int back = 0;
+        if (screenProjectTwoSided(f->aimPoses[h], ctx->statsPose, ctx->statsW, ctx->statsH, 0.0f, 0, &su, &sv, &back)
                 && su >= 0.0f && su <= 1.0f && sv >= 0.0f && sv <= 1.0f) {
             f->onStats[h] = 1;
-            if (f->hovers[h] == HOVER_NONE) {
+            // Native (lane diag-160): its keys do take the trigger. Not from a drag that began elsewhere, and not
+            // with a panel up.
+            int held = ctx->triggerDown[h] && !ctx->triggerEdge[h] && ctx->diagPress.src != h + 1;
+            if (!back && !held && !panelUp(ctx) && statsKeyAt(ctx, su, sv) != DIAG_KEY_NONE) {
+                f->hovers[h] = HOVER_STATSKEYS;
+                f->hitU[h] = su;
+                f->hitV[h] = sv;
+            }
+            else if (f->hovers[h] == HOVER_NONE) {
                 f->hovers[h] = HOVER_STATS;
                 f->hitU[h] = su;
                 f->hitV[h] = sv;
@@ -4841,6 +4860,7 @@ const char* xrHoverKindName(int hover) {
         [HOVER_STATS] = "the stats window", [HOVER_HOSTBUTTON] = "the Host button",
         [HOVER_HOST] = "the Host sheet", [HOVER_HEREBUTTON] = "Bring here",
         [HOVER_STEREOPICK] = "the 3D menu", [HOVER_WRISTKEYS] = "the PC Keys sheet on the wrist",
+        [HOVER_STATSKEYS] = "the keys under the stats",
     };
     if (hover < 0 || hover >= (int)(sizeof(names) / sizeof(names[0])) || names[hover] == NULL) {
         return "something unnamed";
@@ -7150,6 +7170,26 @@ static void updateWristKeys(XrCtx* ctx, InputFrame* f) {
     }
 }
 
+// Native (lane diag-160): the keys under the Graphs stats. The whole of a press that began on one is theirs,
+// wherever the ray goes before it is let go, so the PC gets no part of it.
+static void updateStatsKeys(XrCtx* ctx, InputFrame* f) {
+    DiagPress* p = &ctx->diagPress;
+    int on = f->hover == HOVER_STATSKEYS && f->hand >= 0 && ctx->grabMode == GRAB_NONE;
+    if (!on && p->src == 0) {
+        return;
+    }
+    int src = f->hand >= 0 && f->hand < SRC_COUNT ? f->hand : -1;
+    int key = on ? statsKeyAt(ctx, f->hitU[f->hand], f->hitV[f->hand]) : DIAG_KEY_NONE;
+    int fired = diagPressStep(p, src, key, src >= 0 && ctx->triggerDown[src], src >= 0 && ctx->triggerEdge[src], f->now);
+    if (p->src != 0) {
+        swallowTrigger(ctx, p->src - 1);
+    }
+    if (fired != DIAG_KEY_NONE
+            && diagViewPress(&ctx->diagView, &ctx->diag, xrStatsHistoryOn(ctx), fired, f->now, (int64_t)time(NULL))) {
+        ctx->clickPending = 1;
+    }
+}
+
 static void pointerPass(XrCtx* ctx, InputFrame* f) {
     statsPlace(ctx);
     wristKeysPlace(ctx, f);   // native (lane deck-160)
@@ -7421,6 +7461,7 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
         updateLauncher(ctx, &f);
     }
     updateWristKeys(ctx, &f);   // native (lane deck-160)
+    updateStatsKeys(ctx, &f);   // native (lane diag-160)
     dismissKeyboard(ctx, &f);
     // Gamepad mode just came on, from the switch, the bar or the Controls tab
     padPutPanelsAway(ctx, out);
@@ -7512,7 +7553,7 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
             || f.hover == HOVER_COGPANEL || f.hover == HOVER_KBBUTTON
             || f.hover == HOVER_KBPANEL || f.hover == HOVER_KBBAR || f.hover == HOVER_EXITBUTTON
             || f.hover == HOVER_EXITPROMPT || f.hover == HOVER_STEREOBUTTON
-            || f.hover == HOVER_STEREOPICK || f.hover == HOVER_WRISTKEYS
+            || f.hover == HOVER_STEREOPICK || f.hover == HOVER_WRISTKEYS || f.hover == HOVER_STATSKEYS
             || f.hover == HOVER_RAYBUTTON || f.hover == HOVER_AIMBUTTON
             || f.hover == HOVER_PADBUTTON || f.hover == HOVER_REPORT || f.hover == HOVER_KOFI
             || f.hover == HOVER_HOSTBUTTON || f.hover == HOVER_HOST || f.hover == HOVER_HEREBUTTON)

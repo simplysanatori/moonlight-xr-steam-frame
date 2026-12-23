@@ -47,6 +47,7 @@ typedef struct MlxrHudCum {
     int codec;                 // MLXR_HUD_CODEC_*
     int tenBit, hdr;
     int lowered;               // the bitrate was lowered after a failed reconnect (stream/lower_rate.h)
+    int setFps;                // native (lane diag-160): the frame rate the PC was asked for (0 unknown)
 } MlxrHudCum;
 
 // Native (lane streaming-160): "HEVC, 10-bit, HDR" with sep ", "; "" with no codec. HDR only on a 10-bit stream.

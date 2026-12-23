@@ -48,6 +48,8 @@
 #define HOVER_STEREOPICK 25
 // Native (lane deck-160): the PC Keys sheet on the left wrist
 #define HOVER_WRISTKEYS 26
+// Native (lane diag-160): the keys under the Graphs stats
+#define HOVER_STATSKEYS 27
 // How far past each edge that reaches, as a fraction of the screen
 #define HALO_FRAC 0.5f
 

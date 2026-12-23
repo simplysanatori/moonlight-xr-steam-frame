@@ -153,7 +153,37 @@ void xr_app_notice(const char* text) {
     pthread_mutex_unlock(&g_reqLock);
 }
 
-void xr_app_set_streaming(int on) { atomic_store(&g_streaming, on); }
+// ---- native (lane diag-160): the stream's line in the history. One stream may be in more than one VR run, with the
+// flat window between, so what is known of it is kept here and written once: by the VR run up when it ends, by
+// that run's own end if the stream went first, or, with none up, by the stream's end.
+static pthread_mutex_t g_diagLock = PTHREAD_MUTEX_INITIALIZER;
+static DiagSession g_diagSession;
+static char g_diagPath[1100];   // "" none
+static int g_diagVrUp;
+
+// The lock held. Returns whether the file has a new line.
+static int diagSessionWrite(void) {
+    DiagStream one;
+    int keep = diagSessionStream(&g_diagSession, &one) && g_diagPath[0] != '\0';
+    memset(&g_diagSession, 0, sizeof(g_diagSession));
+    if (!keep) {
+        return 0;
+    }
+    int r = diagHistoryAdd(g_diagPath, &one);
+    if (r != 0) {
+        LOGW("session history: not written (%s)", strerror(-r));
+    }
+    return r == 0;
+}
+
+void xr_app_set_streaming(int on) {
+    pthread_mutex_lock(&g_diagLock);
+    atomic_store(&g_streaming, on);
+    if (!on && !g_diagVrUp) {
+        diagSessionWrite();
+    }
+    pthread_mutex_unlock(&g_diagLock);
+}
 void xr_app_offer_lower_bitrate(int kbps) { atomic_store(&g_lowerOffer, kbps > 0 ? kbps : 0); }
 
 // Native (lane wave2-bind-wire): the host app's name for the bindings, taken
@@ -2408,6 +2438,10 @@ typedef struct Host {
     SysSummary summary;
     int summaryOn;
     int64_t summaryNs;
+    // Native (lane diag-160): the stream's figures of the last whole second for ctx->diag (the load is filled in
+    // there), and how many of the frames the last sample had
+    DiagSample net;
+    uint64_t diagFrames;
     int summaryW, summaryH, summaryRate, summary3d;
 } Host;
 
@@ -2715,6 +2749,73 @@ static void summaryEnd(Host* h, int64_t now) {
     sysSummaryLine(&h->summary, secs, h->summaryW, h->summaryH, h->summaryRate, SOURCE_3D_WORDS[h->summary3d], line,
                    sizeof(line));
     LOGEV("%s", line);
+    // Native (lane diag-160)
+    pthread_mutex_lock(&g_diagLock);
+    diagSessionAdd(&g_diagSession, &h->summary, secs);
+    if (h->summaryW > 0 && h->summaryH > 0) {
+        g_diagSession.width = h->summaryW;
+        g_diagSession.height = h->summaryH;
+    }
+    if (!atomic_load(&g_streaming) && diagSessionWrite()) {
+        h->ctx->diagHistorySerial++;
+    }
+    pthread_mutex_unlock(&g_diagLock);
+}
+
+// Native (lane diag-160): this VR run is the one that writes the stream's line, or it no longer is
+static void diagStart(Host* h) {
+    char def[1024];
+    const char* config = h->cfg->settingsPath != NULL ? h->cfg->settingsPath : settings_default_path(def, sizeof(def));
+    XrCtx* ctx = h->ctx;
+    if (!diagHistoryPath(config, ctx->diagHistoryPath, sizeof(ctx->diagHistoryPath))) {
+        ctx->diagHistoryPath[0] = '\0';
+    }
+    diagSampleNone(&h->net);
+    ctx->diagKey = xrStreamIdentityKey();
+    pthread_mutex_lock(&g_diagLock);
+    snprintf(g_diagPath, sizeof(g_diagPath), "%s", ctx->diagHistoryPath);
+    g_diagVrUp = 1;
+    pthread_mutex_unlock(&g_diagLock);
+}
+
+static void diagEnd(void) {
+    pthread_mutex_lock(&g_diagLock);
+    g_diagVrUp = 0;
+    if (!atomic_load(&g_streaming)) {
+        diagSessionWrite();
+    }
+    pthread_mutex_unlock(&g_diagLock);
+}
+
+// The stream's second for the last minutes, and its totals for its line in the history
+static void diagNet(Host* h, const MlxrHudCum* prev, const MlxrHudCum* cum, double secs) {
+    DiagSample* n = &h->net;
+    diagSampleNone(n);
+    if (!cum->valid) {
+        return;
+    }
+    pthread_mutex_lock(&g_diagLock);
+    DiagSession* s = &g_diagSession;
+    if (s->key != 0) {
+        diagSessionCount(s, cum->frames, cum->lost);
+        s->rate = cum->setFps;
+        s->codec = cum->codec;
+        s->tenBit = cum->tenBit;
+        s->hdr = s->hdr || cum->hdr;
+    }
+    pthread_mutex_unlock(&g_diagLock);
+    n->askedFps = cum->setFps > 0 ? (float)cum->setFps : SYS_NONE;
+    if (cum->rttMs > 0) {
+        n->rttMs = (float)cum->rttMs;
+        n->jitterMs = (float)cum->rttVarMs;
+    }
+    // Only between two readings of one connection: its first is of part of a second
+    if (prev->valid && cum->frames >= prev->frames && cum->lost >= prev->lost && secs > 0.0) {
+        uint64_t frames = cum->frames - prev->frames, lost = cum->lost - prev->lost;
+        n->recvFps = (float)((double)frames / secs);
+        if (frames + lost > 0) n->load.lossPct = (float)(100.0 * (double)lost / (double)(frames + lost));
+        if (!h->fig.decodeUnknown) n->decodeMs = (float)h->fig.decodeMs;
+    }
 }
 
 // Every pass of the frame loop: the stream's start and end, and the sampler's newest sample copied
@@ -2728,6 +2829,14 @@ static void statsTick(Host* h, int64_t now) {
         xrPictureFull(ctx, &h->summaryW, &h->summaryH);
         h->summaryRate = h->cfg->fps;
         h->summary3d = MLXR_PERF_3D_OFF;
+        // Native (lane diag-160): the PC and app, also with the history off, when there is nothing to write
+        ctx->diagKey = xrStreamIdentityKey();
+        pthread_mutex_lock(&g_diagLock);
+        if (g_diagSession.startS == 0) {
+            g_diagSession.startS = (int64_t)time(NULL);
+            g_diagSession.key = h->cfg->settings->session_history ? ctx->diagKey : 0;
+        }
+        pthread_mutex_unlock(&g_diagLock);
     }
     else if (!streaming) {
         summaryEnd(h, now);
@@ -2755,6 +2864,27 @@ static void statsTick(Host* h, int64_t now) {
     }
     ctx->sysNow = s;
     sysHistoryAdd(&ctx->sysHistory, &s);
+    // Native (lane diag-160): the same second for looking back
+    DiagSample d = h->net;
+    float loss = d.load.lossPct;
+    d.load = s;
+    d.load.lossPct = loss;
+    FrameFigures ff;
+    framesSince(h, &h->diagFrames, &ff);
+    if (ff.frames > 0) {
+        d.frames = ff.frames;
+        d.missed = ff.missed;
+        d.frameMs = ff.avgMs;
+        d.worstMs = ff.maxMs;
+        d.low1Fps = ff.low1Fps;
+        d.targetMs = ctx->frameRing.targetMs;
+    }
+    const HeatReading* heat = &h->heatNow;
+    if (heat->valid && (heat->haveCpuSlow || heat->haveGpuSlow)) {
+        d.slowed = (heat->haveCpuSlow && heat->cpuSlow > 0 ? DIAG_SLOWED_CPU : 0)
+                | (heat->haveGpuSlow && heat->gpuSlow > 0 ? DIAG_SLOWED_GPU : 0);
+    }
+    diagRingAdd(&ctx->diag, &d);
     if (h->summaryOn && ctx->videoShown) {
         sysSummaryAdd(&h->summary, &s);
     }
@@ -2988,6 +3118,7 @@ static void updateTexts(Host* h, int64_t now, uint64_t frames, uint64_t videoFra
         int have = atomic_load(&g_streaming) && h->cfg->hooks.hud && h->cfg->hooks.hud(h->cfg->hooks.user, &cum);
         if (have) {
             mlxr_hud_window(&h->hudPrev, &cum, netSecs, (double)(videoFrames - h->hudVideo) / netSecs, &h->fig);
+            diagNet(h, &h->hudPrev, &cum, netSecs);   // native (lane diag-160)
             h->hudPrev = cum;
             // Native (lane sentry-reports, 1.4.0): the last minute of these, for Report a Problem's summary
             static const char* const CODEC[] = { "Automatic", "AV1", "HEVC", "H.264" };
@@ -2998,6 +3129,7 @@ static void updateTexts(Host* h, int64_t now, uint64_t frames, uint64_t videoFra
         else {
             memset(&h->fig, 0, sizeof(h->fig));
             h->hudPrev.valid = 0;
+            diagSampleNone(&h->net);   // native (lane diag-160)
         }
         h->hudVideo = videoFrames;
         h->netNs = now;
@@ -3471,6 +3603,7 @@ int xr_app_run(const XrAppConfig* cfg) {
     g_running = 1;
     pthread_mutex_unlock(&g_reqLock);
 
+    diagStart(&host);   // native (lane diag-160)
     host.sampler = sysSamplerStart(&host.heat);
     if (host.sampler == NULL) {
         LOGW("stats: the sampler's thread did not start");
@@ -4278,6 +4411,7 @@ fail:;
     if (ctx->localSpace) xrDestroySpace(ctx->localSpace);
     perfClose(&host);
     summaryEnd(&host, nowNs());
+    diagEnd();   // native (lane diag-160)
     sysSamplerStop(host.sampler);   // before the heat sensor it reads
     heatSensorClose(&host.heat);
     xrMetricsStop(ctx);

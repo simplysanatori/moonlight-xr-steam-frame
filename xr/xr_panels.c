@@ -66,6 +66,14 @@ typedef struct {
     SysHistory history;   // not filled in for the strip alone
     FrameRing frames;
     MlxrHudCum video;     // native (lane streaming-160): the stream's codec and depth
+    // Native (lane diag-160): the last minutes, or those held while paused, which of them is picked, and what
+    // the page is of; for the streams before (streams), the file they are read from here
+    DiagRing diag;
+    int paused, ago, network, keys;
+    int64_t wallS;
+    int streams;
+    char historyPath[1100];
+    uint64_t historyKey;
 } GraphData;
 
 // Everything a panel is drawn from, by value: the worker never reads the
@@ -80,6 +88,7 @@ typedef struct {
     char text[1024];  // clock line, toast line, stats lines (native: room for a long stats line)
     int outW, outH;   // native: what the stats window drew (pixels of its slot), for the quad
     int wrist;        // native (lane stats-view): the lines are for the wrist, in larger type
+    int outKeys;      // native (lane diag-160): the keys drawn under the graphs
     int outStrip;     // the graphs drew their frame graph, so the strip has a place
     GraphData* graph; // owned by the job
     char more[256];   // the toast's quieter line
@@ -426,6 +435,26 @@ static void overlayDraw(UiCanvas* cv, UiFont* font, PanelJob* j) {
     j->outH = h;
 }
 
+// Native (lane diag-160): what the last minutes add to the graphs
+static void graphDiag(StatsGraph* g, const GraphData* d) {
+    if (d->diag.count == 0) {
+        return;
+    }
+    statsGraphDiag(g, &d->diag, d->paused, d->ago, d->network);
+    g->keys = d->keys;
+    if (d->paused) {
+        time_t at = (time_t)(d->wallS - (int64_t)(diagRingAge(&d->diag, d->ago) + 0.5f));
+        struct tm tm;
+        memset(&tm, 0, sizeof(tm));
+        localtime_r(&at, &tm);
+        strftime(g->when, sizeof(g->when), "%H:%M:%S", &tm);
+        diagAdvice(&d->diag, d->ago, DIAG_MOMENT_S, DIAG_MOMENT_S, g->advice, sizeof(g->advice));
+    }
+    else {
+        diagAdvice(&d->diag, 0, DIAG_LIVE_S, 0.0f, g->advice, sizeof(g->advice));
+    }
+}
+
 // Draws the job onto a cleared canvas. 0: nothing drawn (no font)
 static int jobDraw(XrPanels* p, PanelJob* j, UiCanvas* cv, UiHits* hits) {
     jobFix(j);
@@ -474,14 +503,25 @@ static int jobDraw(XrPanels* p, PanelJob* j, UiCanvas* cv, UiHits* hits) {
             overlayDraw(cv, p->font, j);
             break;
         }
+        // Native (lane diag-160): the streams before, read here so the frame loop reads no file
+        if (j->graph->streams) {
+            DiagStream before[DIAG_HISTORY];
+            int n = diagHistoryLoad(j->graph->historyPath, j->graph->historyKey, before, DIAG_HISTORY);
+            j->outW = cv->w;
+            j->outH = ui_draw_stats_history(cv, p->font, before, n, j->graph->keys);
+            j->outKeys = j->graph->keys;
+            break;
+        }
         // Native (lane stats-view)
         statsGraphBuild(&p->graph, &j->graph->history, &j->graph->frames, &p->memTop);
         mlxr_stats_video_figure(&j->graph->video, p->graph.videoName, sizeof(p->graph.videoName), p->graph.video,
                                 sizeof(p->graph.video)); // native (lane streaming-160)
         p->graph.lowered = j->graph->video.valid && j->graph->video.lowered;
+        graphDiag(&p->graph, j->graph);   // native (lane diag-160)
         j->outW = cv->w;
         j->outH = ui_draw_stats_graphs(cv, p->font, &p->graph);
-        j->outStrip = p->graph.frames > 0;
+        j->outKeys = p->graph.keys;
+        j->outStrip = p->graph.frames > 0 && !j->graph->paused;
         break;
     }
     case JOB_GRAPH_STRIP:
@@ -554,6 +594,7 @@ static void jobLand(XrCtx* ctx, XrPanels* p, const PanelJob* j, const UiHits* hi
     case JOB_OVERLAY:
     case JOB_GRAPHS:
         ctx->overlayStrip = j->outStrip;   // native (lane stats-view)
+        ctx->statsKeys = j->outKeys;       // native (lane diag-160)
         ctx->overlayW = j->outW;
         ctx->overlayH = j->outH;
         ctx->overlayHasContent = 1;
@@ -1654,16 +1695,25 @@ void xrPanelsSplash(XrCtx* ctx, const char* line, unsigned key, int step, int al
 // was Java's PerfOverlay text drawn into a bitmap)
 //
 // Native (lane stats-view): the Graphs style. All of it once a second, its frame graph alone every quarter
-// second between. Drawn only while it is seen, or about to be (statsDrawn).
+// second between (lane diag-160: paused, or on the streams before, only when a key changes it). Drawn only while it is seen, or about to be (statsDrawn).
 #define GRAPHS_NS 1000000000LL
 #define GRAPH_STRIP_NS 250000000LL
 
 static void updateGraphs(XrCtx* ctx, XrPanels* p, int64_t now) {
     // The key says the slot holds the graphs, so the text styles draw again after them and they after those
-    static const char KEY[] = "\x01graphs";
-    int whole = keyChanged(p, ATLAS_OVERLAY, KEY, (int)sizeof(KEY)) || now - p->graphsNs >= GRAPHS_NS
-            || now < p->graphsNs;
-    if (!whole && (now - p->stripNs < GRAPH_STRIP_NS || !ctx->overlayStrip)) {
+    // Native (lane diag-160): with what is picked in it, so that a press shows at once. The keys only while paused
+    // or on the streams before: as they come, the next second's drawing has them.
+    DiagView* v = &ctx->diagView;
+    int still = v->paused || v->history;
+    struct { char tag[8]; unsigned serial, streams; int keys; } key;
+    memset(&key, 0, sizeof(key));
+    snprintf(key.tag, sizeof(key.tag), "\x01graphs");
+    key.serial = v->serial;
+    key.streams = v->history ? ctx->diagHistorySerial : 0;
+    key.keys = still ? xrStatsKeys(ctx) : 0;
+    int whole = keyChanged(p, ATLAS_OVERLAY, &key, (int)sizeof(key))
+            || (!still && (now - p->graphsNs >= GRAPHS_NS || now < p->graphsNs));
+    if (!whole && (still || now - p->stripNs < GRAPH_STRIP_NS || !ctx->overlayStrip)) {
         return;
     }
     PanelJob j;
@@ -1674,10 +1724,19 @@ static void updateGraphs(XrCtx* ctx, XrPanels* p, int64_t now) {
     if (j.graph == NULL) {
         return;
     }
+    j.graph->streams = v->history;
+    j.graph->paused = v->paused;
     j.graph->frames = ctx->frameRing;
     if (whole) {
         j.graph->history = ctx->sysHistory;
         j.graph->video = ctx->statsVideo;
+        j.graph->diag = v->paused ? v->held : ctx->diag;
+        j.graph->ago = v->ago;
+        j.graph->network = v->network;
+        j.graph->wallS = v->wallS;
+        j.graph->keys = xrStatsKeys(ctx);
+        j.graph->historyKey = ctx->diagKey;
+        snprintf(j.graph->historyPath, sizeof(j.graph->historyPath), "%s", ctx->diagHistoryPath);
         p->graphsNs = now;
     }
     p->stripNs = now;
@@ -1685,6 +1744,11 @@ static void updateGraphs(XrCtx* ctx, XrPanels* p, int64_t now) {
 }
 
 static void updateOverlay(XrCtx* ctx, XrPanels* p, const char* statsText, int64_t now) {
+    // Native (lane diag-160): with the keys out of reach the graphs go on as they come
+    if (!ctx->overlayVisible || ctx->statsStyle != STATS_STYLE_GRAPHS || ctx->statsPosition == STATS_POS_WRIST
+            || ctx->padMode) {
+        diagViewLive(&ctx->diagView);
+    }
     if (statsText == NULL || !statsDrawn(ctx)) {
         return;
     }

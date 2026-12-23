@@ -101,6 +101,7 @@ const VrKey kVrKeys[] = {
     // Native (lane stats-view): where the stats go, and which side of the wrist
     { "display.stats_position", 'e', 0, 0, 1, "front|wrist" },
     { "display.stats_wrist_side", 'e', 0, 0, 1, "back|inside" },
+    { "display.session_history", 'b', 1, 0, 1, nullptr },   // Native (lane diag-160)
     { "display.glow", 'b', 0, 0, 1, nullptr },
     { "display.glow_level", 'i', 50, 0, 100, nullptr },
     { "display.glow_spread", 'i', 50, 10, 100, nullptr },   // native (issue #7)

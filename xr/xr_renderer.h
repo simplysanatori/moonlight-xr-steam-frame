@@ -45,6 +45,7 @@
 #include "xr_hud.h"
 #include "xr_statswrist.h"
 #include "xr_wristkeys.h"
+#include "xr_diag.h"
 #include "xr_sysload.h"
 #include "xr_glow.h"
 #include "xr_grade.h"
@@ -1781,6 +1782,18 @@ typedef struct XrCtx {
     SysHistory sysHistory;
     FrameRing frameRing;
     SysSample sysNow;
+    // Native (lane diag-160): the same seconds with the stream's figures, five minutes of them; what the Graphs
+    // stats show of them, and the press on their keys; the keys the drawing in the atlas has (DIAG_KEY_BITs, 0 no
+    // row); and the streams before: whether they are kept, the file, the PC and app (0 none), and a count that
+    // goes up when the file has changed
+    DiagRing diag;
+    DiagView diagView;
+    DiagPress diagPress;
+    int statsKeys;
+    int diagHistoryOn;
+    char diagHistoryPath[1100];
+    uint64_t diagKey;
+    unsigned diagHistorySerial;
 } XrCtx;
 
 // xr_session.c: instance, session, swapchain and lifecycle
@@ -1907,6 +1920,10 @@ int statsShown(XrCtx* ctx);
 void xrStatsWristFrame(XrCtx* ctx, int64_t now);
 int statsWristShown(XrCtx* ctx);
 int statsDrawn(XrCtx* ctx);
+// Native (lane diag-160): the keys under the Graphs stats that do something now (DIAG_KEY_BITs). 0 on the wrist,
+// where the window is drawn over the pointer's dot, and in gamepad mode, which has no ray.
+int xrStatsKeys(XrCtx* ctx);
+int xrStatsHistoryOn(XrCtx* ctx);
 // Native (owner's request): on a curved picture the pinned stats window stands
 // at most this far round the cylinder from the picture's middle, radians (60
 // degrees): a corner further round folds back beside the viewer.

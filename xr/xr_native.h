@@ -136,6 +136,8 @@ int xrLayoutFrame(XrCtx* ctx, Settings* s, int64_t nowNs);
 void xrSetStreamIdentity(const char* host, const char* app);
 // Native (lane wave6-splash): the PC's name as set above ("" before any stream)
 void xrStreamIdentityHost(char* out, size_t cap);
+// Native (lane diag-160): the two as one number (diagStreamKey), 0 with no app
+uint64_t xrStreamIdentityKey(void);
 // "Bring here": the screen comes to where the head looks, the same size and
 // as far from the head as it was. This is what the app:bringhere binding and
 // the Screen tab's button call. Returns 1 when the screen moved (not in a

@@ -420,6 +420,17 @@ int statsDrawn(XrCtx* ctx) {
     return ctx->overlayVisible && (ctx->statsPosition != STATS_POS_WRIST || ctx->statsWrist.nearly);
 }
 
+int xrStatsHistoryOn(XrCtx* ctx) {
+    return ctx->diagHistoryOn && ctx->diagKey != 0;
+}
+
+int xrStatsKeys(XrCtx* ctx) {
+    if (ctx->statsStyle != STATS_STYLE_GRAPHS || ctx->statsPosition == STATS_POS_WRIST || ctx->padMode) {
+        return 0;
+    }
+    return diagViewKeys(&ctx->diagView, &ctx->diag, xrStatsHistoryOn(ctx));
+}
+
 // Native (owner's request): where the stats window is now, and its size. A
 // pixel of its slot is the size it has always had (the slot's 384 px were 30%
 // of the picture), so the type reads as before. Under the picture's top left

@@ -37,6 +37,13 @@ void xrStreamIdentityHost(char* out, size_t cap) {
     pthread_mutex_unlock(&g_identityLock);
 }
 
+uint64_t xrStreamIdentityKey(void) {
+    pthread_mutex_lock(&g_identityLock);
+    uint64_t key = diagStreamKey(g_identityHost, g_identityApp);
+    pthread_mutex_unlock(&g_identityLock);
+    return key;
+}
+
 // ---- the head ------------------------------------------------------------------------------------
 
 // Where the head is in the local space, which is what the screen's pose is in.
