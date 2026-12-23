@@ -14,9 +14,9 @@ PLAN.md Wave 4b rows 4b.1, 4b.2 (data half), 4b.13 and 3.11. User side: USER_GUI
 | Sticky modifiers on Compact | `KbSticky` in `xr/core/xr_keys.[ch]`; `compactSticky` and `xrKeyboardPress` in `xr/xr_keyboard.c` |
 | New key flags for the host path | `KBF_FLAG_CHORD/HOLD/LET` in `xr/core/xr_kbfull.h`, handled in `stream/vr_keyboard.c` |
 
-## On the left wrist (lane deck-160)
+## On a wrist (lane deck-160)
 
-`[vr] pc_keys_position = wrist` puts the same sheet on the left controller: the same page, question, hover and atlas slot (`UiView.host_wrist` leaves out Close, moves the page button to its corner and draws the hints at 19 px), so only one of the two is ever up (`wristKeysMay`).
+`[vr] pc_keys_position = wrist` puts the same sheet on a controller (`[vr] pc_keys_wrist`; the right one's place is the left's in a mirror, `wristKeysMirror`, and `keysPresser` is the other controller): the same page, question, hover and atlas slot (`UiView.host_wrist` leaves out Close, moves the page button to its corner and draws the hints at 19 px), so only one of the two is ever up (`wristKeysMay`).
 
 | What | Where |
 | --- | --- |
@@ -26,6 +26,22 @@ PLAN.md Wave 4b rows 4b.1, 4b.2 (data half), 4b.13 and 3.11. User side: USER_GUI
 | The layer | `addWristKeysLayer`, one quad under the beam, only while it is up |
 
 The quad comes and goes ahead of the beam, so the beam changes places with it. `xrSettleLayers` settles the 8 frames after that, and after the ray goes on or off the sheet, whatever `MLXR_QUAD_SETTLE` says; with the setting on Panel it does nothing. `tests/m4/test_wristkeys.c` runs it through the overlay model.
+
+The stats are on the left controller. On the same wrist the sheet takes the other side; with the sheet on the right wrist `statsWristShown` is 0 while it is up.
+
+## Left open (lane pckeys-160)
+
+`pc_keys_position = floating` (`PC_KEYS_FLOAT`): `xrHostOpen` sets `keysFloat` in place of `hostOpen`, so nothing is modal and a key does not close it. It has the hover, the press state and the input pass of the wrist's (`HOVER_WRISTKEYS`, `keysPress` a source each, `keysOver` and `keysWoken` a bit each), and the panel's art, zones and layer (`addHostLayers`, one quad under the keyboard's).
+
+- `keysFloatPlace`: right of the picture or of the split's rightmost screen, at most 60 degrees from their middle, read off the head once. A grip (`GRAB_KEYSMOVE`) moves it for the session; `resetKeyboardPlacement` puts it back.
+- A trigger pulled elsewhere has no ray on it until it is let go, so a drag crosses it. One pulled on it is swallowed until it is let go.
+- One layer more. Over the limit while it is up, the bar's held places, the bar's clock and the controllers go before the toast. `budget` in `tests/m4/test_split.c` has the split in three, the stats, the keyboard and the toast with it.
+
+## Macro pages and editing (lane pckeys-160)
+
+`XrHostSheet` and `xrHostSheetZone` (`xr/core/xr_hostkeys.[ch]`) are the sheet as it shows, all pages and places. The numbered buttons (`XR_HOST_ZONE_MACROS`) are there from the ninth macro.
+
+`XR_HOST_PAGE_EDIT` is reached from the PC page. `editPress` in `xr/xr_host.c` does its cells. Add is `XrHostChord`, then `XrHostCompose` for the name (`hostEditStep`, `XR_HOSTEDIT_`); `xrHostFrame` goes back to the page if the keyboard is put away. Every change reads `macros.ini` afresh and touches the macro's own line only (`xr/core/xr_macroedit.[ch]`, pure text work; `tests/xrcore/test_macroedit.c`).
 
 ## The PC page (lane wave4-apollo: PLAN 4.6, 4b.4, 4b.5)
 
@@ -58,7 +74,7 @@ name = step step, step ...     ; steps are separated by spaces or commas
 - `down:<key>` / `up:<key>`: one key, no modifiers in front. A modifier key holds or lets go of that modifier for the taps after it; the run lets go of whatever it still holds when it ends, is aborted or is replaced.
 - `wait:<ms>`: 1 to 5000.
 - A `!` as the first character of the first step makes the macro ask first.
-- Comments: a line starting `#` or `;`, or ` ;` / ` #` after the steps. UTF-8 BOM and `\r\n` are fine. Names are at most 27 characters, case blind, the first of two with one name stands. At most 16 macros and 32 steps, the sheet has room for 8.
+- Comments: a line starting `#` or `;`, or ` ;` / ` #` after the steps. UTF-8 BOM and `\r\n` are fine. Names are at most 27 characters, case blind, the first of two with one name stands. At most 32 macros (four pages of eight) and 32 steps.
 - Errors: `line N: why`, a bad line is left out, `XrMacros.errors` counts them and `.error` has the first. `xrHostLoadMacros` logs both.
 
 ## How a key reaches the host
