@@ -644,7 +644,7 @@ static void testTheRowsFit(void) {
         { COG_TAB_CONTROLS, 9, COG_OPTION_PC_KEYS_POS, 3 },   // native (lane deck-160)
         { COG_TAB_CONTROLS, 10, COG_OPTION_HEAD_AIM, 2 },
         { COG_TAB_CONTROLS, 13, COG_OPTION_MOTION_AIM, 2 },   // native (lane motionaim-160)
-        { COG_TAB_CONTROLS, 15, COG_OPTION_KEYBOARD, 2 },   // native (lane steamkb-160)
+        { COG_TAB_CONTROLS, 15, COG_OPTION_KEYBOARD, 3 },   // native (lane steamkb-160)
     };
     int seen[COG_OPTION_COUNT] = { 0 };
     for (size_t i = 0; i < sizeof OPTIONS / sizeof OPTIONS[0]; i++) {

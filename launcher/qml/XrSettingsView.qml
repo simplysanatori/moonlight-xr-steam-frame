@@ -950,6 +950,8 @@ Flickable {
         property var confirms: ({})
         // Native (1.3.4): a stored value shown as one of the list's (Foveated rendering's auto shows as Off)
         property var shownAs: ({})
+        // Native (1.6.0): why a value can't be picked now, or "": asked each time the list opens
+        property var whyNot: function(v) { return "" }
         readonly property int current: values.indexOf(shownAs[MlxrPrefs.vr[key]] !== undefined
                                                       ? shownAs[MlxrPrefs.vr[key]] : MlxrPrefs.vr[key])
         objectName: key
@@ -965,7 +967,7 @@ Flickable {
         }
         onClicked: {
             var e = []
-            for (var i = 0; i < names.length; i++) e.push({ text: names[i], reason: "" })
+            for (var i = 0; i < names.length; i++) e.push({ text: names[i], reason: whyNot(values[i]) })
             listDialog.show(title, e, current, function(i) { choiceRow.pick(i) })
         }
     }
@@ -2166,9 +2168,9 @@ Flickable {
 
         PrefRow {
             objectName: "keymapRow"
-            title: qsTr("Headset keyboard layout")
+            title: qsTr("Moonlight XR keyboard layout")
             valueText: settingsPage.keymapNames[Math.max(0, settingsPage.keymapValues.indexOf(MlxrPrefs.keyboardKeymap))]
-            summary: qsTr("The letters on the headset keyboard. Must match the PC's Windows keyboard layout: The keys send positions and Windows turns them into letters.")
+            summary: qsTr("The letters on the Moonlight XR keyboard. Must match the PC's Windows keyboard layout: The keys send positions and Windows turns them into letters.")
             onClicked: {
                 var e = []
                 for (var i = 0; i < settingsPage.keymapNames.length; i++) e.push({ text: settingsPage.keymapNames[i], reason: "" })
@@ -2183,15 +2185,17 @@ Flickable {
             key: "vr.keyboard"
             title: qsTr("Keyboard")
             tip: qsTr("What the headset's keyboard button opens for typing to the PC.")
-            reason: MlxrPrefs.pointerSource !== "controller" ? qsTr("Needs the controllers to point")
-                    : MlxrPrefs.vr["vr.keyboard_layout"] === "full" ? qsTr("Not with the Full keyboard") : ""
-            values: ["headset", "steam"]
-            names: [qsTr("Headset"), qsTr("Steam")]
+            reason: MlxrPrefs.pointerSource !== "controller" ? qsTr("Needs the controllers to point") : ""
+            values: ["moonlight", "steam", "full_keyboard"]
+            names: [qsTr("Moonlight XR"), qsTr("Steam"), qsTr("Full Keyboard")]
+            whyNot: function(v) {
+                return v === "full_keyboard" && !MlxrPrefs.fullKeyboardFound() ? qsTr("it isn't installed") : ""
+            }
         }
 
         VrChoice {
             key: "vr.keyboard_layout"
-            title: qsTr("Headset keyboard size")
+            title: qsTr("Moonlight XR keyboard size")
             values: ["compact", "full"]
             names: [qsTr("Compact"), qsTr("Full (tenkeyless)")]
         }

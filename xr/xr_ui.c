@@ -1333,9 +1333,7 @@ int cogApplyOption(XrCtx* ctx, int option, int cell) {
     }
     if (option == COG_OPTION_KEYBOARD) {
         // Native (lane steamkb-160): from the next time the keyboard is opened
-        ctx->steamKb.setting = cell == 1 ? KEYBOARD_STEAM : KEYBOARD_HEADSET;
-        LOGEV("keyboard: %s from the panel", cell == 1 ? "steam" : "headset");
-        return SETTING_KEYBOARD;
+        return xrSteamKbChoose(ctx, cell) ? SETTING_KEYBOARD : -1;
     }
     if (option == COG_OPTION_START_IN || option == COG_OPTION_FLAT_WINDOW) {
         // Native (lane flatvr-140): flatvr.ini, from the next stream (app/main.c writes it)

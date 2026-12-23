@@ -815,6 +815,7 @@ static void statsKeepTheirStyle(void) {
 }
 
 int main(void) {
+    setenv("MLXR_FULL_KEYBOARD", "/bin/sh", 1);   // as if it were installed: its cell can be picked
     g_scene = scene_new();
     everyRow();
     resets();

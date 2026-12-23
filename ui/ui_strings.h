@@ -117,13 +117,17 @@
     X(ROW_MOTION_SPEED, "native_row_motion_aim_speed", "Motion aim speed") \
     /* native (lane steamkb-160): the Keyboard row, why it is greyed, and the notice (PROPOSED text) */ \
     X(ROW_KEYBOARD, "native_row_keyboard", "Keyboard") \
-    X(KEYBOARD_HEADSET, "native_keyboard_headset", "Headset") \
+    X(KEYBOARD_OURS, "native_keyboard_moonlight", "Moonlight XR") \
     X(KEYBOARD_STEAM, "native_keyboard_steam", "Steam") \
+    X(KEYBOARD_FULLKB, "native_keyboard_full_keyboard", "Full Keyboard") \
     X(NEEDS_STEAMVR, "native_needs_steamvr", "needs SteamVR") \
     X(NEEDS_CONTROLLERS, "native_needs_controllers", "needs the controllers to point") \
-    X(NOT_WITH_FULL_KB, "native_not_with_full_keyboard", "not with the Full keyboard") \
     X(NATIVE_STEAMKB_FAILED, "native_steam_keyboard_failed", "Steam\'s keyboard didn\'t open") \
-    X(NATIVE_STEAMKB_FAILED_MORE, "native_steam_keyboard_failed_more", "The headset keyboard opens instead.") \
+    X(NATIVE_STEAMKB_FAILED_MORE, "native_steam_keyboard_failed_more", "The Moonlight XR keyboard opens instead.") \
+    X(NATIVE_FULLKB_MISSING, "native_full_keyboard_missing", "Full Keyboard isn\'t installed") \
+    X(NATIVE_FULLKB_MISSING_MORE, "native_full_keyboard_missing_more", "Install it first, then choose it again.") \
+    X(NATIVE_FULLKB_FAILED, "native_full_keyboard_failed", "Full Keyboard didn\'t open") \
+    X(NATIVE_FULLKB_STEAM_MORE, "native_full_keyboard_steam_more", "Steam\'s keyboard opened instead. Is Full Keyboard running?") \
     X(STEADY, "vr_panel_steady", "Steady") \
     X(NOTICE_CELL_ALL, "vr_panel_notices_all", "All") \
     X(NOTICE_CELL_IMPORTANT, "vr_panel_notices_important", "Important") \

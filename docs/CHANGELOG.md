@@ -10,7 +10,7 @@ Split screens, a stream test that finds settings for you, a much better keyboard
 - **Test Stream** in a PC's menu: tries settings for about 90 seconds, then offers Lowest Latency, Balanced and Best Picture.
 - **Motion aim:** the right controller's turn moves the PC's mouse and the buttons press keys.
 - **Keyboard:** hold a letter for its accents. Russian, Ukrainian, Korean and Japanese layouts. Japanese converts to kanji in the headset.
-- **Keyboard:** Headset or Steam. Steam opens Steam's own keyboard.
+- **Keyboard:** Moonlight XR, Steam or Full Keyboard.
 - **Accents and symbols:** Text or Compose key, for Linux PCs.
 - **PC Keys position:** Panel, On wrist or Floating. **PC Keys wrist:** Left or Right.
 - **PC Keys macros:** up to 32, and you can add, rename, move and remove them in the headset.

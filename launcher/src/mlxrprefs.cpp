@@ -129,7 +129,7 @@ const VrKey kVrKeys[] = {
     { "vr.pc_keys_wrist", 'e', 0, 0, 1, "left|right" },   // Native (lane pckeys-160)
     { "vr.motion_aim", 'b', 0, 0, 1, nullptr },   // Native (lane motionaim-160)
     { "vr.motion_aim_speed", 'i', 100, 10, 400, nullptr },
-    { "vr.keyboard", 'e', 0, 0, 1, "headset|steam" },   // Native (lane steamkb-160)
+    { "vr.keyboard", 'e', 0, 0, 2, "moonlight|steam|full_keyboard" },   // Native (lane steamkb-160)
     { "screen.crop_left", 'i', 0, 0, 25, nullptr },
     { "screen.crop_right", 'i', 0, 0, 25, nullptr },
     { "screen.crop_top", 'i', 0, 0, 25, nullptr },
@@ -814,6 +814,19 @@ void MlxrPrefs::save()
 }
 
 // ---- Native (lane launcher-bundle, PLAN 6.4): the On start rows ------------------------------------------------
+
+bool MlxrPrefs::fullKeyboardFound() const
+{
+    const QString env = qEnvironmentVariable("MLXR_FULL_KEYBOARD");
+    if (!env.isEmpty()) return QFileInfo(env).isExecutable();
+    if (QFileInfo(QDir::homePath() + QStringLiteral("/.local/bin/framekeyboard")).isExecutable()) return true;
+    const QStringList pids = QDir(QStringLiteral("/proc")).entryList({QStringLiteral("[0-9]*")}, QDir::Dirs);
+    for (const QString& pid : pids) {
+        QFile f(QStringLiteral("/proc/%1/comm").arg(pid));
+        if (f.open(QIODevice::ReadOnly) && f.readAll().trimmed() == "framekeyboard") return true;
+    }
+    return false;
+}
 
 QVariantList MlxrPrefs::onStartChoices() const
 {

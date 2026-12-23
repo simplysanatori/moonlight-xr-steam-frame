@@ -1037,6 +1037,11 @@ static void testSteamKeyboard() {
     CHECK(steamkb::keysymText(0xFF0D, nullptr) == "\n" && steamkb::keysymText(0xFF08, nullptr) == "\b" && steamkb::keysymText(0xFF51, nullptr) == "\x1b[D"
               && steamkb::keysymText(0xFFE1, nullptr).empty(), "keys, and Shift by itself nothing");
 
+    CHECK(steamkb::keysymKey(0xFFBE) == 0x70 && steamkb::keysymKey(0xFFC9) == 0x7B && steamkb::keysymKey(0xFFE3) == 0xA2
+              && steamkb::keysymKey(0xFFEB) == 0x5B && steamkb::keysymKey(0xFF08) == 0x08 && steamkb::keysymKey('a') == 0, "keys that type nothing");
+    CHECK(steamkb::stateMods(0) == 0 && steamkb::stateMods(1 | 4) == 3 && steamkb::stateMods(8 | 64) == 12 && steamkb::stateMods(2 | 16) == 0,
+          "Shift, Ctrl, Alt and Win of an event, and no locks");
+
     if (g_fakeKb.empty()) return;
     int code = 0;
     std::string calls;

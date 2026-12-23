@@ -160,8 +160,8 @@ static void dead_row(Dc* dc, int tab, int row, const char* name, int why) {
                  : why == COG_DEAD_BY_3D ? UIS_NOT_WITH_3D : why == COG_DEAD_BY_HEAD ? UIS_NOT_WITH_HEAD_LOCK
                  : why == COG_DEAD_BY_ZOOM ? UIS_NOT_ZOOMED : why == COG_DEAD_BY_SPLIT ? UIS_NOT_WITH_SPLIT
                  // native (lane steamkb-160)
-                 : why == COG_DEAD_NO_STEAMVR ? UIS_NEEDS_STEAMVR : why == COG_DEAD_STEAMKB ? UIS_NATIVE_STEAMKB_FAILED
-                 : why == COG_DEAD_KB_HEAD ? UIS_NEEDS_CONTROLLERS : why == COG_DEAD_KB_FULL ? UIS_NOT_WITH_FULL_KB
+                 : why == COG_DEAD_NO_STEAMVR ? UIS_NEEDS_STEAMVR
+                 : why == COG_DEAD_KB_HEAD ? UIS_NEEDS_CONTROLLERS
                  : UIS_SET_BY_ROOM;
     label(dc, name, y, 0);
     greyed_reason(dc, y, ui_str(reason));
@@ -231,7 +231,7 @@ static const UiStr OPT_OFF_NORMAL_QUALITY[] = { UIS_OFF, UIS_NORMAL, UIS_QUALITY
 static const UiStr OPT_STATS[] = { UIS_OFF, UIS_STATS_FULL, UIS_STATS_COMPACT, UIS_STATS_MINIMAL, UIS_STATS_GRAPHS };
 static const UiStr OPT_STATS_POS[] = { UIS_STATS_FRONT, UIS_STATS_WRIST };   // native (lane stats-view)
 static const UiStr OPT_PC_KEYS_POS[] = { UIS_PC_KEYS_PANEL, UIS_STATS_WRIST, UIS_PC_KEYS_FLOATING };   // native (lane deck-160)
-static const UiStr OPT_KEYBOARD[] = { UIS_KEYBOARD_HEADSET, UIS_KEYBOARD_STEAM };   // native (lane steamkb-160)
+static const UiStr OPT_KEYBOARD[] = { UIS_KEYBOARD_OURS, UIS_KEYBOARD_STEAM, UIS_KEYBOARD_FULLKB };   // native (lane steamkb-160)
 static const UiStr OPT_HEAD_LOCK[] = { UIS_OFF, UIS_ON, UIS_FOLLOW };
 static const UiStr OPT_MODE[] = { UIS_POINTER, UIS_GAMEPAD };
 static const UiStr OPT_MODEL[] = { UIS_OFF, UIS_MODEL_FRAME, UIS_MODEL_GUN };

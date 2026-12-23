@@ -265,6 +265,8 @@ public:
     static QString vrNormalize(const QString& id, const QString& raw);
 
     // PLAN 6.4: the PCs and apps the launcher knows (from its saved PC list), [{pc, app}], for the On start row
+    // Native (1.6.0): the Full Keyboard app is on this headset (xr/xr_steamkb.h xrFullKeyboardFound)
+    Q_INVOKABLE bool fullKeyboardFound() const;
     Q_INVOKABLE QVariantList onStartChoices() const;
     QString lastPc() const;
 

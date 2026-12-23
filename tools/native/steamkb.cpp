@@ -10,6 +10,8 @@
 //            overlay's events, so nothing else on the headset gets it. What the client uses
 //   app      IVROverlay::ShowKeyboard, the text as the application's events
 //   window   steam://open/keyboard, the text as key presses in a small window of ours on gamescope's X display
+//   keys     the same, for a keyboard that Steam opens in place of its own (Full Keyboard): the keys that type nothing
+//            and the ones with Ctrl, Alt or Win come as keys, down and up. That it was closed can't be told
 //   probe    each in turn for PROBE_S seconds, with everything that happens as "log" lines
 //
 // stdout, a line each:
@@ -18,6 +20,10 @@
 //   busy WHY        somebody else's keyboard is up: worth another try later
 //   visible 0|1     whether Steam's keyboard is drawn
 //   text HEX        what one event typed (xr/core/xr_kbtext.h reads it)
+//   key VK 0|1 MODS     route keys: a key let go of or pressed, by its Windows code; MODS as stateMods
+//   char C 0|1 MODS     the same for a key with a character, by its ASCII code
+//   focus 0|1       route keys: whether our window has the keyboard focus
+//   steams          route keys: Steam's own keyboard is what came up
 //   other KEY       closed, with another keyboard's overlay up in its place
 //   closed WHY      closed from Steam's side
 //   log TEXT, note TEXT     the probe's: for the log, for the headset
@@ -60,6 +66,7 @@ const char* const kOthers[] = { "betterframe.keyboard", "betterframe.keyboard.b"
 // Each key as it is pressed, not the whole text at Done; and the arrows with it. Not Modal: that takes all focus,
 // the stream's sound with it, and the client keeps its own ray off the PC
 const uint32_t kFlags = vr::KeyboardFlag_Minimal | vr::KeyboardFlag_ShowArrowKeys;
+const double kSteamsS = 2;   // Steam's keyboard drawn this long is no moment before another one takes its place
 const uint32_t kChars = 65535;   // it stays open for as long as somebody types
 const uint64_t kUser = 0x4d4c5852;   // our own events' token
 
@@ -179,6 +186,7 @@ struct Win {
     int (*lookup)(XKeyEvent*, char*, int, KeySym*, XComposeStatus*) = nullptr;
     int (*refresh)(XMappingEvent*) = nullptr;
     int (*close)(Display*) = nullptr;
+    struct Down { int code; bool isChar; } down[256] = {};   // route keys: what went as a key, by its keycode
 
     bool open(std::string& why) {
         lib = dlopen("libX11.so.6", RTLD_NOW | RTLD_LOCAL);
@@ -217,7 +225,9 @@ struct Win {
         // gamescope gives the focus to the game's windows, by this
         long app = std::atol(getEnv("MLXR_STEAM_APPID", "0").c_str());
         if (app > 0) change(dpy, win, atom(dpy, "STEAM_GAME", False), XA_CARDINAL_, 32, PropModeReplace, (const unsigned char*)&app, 1);
-        select(dpy, win, KeyPressMask | FocusChangeMask | StructureNotifyMask);
+        auto detect = (int (*)(Display*, int, int*))dlsym(lib, "XkbSetDetectableAutoRepeat");
+        if (detect) detect(dpy, True, nullptr);   // a key held is not let go of between its repeats
+        select(dpy, win, KeyPressMask | KeyReleaseMask | FocusChangeMask | StructureNotifyMask);
         map(dpy, win);
         pending(dpy);
         return true;
@@ -261,12 +271,44 @@ struct Opening {
     bool wasVisible = false;
     std::string closedBy;
     int events = 0;
+    double visibleS = 0;
+    bool steams = false;    // route keys: it is Steam's keyboard that stays
 
     Opening(Vr& v, const std::string& r, bool p) : vr(v), route(r), probe(p) {}
 
+    bool inWindow() const { return route == "window" || route == "keys"; }
+
+    // Route keys: a key of our window's, as the flat window's go (ui/flat_ui.h flatui_key_route)
+    void key(XKeyEvent& k) {
+        char raw[32];
+        KeySym sym = 0;
+        win.lookup(&k, raw, sizeof raw, &sym, nullptr);
+        Win::Down& d = win.down[k.keycode & 255];
+        int mods = stateMods(k.state), vk = keysymKey(sym);
+        // An event's state is the one before it: Ctrl, Alt and Win with themselves in it, as SDL says them
+        int own = vk == 0xA2 || vk == 0xA3 ? 2 : vk == 0xA4 || vk == 0xA5 ? 4 : vk == 0x5B || vk == 0x5C ? 8 : 0;
+        mods = k.type == KeyRelease ? mods & ~own : mods | own;
+        if (k.type == KeyRelease) {
+            if (d.code) say("%s %d 0 %d", d.isChar ? "char" : "key", d.code, mods);
+            d.code = 0;
+            return;
+        }
+        std::string t = vk ? "" : keysymText(sym, win.toUtf32);
+        bool chord = (mods & ~1) != 0 && t.size() == 1 && (unsigned char)t[0] >= 0x20;
+        if (!vk && !chord) {
+            if (!t.empty()) typed(t.data(), t.size(), "our window");
+            return;
+        }
+        if (d.code) return;   // a repeat: the PC makes its own
+        d.code = vk ? vk : (unsigned char)t[0];
+        d.isChar = !vk;
+        events++;
+        say("%s %d 1 %d", d.isChar ? "char" : "key", d.code, mods);
+    }
+
     // 0 opened, 1 refused, 2 busy
     int start(std::string& why) {
-        if (route == "window") {
+        if (inWindow()) {
             if (!win.open(why) || !steamUrl("steam://open/keyboard", why)) return 1;
             open = true;
             return 0;
@@ -336,7 +378,7 @@ struct Opening {
         if (ev.eventType == vr::VREvent_Quit) closed("SteamVR quit");
         else if (ev.eventType == vr::VREvent_KeyboardClosed_Global) {
             vr::VROverlayHandle_t whose = route == "overlay" ? vr.mine : vr::k_ulOverlayHandleInvalid;
-            if (route != "window" && k.overlayHandle == whose) closed(name);
+            if (!inWindow() && k.overlayHandle == whose) closed(name);
         }
         else if (own) closed(name);
     }
@@ -349,7 +391,12 @@ struct Opening {
         while (win.dpy && win.pending(win.dpy) > 0) {
             XEvent x;
             win.next(win.dpy, &x);
-            if (x.type == KeyPress) {
+            if (route == "keys" && (x.type == KeyPress || x.type == KeyRelease)) key(x.xkey);
+            else if (route == "keys" && (x.type == FocusIn || x.type == FocusOut)) {
+                for (Win::Down& d : win.down) d.code = 0;   // the client lets go of them
+                say("focus %d", x.type == FocusIn);
+            }
+            else if (x.type == KeyPress) {
                 char raw[32];
                 KeySym sym = 0;
                 win.lookup(&x.xkey, raw, sizeof raw, &sym, nullptr);
@@ -367,14 +414,19 @@ struct Opening {
             if (probe) say("log %s: Steam's keyboard %s", route.c_str(), v < 0 ? "has no overlay SteamVR knows" : v ? "is visible" : "is not visible");
             else if (v >= 0) say("visible %d", v);
             visible = v;
+            visibleS = nowS();
             // Nobody else says when the window route's is closed
-            if (v == 0 && wasVisible && route == "window") closed("it is gone");
+            if (v == 0 && (route == "window" ? wasVisible : steams)) closed("it is gone");
             wasVisible |= v == 1;
+        }
+        if (route == "keys" && v == 1 && !steams && nowS() - visibleS > kSteamsS) {
+            steams = true;
+            say("steams");
         }
     }
 
     void end() {
-        if (open && route == "window") {
+        if (open && inWindow()) {
             std::string why;
             steamUrl("steam://close/keyboard", why);
         }
@@ -496,10 +548,54 @@ std::string keysymText(unsigned long k, uint32_t (*toUtf32)(uint32_t)) {
     return s;
 }
 
+int keysymKey(unsigned long k) {
+    if (k >= XK_F1 && k <= XK_F24) return 0x70 + (int)(k - XK_F1);
+    switch (k) {
+        case XK_BackSpace: return 0x08;
+        case XK_Tab: case XK_ISO_Left_Tab: return 0x09;
+        case XK_Return: case XK_KP_Enter: return 0x0D;
+        case XK_Pause: return 0x13;
+        case XK_Escape: return 0x1B;
+        case XK_Page_Up: return 0x21;
+        case XK_Page_Down: return 0x22;
+        case XK_End: return 0x23;
+        case XK_Home: return 0x24;
+        case XK_Left: return 0x25;
+        case XK_Up: return 0x26;
+        case XK_Right: return 0x27;
+        case XK_Down: return 0x28;
+        case XK_Print: return 0x2C;
+        case XK_Insert: return 0x2D;
+        case XK_Delete: return 0x2E;
+        case XK_Super_L: return 0x5B;
+        case XK_Super_R: return 0x5C;
+        case XK_Menu: return 0x5D;
+        case XK_Scroll_Lock: return 0x91;
+        case XK_Shift_L: return 0xA0;
+        case XK_Shift_R: return 0xA1;
+        case XK_Control_L: return 0xA2;
+        case XK_Control_R: return 0xA3;
+        case XK_Alt_L: case XK_Meta_L: return 0xA4;
+        case XK_Alt_R: case XK_Meta_R: return 0xA5;
+        case 0x1008FF12: return 0xAD;   // XF86's volume and media keys
+        case 0x1008FF11: return 0xAE;
+        case 0x1008FF13: return 0xAF;
+        case 0x1008FF17: return 0xB0;
+        case 0x1008FF16: return 0xB1;
+        case 0x1008FF15: return 0xB2;
+        case 0x1008FF14: return 0xB3;
+        default: return 0;
+    }
+}
+
+int stateMods(unsigned s) {
+    return (s & ShiftMask ? 1 : 0) | (s & ControlMask ? 2 : 0) | (s & Mod1Mask ? 4 : 0) | (s & Mod4Mask ? 8 : 0);
+}
+
 int run(const std::vector<std::string>& args) {
     std::string route = args.empty() ? "" : args[0];
-    if (route != "overlay" && route != "app" && route != "window" && route != "probe") {
-        std::fprintf(stderr, "usage: mlxr-frame-tools steam-keyboard overlay|app|window|probe\n");
+    if (route != "overlay" && route != "app" && route != "window" && route != "keys" && route != "probe") {
+        std::fprintf(stderr, "usage: mlxr-frame-tools steam-keyboard overlay|app|window|keys|probe\n");
         return 2;
     }
     signal(SIGPIPE, SIG_IGN);
@@ -520,8 +616,8 @@ int run(const std::vector<std::string>& args) {
         if (!haveVr) vr.stop();
         code = probeAll(vr, why);
     }
-    // The window route only watches SteamVR, to see the keyboard close
-    else if (!haveVr && route != "window") {
+    // The window's routes only watch SteamVR, to see the keyboard close
+    else if (!haveVr && route != "window" && route != "keys") {
         say("fail %s", why.c_str());
         code = 1;
     }

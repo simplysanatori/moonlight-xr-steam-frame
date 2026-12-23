@@ -284,9 +284,7 @@ typedef struct CogState {
 #define COG_DEAD_BY_SPLIT 15    // not while the split shows
 // Native (lane steamkb-160): Steam's keyboard
 #define COG_DEAD_NO_STEAMVR 16  // the runtime is another one, or its OpenVR can't be had
-#define COG_DEAD_STEAMKB 17     // it was asked for and didn't open
 #define COG_DEAD_KB_HEAD 18     // the head or the eyes point, and only ours can be typed on with them
-#define COG_DEAD_KB_FULL 19     // the Full keyboard is ours
 int cogRowWhy(const CogState* state, int tab, int row);
 // What keeps the split from showing, whatever its mode: COG_LIVE for nothing
 int cogSplitWhy(const CogState* state);

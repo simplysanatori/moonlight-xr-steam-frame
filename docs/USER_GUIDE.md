@@ -284,7 +284,7 @@ The Frame's video is 8-bit SDR and the stream never goes above the headset's rat
 | Mouse mode (Input) | Absolute, Relative | Absolute. See [Relative mouse](#relative-mouse). |
 | Head turns the game's camera (first-person games), Head camera speed (Input) | on, off; 4 to 30 px a degree | off, 8. See [Head-look](#head-look-experimental). |
 | Pointer, Dwell click, Dwell click style, Dot size (Accessibility) | Controller, Head, Eyes (experimental); Off, 0.6, 0.9, 1.2, 1.5 s; Simple, Radial menu; 50 to 300 % | Controller, Off, Simple, 100 %. See [Accessibility](#accessibility). Pointing at a row (or giving it a gamepad's focus) shows what it does. |
-| Headset keyboard layout | QWERTY (US), AZERTY (French), QWERTZ (German), Russian, Ukrainian, Korean, Japanese | QWERTY. The PC must be on the same Windows layout (Japanese works on any), see [Keyboard layouts](#azerty-and-qwertz). |
+| Moonlight XR keyboard layout | QWERTY (US), AZERTY (French), QWERTZ (German), Russian, Ukrainian, Korean, Japanese | QWERTY. The PC must be on the same Windows layout (Japanese works on any), see [Keyboard layouts](#azerty-and-qwertz). |
 | Enable rumble | on, off | on. Gamepads and the headset controllers. |
 | Enable forward/back mouse buttons | on, off | on |
 | Check the PC before streaming (Host) | on, off | on. See [Check before a stream](#check-before-a-stream). |
@@ -326,8 +326,8 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | Rumble on the headset controllers (Gamepad) | Stronger motor in both hands, Low motor left, high motor right | Stronger motor in both hands. Greyed with Enable rumble off. | `[vr] rumble_mix` |
 | Rumble strength on the headset controllers (Gamepad) | 0 to 100 % | 100 %. Greyed with Enable rumble off. | `[vr] rumble_intensity` |
 | Left rumble strength, Right rumble strength (Gamepad) | 0 to 100 % | 100 %. On top of the row above. Greyed with Enable rumble off. | `[vr] pad_rumble_left`, `pad_rumble_right` |
-| Keyboard (Input) | Headset, Steam | Headset. Steam opens Steam's keyboard for typing to the PC; see [Steam's keyboard](#steams-keyboard). Greyed with the Full keyboard, or with the head or eyes pointing. | `[vr] keyboard` (`headset`, `steam`) |
-| Headset keyboard size (Input) | Compact, Full (tenkeyless) | Compact. You can type with both controllers at once on either. | `[vr] keyboard_layout` |
+| Keyboard (Input) | Moonlight XR, Steam, Full Keyboard | Moonlight XR. The keyboard for typing to the PC; see [Steam's keyboard](#steams-keyboard) and [Full Keyboard](#full-keyboard). Full Keyboard can only be picked once it's installed. Greyed with the head or eyes pointing. | `[vr] keyboard` (`moonlight`, `steam`, `full_keyboard`) |
+| Moonlight XR keyboard size (Input) | Compact, Full (tenkeyless) | Compact. You can type with both controllers at once on either. | `[vr] keyboard_layout` |
 | Hold to lock Shift, Ctrl, Alt or Win (Input) | 200 to 1500 ms | 500 ms, on both keyboards | `[vr] keyboard_hold_ms` |
 | Accents and symbols (Input) | Text, Compose key | Text. Compose key is for a Linux PC, see [Accented letters](#accented-letters). | `[vr] accent_keys` |
 | Controllers as a mouse (Input) | on, off | on | `[vr] pointer` |
@@ -1032,7 +1032,7 @@ On a Linux PC with Apollo or Vibepollo, most apps don't take that text. With Sun
 <a id="azerty-and-qwertz"></a>
 ### Keyboard layouts
 
-The headset keyboard can show French (AZERTY), German (QWERTZ), Russian, Ukrainian, Korean or [Japanese](#japanese-keyboard) letters. Pick it in the launcher's Settings page under Input settings ("Headset keyboard layout"), or set `[vr] keyboard_keymap` in `config.ini` to `qwerty` (the default), `azerty`, `qwertz`, `russian`, `ukrainian`, `korean` or `japanese`.
+The headset keyboard can show French (AZERTY), German (QWERTZ), Russian, Ukrainian, Korean or [Japanese](#japanese-keyboard) letters. Pick it in the launcher's Settings page under Input settings ("Moonlight XR keyboard layout"), or set `[vr] keyboard_keymap` in `config.ini` to `qwerty` (the default), `azerty`, `qwertz`, `russian`, `ukrainian`, `korean` or `japanese`.
 
 **The PC has to be on the matching Windows keyboard layout**, except for Japanese. The keys do not send letters. Like a real keyboard, each one sends the position of a key on a US keyboard, and Windows turns that position into a character with the layout the PC is set to. This is the same for a Bluetooth keyboard. With AZERTY picked and the PC on a US layout, the key labelled "a" types "q". Pick the layout here that is active on the PC (Windows: Settings, Time & language, Language & region, Typing, and the language bar). The keyboard cannot see the PC's layout, so it does not switch by itself.
 
@@ -1074,8 +1074,18 @@ Set **Keyboard** to **Steam** (the cog's Controls tab, or the launcher's Setting
 - Letters, accents, emoji and finished Japanese or Korean words go to the PC as text. Enter, Backspace, Tab, Esc and the arrows go as keys.
 - While it's up, the controllers don't click or scroll on the PC, and the gamepad rests.
 - Opening one of the app's menus closes it.
-- Send keys, **Send text to PC** and the report's note always use the headset keyboard. So does typing with your head or eyes, and so does the **Full** size: go back to Compact for Steam's.
-- If Steam's keyboard doesn't open, you get a notice the first time and the headset keyboard opens. If it can't be used at all, the Keyboard row is greyed and says why, until you start the stream again.
+- Send keys, **Send text to PC** and the report's note always use the Moonlight XR keyboard. So does typing with your head or eyes.
+- If Steam's keyboard doesn't open, you get a notice the first time and the Moonlight XR keyboard opens. If it can't be used at all, the Keyboard row is greyed and says why, until you start the stream again.
+
+### Full Keyboard
+
+Set **Keyboard** to **Full Keyboard** to type to the PC with the [Full Keyboard](https://github.com/TaiKeid/steam-frame-full-keyboard) app. Install and start it first. The bar's Keyboard button, the `app:keyboard` binding and Y in a gamepad's mouse mode ask for it, and a second press closes it.
+
+- Ctrl, Alt, Win and shortcuts reach the PC, as they do in the flat window.
+- If it isn't installed, you get a notice and your choice stays as it was. If it's removed later, the Moonlight XR keyboard opens.
+- If Steam's own keyboard comes up in its place, you get a notice: check that Full Keyboard is running.
+- The controllers keep working on the PC while it's up.
+- If you close it with its own button, press the Keyboard button twice to open it again.
 
 <a id="host-keys-for-the-pc"></a>
 ## PC Keys
@@ -1198,7 +1208,7 @@ Press **Start+Select+L1+R1** on a controller: Moonlight's disconnect chord opens
 
 #### The keyboard
 
-The headset's Full keyboard, with the letters **Headset keyboard layout** chose (the PC must be on the matching Windows layout). The picture stays where it is and shows through the keyboard, and the pointer over the picture is still the PC's. Point and click a key, or move with the D-pad or the left stick and press A. Every key goes to the PC as a real key press. Shift, Ctrl, Alt and Win light for the next key (hold one to keep it down, tap it again to let go); Caps toggles. **Hide** (or B) puts it away; Start+Select+L1+R1 opens the Quick Menu. With the laser pointing at the window (no grip), the right controller's **Y** shows or hides it too.
+The headset's Full keyboard, with the letters **Moonlight XR keyboard layout** chose (the PC must be on the matching Windows layout). The picture stays where it is and shows through the keyboard, and the pointer over the picture is still the PC's. Point and click a key, or move with the D-pad or the left stick and press A. Every key goes to the PC as a real key press. Shift, Ctrl, Alt and Win light for the next key (hold one to keep it down, tap it again to let go); Caps toggles. **Hide** (or B) puts it away; Start+Select+L1+R1 opens the Quick Menu. With the laser pointing at the window (no grip), the right controller's **Y** shows or hides it too.
 
 ### Mouse, controllers and keyboard in Flat
 

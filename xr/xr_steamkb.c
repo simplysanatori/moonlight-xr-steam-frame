@@ -2,6 +2,8 @@
 #define _GNU_SOURCE
 #include "xr_steamkb.h"
 
+#include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -12,6 +14,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "flat_ui.h"
 #include "xr_native.h"
 #include "xr_renderer.h"
 
@@ -54,14 +57,14 @@ void xrSteamKbStart(XrCtx* ctx, SteamKbKey key, SteamKbText text, void* user) {
     const char* probe = getenv("MLXR_STEAM_KEYBOARD_PROBE");
     int probes = probe && probe[0] == '1';
     s->probe = probes && !why ? PROBE_ASKED : PROBE_OFF;
-    if (s->setting == KEYBOARD_STEAM || probes) {
+    if (s->setting != KEYBOARD_OURS || probes) {
         LOGEV("steam keyboard: %s%s%s", why ? "can't be used here, " : "can be asked for", why ? why : "",
               s->probe ? "; the probe starts 10 s into the stream" : "");
     }
 }
 
 int xrSteamKbUp(const XrCtx* ctx) {
-    return ctx->steamKb.up;
+    return ctx->steamKb.up && !ctx->steamKb.fullKb;
 }
 
 int xrSteamKbFocus(const XrCtx* ctx) {
@@ -72,8 +75,52 @@ int xrSteamKbFocus(const XrCtx* ctx) {
 int xrSteamKbWhy(XrCtx* ctx) {
     const XrSteamKb* s = &ctx->steamKb;
     return s->dead != COG_LIVE ? s->dead
-            : ctx->pointerSource != POINTER_SOURCE_CONTROLLER ? COG_DEAD_KB_HEAD
-            : ctx->kbLayout == KB_LAYOUT_FULL ? COG_DEAD_KB_FULL : COG_LIVE;
+            : ctx->pointerSource != POINTER_SOURCE_CONTROLLER ? COG_DEAD_KB_HEAD : COG_LIVE;
+}
+
+// A program of the user's by this name, running
+static int runs(const char* name) {
+    DIR* d = opendir("/proc");
+    int found = 0;
+    for (struct dirent* e; d && !found && (e = readdir(d)) != NULL;) {
+        if (!isdigit((unsigned char)e->d_name[0])) continue;
+        char path[300], comm[32];
+        snprintf(path, sizeof(path), "/proc/%s/comm", e->d_name);
+        int fd = open(path, O_RDONLY | O_CLOEXEC);
+        if (fd < 0) continue;
+        ssize_t n = read(fd, comm, sizeof(comm) - 1);
+        close(fd);
+        if (n <= 0) continue;
+        comm[n] = 0;
+        comm[strcspn(comm, "\n")] = 0;
+        found = strcmp(comm, name) == 0;
+    }
+    if (d) closedir(d);
+    return found;
+}
+
+int xrFullKeyboardFound(void) {
+    const char* env = getenv("MLXR_FULL_KEYBOARD");
+    if (env && *env) return access(env, X_OK) == 0;
+    const char* home = getenv("HOME");
+    char path[1100];
+    return (home && snprintf(path, sizeof(path), "%s/.local/bin/framekeyboard", home) < (int)sizeof(path)
+            && access(path, X_OK) == 0) || runs("framekeyboard");
+}
+
+int xrSteamKbChoose(XrCtx* ctx, int keyboard) {
+    static const char* const NAMES[] = { "moonlight", "steam", "full_keyboard" };
+    XrSteamKb* s = &ctx->steamKb;
+    if (keyboard < KEYBOARD_OURS || keyboard > KEYBOARD_FULLKB) return 0;
+    if (keyboard == KEYBOARD_FULLKB && !xrFullKeyboardFound()) {
+        LOGEV("keyboard: full_keyboard from the panel, but it isn't installed: %s stays", NAMES[s->setting]);
+        xrPanelsNoticeMore(ctx, ui_str(UIS_NATIVE_FULLKB_MISSING), ui_str(UIS_NATIVE_FULLKB_MISSING_MORE));
+        return 0;
+    }
+    s->setting = keyboard;
+    s->failed = s->noticed = 0;
+    LOGEV("keyboard: %s from the panel", NAMES[keyboard]);
+    return 1;
 }
 
 // The keyboards that work through this and can be told by where their own installers put them. That one is
@@ -175,11 +222,21 @@ static void send(void* user, int vk, const char* text) {
     if (s->text) s->text(s->user, text);
 }
 
+// Nothing stays held on the PC
+static void letKeysGo(XrSteamKb* s) {
+    for (int vk = 1; vk < 256; vk++) {
+        if (!(s->held[vk / 8] & 1u << (vk % 8))) continue;
+        if (s->key) s->key(s->user, vk, 0, 0);
+    }
+    memset(s->held, 0, sizeof(s->held));
+}
+
 static void down(XrCtx* ctx, const char* why) {
     XrSteamKb* s = &ctx->steamKb;
     if (s->probe == PROBE_RUNS) s->probe = PROBE_OFF;   // once, however it ends
     int64_t now = nowNs();
     kbTextEnd(&s->typed, 1, send, ctx);
+    letKeysGo(s);
     LOGEV("steam keyboard: closed (%s) after %.1f s: %d characters and %d keys, %d bytes left out, %d presses kept "
           "from the PC", why, s->opened ? (double)(now - s->openedNs) / 1e9 : 0.0, s->texts, s->keys,
           s->typed.dropped + s->typed.heldLen, s->kept);
@@ -196,12 +253,12 @@ static int streams(const XrCtx* ctx) {
 // Ours in its place, with one notice a session. dead: it won't be asked for again before the next one
 static void fallBack(XrCtx* ctx, const char* why, int dead) {
     XrSteamKb* s = &ctx->steamKb;
-    LOGW("steam keyboard: %s; the headset keyboard opens instead%s", why, dead ? " from now on" : "");
+    LOGW("steam keyboard: %s; ours opens instead%s", why, dead ? " from now on" : "");
     down(ctx, "failed");
-    if (dead) s->dead = COG_DEAD_STEAMKB;
+    if (dead) s->failed = 1;
     if (!s->noticed) {
         s->noticed = 1;
-        xrPanelsNoticeMore(ctx, ui_str(UIS_NATIVE_STEAMKB_FAILED), ui_str(UIS_NATIVE_STEAMKB_FAILED_MORE));
+        xrPanelsNoticeMore(ctx, ui_str(s->fullKb ? UIS_NATIVE_FULLKB_FAILED : UIS_NATIVE_STEAMKB_FAILED), ui_str(UIS_NATIVE_STEAMKB_FAILED_MORE));
     }
     if (!panelUp(ctx)) {
         ctx->kbOpen = 1;
@@ -221,6 +278,32 @@ static void takeLine(XrCtx* ctx, const char* l) {
             char c = (char)(hexDigit(p[0]) << 4 | hexDigit(p[1]));
             kbTextFeed(&s->typed, &c, 1, send, ctx);
         }
+    }
+    else if (strncmp(l, "key ", 4) == 0 || strncmp(l, "char ", 5) == 0) {
+        int vk = 0, isDown = 0, mods = 0, shift = 0;
+        if (sscanf(strchr(l, ' ') + 1, "%d %d %d", &vk, &isDown, &mods) != 3 || vk <= 0 || vk > 255) return;
+        if (l[0] == 'c' && !flatui_char_key((unsigned char)vk, &vk, &shift)) return;
+        if (vk == 0xA0 || vk == 0xA1) return;   // Shift rides on the keys
+        mods |= shift;
+        kbTextEnd(&s->typed, 1, send, ctx);   // what was typed before it goes first
+        unsigned char bit = (unsigned char)(1u << (vk % 8));
+        if (isDown) {
+            s->keys++;
+            s->held[vk / 8] |= bit;
+        }
+        else s->held[vk / 8] &= (unsigned char)~bit;
+        if (s->key) s->key(s->user, vk, isDown != 0, mods);
+    }
+    else if (strcmp(l, "steams") == 0) {
+        LOGW("steam keyboard: Steam's own keyboard is up, not Full Keyboard");
+        if (!s->noticed) {
+            s->noticed = 1;
+            xrPanelsNoticeMore(ctx, ui_str(UIS_NATIVE_FULLKB_FAILED), ui_str(UIS_NATIVE_FULLKB_STEAM_MORE));
+        }
+    }
+    else if (strncmp(l, "focus ", 6) == 0) {
+        if (l[6] != '1') letKeysGo(s);
+        LOGEV("steam keyboard: the helper's window %s the keyboard focus", l[6] == '1' ? "has" : "lost");
     }
     else if (strcmp(l, "open") == 0) {
         s->opened = 1;
@@ -274,8 +357,14 @@ int xrSteamKbToggle(XrCtx* ctx, const char* from) {
         return 1;
     }
     // (with a panel up, our keyboard included, or no PC to type to, it is ours)
-    if (s->setting != KEYBOARD_STEAM || panelUp(ctx) || !streams(ctx) || xrSteamKbWhy(ctx) != COG_LIVE) return 0;
-    sayOthers(s);
+    if (s->setting == KEYBOARD_OURS || s->failed || panelUp(ctx) || !streams(ctx) || xrSteamKbWhy(ctx) != COG_LIVE) return 0;
+    if (s->setting == KEYBOARD_FULLKB && !xrFullKeyboardFound()) {   // each time: it may be installed meanwhile
+        LOGW("steam keyboard: Full Keyboard isn't installed; ours opens instead");
+        xrPanelsNoticeMore(ctx, ui_str(UIS_NATIVE_FULLKB_MISSING), ui_str(UIS_NATIVE_STEAMKB_FAILED_MORE));
+        return 0;
+    }
+    s->fullKb = s->setting == KEYBOARD_FULLKB;
+    if (!s->fullKb) sayOthers(s);
     s->up = 1;
     s->opened = 0;
     s->askedNs = nowNs();
@@ -321,6 +410,7 @@ static void probeStep(XrCtx* ctx, int64_t now) {
     if (now - s->probeNs < PROBE_AFTER_NS) return;
     s->probe = PROBE_RUNS;
     s->up = s->opened = 1;
+    s->fullKb = 0;
     s->askedNs = s->openedNs = now;
     s->texts = s->keys = s->kept = 0;
     LOGEV("steam keyboard probe: starting");
@@ -344,7 +434,7 @@ void xrSteamKbFrame(XrCtx* ctx, int64_t now) {
     if (s->out < 0) {
         if (s->pid > 0) return;   // the last one first: its closing would close this one's
         const char* route = getenv("MLXR_STEAM_KEYBOARD_ROUTE");
-        int err = spawnHelper(s, s->probe == PROBE_RUNS ? "probe" : route && *route ? route : "overlay");
+        int err = spawnHelper(s, s->probe == PROBE_RUNS ? "probe" : route && *route ? route : s->fullKb ? "keys" : "overlay");
         if (err != 0) {
             fallBack(ctx, strerror(err), 1);
             return;

@@ -59,9 +59,10 @@ static char dir[256], sent[512];
 static int buttons, hits, toasts, headLocked, fifo = -1;
 
 static void onKey(void* user, int vk, int down, int mods) {
-    CHECK(user == &st && mods == 0);
+    CHECK(user == &st);
     size_t n = strlen(sent);
-    if (down) snprintf(sent + n, sizeof(sent) - n, "<%02x", vk);
+    if (mods) snprintf(sent + n, sizeof(sent) - n, "%s%d%02x", down ? "+" : "-", mods, vk);
+    else if (down) snprintf(sent + n, sizeof(sent) - n, "<%02x", vk);
     else snprintf(sent + n, sizeof(sent) - n, ">");
 }
 static void onText(void* user, const char* t) {
@@ -155,9 +156,9 @@ static void setUp(int setting, const char* helper) {
 
 static void press(void) { xrKeyboardToggle(c, "a test"); }
 
-// keyboard = headset: ours, and no process
+// keyboard = moonlight: ours, and no process
 static void headset(void) {
-    setUp(KEYBOARD_HEADSET, TALKS);
+    setUp(KEYBOARD_OURS, TALKS);
     press();
     steps(5);
     CHECK(c->kbOpen && !xrSteamKbUp(c) && c->steamKb.pid == 0 && calls()[0] == 0);
@@ -324,7 +325,7 @@ static void fails(void) {
     CHECK(row() == COG_LIVE);
     press();
     UNTIL(!xrSteamKbUp(c));
-    CHECK(c->kbOpen && notices() == 1 && row() == COG_DEAD_STEAMKB);
+    CHECK(c->kbOpen && notices() == 1 && row() == COG_LIVE && c->steamKb.failed);
     press();
     CHECK(!c->kbOpen);
     press();
@@ -347,22 +348,24 @@ static void fails(void) {
     setUp(KEYBOARD_STEAM, "cat > /dev/null\n");
     press();
     steps(1000);
-    CHECK(!xrSteamKbUp(c) && c->kbOpen && row() == COG_DEAD_STEAMKB);
+    CHECK(!xrSteamKbUp(c) && c->kbOpen && row() == COG_LIVE && c->steamKb.failed);
     // And one that isn't there
     setUp(KEYBOARD_STEAM, "exit 3\n");
     press();
     UNTIL(!xrSteamKbUp(c));
-    CHECK(c->kbOpen && row() == COG_DEAD_STEAMKB);
+    CHECK(c->kbOpen && row() == COG_LIVE && c->steamKb.failed);
 }
 
 // Where there is no asking for it, or it would be no use
 static void ours(void) {
     setUp(KEYBOARD_STEAM, TALKS);
     c->kbLayout = KB_LAYOUT_FULL;
-    CHECK(row() == COG_DEAD_KB_FULL);
+    CHECK(row() == COG_LIVE);   // the size is of ours
     press();
-    CHECK(c->kbOpen && !xrSteamKbUp(c));
+    CHECK(!c->kbOpen && xrSteamKbUp(c));
     press();
+    UNTIL(c->steamKb.pid == 0);
+    put("calls", "");
     c->kbLayout = KB_LAYOUT_COMPACT;
     c->pointerSource = POINTER_SOURCE_HEAD;
     CHECK(row() == COG_DEAD_KB_HEAD);
@@ -390,16 +393,68 @@ static void ours(void) {
     press();
     c->launcher = LAUNCHER_NONE;
     // A row that is chosen on the panel
-    setUp(KEYBOARD_HEADSET, TALKS);
+    setUp(KEYBOARD_OURS, TALKS);
     CHECK(cogApplyOption(c, COG_OPTION_KEYBOARD, 1) == SETTING_KEYBOARD && cogOptionValue(c, COG_OPTION_KEYBOARD, 0) == 1);
     press();
     CHECK(xrSteamKbUp(c) && !c->kbOpen);
 }
 
+// Full Keyboard: looked for each time, its keys with their modifiers, and the controllers not kept from the PC
+static void fullKeyboard(void) {
+    char prog[512];
+    snprintf(prog, sizeof(prog), "%s/fullkb", dir);
+    setenv("MLXR_FULL_KEYBOARD", prog, 1);
+    // Not installed: said, and the choice stays; chosen in the file, ours opens and it is said each time
+    setUp(KEYBOARD_STEAM, TALKS);
+    CHECK(cogApplyOption(c, COG_OPTION_KEYBOARD, 2) == -1 && cogOptionValue(c, COG_OPTION_KEYBOARD, 0) == 1 && notices() == 1);
+    setUp(KEYBOARD_FULLKB, TALKS);
+    press();
+    CHECK(c->kbOpen && !c->steamKb.up && notices() == 1 && calls()[0] == 0);
+    press();
+    put("fullkb", "");
+    press();
+    CHECK(c->kbOpen && !c->steamKb.up && notices() == 2);   // there, but no program
+    press();
+    chmod(prog, 0755);
+    CHECK(cogApplyOption(c, COG_OPTION_KEYBOARD, 2) == SETTING_KEYBOARD && cogOptionValue(c, COG_OPTION_KEYBOARD, 0) == 2);
+    press();
+    UNTIL(c->steamKb.opened);
+    CHECK(!c->kbOpen && !xrSteamKbUp(c) && strcmp(calls(), "steam-keyboard keys\n") == 0);
+    trigger = 1.0f;
+    steps(3);
+    CHECK(buttons != 0);
+    trigger = 0.0f;
+    steps(3);
+    // é, Ctrl+c, Ctrl+Shift+1 by its character, F5; Shift by itself nothing
+    SAYS("focus 1");
+    SAYS("text c3a9");
+    SAYS("key 162 1 2");
+    SAYS("char 99 1 2");
+    SAYS("char 99 0 2");
+    SAYS("key 160 1 3");
+    SAYS("char 33 1 3");
+    SAYS("char 33 0 3");
+    SAYS("key 162 0 0");
+    SAYS("key 116 1 0");
+    UNTIL(strstr(sent, "<74") != NULL);
+    CHECK(strcmp(sent, "\xC3\xA9+2a2+243-243+331-331><74") == 0);
+    // The focus gone: nothing stays held
+    SAYS("focus 0");
+    UNTIL(strstr(sent, "<74>") != NULL);
+    // Steam's in its place: said once
+    int said = notices();
+    SAYS("steams");
+    UNTIL(notices() == said + 1);
+    press();
+    CHECK(!c->steamKb.up && !c->kbOpen);
+    unlink(prog);
+    unsetenv("MLXR_FULL_KEYBOARD");
+}
+
 // The probe: by itself, once, 10 s into the stream; nothing of it to the PC
 static void probe(void) {
     setenv("MLXR_STEAM_KEYBOARD_PROBE", "1", 1);
-    setUp(KEYBOARD_HEADSET, "echo note Keyboard test 1 of 3\necho log overlay: char event\nsleep 0.2\necho log done\n");
+    setUp(KEYBOARD_OURS, "echo note Keyboard test 1 of 3\necho log overlay: char event\nsleep 0.2\necho log done\n");
     unsetenv("MLXR_STEAM_KEYBOARD_PROBE");
     steps(1300);
     CHECK(!xrSteamKbUp(c) && calls()[0] == 0);
@@ -478,6 +533,7 @@ int main(void) {
     closes();
     fails();
     ours();
+    fullKeyboard();
     probe();
     realHelper();
     xrSteamKbDestroy(c);
