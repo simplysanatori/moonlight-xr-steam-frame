@@ -2177,6 +2177,17 @@ Flickable {
             }
         }
 
+        // Native (lane steamkb-160): the headset's Keyboard row, Controls tab (PROPOSED text)
+        VrChoice {
+            key: "vr.keyboard"
+            title: qsTr("Keyboard")
+            tip: qsTr("What the headset's keyboard button opens for typing to the PC.")
+            reason: MlxrPrefs.pointerSource !== "controller" ? qsTr("Needs the controllers to point")
+                    : MlxrPrefs.vr["vr.keyboard_layout"] === "full" ? qsTr("Not with the Full keyboard") : ""
+            values: ["headset", "steam"]
+            names: [qsTr("Headset"), qsTr("Steam")]
+        }
+
         VrChoice {
             key: "vr.keyboard_layout"
             title: qsTr("Headset keyboard size")

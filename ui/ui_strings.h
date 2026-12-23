@@ -112,6 +112,15 @@
     /* native (lane motionaim-160): the Motion aim rows, whose name is the mode's notice too (PROPOSED text) */ \
     X(ROW_MOTION_AIM, "native_row_motion_aim", "Motion aim") \
     X(ROW_MOTION_SPEED, "native_row_motion_aim_speed", "Motion aim speed") \
+    /* native (lane steamkb-160): the Keyboard row, why it is greyed, and the notice (PROPOSED text) */ \
+    X(ROW_KEYBOARD, "native_row_keyboard", "Keyboard") \
+    X(KEYBOARD_HEADSET, "native_keyboard_headset", "Headset") \
+    X(KEYBOARD_STEAM, "native_keyboard_steam", "Steam") \
+    X(NEEDS_STEAMVR, "native_needs_steamvr", "needs SteamVR") \
+    X(NEEDS_CONTROLLERS, "native_needs_controllers", "needs the controllers to point") \
+    X(NOT_WITH_FULL_KB, "native_not_with_full_keyboard", "not with the Full keyboard") \
+    X(NATIVE_STEAMKB_FAILED, "native_steam_keyboard_failed", "Steam\'s keyboard didn\'t open") \
+    X(NATIVE_STEAMKB_FAILED_MORE, "native_steam_keyboard_failed_more", "The headset keyboard opens instead.") \
     X(STEADY, "vr_panel_steady", "Steady") \
     X(NOTICE_CELL_ALL, "vr_panel_notices_all", "All") \
     X(NOTICE_CELL_IMPORTANT, "vr_panel_notices_important", "Important") \

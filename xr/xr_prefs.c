@@ -156,6 +156,7 @@ void xrCtxDefaults(XrCtx* ctx, int videoWidth, int videoHeight, int fps) {
     ctx->headAimSaid = -1;
     ctx->mouseSpeed = MOUSE_SPEED_DEFAULT;
     ctx->motion.speed = MOTION_AIM_SPEED_DEFAULT;   // native (lane motionaim-160)
+    ctx->steamKb.in = ctx->steamKb.out = -1;   // native (lane steamkb-160)
     ctx->headLookPxDeg = HEAD_AIM_SENSITIVITY_DEFAULT;
     ctx->opentrackPort = OPENTRACK_PORT_DEFAULT;
     ctx->dwellFraction = -1.0f;
@@ -414,6 +415,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     xrSetPadGyro(ctx, s->pad_gyro, s->pad_gyro_ratchet);
     xrSetGyroMouse(ctx, s->gyro_mouse, s->gyro_mouse_speed);   // native (1.6.0)
     xrSetMotionAim(ctx, s->motion_aim, s->motion_aim_speed);   // native (lane motionaim-160)
+    ctx->steamKb.setting = s->keyboard == KEYBOARD_STEAM ? KEYBOARD_STEAM : KEYBOARD_HEADSET;   // native (lane steamkb-160)
     // Native (lane wave4-headinput): head-look (PLAN 4.4)
     xrSetHeadLook(ctx, s->head_look, s->head_look_px_deg);
     xrSetOpentrack(ctx, s->opentrack, s->opentrack_host, s->opentrack_port); // PLAN 4.5
@@ -506,6 +508,7 @@ void xrSettingsFromCtx(XrCtx* ctx, Settings* s) {
     s->pc_keys_position = ctx->pcKeysPosition;   // native (lane deck-160)
     s->motion_aim = ctx->motion.setting;   // native (lane motionaim-160)
     s->motion_aim_speed = ctx->motion.speed;
+    s->keyboard = ctx->steamKb.setting;   // native (lane steamkb-160)
     s->sharpening = ctx->sharpenMode;
     s->supersampling = ctx->supersampleMode;
     s->picture_filter = ctx->pictureFilter;
@@ -617,6 +620,7 @@ int xrStoreSetting(XrCtx* ctx, Settings* s, int setting, int value) {
     case SETTING_PC_KEYS_POS: s->pc_keys_position = value == PC_KEYS_WRIST; break;   // native (lane deck-160)
     case SETTING_MOTION_AIM: s->motion_aim = value != 0; break;   // native (lane motionaim-160)
     case SETTING_MOTION_AIM_SPEED: s->motion_aim_speed = value; break;
+    case SETTING_KEYBOARD: s->keyboard = value == KEYBOARD_STEAM; break;   // native (lane steamkb-160)
     case SETTING_AMBILIGHT: s->glow = value != 0; break;
     case SETTING_ROOM_LIGHT: s->screen_light = value != 0; break;
     case SETTING_HEAD_LOCK:

@@ -2034,6 +2034,7 @@ void destroyXrInput(XrCtx* ctx) {
     rayDebugStop(ctx);
     xrMouseDestroy(ctx);   // native (lane laser-mouse)
     xrSteamDestroy(ctx);   // native (lane steam-controller)
+    xrSteamKbDestroy(ctx);   // native (lane steamkb-160)
     for (int h = 0; h < HAND_COUNT; h++) {
         if (ctx->handTrackers[h] != XR_NULL_HANDLE && ctx->pfnDestroyHandTracker != NULL) {
             ctx->pfnDestroyHandTracker(ctx->handTrackers[h]);
@@ -4677,7 +4678,10 @@ static void updateFurniture(XrCtx* ctx, InputFrame* f) {
     }
     else if (f->hover == HOVER_KBBUTTON) {
         ctx->kbButtonHot = 1;
-        if (ctx->triggerEdge[f->hand]) {
+        if (ctx->triggerEdge[f->hand] && xrSteamKbToggle(ctx, "the bar")) {
+            swallowTrigger(ctx, f->hand);   // native (lane steamkb-160)
+        }
+        else if (ctx->triggerEdge[f->hand]) {
             ctx->kbOpen = !ctx->kbOpen;
             if (ctx->kbOpen) {
                 // Always comes up in lowercase, so the first key is where the
@@ -5151,6 +5155,9 @@ void xrKeyboardToggle(XrCtx* ctx, const char* from) {
     if (ctx == NULL) {
         return;
     }
+    if (xrSteamKbToggle(ctx, from)) {
+        return;   // native (lane steamkb-160)
+    }
     ctx->kbOpen = !ctx->kbOpen;
     if (ctx->kbOpen) {
         // Up in lowercase, as from the bar's button
@@ -5413,7 +5420,12 @@ static void bindPointerStep(XrCtx* ctx, const InputFrame* f, float* out) {
         down &= ~(XR_BIND_BIT(XR_BIND_SRC_LEFT_GRIP) | XR_BIND_BIT(XR_BIND_SRC_RIGHT_GRIP));
     }
     bindModeFrame(ctx, XR_BIND_MODE_POINTER, down, out);
-    ctx->bindAppsOnly = 0;
+    // Native (lane steamkb-160): the buttons are Steam's keyboard's while it is up
+    int appsOnly = xrSteamKbUp(ctx);
+    if (appsOnly && !ctx->bindAppsOnly) {
+        bindLetGo(ctx, down, out);
+    }
+    ctx->bindAppsOnly = appsOnly;
     XrBindEdges e;
     xrBindRunStep(&ctx->bindRun, t, down, &e);
     // Native (lane wave4-headinput, PLAN 4.4): head-look's pause, read by the next frame's head
@@ -5434,10 +5446,12 @@ static void bindPointerStep(XrCtx* ctx, const InputFrame* f, float* out) {
             mask |= VR_BUTTON_LEFT;
         }
     }
-    ctx->bindMouse = mask;
+    ctx->bindMouse = appsOnly ? 0 : mask;
     ctx->bindPadMouse = 0;
-    bindApply(ctx, &e, 0, out);
-    bindStickMouse(ctx, t, f->dt);
+    bindApply(ctx, &e, appsOnly, out);
+    if (!appsOnly) {
+        bindStickMouse(ctx, t, f->dt);
+    }
 }
 
 // The seconds since the last frame that read the sticks here, for the two modes that
@@ -6057,7 +6071,7 @@ static void updateScroll(XrCtx* ctx, InputFrame* f, int hit) {
             bindStickTilt(t, h, &ctx->padSeen[h], XR_BIND_STICK_SCROLL, &x, &y);
         }
     }
-    int offPicture = !sleepOn(ctx)
+    int offPicture = !sleepOn(ctx) && !xrSteamKbUp(ctx)
             && (f->hover == HOVER_NONE || f->hover == HOVER_HALO);
     int v = 0, side = 0;
     if (hit || offPicture) {
@@ -6736,7 +6750,7 @@ static void updatePad(XrCtx* ctx, float* out) {
     // Native (lane wave2-bind-wire): the bindings' keys and app commands, and
     // the pad itself from them once they are not the defaults
     if (ctx->padMode) {
-        bindPadStep(ctx, startOk, !plugged || panelUp(ctx), now, &s, out);
+        bindPadStep(ctx, startOk, !plugged || panelUp(ctx) || xrSteamKbUp(ctx), now, &s, out);
     }
     // The Guide chord, left View with right Menu: only the pad's, so the pointer's frames
     // neither start nor log one. Native (lane wave2-bind-wire): unless the
@@ -6750,7 +6764,7 @@ static void updatePad(XrCtx* ctx, float* out) {
     else {
         padGuideReset(&ctx->padGuide);
     }
-    settlePad(ctx, plugged, plugged && !panelUp(ctx), &s, "a panel is up");
+    settlePad(ctx, plugged, plugged && !panelUp(ctx) && !xrSteamKbUp(ctx), &s, "a panel is up");
 }
 
 // Native (lane steam-controller), for the tests: see xr_native.h
@@ -7430,6 +7444,22 @@ void xrPointerFrameStep(XrCtx* ctx, int64_t now, int headLocked, float* out) {
     pointerFrame(ctx, headLocked, now, out);
 }
 
+// Native (lane steamkb-160): Steam's keyboard is up, and the ray that types on it goes on through it. No press
+// means anything of ours but one on the keyboard button, which closes it; it is let go of before the next counts
+static void steamKbShield(XrCtx* ctx, const InputFrame* f) {
+    for (int h = 0; h < SRC_COUNT; h++) {
+        if (!ctx->triggerEdge[h] || f->hovers[h] == HOVER_KBBUTTON) {
+            continue;
+        }
+        ctx->steamKb.kept++;
+        if (ctx->steamKb.probe != 0) {
+            LOGEV("steam keyboard probe: our session sees a press of source %d on %d", h, f->hovers[h]);
+        }
+        swallowTrigger(ctx, h);
+        ctx->triggerEdge[h] = 0;
+    }
+}
+
 // The pointer's frame, the controllers read: xrUpdateInput's, and the tests' (xrPointerFrameStep)
 static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
     InputFrame f;
@@ -7442,6 +7472,9 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
                 || (ctx->aimSrc[h] == AIM_HELD && !ctx->rayRow.hand[h].active);
     }
     ctx->statsOver = f.hand >= 0 && f.hand < SRC_COUNT && f.onStats[f.hand];
+    if (xrSteamKbUp(ctx)) {
+        steamKbShield(ctx, &f);
+    }
     clearHotState(ctx);
     updateHintOpening(ctx, &f);
     stepStereoHold(ctx, &f);
@@ -7588,7 +7621,8 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
     int hit = (f.hover == HOVER_SCREEN || f.hover == HOVER_CORNER)
             && (f.hand != SRC_GAZE || headPointing(ctx))
             // Native (lane motionaim-160): a ray back for a panel must not turn the game
-            && (!ctx->motion.on || ctx->launcher != LAUNCHER_NONE || f.hand == SRC_MOUSE);
+            && (!ctx->motion.on || ctx->launcher != LAUNCHER_NONE || f.hand == SRC_MOUSE)
+            && !xrSteamKbUp(ctx);   // native (lane steamkb-160): the cursor stays where the text goes
     if ((f.hover == HOVER_BAR || f.hover == HOVER_ENVBUTTON || f.hover == HOVER_PICKER
             || f.hover == HOVER_HINT || f.hover == HOVER_HALO || f.hover == HOVER_COGBUTTON
             || f.hover == HOVER_COGPANEL || f.hover == HOVER_KBBUTTON
@@ -7958,7 +7992,7 @@ static void motionFrame(XrCtx* ctx, int64_t now, float* out) {
     const MotionAimGate gate = {
         .gamepad = ctx->padMode,
         .streaming = ctx->streaming && ctx->launcher == LAUNCHER_NONE,
-        .panel = panelUp(ctx) || xrEyeCalUp(ctx),
+        .panel = panelUp(ctx) || xrEyeCalUp(ctx) || xrSteamKbUp(ctx),
         .grab = ctx->grabMode != GRAB_NONE,
         .worn = !ctx->headsetOff,
         .controller = ctx->profileKind[HAND_RIGHT] == PROFILE_CONTROLLER && !ctx->steam.hand[HAND_RIGHT].on,

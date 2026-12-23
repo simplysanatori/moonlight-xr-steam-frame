@@ -1593,6 +1593,18 @@ static void test_stats_style(void) {
     settings_from_text(&back, text, NULL);
     CHECK(back.motion_aim == 1 && back.motion_aim_speed == 250);
     free(text);
+    // native (lane steamkb-160): what types to the PC, the headset's keyboard
+    settings_defaults(&s);
+    CHECK(s.keyboard == 0 && settings_option_cell(&s, &t, COG_OPTION_KEYBOARD) == 0);
+    settings_from_text(&s, "[vr]\nkeyboard = steam\n", &info);
+    CHECK(info.bad == 0 && info.unknown == 0 && s.keyboard == 1 && settings_option_cell(&s, &t, COG_OPTION_KEYBOARD) == 1);
+    text = settings_to_text(&s);
+    settings_defaults(&back);
+    settings_from_text(&back, text, NULL);
+    CHECK(back.keyboard == 1);
+    free(text);
+    settings_from_text(&s, "[vr]\nkeyboard = piano\n", &info);
+    CHECK(info.bad == 1 && s.keyboard == 1);
 }
 
 // The Head locked row's third cell, the leash, the per app switch and the

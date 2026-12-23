@@ -2008,8 +2008,10 @@ static void runtimeEnded(XrCtx* ctx, const char* what) {
 
 static void handleSessionStateChange(XrCtx* ctx, XrSessionState newState, const XrAppHooks* hk) {
     LOGEV("session state %d -> %d", ctx->sessionState, newState);
+    xrSteamKbSession(ctx, ctx->sessionState, newState);   // native (lane steamkb-160)
     ctx->sessionState = newState;
-    if (hk->focus) hk->focus(hk->user, newState == XR_SESSION_STATE_FOCUSED);
+    ctx->focusSaid = xrSteamKbFocus(ctx);
+    if (hk->focus) hk->focus(hk->user, ctx->focusSaid);
     switch (newState) {
         case XR_SESSION_STATE_READY: {
             XrSessionBeginInfo beginInfo = { XR_TYPE_SESSION_BEGIN_INFO };
@@ -3518,6 +3520,8 @@ int xr_app_run(const XrAppConfig* cfg) {
     g_vrInputCtx = ctx;
     g_vrInputCfg = cfg;
     flatwin_set_idle_input(vrWindowInput, NULL);
+    // Native (lane steamkb-160): what is typed on Steam's keyboard goes the way of the window's keys
+    xrSteamKbStart(ctx, cfg->hooks.flatKey, cfg->hooks.flatText, cfg->hooks.user);
     while (!ctx->exitRequested) {
         mlxr_crash_heartbeat();   // native (lane sentry-reports, 1.4.0): a loop that stops here is a freeze
         // Native (lane flatvr-140): once the flat window exists this thread pumps SDL's events (X11 wants the thread
@@ -3645,6 +3649,12 @@ int xr_app_run(const XrAppConfig* cfg) {
         takeHostInfo(ctx, &hostInfoSeen);
         if (atomic_exchange(&g_kbToggle, 0)) {
             xrKeyboardToggle(ctx, "a gamepad's Y");
+        }
+        // Native (lane steamkb-160): and the focus it kept is over with it
+        xrSteamKbFrame(ctx, nowNs());
+        if (ctx->focusSaid != xrSteamKbFocus(ctx)) {
+            ctx->focusSaid = !ctx->focusSaid;
+            if (cfg->hooks.focus) cfg->hooks.focus(cfg->hooks.user, ctx->focusSaid);
         }
         // native (lane a11y-2): the headset button, taken from SteamVR only while it may be
         xrAuxButtonFrame(ctx, nowNs(), ctx->sessionState == XR_SESSION_STATE_FOCUSED,

@@ -94,6 +94,8 @@
 // (percent), [vr] motion_aim and motion_aim_speed
 #define SETTING_MOTION_AIM 81
 #define SETTING_MOTION_AIM_SPEED 82
+// Native (lane steamkb-160): the Controls tab's Keyboard row, its cell (KEYBOARD_), [vr] keyboard
+#define SETTING_KEYBOARD 83
 // Not upstream's: the knob's name for xr_display.c's log lines
 #define PROP_REFRESH "the refresh knob"
 

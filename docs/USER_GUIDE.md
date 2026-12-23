@@ -313,6 +313,7 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | Rumble on the headset controllers (Gamepad) | Stronger motor in both hands, Low motor left, high motor right | Stronger motor in both hands. Greyed with Enable rumble off. | `[vr] rumble_mix` |
 | Rumble strength on the headset controllers (Gamepad) | 0 to 100 % | 100 %. Greyed with Enable rumble off. | `[vr] rumble_intensity` |
 | Left rumble strength, Right rumble strength (Gamepad) | 0 to 100 % | 100 %. On top of the row above. Greyed with Enable rumble off. | `[vr] pad_rumble_left`, `pad_rumble_right` |
+| Keyboard (Input) | Headset, Steam | Headset. Steam opens Steam's keyboard for typing to the PC; see [Steam's keyboard](#steams-keyboard). Greyed with the Full keyboard, or with the head or eyes pointing. | `[vr] keyboard` (`headset`, `steam`) |
 | Headset keyboard size (Input) | Compact, Full (tenkeyless) | Compact. You can type with both controllers at once on either. | `[vr] keyboard_layout` |
 | Hold to lock Shift, Ctrl, Alt or Win (Input) | 200 to 1500 ms | 500 ms, on both keyboards | `[vr] keyboard_hold_ms` |
 | Controllers as a mouse (Input) | on, off | on | `[vr] pointer` |
@@ -530,6 +531,7 @@ The tab is greyed when 3D cannot run. It shows why: 3D is off in settings, the d
 | Aim dead zone | 0 to 20 | 2. Greyed unless Head locked is on. |
 | Motion aim | Off, On | Off. See [Motion aim](#motion-aim). |
 | Motion aim speed | 10 to 400 % | 100 %. |
+| Keyboard | Headset, Steam | Headset. What the bar's Keyboard button opens; see [Steam's keyboard](#steams-keyboard). |
 
 ### About
 
@@ -891,7 +893,7 @@ The mouse pointer lands on the left eye's half of the PC's desktop. The ambient 
 
 ## Controllers
 
-The cog's **Controls** tab has the controller rows together: **Mode**, **Mouse mode**, **Show controllers**, **Ray**, **Pointer sleep**, **Click steadiness**, **Click sound**, **Scroll speed**, **Mouse switching**, **PC Keys position**, the head aim rows and **Motion aim**.
+The cog's **Controls** tab has the controller rows together: **Mode**, **Mouse mode**, **Show controllers**, **Ray**, **Pointer sleep**, **Click steadiness**, **Click sound**, **Scroll speed**, **Mouse switching**, **PC Keys position**, the head aim rows, **Motion aim** and **Keyboard**.
 
 | Row | What it does |
 | --- | --- |
@@ -988,6 +990,16 @@ The headset keyboard can show French (AZERTY), German (QWERTZ), Russian, Ukraini
 - For Japanese, stay on QWERTY and type romaji: the PC's Japanese IME turns it into kana and kanji.
 - The Full keyboard grows the extra key that French and German keyboards have beside the left Shift (`<` and `>`), so the left Shift is shorter. For the characters on AltGr (`@`, `#`, `{`, `[`, `|`, `\`, `€`), tap the right Alt: Windows reads it as AltGr on these layouts. The Compact keyboard types those characters as text, which works on any layout.
 - The report sheet's note field and **Send text to PC** always show the QWERTY keys in the headset.
+
+### Steam's keyboard
+
+Set **Keyboard** to **Steam** (the cog's Controls tab, or the launcher's Settings page under Input settings) to type to the PC with Steam's own keyboard. If you use another keyboard in place of Steam's, that one opens. The bar's Keyboard button, the `app:keyboard` binding and Y in a gamepad's mouse mode open and close it.
+
+- Letters, accents, emoji and finished Japanese or Korean words go to the PC as text. Enter, Backspace, Tab, Esc and the arrows go as keys.
+- While it's up, the controllers don't click or scroll on the PC, and the gamepad rests.
+- Opening one of the app's menus closes it.
+- Send keys, **Send text to PC** and the report's note always use the headset keyboard. So does typing with your head or eyes, and so does the **Full** size: go back to Compact for Steam's.
+- If Steam's keyboard doesn't open, you get a notice and the headset keyboard opens. The Keyboard row is then greyed until the next stream and says why.
 
 <a id="host-keys-for-the-pc"></a>
 ## PC Keys

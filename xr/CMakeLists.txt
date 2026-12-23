@@ -21,6 +21,7 @@ target_link_libraries(mlxr_xrui PUBLIC mlxr_report)
 target_sources(mlxr_xrui PRIVATE xr_mouse.c)   # native (lane laser-mouse)
 target_link_libraries(mlxr_xrui PUBLIC mlxr_mouse_ray)
 target_sources(mlxr_xrui PRIVATE xr_steam.c xr_steamtrack.c)   # native (lane steam-controller)
+target_sources(mlxr_xrui PRIVATE xr_steamkb.c)   # native (lane steamkb-160)
 # M6: xr_depth.c reads depth/depth_engine.h's types only; the engine itself
 # comes in through mlxr_xrdepth below
 target_include_directories(mlxr_xrui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/depth)
