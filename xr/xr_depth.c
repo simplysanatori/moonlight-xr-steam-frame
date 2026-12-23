@@ -470,6 +470,30 @@ int xrDepthChangeModel(XrCtx* ctx, int source) {
     return 1;
 }
 
+void xrDepthLook(XrCtx* ctx, const Settings* s) {
+    int model, was = ctx->depthModeSet, mode = modeForSource(s->depth_source, &model);
+    if (mode == DEPTH_MODE_MODEL && was == DEPTH_MODE_MODEL) {
+        if (!ctx->depthFailed) xrDepthChangeModel(ctx, s->depth_source);
+    }
+    else if (mode == DEPTH_MODE_OFF && was == DEPTH_MODE_MODEL) {
+        ctx->depthModeSet = mode;
+        snprintf(ctx->depthReason, sizeof(ctx->depthReason), "%s", ui_str(UIS_THREE_D_OFF_IN_SETTINGS));
+        if (ctx->depth != NULL) ctx->depth->wasLive = 0;   // it idles, as while the PC draws the pair
+    }
+    else if (mode == DEPTH_MODE_MODEL && was == DEPTH_MODE_OFF && !ctx->depthFailed) {
+        // The one it had, or one started by the next xrDepthFrame; with no file for it the 3D stays off
+        ctx->depthModeSet = mode;
+        if (model != ctx->depthModel && !xrDepthChangeModel(ctx, s->depth_source)) ctx->depthModeSet = was;
+        if (ctx->depthModeSet == mode) ctx->depthReason[0] = '\0';
+    }
+    pthread_mutex_lock(&g_stream3dLock);
+    // The test patterns stay as they are: they are config.ini's, for a session
+    int source = s->stereo_source, full = s->sbs_full, stereo = s->stereo;
+    stream3dInForce(&g_stream3d, &source, &full, &stereo);
+    if (source != ctx->stereoSource || ctx->depthModeSet != was) ctx->stream3dGen = g_stream3dGen - 1;
+    pthread_mutex_unlock(&g_stream3dLock);
+}
+
 int xrDepthModelSource(XrCtx* ctx) {
     if (ctx->depthModeSet != DEPTH_MODE_MODEL || ctx->depthFailed) {
         return -1;

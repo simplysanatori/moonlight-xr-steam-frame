@@ -81,6 +81,8 @@
     X(ROW_HOTSPOT, "native_row_hotspot", "Pause Wireless Adapter hotspot") \
     /* native (lane vrrate): the Screen tab's Match rate in VR row */ \
     X(ROW_VR_RATE, "native_row_vr_rate", "Match rate in VR") \
+    /* native (lane perapp-160): the Screen tab's Look per app row, under Remember per app (PROPOSED text) */ \
+    X(ROW_PER_APP_LOOK, "native_row_per_app_look", "Look per app") \
     /* native (lane screens-160): the Picture tab's Split screen row and why it, or a row it stands in for, is greyed (PROPOSED text) */ \
     X(ROW_SPLIT, "native_row_split", "Split screen") \
     X(SPLIT_TWO, "native_split_two", "Two") \

@@ -2844,6 +2844,14 @@ Flickable {
             summary: qsTr("Each app keeps its own screen place; an app without one starts from the rows above.")
         }
 
+        // Native (lane perapp-160)
+        VrSwitch {
+            key: "screen.per_app_look"
+            title: qsTr("Look per app")
+            summary: qsTr("Each app also keeps the picture, glow, room, seat and 3D you change while it streams.")
+            reason: MlxrPrefs.vr["screen.per_app"] === true ? "" : qsTr("Remember per app is off")
+        }
+
         VrSwitch {
             key: "screen.angular_lock"
             title: qsTr("Angular-size lock")

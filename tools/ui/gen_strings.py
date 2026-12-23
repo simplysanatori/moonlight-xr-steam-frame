@@ -108,6 +108,7 @@ MAP = [
     ("native_row_cpu_cores", NATIVE),  # native (1.4.0): the Picture tab's Use all CPU cores row
     ("native_row_hotspot", NATIVE),  # native (lane flatfix2): the Picture tab's adapter hotspot row
     ("native_row_vr_rate", NATIVE),  # native (lane vrrate): the Screen tab's Match rate in VR row
+    ("native_row_per_app_look", NATIVE),  # native (lane perapp-160): the Screen tab's Look per app row
     ("native_row_split", NATIVE),  # native (lane screens-160): the Picture tab's Split screen row
     ("native_split_two", NATIVE),
     ("native_split_three", NATIVE),

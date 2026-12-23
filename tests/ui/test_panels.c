@@ -314,7 +314,7 @@ static void test_cog_rows_present(void) {
     for (int row = COG_SCREEN_TRACK_ROWS; row < COG_SCREEN_ROW_COUNT; row++) {
         int cells = cogRowCells(COG_TAB_SCREEN, row);
         CHECK(!cogRowIsTrack(COG_TAB_SCREEN, row));
-        CHECK(cells == (row == COG_SCREEN_ROW_PRESET ? 4 : row == COG_SCREEN_ROW_LOCK || row == COG_SCREEN_ROW_VR_RATE ? 2 : 3));
+        CHECK(cells == (row == COG_SCREEN_ROW_PRESET ? 4 : row == COG_SCREEN_ROW_LOCK || row == COG_SCREEN_ROW_VR_RATE || row == COG_SCREEN_ROW_PER_APP_LOOK ? 2 : 3));
         for (int cell = 0; cell < cells; cell++) {
             int i = ui_hits_find(&hits, UI_HIT_CELL, row, cell);
             CHECK(i >= 0 && hits.hit[i].enabled);
@@ -627,7 +627,7 @@ static void test_cog_rows_present(void) {
         draw(UI_PANEL_COG, &v, 1.0f, &g);
         check_hits_inside("screen in a room");
         for (int row = 0; row < COG_SCREEN_ROW_COUNT; row++) {
-            int live = row == COG_SCREEN_ROW_PER_APP || row == COG_SCREEN_ROW_VR_RATE || (row == COG_SLIDER_SIZE && ROOMS[n].resizable);
+            int live = row == COG_SCREEN_ROW_PER_APP || row == COG_SCREEN_ROW_PER_APP_LOOK || row == COG_SCREEN_ROW_VR_RATE || (row == COG_SLIDER_SIZE && ROOMS[n].resizable);
             int i = ui_hits_find(&hits, cogRowIsTrack(COG_TAB_SCREEN, row) ? UI_HIT_TRACK_RUN : UI_HIT_CELL, row, -1);
             CHECK(i >= 0 && hits.hit[i].enabled == live);
         }
@@ -1345,7 +1345,7 @@ static void test_rows_read_settings(void) {
         { COG_TAB_SCREEN, "distance_cm", 100 }, { COG_TAB_SCREEN, "height_cm", 100 }, { COG_TAB_SCREEN, "tilt_deg", 20 },
         { COG_TAB_SCREEN, "rotate_deg", 30 }, { COG_TAB_SCREEN, "curve", 40 }, { COG_TAB_SCREEN, "width_cm", 600 },
         { COG_TAB_CONTROLS, "head_aim_sensitivity", 20 }, { COG_TAB_CONTROLS, "head_aim_deadzone", 12 },
-        { COG_TAB_SCREEN, "per_app", 0 }, { COG_TAB_SCREEN, "angular_lock", 0 },
+        { COG_TAB_SCREEN, "per_app", 0 }, { COG_TAB_SCREEN, "per_app_look", 1 }, { COG_TAB_SCREEN, "angular_lock", 0 },
         { COG_TAB_3D, "separation", 12 }, { COG_TAB_3D, "convergence", 20 },
         { COG_TAB_3D, "edge_sharpness", 50 }, { COG_TAB_3D, "depth_scale", 150 }, { COG_TAB_3D, "depth_global", 60 },
         { COG_TAB_3D, "motion_reset", 10 }, { COG_TAB_3D, "eye_balance", -40 },

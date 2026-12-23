@@ -249,7 +249,7 @@
 // nothing. Every frame. As many as COG_OPTION_COUNT below, which the native
 // side checks when it builds.
 #define IN_MARKS    (IN_CLICK + 1)
-#define MARK_VALUES 29
+#define MARK_VALUES 30
 // 1 while the settings panel is up, fading out included, so Java keeps the
 // clock line over it up to the minute
 #define IN_COG_OPEN (IN_MARKS + MARK_VALUES)
@@ -638,12 +638,15 @@
 #define COG_SCREEN_ROW_PRESET 6
 #define COG_SCREEN_ROW_HEAD_LOCK 7
 #define COG_SCREEN_ROW_PER_APP 8
-#define COG_SCREEN_ROW_LOCK 9
+// Native (lane perapp-160): Look per app (Off, On), [screen] per_app_look: the picture, glow, room and 3D of an app are
+// its own too. Greyed while Remember per app is off, live in a room.
+#define COG_SCREEN_ROW_PER_APP_LOOK 9
+#define COG_SCREEN_ROW_LOCK 10
 // Native (lane vrrate): Match rate in VR (Off, On), [display] vr_rate_restart: after a switch from Flat to VR the
 // stream starts again at VR's rate when that is faster and the picked rate allows it. Live in a room too.
-#define COG_SCREEN_ROW_VR_RATE 10
+#define COG_SCREEN_ROW_VR_RATE 11
 #define COG_SCREEN_TRACK_ROWS 6
-#define COG_SCREEN_ROW_COUNT 11
+#define COG_SCREEN_ROW_COUNT 12
 #define COG_SCREEN_PRESET_CELLS 4
 #define COG_SCREEN_PER_APP_CELLS 3
 #define COG_SCREEN_LOCK_CELLS 2
@@ -651,11 +654,11 @@
 #define COG_SCREEN_CELL_BRING 3
 // The per app row's cells: the switch's two, then the forget press
 #define COG_SCREEN_CELL_FORGET 2
-// Eleven rows over the reset button, as the 3D tab's. The last row's band ends at 0.89, clear of the button.
-#define COG_SCREEN_ROW_V0 0.155f
-#define COG_SCREEN_ROW_STEP 0.070f
-#define COG_SCREEN_ROW_HALF 0.035f
-#define COG_SCREEN_CELL_HALF 0.028f
+// Twelve rows over the reset button. The last row's band ends at 0.89, clear of the button.
+#define COG_SCREEN_ROW_V0 0.152f
+#define COG_SCREEN_ROW_STEP 0.064f
+#define COG_SCREEN_ROW_HALF 0.032f
+#define COG_SCREEN_CELL_HALF 0.027f
 
 // Room tab rows, in the order they are drawn: what is around the picture. The
 // first four everywhere (the reset button covers Background dim, Glow level
@@ -903,7 +906,9 @@
 #define COG_OPTION_SPLIT 27
 // Native (lane motionaim-160): Motion aim (Off, On), [vr] motion_aim, at once
 #define COG_OPTION_MOTION_AIM 28
-#define COG_OPTION_COUNT   29
+// Native (lane perapp-160): the Screen tab's Look per app row, SETTING_PER_APP_LOOK: Off, On
+#define COG_OPTION_PER_APP_LOOK 29
+#define COG_OPTION_COUNT   30
 #define COG_SHARPEN_CELLS 3
 #define COG_SUPERSAMPLE_CELLS 3
 // Off, then the stats window's styles: Full, Compact, Minimal, Graphs (stats_style full, hud, lite, graphs)
@@ -935,6 +940,7 @@
 #define COG_HOTSPOT_CELLS 2   // native (lane flatfix2): Off, On
 #define COG_HDR_CELLS 2
 #define COG_VR_RATE_CELLS 2
+#define COG_PER_APP_LOOK_CELLS 2   // native (lane perapp-160): Off, On
 #define COG_PC_KEYS_POS_CELLS 2
 #define COG_MOTION_AIM_CELLS 2
 #define COG_SPLIT_CELLS 4     // native (lane screens-160): Off, Two, Three, Wide centre

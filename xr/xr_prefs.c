@@ -383,6 +383,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     ctx->followLeashDeg = s->follow_leash_deg;
     ctx->angularLockOn = s->angular_lock;
     ctx->perAppOn = s->per_app;
+    ctx->perAppLookOn = s->per_app_look;
     ctx->pointerSleepOn = s->pointer_sleep;
     ctx->modelKind = s->controller_model;
     ctx->modelOn = s->controller_model != CONTROLLER_MODEL_OFF;
@@ -626,6 +627,7 @@ int xrStoreSetting(XrCtx* ctx, Settings* s, int setting, int value) {
         s->head_follow = value == 2;
         break;
     case SETTING_PER_APP: s->per_app = value != 0; break;
+    case SETTING_PER_APP_LOOK: s->per_app_look = value != 0; break;   // native (lane perapp-160)
     case SETTING_ANGULAR_LOCK: s->angular_lock = value != 0; break;
     case SETTING_FORGET_LAYOUT:
         // The layout kept for the app streaming now, and nothing kept again
@@ -638,6 +640,8 @@ int xrStoreSetting(XrCtx* ctx, Settings* s, int setting, int value) {
             ctx->layoutSeenValid = 1;
             ctx->layoutPending = 0;
         }
+        // Native (lane perapp-160): and its look, with the general settings in force again if it was
+        if (ctx != NULL && settings_look_forget(s, ctx->layoutHash) && s->look_app) xrLookIntoContext(ctx, s);
         break;
     case SETTING_POINTER_SLEEP: s->pointer_sleep = value != 0; break;
     case SETTING_CLICK_SOUND: s->click_sound = value != 0; break;

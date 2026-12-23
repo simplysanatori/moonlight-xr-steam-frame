@@ -2454,6 +2454,7 @@ static void saveSettings(Host* h, const char* why) {
     int pw, ph;
     xrPictureBase(h->ctx, &pw, &ph);
     if (pw > 0 && ph > 0) settings_screen_picture_now(s, pw, ph);
+    settings_look_keep(s);   // native (lane perapp-160): what changed is the app's own, with its look in force
     int r = settings_save(s, h->cfg->settingsPath);
     if (r != 0) {
         LOGW("config.ini not saved (%s): error %d", why, r);
@@ -3496,6 +3497,7 @@ int xr_app_run(const XrAppConfig* cfg) {
     xrDepthSetEngineOps(xrDepthRealOps());
 #endif
     xrWorldFindAssets(ctx);
+    xrLookStart(cfg->settings);   // native (lane perapp-160)
     // The settings, as nativeInit's arguments and the setters handed them down
     xrApplySettings(ctx, cfg->settings);
     // Native (lane wave2-bind-wire): bindings.ini, written the first time

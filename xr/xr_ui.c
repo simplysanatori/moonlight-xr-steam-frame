@@ -187,6 +187,7 @@ static CogState cogStateOf(XrCtx* ctx) {
         .split = ctx->split.want != SPLIT_OFF,
         .seatRows = roomSeatRows(style),   // native (lane seat-rows)
         .seatSides = roomSeatSides(style),   // native (lane sofa-seat)
+        .perAppOff = !ctx->perAppOn,   // native (lane perapp-160)
     };
     return state;
 }
@@ -1268,6 +1269,7 @@ int cogOptionValue(XrCtx* ctx, int option, int headLocked) {
     if (option == COG_OPTION_HOTSPOT) return ctx->hotspotOff ? 1 : 0;   // native (lane flatfix2)
     if (option == COG_OPTION_VR_RATE) return ctx->vrRateRestart ? 1 : 0;   // native (lane vrrate)
     if (option == COG_OPTION_SPLIT) return ctx->split.want;   // native (lane screens-160)
+    if (option == COG_OPTION_PER_APP_LOOK) return ctx->perAppLookOn ? 1 : 0;   // native (lane perapp-160)
     if (option == COG_OPTION_TEN_BIT) return ctx->tenBitOn || ctx->hdrOn ? 1 : 0;   // native (lane hdr10)
     if (option == COG_OPTION_HDR) return ctx->hdrOn ? 1 : 0;
     return -1;
@@ -1345,6 +1347,12 @@ int cogApplyOption(XrCtx* ctx, int option, int cell) {
         ctx->split.want = cell > SPLIT_OFF && cell < SPLIT_MODES ? cell : SPLIT_OFF;
         LOGEV("split screen %s from the panel", splitName(ctx->split.want));
         return SETTING_SPLIT;
+    }
+    if (option == COG_OPTION_PER_APP_LOOK) {
+        // Native (lane perapp-160): xrLayoutFrame puts the app's look in force or takes it back, this frame
+        ctx->perAppLookOn = cell != 0;
+        LOGEV("look per app %s from the panel", cell != 0 ? "on" : "off");
+        return SETTING_PER_APP_LOOK;
     }
     if (option == COG_OPTION_VR_RATE) {
         // Native (lane vrrate): read by the worker (app/main.c) at the next switch to VR

@@ -255,6 +255,7 @@ typedef struct CogState {
     int threeDOn;       // the 3D is on, with a stereo mode to show it
     int zoomed;         // the picture is zoomed past 100 %
     int split;          // [screen] split is not off
+    int perAppOff;      // native (lane perapp-160): Remember per app is off
 } CogState;
 // Why a row can do nothing. COG_LIVE for one that can, and for every row of
 // the Accessibility tab, which has rules of its own (xr_access.h).

@@ -566,6 +566,7 @@ static const CogRow SCREEN_ROWS[COG_SCREEN_ROW_COUNT] = {
     [COG_SCREEN_ROW_PRESET] = CELLS(COG_SCREEN_PRESET_CELLS),
     [COG_SCREEN_ROW_HEAD_LOCK] = OPTION(COG_OPTION_HEAD_LOCK, COG_HEAD_LOCK_CELLS),
     [COG_SCREEN_ROW_PER_APP] = CELLS(COG_SCREEN_PER_APP_CELLS),
+    [COG_SCREEN_ROW_PER_APP_LOOK] = OPTION(COG_OPTION_PER_APP_LOOK, COG_PER_APP_LOOK_CELLS),   // native (lane perapp-160)
     [COG_SCREEN_ROW_LOCK] = CELLS(COG_SCREEN_LOCK_CELLS),
     [COG_SCREEN_ROW_VR_RATE] = OPTION(COG_OPTION_VR_RATE, COG_VR_RATE_CELLS),   // native (lane vrrate)
 };
@@ -662,7 +663,7 @@ typedef struct CogTab {
 
 static const CogTab TABS[COG_TAB_COUNT] = {
     [COG_TAB_SCREEN] = { SCREEN_ROWS, COG_SCREEN_ROW_COUNT, COG_SCREEN_ROW_V0, COG_SCREEN_ROW_STEP, COG_SCREEN_ROW_HALF,
-                         COG_SCREEN_CELL_HALF, 0.056f, 1 },   // lane vrrate: eleven rows
+                         COG_SCREEN_CELL_HALF, 0.052f, 1 },   // lane perapp-160: twelve rows
     [COG_TAB_ROOM] = { ROOM_ROWS, COG_ROOM_ROW_COUNT, COG_ROOM_ROW_V0, COG_ROOM_ROW_STEP, COG_ROOM_ROW_HALF,
                        COG_ROOM_CELL_HALF, 0.07f, 1 },
     [COG_TAB_PICTURE] = { DISPLAY_ROWS, COG_PICTURE_ROW_COUNT, COG_PICTURE_ROW_V0, COG_PICTURE_ROW_STEP,
@@ -751,6 +752,8 @@ int cogRowWhy(const CogState* state, int tab, int row) {
         return COG_DEAD_NO_ROW;
     }
     if (tab == COG_TAB_SCREEN) {
+        // Native (lane perapp-160): part of Remember per app, and as live as it in a room
+        if (row == COG_SCREEN_ROW_PER_APP_LOOK) return state->perAppOff ? COG_DEAD_GREYED : COG_LIVE;
         // A room places and sizes the picture itself, whatever the rows say:
         // what is remembered per app still counts there, and the size is the
         // share of the room's screen, where the room was not built around it

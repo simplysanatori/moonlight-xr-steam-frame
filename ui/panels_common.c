@@ -347,6 +347,7 @@ CogState ui_cog_state(const UiView* v) {
         .threeDOn = v->stereo_ok && v->session.stereo_on,
         .zoomed = v->settings->zoom > 100,
         .split = v->settings->screen_split != 0,
+        .perAppOff = !v->settings->per_app,   // native (lane perapp-160)
         .seatRows = settings_room_seat_rows(v->room_env),   // native (lane seat-rows)
         .seatSides = v->room_env == ENV_ID_HOME_THEATER,   // native (lane sofa-seat)
     };

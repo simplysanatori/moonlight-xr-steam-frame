@@ -438,6 +438,11 @@ Plan makePlan(const NvComputer& c, const NvApp& app, const StreamingPreferences&
         a << "--local-audio";
     }
     MlxrPrefs* prefs = MlxrPrefs::get();
+    // Native (lane perapp-160): the names, so that the app's own look is in force before the PC answers
+    if (prefs->vr().value("screen.per_app_look").toBool() && !pcName.isEmpty()) {
+        plan.extraEnv.insert("MLXR_STREAM_PC", pcName);
+        plan.extraEnv.insert("MLXR_STREAM_APP", app.name);
+    }
     // Native (lane flat-input): the bitrate the stream asks for and where it came from, beside the VR client's own
     // "stream bitrate:" line. 500 to 500000 kbps everywhere; nothing here caps it at stock's 150000.
     {
