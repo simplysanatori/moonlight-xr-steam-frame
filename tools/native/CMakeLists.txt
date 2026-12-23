@@ -20,7 +20,7 @@ endif()
 
 set(PROJECT_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 # the converter's maths must round as Python's did: no fused multiply-add
-add_library(mlxr_native_tools STATIC json.cpp util.cpp cef.cpp dockicon.cpp seedqt.cpp vrtiming.cpp framemodels.cpp screen.cpp steamctl.cpp)
+add_library(mlxr_native_tools STATIC json.cpp util.cpp cef.cpp dockicon.cpp seedqt.cpp vrtiming.cpp framemodels.cpp screen.cpp steamctl.cpp steamkb.cpp)
 target_compile_features(mlxr_native_tools PUBLIC cxx_std_17)
 target_compile_options(mlxr_native_tools PRIVATE -Wall -Wextra -Wno-unused-parameter -ffp-contract=off)
 target_link_libraries(mlxr_native_tools PUBLIC ${CMAKE_DL_LIBS})
@@ -43,7 +43,9 @@ set_target_properties(fake_openvr PROPERTIES OUTPUT_NAME fake_openvr PREFIX "lib
 add_library(fake_openvr_input SHARED tests/fake_openvr_input.cpp)
 target_include_directories(fake_openvr_input PRIVATE ${PROJECT_ROOT}/third_party/openvr)
 target_include_directories(test_native_tools PRIVATE ${PROJECT_ROOT}/xr/core)
+add_library(fake_openvr_kb SHARED tests/fake_openvr_kb.cpp)
+target_include_directories(fake_openvr_kb PRIVATE ${PROJECT_ROOT}/third_party/openvr)
 add_test(NAME native_tools_unit
   COMMAND test_native_tools $<TARGET_FILE:mlxr-frame-tools> $<TARGET_FILE:fake_openvr> ${PROJECT_ROOT}/assets/branding
-    $<TARGET_FILE:fake_openvr_input>)
+    $<TARGET_FILE:fake_openvr_input> $<TARGET_FILE:fake_openvr_kb>)
 set_tests_properties(native_tools_unit PROPERTIES TIMEOUT 300)

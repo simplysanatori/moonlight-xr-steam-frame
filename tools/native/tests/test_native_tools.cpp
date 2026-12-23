@@ -28,6 +28,7 @@
 #include "util.h"
 #include "vrtiming.h"
 #include "steamctl.h"
+#include "steamkb.h"
 #include "xr_steamwire.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -39,7 +40,7 @@ static int g_fail = 0, g_checks = 0;
 #define CHECK(cond, what) do { g_checks++; if (!(cond)) { g_fail++; std::printf("FAIL: %s (line %d)\n", what, __LINE__); } } while (0)
 #define CHECK_EQ(a, b, what) do { g_checks++; std::string _a = (a), _b = (b); if (_a != _b) { g_fail++; std::printf("FAIL: %s\n  got:  [%s]\n  want: [%s]\n", what, _a.c_str(), _b.c_str()); } } while (0)
 
-static std::string g_tool, g_fakeOpenvr, g_fakeInput, g_branding, g_tmp;
+static std::string g_tool, g_fakeOpenvr, g_fakeInput, g_fakeKb, g_branding, g_tmp;
 
 // ---- running the program -------------------------------------------------------------------------------
 struct Run { int code; std::string out; };
@@ -998,15 +999,93 @@ static void testResolution() {
     CHECK(r.code == cef::kExitUsage && srv.expressions.size() == 2, "--resolution: a bad size is a usage error, nothing sent");
 }
 
+// Steam's keyboard against a stand-in SteamVR. in: what the client's end of stdin does
+static std::string kbRun(const std::string& route, const std::string& env, int& code, std::string& calls, const std::string& in = "sleep 20") {
+    std::string out = g_tmp + "/kb.out", err = g_tmp + "/kb.err";
+    std::string cmd = "cd / && env MLXR_OPENVR_LIB='" + g_fakeKb + "' " + env + " '" + g_tool + "' steam-keyboard " + route + " > '" + out
+            + "' 2> '" + err + "' < <(" + in + ")";
+    int st = system(("bash -c \"" + cmd + "\"").c_str());
+    code = WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+    std::string got;
+    readFile(out, got);
+    readFile(err, calls);
+    return got;
+}
+
+static void testSteamKeyboard() {
+    // In front of a head at 1.7 m that looks down the -z axis, turned to it, leaning away
+    const float head[3][4] = { { 1, 0, 0, 0.5f }, { 0, 1, 0, 1.7f }, { 0, 0, 1, 0.25f } };
+    float m[3][4];
+    steamkb::placeFor(head, m);
+    CHECK(m[0][3] == 0.5f && std::fabs(m[1][3] - 1.25f) < 1e-5f && std::fabs(m[2][3] + 0.45f) < 1e-5f, "in front and below");
+    CHECK(m[0][0] == 1 && m[1][2] > 0.3f && m[2][2] > 0.6f && m[1][1] > 0.6f && m[2][1] < 0, "its face to the head and up");
+    // Straight down at the floor, the top of the head to the right
+    const float down[3][4] = { { 0, 1, 0, 0 }, { 0, 0, 1, 1.7f }, { 1, 0, 0, 0 } };
+    steamkb::placeFor(down, m);
+    CHECK(std::fabs(m[0][3] - 0.7f) < 1e-5f && std::fabs(m[2][3]) < 1e-5f, "looking straight down: where the top of the head points");
+    for (int i = 0; i < 3; i++) {
+        float d = 0, l = 0;
+        for (int k = 0; k < 3; k++) {
+            d += m[k][i] * m[k][(i + 1) % 3];
+            l += m[k][i] * m[k][i];
+        }
+        CHECK(std::fabs(d) < 1e-5f && std::fabs(l - 1) < 1e-5f, "a rotation");
+    }
+    // The window route's keys
+    CHECK(steamkb::keysymText('a', nullptr) == "a" && steamkb::keysymText(0xE9, nullptr) == "\xC3\xA9", "Latin letters");
+    CHECK(steamkb::keysymText(0x0101F600, nullptr) == "\xF0\x9F\x98\x80" && steamkb::keysymText(0x01003042, nullptr) == "\xE3\x81\x82", "an emoji and a hiragana");
+    CHECK(steamkb::keysymText(0xFF0D, nullptr) == "\n" && steamkb::keysymText(0xFF08, nullptr) == "\b" && steamkb::keysymText(0xFF51, nullptr) == "\x1b[D"
+              && steamkb::keysymText(0xFFE1, nullptr).empty(), "keys, and Shift by itself nothing");
+
+    if (g_fakeKb.empty()) return;
+    int code = 0;
+    std::string calls;
+    std::string got = kbRun("overlay", "FAKE_KB=t61,tc3,ta9,t1b5b44,done", code, calls);
+    CHECK(code == 0 && got == "open\nvisible 1\ntext 61\ntext c3\ntext a9\ntext 1b5b44\nvisible 0\nclosed KeyboardDone\n", "the text as it came, then Done");
+    CHECK(calls.find("ShowKeyboardForOverlay key=moonlight-xr.keyboard flags=5\n") != std::string::npos, "minimal, with arrows, for our overlay");
+    CHECK(calls.find("place 0.00 1.25 -0.70\n") != std::string::npos && calls.find("HideKeyboard") == std::string::npos
+              && calls.find("DestroyOverlay\n") != std::string::npos, "placed, and nothing closed that was closed");
+    got = kbRun("overlay", "FAKE_KB=t61,closed", code, calls);
+    CHECK(code == 0 && got.find("text 61\nvisible 0\nclosed KeyboardClosed\n") != std::string::npos, "closed from Steam's side");
+    got = kbRun("overlay", "FAKE_KB=t61", code, calls, "sleep 0.5");
+    CHECK(code == 0 && got == "open\nvisible 1\ntext 61\n" && calls.find("HideKeyboard\n") != std::string::npos, "the client lets go: closed");
+    // The app's queue is another route's
+    got = kbRun("overlay", "FAKE_KB_APP=t7a FAKE_KB=t61,closed", code, calls);
+    CHECK(got.find("text 7a") == std::string::npos && got.find("text 61") != std::string::npos, "no text twice");
+    got = kbRun("app", "FAKE_KB_APP=t7a,closed", code, calls);
+    CHECK(got.find("open\n") == 0 && got.find("text 7a\nvisible 0\nclosed KeyboardClosed\n") != std::string::npos && calls.find("ShowKeyboard flags=5\n") != std::string::npos, "the app route");
+    got = kbRun("overlay", "FAKE_KB_ERR=26", code, calls);
+    CHECK(code == 1 && got.find("busy ShowKeyboardForOverlay: ") == 0, "somebody else's keyboard");
+    got = kbRun("overlay", "FAKE_KB_ERR=20", code, calls);
+    CHECK(code == 1 && got.find("fail ShowKeyboardForOverlay: ") == 0, "refused");
+    got = kbRun("overlay", "FAKE_KB_NO_OVERLAY=1", code, calls);
+    CHECK(code == 1 && got.find("fail SteamVR has no IVROverlay") == 0, "no interface");
+    got = kbRun("overlay", "MLXR_OPENVR_LIB=/nowhere/lib.so", code, calls);
+    CHECK(code == 1 && got == "fail no OpenVR library at /nowhere/lib.so\n", "no SteamVR");
+    got = kbRun("overlay", "FAKE_KB=closed FAKE_KB_OTHER=60", code, calls);
+    CHECK(code == 0 && got.find("other betterframe.keyboard\nclosed KeyboardClosed\n") != std::string::npos, "another keyboard in its place, until it goes");
+    got = kbRun("nothing", "A=1", code, calls);
+    CHECK(code == 2 && got.empty(), "no such route");
+    // The probe: every route, and it ends by itself. No steam to run here
+    got = kbRun("probe", "PATH=/nowhere DISPLAY= MLXR_STEAM_KEYBOARD_PROBE_S=0.3 FAKE_KB=t61,tf09f9880 FAKE_KB_APP=t62", code, calls);
+    CHECK(code == 0 && got.find("log overlay: the call went through\n") != std::string::npos
+              && got.find("log overlay: Steam's keyboard is visible\n") != std::string::npos
+              && got.find("log overlay: char event 3: f09f9880 \"\xF0\x9F\x98\x80\" (our overlay's events, token ours, overlay 0x2a)\n") != std::string::npos
+              && got.find("log overlay: result: opened, seen visible, ") != std::string::npos, "the overlay route, told");
+    CHECK(got.find("log app: result: opened, seen visible, ") != std::string::npos && got.find("log window: the call was refused: ") != std::string::npos
+              && got.find("\nlog done\n") != std::string::npos && got.find("text ") == std::string::npos, "the other two, and nothing typed to the PC");
+}
+
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::fprintf(stderr, "usage: %s MLXR_FRAME_TOOLS FAKE_OPENVR_LIB BRANDING_DIR [FAKE_OPENVR_INPUT_LIB]\n", argv[0]);
+        std::fprintf(stderr, "usage: %s MLXR_FRAME_TOOLS FAKE_OPENVR_LIB BRANDING_DIR [FAKE_OPENVR_INPUT_LIB [FAKE_OPENVR_KB_LIB]]\n", argv[0]);
         return 2;
     }
     g_tool = argv[1];
     g_fakeOpenvr = argv[2];
     g_branding = argv[3];
     if (argc > 4) g_fakeInput = argv[4];
+    if (argc > 5) g_fakeKb = argv[5];
     g_tmp = makeTempDir();
     testJson();
     testUtil();
@@ -1021,6 +1100,7 @@ int main(int argc, char** argv) {
     testSeed();
     testVrtiming();
     testSteamController();
+    testSteamKeyboard();
     testFrameModelsSmoke();
     testScreen();
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
