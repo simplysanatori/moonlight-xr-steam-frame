@@ -170,7 +170,10 @@ typedef struct Gamepads {
     atomic_int announcedMask; // pads the host knows about
 
     // Mouse emulation (2b.4): where it goes, and the clock it runs on
-    PadMouseSink pmSink;
+    PadMouseSink pmSink;   // every pad's, into pmOut
+    PadMouseSink pmOut;
+    // How many pads hold each of the PC's mouse buttons and keys: it hears the first down and the last up
+    uint8_t pmButtons[8], pmKeys[256];
     int64_t (*clock)(void*);
     void* clockUser;
     // Pad arbitration (2b.5): a physical pad was used, so gamepad mode's pad is

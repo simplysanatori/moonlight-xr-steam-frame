@@ -1178,6 +1178,40 @@ static void testPadMouseTwoPads(void) {
     PadOutPacket p = pkt(A_FLAG, 0, 0);
     gpState(&g, 2, &p);
     CHECK(eventCount == 1 && events[0].number == 1 && events[0].pk.buttonFlags == A_FLAG);
+    p = pkt(0, 0, 0);
+    gpState(&g, 2, &p);
+
+    // Both a mouse: they share the PC's one left button, so it goes down with the first press and comes up with
+    // the last, and one pad letting go, leaving the mode or unplugged never drops what the other holds
+    holdStart(&g, 2);
+    CHECK(gpIsPadMouse(&g, 0) && gpIsPadMouse(&g, 1));
+    for (int how = 0; how < 3; how++) {
+        pmClear();
+        p = pkt(A_FLAG | UP_FLAG, 0, 0);
+        gpState(&g, 1, &p);
+        gpState(&g, 2, &p);
+        CHECK(pmCountOf(PM_BUTTON) == 1 && pmCountOf(PM_KEY) == 1 && pmHeard(PM_BUTTON, BUTTON_LEFT, 1));
+        if (how < 2) {
+            p = pkt(0, 0, 0);
+            gpState(&g, 2, &p);
+        } else {
+            gpRemove(&g, 2);
+        }
+        CHECK(pmCountOf(PM_BUTTON) == 1 && pmCountOf(PM_KEY) == 1);
+        p = pkt(0, 0, 0);
+        gpState(&g, 1, &p);
+        CHECK(pmCountOf(PM_BUTTON) == 2 && pmHeard(PM_BUTTON, BUTTON_LEFT, 0));
+        CHECK(pmCountOf(PM_KEY) == 2);
+    }
+    // Both down as the app loses focus: up once, and nothing left over for the next press
+    gpAdd(&g, 2, &b);
+    holdStart(&g, 2);
+    p = pkt(A_FLAG, 0, 0);
+    gpState(&g, 1, &p);
+    gpState(&g, 2, &p);
+    pmClear();
+    gpSetActive(&g, 0);
+    CHECK(pmCountOf(PM_BUTTON) == 1 && pmHeard(PM_BUTTON, BUTTON_LEFT, 0));
     gpDestroy(&g);
 }
 
