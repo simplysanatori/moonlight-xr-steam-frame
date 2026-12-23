@@ -545,9 +545,10 @@ static void vrkbText(void* user, const char* utf8) {
 // Native (1.4.0): the flat window's keys that type nothing and its text: SteamVR's keyboard through gamescope's input
 // method (characters as text, ui/flat_ui.h). Gated as the physical keyboard is; not at all while a physical keyboard
 // is forwarded without its grab (its keys reach the window too, and would go twice).
+static int g_steamKb;   // native (lane steamkb-160): what is typed comes from Steam's keyboard, not through the window
 static int flatKeysOn(void) {
     static atomic_int warned;
-    if (!flatui_window_keys_wanted(evkbd_ungrabbed())) {
+    if (!g_steamKb && !flatui_window_keys_wanted(evkbd_ungrabbed())) {
         if (!atomic_exchange(&warned, 1))
             MLOG_W("flat: the window's keys are not sent: a physical keyboard could not be grabbed, so its keys reach "
                    "the window as well as the PC");
@@ -561,7 +562,7 @@ static int flatKeysOn(void) {
 
 // Why the window's keys don't go to the PC now (NULL: they go), for the log
 static const char* flatKeysOffWhy(void) {
-    if (!flatui_window_keys_wanted(evkbd_ungrabbed())) return "a physical keyboard is not grabbed";
+    if (!g_steamKb && !flatui_window_keys_wanted(evkbd_ungrabbed())) return "a physical keyboard is not grabbed";
     if (!stream_running()) return "no stream";
     if (!atomic_load(&g_streaming)) return "not streaming";
     if (atomic_load(&g_doffed)) return "the headset is off";
@@ -644,6 +645,19 @@ static void flatTextHook(void* user, const char* utf8) {
         if (shift) LiSendKeyboardEvent((short)(0x8000 | 0xA0), KEY_ACTION_UP, 0);
     }
     if (textFrom) LiSendUtf8TextEvent((const char*)textFrom, (unsigned)(p - textFrom));
+}
+
+// Native (lane steamkb-160): Steam's keyboard (xr/xr_steamkb.h), as the window's keys and text but for the rule above:
+// it has a channel of its own, so nothing comes twice. The frame loop, as the window's in VR
+static void steamKeyHook(void* user, int vk, int down, int mods) {
+    g_steamKb = 1;
+    flatKeyHook(user, vk, down, mods);
+    g_steamKb = 0;
+}
+static void steamTextHook(void* user, const char* utf8) {
+    g_steamKb = 1;
+    flatTextHook(user, utf8);
+    g_steamKb = 0;
 }
 
 static void keyHook(void* user, int code, int mods) {
@@ -3094,6 +3108,8 @@ int main(int argc, char** argv) {
     cfg.hooks.cpuCores = cpuCoresHook;   // native (1.4.0)
     cfg.hooks.flatKey = flatKeyHook;   // native (1.4.0)
     cfg.hooks.flatText = flatTextHook;
+    cfg.hooks.steamKey = steamKeyHook;   // native (lane steamkb-160)
+    cfg.hooks.steamText = steamTextHook;
 
     FileSource* src = NULL;
     if (g_args.file) {

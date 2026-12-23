@@ -270,7 +270,8 @@ int xrSteamKbToggle(XrCtx* ctx, const char* from) {
         if (s->probe != PROBE_RUNS) xrSteamKbHide(ctx, from);
         return 1;
     }
-    if (s->setting != KEYBOARD_STEAM || ctx->kbOpen || xrSteamKbWhy(ctx) != COG_LIVE) return 0;
+    // (with a panel up, our keyboard included, it is ours)
+    if (s->setting != KEYBOARD_STEAM || panelUp(ctx) || xrSteamKbWhy(ctx) != COG_LIVE) return 0;
     sayOthers(s);
     s->up = 1;
     s->opened = 0;

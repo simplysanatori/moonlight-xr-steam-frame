@@ -3520,8 +3520,7 @@ int xr_app_run(const XrAppConfig* cfg) {
     g_vrInputCtx = ctx;
     g_vrInputCfg = cfg;
     flatwin_set_idle_input(vrWindowInput, NULL);
-    // Native (lane steamkb-160): what is typed on Steam's keyboard goes the way of the window's keys
-    xrSteamKbStart(ctx, cfg->hooks.flatKey, cfg->hooks.flatText, cfg->hooks.user);
+    xrSteamKbStart(ctx, cfg->hooks.steamKey, cfg->hooks.steamText, cfg->hooks.user);   // native (lane steamkb-160)
     while (!ctx->exitRequested) {
         mlxr_crash_heartbeat();   // native (lane sentry-reports, 1.4.0): a loop that stops here is a freeze
         // Native (lane flatvr-140): once the flat window exists this thread pumps SDL's events (X11 wants the thread

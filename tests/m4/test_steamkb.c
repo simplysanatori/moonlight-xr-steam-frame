@@ -237,6 +237,31 @@ static void ray(void) {
     CHECK(!xrSteamKbUp(c) && !c->bindAppsOnly);
 }
 
+// Gamepad mode: the pad rests while it is up, and what is held as it closes is not the game's
+static void pad(void) {
+    setUp(KEYBOARD_STEAM, TALKS);
+    c->padButtonReady = 1;
+    c->profileKind[HAND_LEFT] = PROFILE_CONTROLLER;
+    c->onFrame[HAND_LEFT] = 1;
+    c->padMode = 1;
+    steps(3);
+    trigger = 1.0f;
+    steps(3);
+    CHECK(c->pad.rightTrigger > 0);
+    press();
+    UNTIL(c->steamKb.opened);
+    CHECK(c->pad.rightTrigger == 0 && c->padAttached);
+    press();
+    steps(3);
+    CHECK(!xrSteamKbUp(c) && !c->kbOpen && c->pad.rightTrigger == 0);
+    trigger = 0.0f;
+    steps(3);
+    trigger = 1.0f;
+    steps(3);
+    CHECK(c->pad.rightTrigger > 0);
+    c->padMode = 0;
+}
+
 static void closes(void) {
     setUp(KEYBOARD_STEAM, TALKS "echo end >> \"$D/calls\"\n");
     press();
@@ -254,6 +279,11 @@ static void closes(void) {
     CHECK(!xrSteamKbUp(c));
     c->hostOpen = 0;
     UNTIL(c->steamKb.pid == 0);
+    c->cogOpen = 1;
+    press();
+    CHECK(c->kbOpen && !xrSteamKbUp(c));   // beside a panel it is ours
+    press();
+    c->cogOpen = 0;
     press();
     UNTIL(c->steamKb.opened);
     c->headsetOff = 1;
@@ -381,6 +411,7 @@ int main(void) {
     headset();
     types();
     ray();
+    pad();
     closes();
     fails();
     ours();

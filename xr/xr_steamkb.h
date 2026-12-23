@@ -26,7 +26,7 @@ struct XrCtx;
 #define KEYBOARD_HEADSET 0
 #define KEYBOARD_STEAM 1
 
-// Where the PC gets it, as the flat window's keys and text do (xr_session.h flatKey, flatText)
+// Where the PC gets it, as it does the flat window's keys and text (xr_session.h steamKey, steamText)
 typedef void (*SteamKbKey)(void* user, int vk, int down, int mods);
 typedef void (*SteamKbText)(void* user, const char* utf8);
 

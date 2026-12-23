@@ -96,6 +96,9 @@ typedef struct XrAppHooks {
     // Moonlight's MODIFIER_ bits) and its text (UTF-8), SteamVR's keyboard among them. The flat loop. May be NULL.
     void (*flatKey)(void* user, int vk, int down, int mods);
     void (*flatText)(void* user, const char* utf8);
+    // Native (lane steamkb-160): the same from Steam's keyboard in VR ([vr] keyboard = steam). Frame loop. May be NULL.
+    void (*steamKey)(void* user, int vk, int down, int mods);
+    void (*steamText)(void* user, const char* utf8);
 } XrAppHooks;
 
 typedef struct XrAppConfig {
