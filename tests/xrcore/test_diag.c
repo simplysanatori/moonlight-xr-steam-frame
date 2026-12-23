@@ -65,6 +65,7 @@ static void testJudge(void) {
     s = g; s.jitterMs = 10.0f; CHECK(diagJudge(&s) == DIAG_CLEAR);
     s.jitterMs = 11.0f; CHECK(diagJudge(&s) == DIAG_JITTER);
     s = g; s.recvFps = 9; CHECK(diagJudge(&s) == DIAG_STALL);
+    s.missed = 5; CHECK(diagJudge(&s) == DIAG_GPU);   // a still picture hides nothing the headset did
     s = g; s.recvFps = 10; CHECK(diagJudge(&s) == DIAG_SOURCE);
     s = g; s.recvFps = 116; CHECK(diagJudge(&s) == DIAG_CLEAR);
     s.recvFps = 115; CHECK(diagJudge(&s) == DIAG_SOURCE);

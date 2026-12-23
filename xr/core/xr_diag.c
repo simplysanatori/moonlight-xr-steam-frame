@@ -73,9 +73,6 @@ DiagFinding diagJudge(const DiagSample* s) {
     if (stream && known(s->jitterMs) && s->jitterMs > DIAG_JITTER_MS) {
         return DIAG_JITTER;
     }
-    if (stream && s->recvFps < DIAG_STALL_FPS) {
-        return DIAG_STALL;
-    }
     if (stream && asked && known(s->decodeMs) && s->decodeMs > DIAG_DECODE_PERIODS * 1000.0f / s->askedFps) {
         return DIAG_DECODER;
     }
@@ -85,6 +82,9 @@ DiagFinding diagJudge(const DiagSample* s) {
     }
     if (missed && known(s->load.gpuPct) && s->load.gpuPct >= DIAG_GPU_PCT) {
         return DIAG_GPU;
+    }
+    if (stream && s->recvFps < DIAG_STALL_FPS) {
+        return DIAG_STALL;
     }
     if (stream && asked && sentFps(s) < s->askedFps * DIAG_SOURCE_PCT / 100.0f) {
         return DIAG_SOURCE;
@@ -342,7 +342,7 @@ int diagHistoryPath(const char* configPath, char* out, size_t cap) {
 // Whole numbers only, so a locale's decimal comma changes nothing: the rates in tenths, the loss in
 // hundredths, the heat in degrees, -1 for a figure not read
 static int scaled(float v, float by) {
-    return known(v) ? (int)(v * by + 0.5f) : -1;
+    return !known(v) ? -1 : v * by < 1e9f ? (int)(v * by + 0.5f) : 1000000000;
 }
 
 static float unscaled(int v, float by) {

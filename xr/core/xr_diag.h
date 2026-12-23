@@ -58,10 +58,10 @@ typedef enum {
     DIAG_CLEAR,                // nothing stands out
     DIAG_MISSED,               // the headset missed frames, and nothing measured says why
     DIAG_SOURCE,               // the PC sent too few frames
+    DIAG_STALL,                // almost no video came. A still picture does that too, so it hides nothing else
     DIAG_GPU,
     DIAG_HEAT,
     DIAG_DECODER,
-    DIAG_STALL,                // almost no video came
     DIAG_JITTER,
     DIAG_LOSS,
 } DiagFinding;
@@ -73,8 +73,8 @@ typedef enum {
 // How much the round trip varies, ms. Moonlight XR's 10: longer than a frame lasts at 144 (6.9 ms) or 120 Hz,
 // so frames come too late for the refresh they were for.
 #define DIAG_JITTER_MS 10.0f
-// Under this many frames a second there is no video to judge. Moonlight XR's 10: a still desktop sends very
-// few, and so does a link that has stopped.
+// Under this many frames a second there is next to no video. Moonlight XR's 10: a still desktop sends very
+// few, and so does a link that has stopped, which nothing measured here tells apart.
 #define DIAG_STALL_FPS 10.0f
 // The decoder's time for a frame, in the stream's frame periods. Moonlight XR's 1.5: decoders work on more
 // than one frame at once, so one period is still in time, but well over it frames pile up.
