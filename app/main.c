@@ -92,6 +92,7 @@
 #include "../stream/session.h"
 #include "../stream/vr_keyboard.h"
 #include "../xr/core/xr_presence.h"
+#include "../xr/core/xr_rate.h"
 #include "../xr/mlxr_log.h"
 #include "../xr/xr_pad_bridge.h"
 #include "../xr/xr_renderer.h"
@@ -1624,6 +1625,14 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
             MLOG_I("display rate: xrWaitFrame paces at %d Hz, SteamVR reports %d; the stream starts at the paced "
                    "rate until the frame timing has been measured", pacedHz, displayHz);
             displayHz = pacedHz;
+            fromPace = 1;
+        }
+        // Native (1.6.0): 72 under a reported 90 is neither's half: the display is on the rate the launcher set for
+        // the app, its first frames late. Capped at the 90, the stream had to be started again.
+        else if (!g_args.fpsMatch && rateSetHolds((float)displayHz, (float)pacedHz, mlxr_fps_clamp(fps, 0))) {
+            MLOG_I("display rate: xrWaitFrame paces at %d Hz, SteamVR reports a stale %d; the display is taken as on "
+                   "the %d Hz set for the app", pacedHz, displayHz, mlxr_fps_clamp(fps, 0));
+            displayHz = mlxr_fps_clamp(fps, 0);
             fromPace = 1;
         }
     }

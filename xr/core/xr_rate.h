@@ -164,6 +164,18 @@ float rateTaken(float reportedHz, float takenHz, float measuredHz, int forced, i
 // the reported one, else the reported one (the measured one without it)
 float rateTrue(float reportedHz, float measuredHz);
 
+// 1 when a pace slower than the reported rate can't be that rate with late frames: SteamVR then runs
+// the app at a half or a third of the display, and this is no whole fraction of what it reports (72
+// against 90, with the display on 144). What the display is on isn't known until it is measured again.
+int rateReportStale(float reportedHz, float measuredHz);
+
+// What the stream may be settled on after a window: the rate taken, else rateTrue's; 0 with a stale report.
+float rateSteady(float reportedHz, float takenHz, float measuredHz);
+
+// The rate the launcher set for the app (setHz), when the reported one is stale and the frames are paced at a
+// half or a third of the set one: the display is on it, its frames late. Else 0.
+int rateSetHolds(float reportedHz, float measuredHz, int setHz);
+
 typedef struct {
     int64_t startNs;
     int settle;

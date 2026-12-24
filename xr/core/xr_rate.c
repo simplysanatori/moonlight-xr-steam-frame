@@ -316,6 +316,26 @@ float rateTrue(float reportedHz, float measuredHz) {
     return measureAgrees(reportedHz, measuredHz) || measuredHz < reportedHz ? reportedHz : measuredHz;
 }
 
+int rateReportStale(float reportedHz, float measuredHz) {
+    if (rateVerdict(reportedHz, measuredHz, 0) != RATE_VERDICT_SLOWER) {
+        return 0;
+    }
+    float part = reportedHz / roundf(reportedHz / measuredHz);
+    return !measureAgrees(part, measuredHz);
+}
+
+float rateSteady(float reportedHz, float takenHz, float measuredHz) {
+    return takenHz > 0.0f ? takenHz : rateReportStale(reportedHz, measuredHz) ? 0.0f : rateTrue(reportedHz, measuredHz);
+}
+
+int rateSetHolds(float reportedHz, float measuredHz, int setHz) {
+    if (setHz <= 0 || !rateReportStale(reportedHz, measuredHz)
+            || rateVerdict((float)setHz, measuredHz, 0) != RATE_VERDICT_SLOWER) {
+        return 0;
+    }
+    return rateReportStale((float)setHz, measuredHz) ? 0 : setHz;
+}
+
 int depthRateClamp(int perSecond) {
     return perSecond < DEPTH_RATE_MIN ? DEPTH_RATE_MIN
             : perSecond > DEPTH_RATE_MAX ? DEPTH_RATE_MAX : perSecond;

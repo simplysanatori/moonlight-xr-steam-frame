@@ -2,6 +2,7 @@
 // rate lists the headsets actually offer
 #include "check.h"
 #include "xr_rate.h"
+#include "../../backend/fps_cap.h"
 
 static const float QUEST2[] = { 60.0f, 72.0f, 80.0f, 90.0f, 120.0f };
 static const float QUEST3[] = { 72.0f, 80.0f, 90.0f, 120.0f };
@@ -1095,6 +1096,57 @@ static void testTakenRateHolds(void) {
     CHECK_NEAR(rateTaken(90.0f, 0.0f, 120.0f, 0, NULL), 120, 0);
 }
 
+static void testStaleReport(void) {
+    // Headset check 2026-12-24 09:39: from Flat to VR the display went to the 144 set for the app, SteamVR still
+    // reported 90 and paced the late frames at 72. 72 is no part of 90.
+    CHECK(rateReportStale(90.0f, 72.0f));
+    CHECK(rateReportStale(90.0f, 60.0f));
+    CHECK(rateReportStale(120.0f, 72.0f));
+    // halves and thirds of the reported rate are its own late frames
+    CHECK(!rateReportStale(90.0f, 45.0f));
+    CHECK(!rateReportStale(90.0f, 30.0f));
+    CHECK(!rateReportStale(144.0f, 72.0f));
+    CHECK(!rateReportStale(144.0f, 48.0f));
+    CHECK(!rateReportStale(120.0f, 59.9f));
+    // as reported, faster (taken by itself), or nothing to go on
+    CHECK(!rateReportStale(90.0f, 90.0f));
+    CHECK(!rateReportStale(90.0f, 144.0f));
+    CHECK(!rateReportStale(0.0f, 72.0f));
+    CHECK(!rateReportStale(90.0f, 0.0f));
+    // the launch: the rate set for the app where the pace is a part of it
+    CHECK(rateSetHolds(90.0f, 72.0f, 144) == 144);
+    CHECK(rateSetHolds(90.0f, 60.0f, 120) == 120);
+    CHECK(rateSetHolds(90.0f, 72.0f, 120) == 0);
+    CHECK(rateSetHolds(90.0f, 72.0f, 72) == 0);
+    CHECK(rateSetHolds(90.0f, 45.0f, 144) == 0);
+    CHECK(rateSetHolds(144.0f, 72.0f, 144) == 0);
+    CHECK(rateSetHolds(90.0f, 72.0f, 0) == 0);
+}
+
+static void testSwitchUnderAStaleReport(void) {
+    // The same check, window by window: 72, then 144, then 3D's 72 again. The stream, 90 from the window, is left
+    // alone, started again at 144 once, and left alone.
+    static const float MEASURED[] = { 72.0f, 144.0f, 72.0f };
+    static const int WANT[] = { 0, 144, 0 };
+    MlxrVrRate sw = { 0 };
+    int stream = 90, why = 0;
+    float taken = 0.0f;
+    mlxr_vrrate_arm(&sw);
+    for (int i = 0; i < 3; i++) {
+        taken = rateTaken(90.0f, taken, MEASURED[i], 0, NULL);
+        int hz = (int)(rateSteady(90.0f, taken, MEASURED[i]) + 0.5f);
+        CHECK(hz == (i == 0 ? 0 : 144));
+        int want = mlxr_vrrate_step(&sw, 1, 0, -1, 0, 144, stream, hz, &why);
+        CHECK(want == WANT[i]);
+        CHECK(i != 0 || why == MLXR_VRRATE_MEASURING);
+        if (want > 0) stream = want;
+        CHECK(i == 0 || mlxr_fps_rematch(0, 144, stream, hz) == 0);   // no notice either
+    }
+    // A report that holds, its frames late: still settled at once
+    CHECK_NEAR(rateSteady(144.0f, 0.0f, 72.0f), 144, 0);
+    CHECK_NEAR(rateSteady(90.0f, 0.0f, 90.0f), 90, 0);
+}
+
 static void testMeasureAMidSessionChange(void) {
     // The display measured at 90 as reported; SteamVR then moves it to 144
     // and says so, and the next window finds 144: they agree again, and the
@@ -1245,6 +1297,8 @@ int main(void) {
     testMeasureNeedsEnoughFrames();
     testVerdictMatchOrSetRate();
     testTakenRateHolds();
+    testStaleReport();
+    testSwitchUnderAStaleReport();
     testMeasureAMidSessionChange();
     testMeasureNoticesASilentMove();
     return checksDone("xr_rate");

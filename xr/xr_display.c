@@ -364,7 +364,10 @@ static void rateMeasured(XrCtx* ctx, float measured) {
         reportDisplayHz(taken);
         atomic_store(&g_reportedMeasured, 1);
     }
-    float real = taken > 0.0f ? taken : rateTrue(reported, measured);
+    // Late frames under a rate that isn't what SteamVR reports: neither is the display's, and the stream
+    // must not be settled on it (headset check 2026-12-24: 72 under a stale 90 with the display on 144)
+    int stale = taken <= 0.0f && rateReportStale(reported, measured);
+    float real = rateSteady(reported, taken, measured);
     atomic_store(&g_steadyHz, real > 0.0f ? (int)(real + 0.5f) : 0);
 
     if (verdict == ctx->rateVerdictSaid && sameRate(measured, ctx->rateMeasureSaid)) {
@@ -384,6 +387,11 @@ static void rateMeasured(XrCtx* ctx, float measured) {
               "(%s): the display is taken as %s Hz for the frame pacing, the stats and the stream "
               "(%s)", rep, hz, timing, hz,
               ctx->streamFps > 0 ? "its rate capped there" : "Match headset");
+    }
+    else if (stale) {
+        LOGEV("display rate: xrWaitFrame paces the frame loop at %s Hz (%s), no part of the %s Hz SteamVR "
+              "reports: the reported rate is stale, the display's is not known until it is measured again",
+              hz, timing, rep);
     }
     else if (verdict == RATE_VERDICT_SLOWER) {
         LOGEV("display rate: xrWaitFrame paces the frame loop at %s Hz (%s), under the display's %s Hz "
