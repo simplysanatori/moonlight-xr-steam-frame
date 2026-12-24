@@ -1048,8 +1048,10 @@ static void testSteamKeyboard() {
     std::string got = kbRun("overlay", "FAKE_KB=t61,tc3,ta9,t1b5b44,done", code, calls);
     CHECK(code == 0 && got == "open\nvisible 1\ntext 61\ntext c3\ntext a9\ntext 1b5b44\nvisible 0\nclosed KeyboardDone\n", "the text as it came, then Done");
     CHECK(calls.find("ShowKeyboardForOverlay key=moonlight-xr.keyboard flags=5\n") != std::string::npos, "minimal, with arrows, for our overlay");
-    CHECK(calls.find("place 0.00 1.25 -0.70\n") != std::string::npos && calls.find("HideKeyboard") == std::string::npos
-              && calls.find("DestroyOverlay\n") != std::string::npos, "placed, and nothing closed that was closed");
+    CHECK(calls.find("place ") == std::string::npos && calls.find("HideKeyboard") == std::string::npos
+              && calls.find("DestroyOverlay\n") != std::string::npos, "left where Steam's handle moves it, and nothing closed that was closed");
+    got = kbRun("overlay", "MLXR_STEAM_KEYBOARD_PLACE=1 FAKE_KB=done", code, calls);
+    CHECK(code == 0 && calls.find("place 0.00 1.25 -0.70\n") != std::string::npos, "placed by us when asked to");
     got = kbRun("overlay", "FAKE_KB=t61,closed", code, calls);
     CHECK(code == 0 && got.find("text 61\nvisible 0\nclosed KeyboardClosed\n") != std::string::npos, "closed from Steam's side");
     got = kbRun("overlay", "FAKE_KB=t61", code, calls, "sleep 0.5");

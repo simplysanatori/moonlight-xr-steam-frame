@@ -333,7 +333,10 @@ struct Opening {
             return e == vr::VROverlayError_KeyboardAlreadyInUse ? 2 : 1;
         }
         open = true;
-        std::string at = vr.place();
+        // Where Steam puts it: SteamVR draws a handle under an overlay's keyboard and moves its own place for the
+        // keyboard with it, which one of ours by SetKeyboardTransformAbsolute doesn't follow
+        bool ours = getEnv("MLXR_STEAM_KEYBOARD_PLACE", "0") == "1";
+        std::string at = ours ? vr.place() : "Steam's place";
         if (probe) say("log %s: placed at %s", route.c_str(), at.c_str());
         return 0;
     }
