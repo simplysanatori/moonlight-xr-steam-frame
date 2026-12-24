@@ -131,6 +131,8 @@ bool digits(const std::string& s) {
     return true;
 }
 
+}  // namespace
+
 void hideDashboard() {
     try {
         cef::evaluate("SteamClient.OpenVR.VROverlay.HideDashboard()");
@@ -139,8 +141,6 @@ void hideDashboard() {
         vrcmd({"--hidedashboard"});
     }
 }
-
-}  // namespace
 
 static int screenTo(const std::string& where, const std::string& appid, double seconds, bool afterVr) {
     const std::string key = "valve.steam.desktopgame." + std::to_string(std::strtoull(appid.c_str(), nullptr, 10));

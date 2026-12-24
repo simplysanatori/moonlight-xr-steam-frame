@@ -87,6 +87,11 @@ bool Visible(void*, VROverlayHandle_t h) {
     return h == 7 ? g_open : looks-- > 0;
 }
 const char* ErrName(void*, EVROverlayError e) { return e == VROverlayError_KeyboardAlreadyInUse ? "VROverlayError_KeyboardAlreadyInUse" : "VROverlayError_Fake"; }
+// FAKE_KB_DASH: the dashboard is open from the second look on, for so many looks
+bool Dash(void*) {
+    static int looks = -1;
+    return ++looks > 0 && looks <= atoi(env("FAKE_KB_DASH", "0"));
+}
 EVROverlayError show() {
     EVROverlayError e = (EVROverlayError)atoi(env("FAKE_KB_ERR", "0"));
     g_open = e == VROverlayError_None;
@@ -114,6 +119,7 @@ void build() {
     g_ovT[slotOf(&IVROverlay::FindOverlay)] = (void*)Find;
     g_ovT[slotOf(&IVROverlay::IsOverlayVisible)] = (void*)Visible;
     g_ovT[slotOf(&IVROverlay::GetOverlayErrorNameFromEnum)] = (void*)ErrName;
+    g_ovT[slotOf(&IVROverlay::IsDashboardVisible)] = (void*)Dash;
     g_ovT[slotOf(&IVROverlay::ShowKeyboard)] = (void*)Show;
     g_ovT[slotOf(&IVROverlay::ShowKeyboardForOverlay)] = (void*)ShowFor;
     g_ovT[slotOf(&IVROverlay::HideKeyboard)] = (void*)Hide;

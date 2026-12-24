@@ -1042,9 +1042,36 @@ static void testSteamKeyboard() {
     CHECK(steamkb::stateMods(0) == 0 && steamkb::stateMods(1 | 4) == 3 && steamkb::stateMods(8 | 64) == 12 && steamkb::stateMods(2 | 16) == 0,
           "Shift, Ctrl, Alt and Win of an event, and no locks");
 
+    // The dashboard Steam brings up with its keyboard
+    steamkb::DashWatch w;
+    CHECK(!w.close(true, 0), "nothing before a start");
+    w.start(false, 10);
+    CHECK(!w.close(false, 10.1) && w.close(true, 10.2) && !w.close(true, 10.3) && w.close(true, 10.9), "closed, and again if it stays");
+    CHECK(w.close(true, 11.6) && !w.close(true, 12.5) && !w.armed, "three times at the most");
+    w.start(false, 20);
+    CHECK(!w.close(true, 24.1) && !w.close(true, 24.2), "opened later: the user's");
+    w.start(true, 30);
+    CHECK(!w.close(true, 30.5), "open before: the user's");
+
     if (g_fakeKb.empty()) return;
     int code = 0;
     std::string calls;
+    if (!getEnv("DISPLAY").empty()) {
+        std::string bin = g_tmp + "/kbbin";
+        mkdir(bin.c_str(), 0755);
+        writeFileAtomic(bin + "/steam", "#!/bin/sh\necho \"steam $1\" >&2\n");
+        chmod((bin + "/steam").c_str(), 0755);
+        FakeCef srv;
+        std::string env = "PATH='" + bin + "':/usr/bin:/bin STEAM_CEF_PORT=" + std::to_string(srv.port);
+        std::string keys = kbRun("keys", env + " FAKE_KB_DASH=5", code, calls, "sleep 1");
+        if (keys.find("fail no X display") == std::string::npos) {
+            CHECK(keys.find("open\n") == 0 && keys.find("dash 1\n") != std::string::npos && keys.find("dash 2\n") == std::string::npos, "the dashboard closed, once");
+            CHECK(srv.expressions.size() == 1 && srv.expressions[0].find("VROverlay.HideDashboard()") != std::string::npos
+                      && calls.find("steam steam://open/keyboard") != std::string::npos, "through Steam");
+            keys = kbRun("keys", env, code, calls, "sleep 0.5");
+            CHECK(keys.find("dash") == std::string::npos && srv.expressions.size() == 1, "none came up: nothing closed");
+        }
+    }
     std::string got = kbRun("overlay", "FAKE_KB=t61,tc3,ta9,t1b5b44,done", code, calls);
     CHECK(code == 0 && got == "open\nvisible 1\ntext 61\ntext c3\ntext a9\ntext 1b5b44\nvisible 0\nclosed KeyboardDone\n", "the text as it came, then Done");
     CHECK(calls.find("ShowKeyboardForOverlay key=moonlight-xr.keyboard flags=5\n") != std::string::npos, "minimal, with arrows, for our overlay");

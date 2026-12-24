@@ -24,6 +24,7 @@
 //   char C 0|1 MODS     the same for a key with a character, by its ASCII code
 //   focus 0|1       route keys: whether our window has the keyboard focus
 //   steams          route keys: Steam's own keyboard is what came up
+//   dash N          route keys: the dashboard that came up with it was closed, for the Nth time
 //   other KEY       closed, with another keyboard's overlay up in its place
 //   closed WHY      closed from Steam's side
 //   log TEXT, note TEXT     the probe's: for the log, for the headset
@@ -48,6 +49,7 @@
 #include <X11/keysym.h>
 
 #include "openvr.h"
+#include "screen.h"
 #include "util.h"
 
 extern char** environ;
@@ -273,6 +275,7 @@ struct Opening {
     int events = 0;
     double visibleS = 0;
     bool steams = false;    // route keys: it is Steam's keyboard that stays
+    DashWatch dash;
 
     Opening(Vr& v, const std::string& r, bool p) : vr(v), route(r), probe(p) {}
 
@@ -309,7 +312,9 @@ struct Opening {
     // 0 opened, 1 refused, 2 busy
     int start(std::string& why) {
         if (inWindow()) {
+            bool before = vr.ov && vr.ov->IsDashboardVisible();
             if (!win.open(why) || !steamUrl("steam://open/keyboard", why)) return 1;
+            if (route == "keys" && vr.ov) dash.start(before, nowS());
             open = true;
             return 0;
         }
@@ -412,6 +417,10 @@ struct Opening {
             else if (probe && (x.type == FocusIn || x.type == FocusOut))
                 say("log window: our window %s the keyboard focus", x.type == FocusIn ? "has" : "lost");
         }
+        if (dash.armed && dash.close(vr.ov->IsDashboardVisible(), nowS())) {
+            screen::hideDashboard();
+            say("dash %d", dash.tries);
+        }
         int v = vr.visible();
         if (v != visible) {
             if (probe) say("log %s: Steam's keyboard %s", route.c_str(), v < 0 ? "has no overlay SteamVR knows" : v ? "is visible" : "is not visible");
@@ -485,6 +494,21 @@ int probeAll(Vr& vr, const std::string& noVr) {
 }
 
 }  // namespace
+
+void DashWatch::start(bool open, double now) {
+    armed = !open;
+    until = now + 4;
+    tries = 0;
+    last = 0;
+}
+
+bool DashWatch::close(bool open, double now) {
+    if (now >= until || tries >= 3) armed = false;
+    if (!armed || !open || (tries > 0 && now - last < 0.6)) return false;
+    tries++;
+    last = now;
+    return true;
+}
 
 std::string hexOf(const char* bytes, size_t n) {
     static const char H[] = "0123456789abcdef";

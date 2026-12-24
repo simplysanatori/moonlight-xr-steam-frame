@@ -301,6 +301,7 @@ static void takeLine(XrCtx* ctx, const char* l) {
             xrPanelsNoticeMore(ctx, ui_str(UIS_NATIVE_FULLKB_FAILED), ui_str(UIS_NATIVE_FULLKB_STEAM_MORE));
         }
     }
+    else if (strncmp(l, "dash ", 5) == 0) LOGEV("steam keyboard: closed the dashboard that came up with it (%s)", l + 5);
     else if (strncmp(l, "focus ", 6) == 0) {
         if (l[6] != '1') letKeysGo(s);
         LOGEV("steam keyboard: the helper's window %s the keyboard focus", l[6] == '1' ? "has" : "lost");

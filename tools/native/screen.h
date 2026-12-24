@@ -31,6 +31,9 @@ OverlayState parseOverlayLine(const std::string& line);
 // The line of `listing` (vrcmd --overlays) for the overlay key, if there is one
 std::optional<std::string> findOverlayLine(const std::string& listing, const std::string& key);
 
+// Through Steam, or vrcmd without its port
+void hideDashboard();
+
 int run(const std::vector<std::string>& args);
 
 }  // namespace screen

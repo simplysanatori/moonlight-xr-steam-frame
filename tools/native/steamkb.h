@@ -21,6 +21,16 @@ int keysymKey(unsigned long keysym);
 int stateMods(unsigned state);
 std::string hexOf(const char* bytes, size_t n);
 
+// Steam opens its keyboard on the app's overlay page and brings the dashboard up for it. A dashboard that comes up
+// in the first seconds is closed, three times at the most; one that was open before, or opens later, is the user's.
+struct DashWatch {
+    bool armed = false;
+    int tries = 0;
+    double until = 0, last = 0;
+    void start(bool open, double now);
+    bool close(bool open, double now);   // whether to close it now
+};
+
 int run(const std::vector<std::string>& args);
 
 }  // namespace steamkb
