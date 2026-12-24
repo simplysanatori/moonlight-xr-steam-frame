@@ -803,6 +803,21 @@ static void test_depth_source_default(void) {
     settings_from_text(&back, text, &info);
     CHECK(back.depth_source == DEPTH_SOURCE_LIGHT && info.bad == 0);
     free(text);
+    // EdgePad: the same, and its number is not 1.4.0's 8 (zipdepth-int8, below)
+    Settings edge;
+    settings_defaults(&edge);
+    edge.depth_source = DEPTH_SOURCE_EDGEPAD;
+    CHECK(settings_separation_units(&edge) == 6);
+    text = settings_to_text(&edge);
+    CHECK(text != NULL && strstr(text, "\ndepth_source = edgepad\n") != NULL);
+    settings_defaults(&back);
+    settings_from_text(&back, text, &info);
+    CHECK(back.depth_source == DEPTH_SOURCE_EDGEPAD && info.bad == 0);
+    free(text);
+    // a model this version does not know (as edgepad is to 1.5.0) leaves the default
+    settings_defaults(&back);
+    settings_from_text(&back, "[vr]\ndepth_source = some-later-model\n", &info);
+    CHECK(back.depth_source == DEPTH_SOURCE_DEFAULT && info.bad == 1);
     // legacy 1.3.x / 1.4.0 values migrate cleanly without error or index shift: 1.4.0's
     // ZipDepth Light (zipdepth-int8) is ZipDepth Light, MiDaS is ZipDepth Full
     Settings mig;

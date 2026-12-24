@@ -1,7 +1,8 @@
-// The depth model on ncnn: ZipDepth on the Frame's Vulkan stack (the
+// The depth models on ncnn: ZipDepth and EdgePad on the Frame's Vulkan stack (the
 // Adreno GPU, fp16 where the driver has it), ncnn's CPU path as the
-// fallback. Two exports of the one model, which tools/xr/convert_zipdepth.py
-// writes (ONNX through pnnx): ZipDepth Full and ZipDepth Light. Every model takes plain RGB in 0..1, NHWC, rows top
+// fallback. ZipDepth Full and ZipDepth Light are two exports of the one model,
+// which tools/xr/convert_zipdepth.py writes (ONNX through pnnx); EdgePad comes
+// from tools/xr/convert_edgepad.py. Every model takes plain RGB in 0..1, NHWC, rows top
 // first (the graph normalises it itself), and gives relative inverse depth
 // on an arbitrary scale, larger is nearer; depth_engine.h turns that into
 // the map the warp samples. Not thread safe: one thread owns a model. Its
@@ -27,18 +28,21 @@ typedef enum MlxrDepthModelId {
     // ZipDepth Light: the same weights at 352x192, about the pixels of 256
     // square, so about 46% of Full's work
     MLXR_DEPTH_ZIPDEPTH_352x192 = 1,
+    // EdgePad: Nightfall's fine-tune of ZipDepth at 512x288, with the learned
+    // upsampling head Full's export does without: slightly sharper depth edges on most pictures
+    MLXR_DEPTH_EDGEPAD_512x288 = 2,
     MLXR_DEPTH_MODEL_COUNT
 } MlxrDepthModelId;
 
 typedef struct MlxrDepthModelSpec {
     MlxrDepthModelId id;
-    const char* key;        // "zipdepth", "zipdepth-light"
+    const char* key;        // "zipdepth", "zipdepth-light", "edgepad"
     const char* name;       // for logs: "ZipDepth 512x288"
     const char* file;       // the .ncnn.param's file name under assets/depth/
     const char* weights;    // the .ncnn.bin beside it: Light shares Full's
     int width, height;      // the input and output size the export takes
     // Upstream's 3D pair for the model, in its preference units (tenths of a
-    // percent of frame width): ZipDepth 6
+    // percent of frame width): 6 for ZipDepth and EdgePad
     int defaultSeparation;
 } MlxrDepthModelSpec;
 
@@ -87,6 +91,9 @@ int mlxr_depth_model_gpu(const MlxrDepthModel* m);
 // or with slicing off). Fewer found than wanted: the export renamed its
 // blobs and the slices are coarser than meant.
 int mlxr_depth_model_chunks(const MlxrDepthModel* m, int* wanted);
+// Those milestones by name, for a model and an MLXR_DEPTH_CHUNK preset, and
+// their number in *count. Each export numbers its blobs its own way.
+const char* const* mlxr_depth_model_milestones(MlxrDepthModelId id, int preset, int* count);
 // Time to read, build and allocate, in ms
 float mlxr_depth_model_load_ms(const MlxrDepthModel* m);
 

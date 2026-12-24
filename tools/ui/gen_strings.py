@@ -367,6 +367,7 @@ MAP = [
     ("native_row_depth_model", NATIVE),
     ("native_depth_light", NATIVE),
     ("native_depth_full", NATIVE),
+    ("native_depth_edgepad", NATIVE),
     ("native_i_understand", NATIVE),
     # native (1.3.4): the passthrough questions and Show controllers' note
     ("native_pt_controllers_title", NATIVE),

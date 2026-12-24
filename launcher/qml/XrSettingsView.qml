@@ -1710,11 +1710,11 @@ Flickable {
             key: "vr.depth_source"
             title: qsTr("Depth model")
             reason: MlxrPrefs.stereoSource === "depth" ? "" : qsTr("3D source is the PC's own pair")
-            // Native (1.3.3, issue #6; ncnn): Full is the default, both on the GPU, so neither asks first.
-            // The names as 1.4.0 had them; the tip approved 2026-12-06
-            values: ["zipdepth-light", "zipdepth", "off"]
-            names: [qsTr("ZipDepth Light"), qsTr("ZipDepth Full"), qsTr("Off (2D only)")]
-            tip: qsTr("ZipDepth Light makes a smaller depth map: less GPU work and lag, coarser depth edges.")
+            // Native (1.3.3, issue #6; ncnn): Full is the default, all on the GPU, so none asks first.
+            // The names as 1.4.0 had them; the tip's first sentence approved 2026-12-06
+            values: ["zipdepth-light", "zipdepth", "edgepad", "off"]
+            names: [qsTr("ZipDepth Light"), qsTr("ZipDepth Full"), qsTr("EdgePad"), qsTr("Off (2D only)")]
+            tip: qsTr("ZipDepth Light makes a smaller depth map: less GPU work and lag, coarser depth edges. EdgePad has slightly sharper depth edges.")
         }
 
         PrefSlider {

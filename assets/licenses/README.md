@@ -2,7 +2,7 @@
 
 This directory holds the licence texts that have no better home. The complete list of what the project contains or uses is the table below (also in `CREDITS.md` at the top of the repository and in the install directory). Licence texts for the assets sit next to them: `assets/depth/`, `assets/fonts/OFL.txt`, `assets/hrtf/kemar/LICENSE.txt`.
 
-Files in this directory: `CC-BY-4.0.txt` (rooms, gun model), `moonlight-common-c_LICENSE.txt`, `enet_LICENSE.txt`, `nanors_LICENSE.txt`, `openxr-sdk_LICENSE.txt`, `openvr_LICENSE.txt`, `jsoncpp_LICENSE.txt`, `zipdepth_LICENSE.txt`, `frameplayerx_NOTICE.txt`, `ffmpeg_COPYING.LGPLv2.1.txt`, `ffmpeg_LICENSE.md`, `libxml2_Copyright.txt`, `qt_LGPLv3.txt`, `harfbuzz_COPYING.txt`, `icu_LICENSE.txt`, `sdl2_ttf_LICENSE.txt`, `freetype_FTL.txt`.
+Files in this directory: `CC-BY-4.0.txt` (rooms, gun model), `moonlight-common-c_LICENSE.txt`, `enet_LICENSE.txt`, `nanors_LICENSE.txt`, `openxr-sdk_LICENSE.txt`, `openvr_LICENSE.txt`, `jsoncpp_LICENSE.txt`, `zipdepth_LICENSE.txt`, `edgepad_LICENSE.txt`, `frameplayerx_NOTICE.txt`, `ffmpeg_COPYING.LGPLv2.1.txt`, `ffmpeg_LICENSE.md`, `libxml2_Copyright.txt`, `qt_LGPLv3.txt`, `harfbuzz_COPYING.txt`, `icu_LICENSE.txt`, `sdl2_ttf_LICENSE.txt`, `freetype_FTL.txt`.
 
 FFmpeg and libxml2 in `app/lib`: built without changes from the official release tarballs (ffmpeg-7.0.2.tar.xz from https://ffmpeg.org/releases/, libxml2-2.13.9.tar.xz from https://download.gnome.org/sources/libxml2/2.13/) by `tools/build-bundled-libs.sh`, which holds the checksums and the configure options. FFmpeg is built LGPL-only (no GPL or non-free parts). They are ordinary shared libraries: you can replace them with your own builds of the same versions.
 
@@ -50,6 +50,7 @@ The gun model: This work is based on "G17 Gen 5 Handgun + Olight - NSW Police Fo
 | Vulkan loader | Rendering | Apache-2.0 | https://github.com/KhronosGroup/Vulkan-Loader | |
 | **Models and data** | | | | |
 | ZipDepth (Fabio Tosi), converted to ncnn by `tools/xr/convert_zipdepth.py` | The depth model (`zipdepth_512x288.ncnn.param` and `.ncnn.bin`, from the repo's `zipdepth_base_npu.pth` checkpoint) | MIT | https://github.com/fabiotosi92/ZipDepth | `assets/depth/zipdepth_LICENSE.txt` |
+| EdgePad (the Nightfall authors), a fine-tune of ZipDepth (Fabio Tosi), converted to ncnn by `tools/xr/convert_edgepad.py` | The EdgePad depth model (`edgepad_512x288.ncnn.param` and `.ncnn.bin`, from the release's `zipdepth_wide_512x288.onnx`) | MIT (the weights and graphs; Nightfall itself is GPLv3) | https://github.com/tB0nE/nightfall/releases/tag/edgepad-models-2026-10-08 | `assets/depth/edgepad_LICENSE.txt` |
 | KEMAR HRTF measurements, Bill Gardner and Keith Martin, MIT Media Lab, 1994 | Virtual surround (37 elevation-0 files, unchanged) | Free to use, authors must be cited | https://sound.media.mit.edu/resources/KEMAR.html | `assets/hrtf/kemar/LICENSE.txt` |
 | **Art and fonts** | | | | |
 | Home Theater, Grand Cinema and Synthwave environments (`.room`, `.atlas`, `thumbs/`), Sean Gilleece / Woodford XR | Viewing rooms | CC BY 4.0 | https://github.com/Gilleece/moonlight-android-xr | `assets/licenses/CC-BY-4.0.txt` |

@@ -87,6 +87,8 @@ static MlxrDepthModelSpec fakeSpecs[MLXR_DEPTH_MODEL_COUNT] = {
       FAKE_W, FAKE_H, 6 },
     { MLXR_DEPTH_ZIPDEPTH_352x192, "zipdepth-light", "fake ZipDepth Light", "zipdepth_352x192.ncnn.param",
       "zipdepth_512x288.ncnn.bin", FAKE_W, FAKE_H, 6 },
+    { MLXR_DEPTH_EDGEPAD_512x288, "edgepad", "fake EdgePad", "edgepad_512x288.ncnn.param", "edgepad_512x288.ncnn.bin",
+      FAKE_W, FAKE_H, 6 },
 };
 static int fakeStarts, fakeStops, fakeFailNext, fakeNullNext, fakeLoadPolls = 3;
 static MlxrDepthEngine* fakeLive;
@@ -1495,8 +1497,8 @@ static void testBudget(void) {
 }
 
 // ---- the 3D tab's Depth model row (native, 1.3.3, issue #6) -----------------------------------
-// ZipDepth Light (zipdepth-light) or ZipDepth Full (zipdepth, the default), both at once: on the GPU
-// neither asks first. The choice goes to the file, and the engine stops and starts again with the
+// ZipDepth Light (zipdepth-light), ZipDepth Full (zipdepth, the default) or EdgePad (edgepad), all at
+// once: on the GPU none asks first. The choice goes to the file, and the engine stops and starts again with the
 // model chosen, the 3D flat until its first map.
 static void clearOut(float* out) {
     for (int i = 0; i < IN_SLOTS; i++) out[i] = -1.0f;
@@ -1508,17 +1510,18 @@ static void testModelRow(void) {
     CHECK(ctx->stereoMode == DEPTH_MODE_MODEL && ctx->depthModel == MLXR_DEPTH_ZIPDEPTH_512x288);
     waitReady(ctx, &fid);
     int starts = fakeStarts, stops = fakeStops;
-    // the row: two cells, live with the depth model, Full in force
+    // the row: three cells, live with the depth model, Full in force
     CHECK(cogTabRowCount(COG_TAB_3D) == COG_ROW3D_COUNT && COG_ROW3D_MODEL == COG_ROW3D_SOURCE + 1);
     CHECK(!cogRowIsTrack(COG_TAB_3D, COG_ROW3D_MODEL) && cogRowCells(COG_TAB_3D, COG_ROW3D_MODEL) == COG_MODEL_CELLS);
     CHECK(cogRowLive(ctx, COG_TAB_3D, COG_ROW3D_MODEL));
     CHECK(cogCellInForce(ctx, COG_TAB_3D, COG_ROW3D_MODEL) == COG_MODEL_FULL);
     CHECK(xrDepthModelSource(ctx) == DEPTH_SOURCE_FULL);
-    // the pointer: the row's band below the source row's, Light on the left half of the cells
+    // the pointer: the row's band below the source row's, Light, Full, EdgePad from the left
     CHECK(cogRowV(COG_TAB_3D, COG_ROW3D_MODEL) - cogRowHalf(COG_TAB_3D)
           >= cogRowV(COG_TAB_3D, COG_ROW3D_SOURCE) + cogRowHalf(COG_TAB_3D) - 1e-5f);
-    CHECK(cogCellAt(COG_TRACK_L + (COG_TRACK_R - COG_TRACK_L) * 0.25f, COG_MODEL_CELLS) == COG_MODEL_LIGHT);
-    CHECK(cogCellAt(COG_TRACK_L + (COG_TRACK_R - COG_TRACK_L) * 0.75f, COG_MODEL_CELLS) == COG_MODEL_FULL);
+    CHECK(cogCellAt(COG_TRACK_L + (COG_TRACK_R - COG_TRACK_L) * 0.16f, COG_MODEL_CELLS) == COG_MODEL_LIGHT);
+    CHECK(cogCellAt(COG_TRACK_L + (COG_TRACK_R - COG_TRACK_L) * 0.5f, COG_MODEL_CELLS) == COG_MODEL_FULL);
+    CHECK(cogCellAt(COG_TRACK_L + (COG_TRACK_R - COG_TRACK_L) * 0.84f, COG_MODEL_CELLS) == COG_MODEL_EDGEPAD);
     float out[IN_SLOTS];
     // Full again: nothing to do, nothing stored
     clearOut(out);
@@ -1561,7 +1564,19 @@ static void testModelRow(void) {
     CHECK((int)out[IN_SETTING] == SETTING_DEPTH_SOURCE && (int)out[IN_SETTING_VALUE] == DEPTH_SOURCE_FULL);
     frames(ctx, 1, &fid, 0);
     CHECK(ctx->depthModel == MLXR_DEPTH_ZIPDEPTH_512x288 && fakeStops == stops + 2 && fakeStarts == starts + 2);
-    // only Light and Full are stored from the row
+    // EdgePad: the same, and stored under its own name
+    clearOut(out);
+    cogApplyCell(ctx, COG_TAB_3D, COG_ROW3D_MODEL, COG_MODEL_EDGEPAD, out);
+    CHECK((int)out[IN_SETTING] == SETTING_DEPTH_SOURCE && (int)out[IN_SETTING_VALUE] == DEPTH_SOURCE_EDGEPAD);
+    CHECK(xrStoreSetting(ctx, &file, (int)out[IN_SETTING], (int)out[IN_SETTING_VALUE]) == 1);
+    text = settings_to_text(&file);
+    CHECK(text != NULL && strstr(text, "\ndepth_source = edgepad\n") != NULL);
+    free(text);
+    CHECK(cogCellInForce(ctx, COG_TAB_3D, COG_ROW3D_MODEL) == COG_MODEL_EDGEPAD);
+    frames(ctx, 1, &fid, 0);
+    CHECK(ctx->depthModel == MLXR_DEPTH_EDGEPAD_512x288 && fakeStops == stops + 3 && fakeStarts == starts + 3);
+    CHECK(xrDepthModelSource(ctx) == DEPTH_SOURCE_EDGEPAD);
+    // only the row's models are stored from it
     CHECK(xrStoreSetting(ctx, &file, SETTING_DEPTH_SOURCE, DEPTH_SOURCE_FULL) == 1 && file.depth_source == DEPTH_SOURCE_FULL);
     CHECK(xrStoreSetting(ctx, &file, SETTING_DEPTH_SOURCE, 1) == 0 && file.depth_source == DEPTH_SOURCE_FULL);
     // the PC's pair: the row is dead
@@ -1573,6 +1588,12 @@ static void testModelRow(void) {
     ctx = newCtx(DEPTH_SOURCE_LIGHT, 1);
     CHECK(ctx->stereoMode == DEPTH_MODE_MODEL && ctx->depthModel == MLXR_DEPTH_ZIPDEPTH_352x192);
     CHECK(cogCellInForce(ctx, COG_TAB_3D, COG_ROW3D_MODEL) == COG_MODEL_LIGHT);
+    m6_ctx_free(ctx);
+    // EdgePad in the file: the same
+    ctx = newCtx(DEPTH_SOURCE_EDGEPAD, 1);
+    CHECK(ctx->stereoMode == DEPTH_MODE_MODEL && ctx->depthModel == MLXR_DEPTH_EDGEPAD_512x288);
+    CHECK(strstr(xrDepthModelPath(ctx), "/depth/edgepad_512x288.ncnn.param") != NULL);
+    CHECK(cogCellInForce(ctx, COG_TAB_3D, COG_ROW3D_MODEL) == COG_MODEL_EDGEPAD);
     m6_ctx_free(ctx);
     // the 3D off in the file: no model to change, the row dead
     ctx = newCtx(1, 1);

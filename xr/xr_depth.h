@@ -100,7 +100,7 @@ int xrStream3dStoreStereo(XrCtx* ctx, struct Settings* s);
 // And a source picked on the 3D tab: what the settings should hold for it (setting: what they hold now)
 int xrStream3dStoreSource(XrCtx* ctx, int source, int setting);
 // Native (1.3.3): the 3D tab's Depth model row, a depth_source naming a model
-// (DEPTH_SOURCE_FULL or DEPTH_SOURCE_LIGHT). With the depth model in force and
+// (DEPTH_SOURCE_FULL, _LIGHT or _EDGEPAD). With the depth model in force and
 // that model's file there, the next xrDepthFrame stops the engine, frees its
 // GPU work (after the device is idle) and starts again with it, the 3D
 // waiting flat for its first map. 1 when the change is under way.

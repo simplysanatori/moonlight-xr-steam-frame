@@ -113,8 +113,9 @@ static const char* const ENV_NAMES[] = { "auto", "passthrough", "void", "home_th
 static const int ENV_IDS[] = { ENV_ID_NONE, ENV_ID_PASSTHROUGH, ENV_ID_VOID, ENV_ID_HOME_THEATER,
                                ENV_ID_GRAND_CINEMA, ENV_ID_SYNTHWAVE };
 static const char* const DEPTH_NAMES[] = { "zipdepth", "off", "flat", "ramp", "blob",
-                                           "eyetest", "shifttest", "zipdepth-light" };
+                                           "eyetest", "shifttest", "zipdepth-light", "edgepad" };
 _Static_assert(DEPTH_SOURCE_LIGHT == 7, "zipdepth-light is DEPTH_NAMES[7]");
+_Static_assert(DEPTH_SOURCE_EDGEPAD == 8, "edgepad is DEPTH_NAMES[8]");
 // Legacy numeric depth_source indices, 1.4.0's: 0 zipdepth, 1 midas (-> zipdepth), 2 off,
 // 3..7 test patterns, 8 zipdepth-int8 (-> zipdepth-light).
 static const int DEPTH_OLD_INDEX[] = { DEPTH_SOURCE_FULL, DEPTH_SOURCE_FULL, 1, 2, 3, 4, 5, 6, DEPTH_SOURCE_LIGHT };
@@ -270,7 +271,7 @@ static const SettingDesc TABLE[] = {
     // Native (1.3.3, issue #6; ncnn): ZipDepth Full (zipdepth) by default, fp16 on the GPU; ZipDepth Light
     // (zipdepth-light) is the same model on a smaller map. A default is written commented out, so a file that
     // never chose a model takes the new default.
-    DE("vr", "depth_source", depth_source, DEPTH_NAMES, DEPTH_SOURCE_DEFAULT, "list_vr_depth_source: Realtime 3D mode (zipdepth ZipDepth Full, the default; zipdepth-light ZipDepth Light, a smaller depth map, less GPU work and lag, coarser depth edges; off streams flat; flat, ramp, blob, eyetest, shifttest are test patterns)"),
+    DE("vr", "depth_source", depth_source, DEPTH_NAMES, DEPTH_SOURCE_DEFAULT, "list_vr_depth_source: Realtime 3D mode (zipdepth ZipDepth Full, the default; zipdepth-light ZipDepth Light, a smaller depth map, less GPU work and lag, coarser depth edges; edgepad EdgePad, slightly sharper depth edges; off streams flat; flat, ramp, blob, eyetest, shifttest are test patterns)"),
     DI("vr", "background_dim", bg_dim, BG_DIM_MIN, BG_DIM_MAX, BG_DIM_DEFAULT, "native: Room tab Background dim, percent the room, the passthrough cameras or the void are dimmed (a black layer over passthrough, the room's lighting turned down, the void colour darkened); 0 leaves them as they are"),
     DS("vr", "void_color", void_color, "#000000", "native: the colour of the void environment, #rrggbb; black by default. Dimmed by background_dim"),
     DE("vr", "env_res", env_res, ENVRES_NAMES, 1, "list_vr_env_res: Environment Res, how sharp the rooms are drawn: low (half the headset's recommended eye size), standard, high or ultra (the runtime's largest); read when the rooms are built at the start of a stream"),
@@ -1716,7 +1717,7 @@ int settings_environment_id(const Settings* s) {
 
 int settings_model_default_separation(const Settings* s) {
     (void)s;
-    return 6;   // ZipDepth 6, Full and Light alike
+    return 6;   // every model's: ZipDepth Full and Light, EdgePad
 }
 
 int settings_separation_units(const Settings* s) {
