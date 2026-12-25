@@ -374,7 +374,7 @@ static void test_cog_rows_present(void) {
     }
     CHECK(cogRowCells(COG_TAB_PICTURE, COG_PICTURE_ROW_STATS) == 5);
     // Native (lane screens-160): Split screen's cells are live with nothing in its way, and while it shows the Screen
-    // tab's Preset and Curve are not
+    // tab's Preset is not (lane splitcurve-160: Curve is, the selected screen's)
     s.head_locked = 0;
     v.session.stereo_on = 0;
     for (int split = 0; split < COG_SPLIT_CELLS; split++) {
@@ -388,7 +388,7 @@ static void test_cog_rows_present(void) {
         CHECK(ui_cog_option_cell(&v, COG_OPTION_SPLIT) == split);
         free(g.base);
         CHECK(ui_cog_row_live(&v, COG_TAB_SCREEN, COG_SCREEN_ROW_PRESET) == !split);
-        CHECK(ui_cog_row_live(&v, COG_TAB_SCREEN, COG_SLIDER_CURVE) == (!split && v.curve_ok));
+        CHECK(ui_cog_row_live(&v, COG_TAB_SCREEN, COG_SLIDER_CURVE) == v.curve_ok);
         CHECK(ui_cog_row_live(&v, COG_TAB_SCREEN, COG_SLIDER_SIZE));
     }
     CHECK(strcmp(ui_str(UIS_ROW_SPLIT), "Split screen") == 0);

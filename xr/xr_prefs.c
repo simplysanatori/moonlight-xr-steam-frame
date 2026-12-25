@@ -608,7 +608,8 @@ void xrSettingsFromCtx(XrCtx* ctx, Settings* s) {
         pose[7] = xrScreenSize(ctx, SCREEN_SLOT_SHOWN); // native (lane aspect-ratio): the size
         pose[8] = ctx->screenRadius;
         pose[9] = ctx->panelCurve;
-        xrPoseToSettings(pose, xrCurveSetting(ctx), s);
+        // Native (lane splitcurve-160): the selected screen's curve on the panel, as the rest of its place
+        xrPoseToSettings(pose, ctx->split.live ? effectiveCurvature(ctx) : xrCurveSetting(ctx), s);
     }
     xrBringBackToSettings(ctx, s); // the bar's Bring here: the placement it goes back to
     settings_clamp(s);

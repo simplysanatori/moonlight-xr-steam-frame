@@ -78,6 +78,12 @@ void splitArrange(SplitLayout* layout, int mode, float aspect) {
     }
 }
 
+float splitRadius(XrPosef pose, float curve) {
+    XrVector3f p = pose.position;
+    float r = sqrtf(p.x * p.x + p.y * p.y + p.z * p.z) * (1.0f + 3.0f * (1.0f - curve));
+    return r > SPLIT_RADIUS_MIN_M ? r : SPLIT_RADIUS_MIN_M;
+}
+
 static int middleOf(const SplitLayout* layout, int mode, float* x, float* z) {
     *x = *z = 0.0f;
     for (int i = 0; i < splitCount(mode); i++) {
@@ -111,13 +117,30 @@ void splitRecentre(SplitLayout* layout, int mode, float yaw) {
     }
 }
 
-void splitOrder(const SplitLayout* layout, int mode, int order[SPLIT_MAX]) {
-    int count = splitCount(mode);
-    float d[SPLIT_MAX];
+// How much nearer the seat a screen's bend brings it than it would be flat, halfway up: nothing while the bend is
+// about the seat or wider, more once the screen is pushed out past its own radius
+static float bendNearer(const SplitPlace* p) {
+    if (p->radius <= 0.0f) {
+        return 0.0f;
+    }
+    float flat = 1e9f, bent = 1e9f;
+    for (int k = 0; k <= 16; k++) {
+        Vec3 a = screenPoint((float)k / 16.0f, 0.5f, p->pose, p->width, p->height, 0.0f, 0);
+        Vec3 b = screenPoint((float)k / 16.0f, 0.5f, p->pose, p->width, p->height, p->radius, 1);
+        flat = fminf(flat, sqrtf(vecDot(a, a)));
+        bent = fminf(bent, sqrtf(vecDot(b, b)));
+    }
+    return fmaxf(0.0f, flat - bent);
+}
+
+void splitOrder(const SplitPlace* places, int count, int order[SPLIT_MAX]) {
+    float d[SPLIT_MAX] = { 0.0f, 0.0f, 0.0f };
     for (int i = 0; i < SPLIT_MAX; i++) {
-        XrVector3f p = layout->at[i].pose.position;
         order[i] = i;
-        d[i] = sqrtf(p.x * p.x + p.y * p.y + p.z * p.z);
+    }
+    for (int i = 0; i < count; i++) {
+        XrVector3f p = places[i].pose.position;
+        d[i] = sqrtf(p.x * p.x + p.y * p.y + p.z * p.z) - bendNearer(&places[i]);
     }
     for (int i = 1; i < count; i++) {
         for (int k = i; k > 0 && d[order[k]] > d[order[k - 1]] + SPLIT_LEVEL_M; k--) {
@@ -132,7 +155,7 @@ int splitHit(const SplitPlace* places, const int* order, int count, XrPosef aim,
     for (int k = count - 1; k >= 0; k--) {
         const SplitPlace* p = &places[order[k]];
         float pu, pv;
-        if (screenProject(aim, p->pose, p->width, p->height, 0.0f, 0, &pu, &pv)
+        if (screenProject(aim, p->pose, p->width, p->height, p->radius, p->radius > 0.0f, &pu, &pv)
                 && pu >= 0.0f && pu <= 1.0f && pv >= 0.0f && pv <= 1.0f) {
             *u = pu;
             *v = pv;
@@ -145,6 +168,7 @@ int splitHit(const SplitPlace* places, const int* order, int count, XrPosef aim,
 // ---- as text ----
 
 #define TEXT_VALUES 7
+#define TEXT_CURVED 9
 
 // Yaw about y, then tilt about x, then the turn about z
 static void anglesOf(XrQuaternionf q, float* yaw, float* tilt, float* turn) {
@@ -179,6 +203,17 @@ int splitFormat(const SplitLayout* layout, int mode, char* out, size_t cap) {
             return 0;
         }
         n += (size_t)k;
+        long curve = lroundf(s->curve * 100.0f);
+        if (curve > lroundf(SPLIT_FLAT * 100.0f)) {
+            float radius = s->radius > 0.0f ? s->radius : splitRadius(s->pose, s->curve);
+            radius = fminf(SPLIT_RADIUS_MAX_M, fmaxf(SPLIT_RADIUS_MIN_M, radius));
+            k = snprintf(out + n, cap - n, " %ld %ld", curve > 100 ? 100 : curve, lroundf(radius * 1000.0f));
+            if (k < 0 || (size_t)k >= cap - n) {
+                out[0] = 0;
+                return 0;
+            }
+            n += (size_t)k;
+        }
     }
     return 1;
 }
@@ -192,7 +227,7 @@ int splitParse(const char* text, int mode, SplitLayout* layout) {
     int count = splitCount(mode);
     read.selected = count == 3 ? 1 : 0;
     for (int i = 0; i < count; i++) {
-        int v[TEXT_VALUES], used = 0;
+        int v[TEXT_CURVED] = { 0 }, used = 0, more = 0;
         if (i > 0 && *text++ != ';') {
             return 0;
         }
@@ -200,6 +235,13 @@ int splitParse(const char* text, int mode, SplitLayout* layout) {
             return 0;
         }
         text += used;
+        if (sscanf(text, " %7d %7d%n", &v[7], &v[8], &more) == TEXT_CURVED - TEXT_VALUES) {
+            text += more;
+            if (v[7] < 0 || v[7] > 100 || v[8] < (int)(SPLIT_RADIUS_MIN_M * 1000.0f)
+                    || v[8] > (int)(SPLIT_RADIUS_MAX_M * 1000.0f)) {
+                return 0;
+            }
+        }
         int reach = (int)(SPLIT_REACH_M * 1000.0f);
         for (int k = 0; k < 3; k++) {
             if (v[k] < -reach || v[k] > reach) return 0;
@@ -216,6 +258,8 @@ int splitParse(const char* text, int mode, SplitLayout* layout) {
                                                        axisAngleQuat((Vec3){ 1, 0, 0 }, (float)v[4] / 10.0f * DEG)),
                                                axisAngleQuat((Vec3){ 0, 0, 1 }, (float)v[5] / 10.0f * DEG)));
         s->height = (float)v[6] / 1000.0f;
+        s->curve = (float)v[7] / 100.0f;
+        s->radius = (float)v[8] / 1000.0f;
     }
     while (*text == ' ') text++;
     if (*text != 0) {

@@ -61,8 +61,9 @@ BarFrame barFrame(XrCtx* ctx) {
     frame.pose = ctx->screenPose;
     if (ctx->split.live) {
         // Native (lane screens-160): under the selected screen, the size it has under a 16:9 one
-        frame.width = xrScreenFrameWidth(ctx);
-        frame.height = xrScreenHeight(ctx);
+        SplitPlace at;
+        xrSplitPlace(ctx, xrSplitSelected(ctx), &at);
+        xrSplitBar(&at, &frame);
         return frame;
     }
     frame.curved = effectiveCurvature(ctx) > 0.01f && ctx->cylinderSupported;
@@ -156,11 +157,11 @@ float effectiveCurvature(XrCtx* ctx) {
     // Native: the launcher's list is a flat quad (its art cannot be sampled
     // for the curved pass), so the picture's place is flat while it is up;
     // the stored curve is xrCurveSetting's
-    // Native (lane screens-160): and a split's screens are flat, each a quad of its own
-    if (ctx->launcher != LAUNCHER_NONE || ctx->split.live) {
+    if (ctx->launcher != LAUNCHER_NONE) {
         return 0.0f;
     }
-    return xrCurveSetting(ctx);
+    // Native (lane splitcurve-160): a split's selected screen has its own
+    return ctx->split.live ? xrSplitCurve(ctx, xrSplitSelected(ctx)) : xrCurveSetting(ctx);
 }
 
 // Native: the curve the panel or the preference asks for, launcher or not
@@ -1176,6 +1177,9 @@ static void screenSlider(XrCtx* ctx, int slider, float pu) {
         // Turning about the axis it already faces along leaves the facing
         // alone, so this only rolls: the tilt and the yaw come back unchanged
         ctx->screenPose.orientation = quatNorm(quatMul(turn, ctx->screenPose.orientation));
+    }
+    else if (slider == COG_SLIDER_CURVE && ctx->split.live) {
+        xrSplitBend(ctx, t);   // native (lane splitcurve-160)
     }
     else if (slider == COG_SLIDER_CURVE) {
         ctx->panelCurve = t;

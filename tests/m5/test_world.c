@@ -1868,6 +1868,148 @@ static void edgeFadeGroup(void) {
     free(c);
 }
 
+// ---- native (lane splitcurve-160): a split's screens in the picture's own layer ---------------
+// Each eye's pixel against the ray through it: the screen the hit test names, and the part of the
+// picture it says is there, flat screens and bent ones, one in front of another, and nothing off them.
+
+static void splitCode(float u, float v, float out[3]) {
+    out[0] = u;
+    out[1] = v;
+    out[2] = 0.5f;
+}
+
+typedef struct {
+    RoomShot* shot;
+    VkImageView src;
+} SplitShot;
+
+static void splitBody(XrCtx* ctx, VkCommandBuffer cmd, void* user) {
+    SplitShot* ss = user;
+    XrEyeTargets tg = shotTargets(ss->shot, cmd);
+    MlxrPanelParams pp, screens[SPLIT_MAX];
+    memset(&pp, 0, sizeof(pp));
+    pp.src = ss->src;
+    pp.segments = 96;
+    pp.color[0] = pp.color[1] = pp.color[2] = pp.color[3] = 1.0f;
+    int n = xrPictureSurfaces(ctx, ss->shot->views, &pp, screens);
+    CHECK(n == splitCount(ctx->split.live));
+    for (int k = 0; k < n; k++) {
+        tg.clear = k == 0;
+        if (k > 0) xrEyesBarrier(cmd, &tg);
+        xrEyesPanel(ctx, cmd, &tg, &screens[k], NULL);
+    }
+}
+
+static void splitGroup(void) {
+    enum { W = 1920, H = 804, EYE = 640 };
+    XrCtx* c = newCtx();
+    m5_frame(&g, c, NULL, NULL);
+    m5_video(&g, c, &video, W, H, splitCode);
+    WarpShot pic;
+    memset(&pic, 0, sizeof(pic));
+    pic.w = W;
+    pic.h = H;
+    m5_image(&g, c, &pic.target, W, H, VK_FORMAT_R8G8B8A8_UNORM,
+             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+             VK_IMAGE_ASPECT_COLOR_BIT);
+    VkCommandBuffer cmd = m5_begin(&g);
+    c->frameCmd = cmd;
+    warpBody(c, cmd, &pic);
+    c->frameCmd = VK_NULL_HANDLE;
+    m5_submit(&g, cmd, NULL, 0);
+    uint8_t* from = malloc((size_t)W * H * 4);
+    m5_readback(&g, pic.target.img.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, W, H, from);
+    cmd = m5_begin(&g);
+    mlxr_barrier(cmd, pic.target.img.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    m5_submit(&g, cmd, NULL, 0);
+    RoomShot shot;
+    shotMake(c, &shot, EYE, EYE, 1);
+    SplitShot ss = { &shot, pic.target.img.view };
+    uint8_t* px = malloc((size_t)EYE * EYE * 4);
+    c->cylinderSupported = 1;
+    c->placementValid = 1;
+    for (int crop = 0; crop < 2; crop++) {
+        // 192 columns and 84 rows cut off: what a crop leaves is the picture the split divides
+        c->cropX = crop ? 192 : 0;
+        c->cropY = crop ? 84 : 0;
+        c->videoWidth = W - c->cropX;
+        c->videoHeight = H - c->cropY;
+        c->picWidth = crop ? W : 0;
+        c->picHeight = crop ? H : 0;
+        for (int mode = SPLIT_TWO; mode < SPLIT_MODES; mode++) {
+            xrSplitHold(c);
+            xrSplitRelease(c, mode);
+            // The first flat, the next bent less than the last, which stands in front of its neighbour
+            SplitLayout* l = &c->split.layout[mode];
+            int n = splitCount(mode);
+            for (int i = 1; i < n; i++) {
+                xrSplitSelect(c, i);
+                xrSplitBend(c, i == n - 1 ? 1.0f : 0.5f);
+            }
+            c->screenPose.position.x -= 0.35f;
+            c->screenPose.position.z += 0.4f;
+            xrSplitSelect(c, 0);
+            SplitPlace at[SPLIT_MAX];
+            for (int i = 0; i < n; i++) xrSplitPlace(c, i, &at[i]);
+            CHECK(at[0].radius == 0.0f && at[n - 1].radius > 0.5f && xrPictureProjected(c));
+            splitOrder(at, n, c->split.order);
+            CHECK(c->split.order[n - 1] == n - 1 && l->at[0].curve == 0.0f);
+            runOnce(c, splitBody, &ss);
+            int seen[SPLIT_MAX] = { 0 }, bad = 0, off = 0, offBad = 0, worst = 0;
+            for (int e = 0; e < 2; e++) {
+                m5_readback(&g, shot.eye[e].img.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, EYE, EYE, px);
+                const XrView* view = &shot.views[e];
+                for (int y = 3; y < EYE; y += 7) {
+                    for (int x = 3; x < EYE; x += 7) {
+                        float u[5], v[5];
+                        int on[5];
+                        // a pixel an edge runs through, or beside one, says nothing
+                        static const float DX[] = { 0, -1.5f, 1.5f, 0, 0 }, DY[] = { 0, 0, 0, -1.5f, 1.5f };
+                        for (int k = 0; k < 5; k++) {
+                            float tx = tanf(view->fov.angleLeft) + (tanf(view->fov.angleRight) - tanf(view->fov.angleLeft)) * ((float)x + 0.5f + DX[k]) / EYE;
+                            float ty = tanf(view->fov.angleUp) + (tanf(view->fov.angleDown) - tanf(view->fov.angleUp)) * ((float)y + 0.5f + DY[k]) / EYE;
+                            Vec3 d = vecNorm(quatRotate(view->pose.orientation, (Vec3){ tx, ty, -1.0f }));
+                            XrPosef aim = view->pose;
+                            aim.orientation = quatNorm((XrQuaternionf){ d.y, -d.x, 0.0f, 1.0f - d.z });
+                            on[k] = xrSplitHit(c, aim, &u[k], &v[k]);
+                        }
+                        if (on[1] != on[0] || on[2] != on[0] || on[3] != on[0] || on[4] != on[0]) continue;
+                        const uint8_t* p = px + ((size_t)y * EYE + x) * 4;
+                        if (on[0] < 0) {
+                            off++;
+                            offBad += p[3] != 0;
+                            continue;
+                        }
+                        seen[on[0]]++;
+                        int sx = c->cropX + (int)(splitU(mode, on[0], c->videoWidth, u[0]) * (float)c->videoWidth);
+                        int sy = c->cropY + (int)(v[0] * (float)c->videoHeight);
+                        sx = sx >= W ? W - 1 : sx;
+                        sy = sy >= H ? H - 1 : sy;
+                        const uint8_t* q = from + ((size_t)sy * W + sx) * 4;
+                        int d = abs(p[0] - q[0]) > abs(p[1] - q[1]) ? abs(p[0] - q[0]) : abs(p[1] - q[1]);
+                        worst = d > worst ? d : worst;
+                        bad += d > 3 || p[3] != 255;
+                    }
+                }
+            }
+            printf("  split %s%s: %d, %d, %d pixels on the screens, the furthest %d from the picture's; %d off them\n",
+                   splitName(mode), crop ? ", cropped" : "", seen[0], seen[1], seen[2], worst, off);
+            CHECK(bad == 0 && offBad == 0 && off > 500);
+            for (int i = 0; i < n; i++) CHECK(seen[i] > 100);
+            xrSplitReset(c);
+        }
+    }
+    CHECK(!xrPictureProjected(c));   // flat again: quads, and none of this
+    free(px);
+    free(from);
+    shotFree(c, &shot);
+    m5_image_free(c, &pic.target);
+    m5_video_free(c, &video);
+    xrWorldDestroy(c);
+    free(c);
+}
+
 int main(int argc, char** argv) {
     const char* grp = argc > 1 ? argv[1] : "all";
     int all = !strcmp(grp, "all");
@@ -1900,6 +2042,7 @@ int main(int argc, char** argv) {
     if (all || !strcmp(grp, "curve")) curveGroup();
     if (all || !strcmp(grp, "edge_fade")) edgeFadeGroup();
     if (all || !strcmp(grp, "supersample")) supersampleGroup();
+    if (all || !strcmp(grp, "split")) splitGroup();
     if (all || !strcmp(grp, "frame_models")) frameModelsGroup();
     if (all || !strcmp(grp, "model_kind")) modelKindGroup();
     if (all || !strcmp(grp, "eye_images")) {

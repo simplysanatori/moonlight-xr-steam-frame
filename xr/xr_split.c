@@ -1,6 +1,9 @@
 // Native (lane screens-160): [screen] split, the glue to the context. Two or
-// three flat screens, each a quad layer on its own part of the picture's
-// swapchain. As in Moonlight XR (xr_desktop.c and its use there), the selected
+// three screens, flat ones each a quad layer on its own part of the picture's
+// swapchain. Native (lane splitcurve-160): with one of them curved, all of them
+// are drawn into the curved picture's projection layer instead (xr_session.c
+// curveRecord), as SteamVR has no cylinder layers and shows one projection
+// layer well; a curve and its radius are each screen's own, as upstream. As in Moonlight XR (xr_desktop.c and its use there), the selected
 // screen stands in the context's own placement (screenPose, screenWidth), so
 // the grabs, the corners, the Screen tab and the furniture work on it as they
 // do on the single screen, which is set aside in ctx->split and comes back as
@@ -50,6 +53,7 @@ static void pull(XrCtx* ctx) {
     SplitLayout* l = &ctx->split.layout[ctx->split.live];
     l->at[l->selected].pose = ctx->screenPose;
     l->at[l->selected].height = xrScreenHeight(ctx);
+    l->at[l->selected].radius = ctx->screenRadius;
 }
 
 static void push(XrCtx* ctx) {
@@ -57,6 +61,7 @@ static void push(XrCtx* ctx) {
     const SplitScreen* s = &l->at[l->selected];
     ctx->screenPose = s->pose;
     ctx->screenWidth = s->height * (float)regionPx(ctx, l->selected) / (float)ctx->videoHeight;
+    ctx->screenRadius = s->radius > 0.0f ? s->radius : splitRadius(s->pose, s->curve);
     ctx->screenTurnSet = 0;
     ctx->lockActive = 0;
 }
@@ -122,7 +127,12 @@ void xrSplitRelease(XrCtx* ctx, int mode) {
 static void settle(XrCtx* ctx) {
     pull(ctx);
     if (ctx->grabMode == GRAB_NONE && ctx->cogDragSlider < 0) {
-        splitOrder(&ctx->split.layout[ctx->split.live], ctx->split.live, ctx->split.order);
+        SplitPlace places[SPLIT_MAX];
+        int count = splitCount(ctx->split.live);
+        for (int i = 0; i < count; i++) {
+            xrSplitPlace(ctx, i, &places[i]);
+        }
+        splitOrder(places, count, ctx->split.order);
     }
 }
 
@@ -162,13 +172,68 @@ const char* splitName(int mode) {
     return NAMES[mode > 0 && mode < SPLIT_MODES ? mode : 0];
 }
 
+float xrSplitCurve(const XrCtx* ctx, int i) {
+    return !ctx->split.live || ctx->split.flatOnly || !ctx->cylinderSupported ? 0.0f
+         : ctx->split.layout[ctx->split.live].at[i].curve;
+}
+
+float xrSplitMostCurved(const XrCtx* ctx) {
+    float most = 0.0f;
+    for (int i = 0; ctx->split.live && i < splitCount(ctx->split.live); i++) {
+        most = fmaxf(most, xrSplitCurve(ctx, i));
+    }
+    return most;
+}
+
+void xrSplitBend(XrCtx* ctx, float curve) {
+    SplitLayout* l = &ctx->split.layout[ctx->split.live];
+    if (ctx->split.live) {
+        l->at[l->selected].curve = curve;
+        ctx->screenRadius = splitRadius(ctx->screenPose, curve);
+    }
+}
+
+void xrSplitBar(const SplitPlace* at, BarFrame* bar) {
+    memset(bar, 0, sizeof(*bar));
+    bar->pose = at->pose;
+    bar->width = fmaxf(at->width, at->height * 16.0f / 9.0f);
+    bar->height = at->height;
+    if (at->radius > 0.0f) {
+        // On the bend, under the screen as drawn, and no further round than the bend goes
+        float fit = cylinderFit(at->width, at->radius);
+        bar->curved = 1;
+        bar->radius = at->radius;
+        bar->width = fminf(bar->width * fit, CYLINDER_MAX_ANGLE * at->radius);
+        bar->height *= fit;
+    }
+}
+
+void xrSplitSurface(const XrCtx* ctx, int k, SplitPlace* at, float uv[4]) {
+    int i = ctx->split.order[k], x, w;
+    xrSplitPlace(ctx, i, at);
+    float fit = at->radius > 0.0f ? cylinderFit(at->width, at->radius) : 1.0f;
+    at->width *= fit;
+    at->height *= fit;
+    splitRegion(ctx->split.live, i, ctx->videoWidth, &x, &w);
+    xrPictureCrop(ctx, uv);
+    uv[0] += uv[2] * (float)x / (float)ctx->videoWidth;
+    uv[2] *= (float)w / (float)ctx->videoWidth;
+}
+
 void xrSplitPlace(const XrCtx* ctx, int i, SplitPlace* place) {
     const SplitLayout* l = &ctx->split.layout[ctx->split.live];
+    place->radius = 0.0f;
     if (!ctx->split.live || i == l->selected || i < 0 || i >= splitCount(ctx->split.live)) {
         place->pose = ctx->screenPose;
         place->width = ctx->screenWidth;
         place->height = xrScreenHeight(ctx);
+        if (ctx->split.live && xrSplitCurve(ctx, l->selected) > SPLIT_FLAT) {
+            place->radius = ctx->screenRadius;
+        }
         return;
+    }
+    if (xrSplitCurve(ctx, i) > SPLIT_FLAT) {
+        place->radius = l->at[i].radius > 0.0f ? l->at[i].radius : splitRadius(l->at[i].pose, l->at[i].curve);
     }
     place->pose = l->at[i].pose;
     place->height = l->at[i].height;
@@ -268,7 +333,9 @@ void xrSplitFromSettings(XrCtx* ctx, const Settings* s) {
         if (splitParse(text, m, &p->layout[m])) {
             p->own |= bitOf(m);
             for (int i = 0; i < splitCount(m); i++) {
-                p->layout[m].at[i].height = clampTo(p->layout[m].at[i].height, SPLIT_LOW, SPLIT_HIGH);
+                float was = p->layout[m].at[i].height;
+                p->layout[m].at[i].height = clampTo(was, SPLIT_LOW, SPLIT_HIGH);
+                p->layout[m].at[i].radius *= p->layout[m].at[i].height / was;
             }
         }
         else if (text[0] != 0) {

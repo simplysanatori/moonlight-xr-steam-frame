@@ -135,6 +135,7 @@ typedef struct {
     float aspect;
     float curve;
     int screenCurved;
+    int splitGone;   // native (lane splitcurve-160): this frame's picture was drawn for a split that is held back now
     int stereo;
     int roomOn;
     int headLocked;
@@ -699,8 +700,14 @@ static void addSplitLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layer
 // that shows one-eye quads; the Frame never takes it.
 static void addVideoLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layers,
                            const XrFrameIn* in) {
-    if (ctx->split.live) {
+    if (ctx->split.live && !xrPictureProjected(ctx)) {
         addSplitLayers(ctx, view, layers, in);
+        return;
+    }
+    // Native (lane splitcurve-160): the split went since its screens were drawn for this frame (xrBuildLayers); the
+    // quad's own image may never have had a picture
+    if (view->splitGone && in->curved != NULL) {
+        pushLayer(ctx, layers, in->curved);
         return;
     }
     // Native: also flat in 3D (SteamVR shows no quad seen by one eye only)
@@ -1661,11 +1668,13 @@ void xrBuildLayers(XrCtx* ctx, const XrFrameIn* in, XrFrameOut* out) {
     FrameView view;
     view.aspect = (float)ctx->videoHeight / (float)ctx->videoWidth;
     view.stereo = ctx->stereoMode != DEPTH_MODE_OFF;
+    view.splitGone = 0;
     int roomStyle = roomEffective(ctx);
     // Native (lane screens-160): a room or the head lock that came up since the input pass (xrSplitStep) has the
     // single screen, not the split's
     if (ctx->split.live && (roomStyle > 0 || in->headLocked || ctx->launcher != LAUNCHER_NONE)) {
         xrSplitHold(ctx);
+        view.splitGone = 1;
     }
     view.roomOn = roomStyle > 0;
     view.headLocked = in->headLocked;
@@ -1964,8 +1973,11 @@ int xrPictureCurved(XrCtx* ctx) {
 }
 
 int xrPictureProjected(XrCtx* ctx) {
-    if (!ctx->cylinderSupported || ctx->launcher != LAUNCHER_NONE || ctx->split.live) {
+    if (!ctx->cylinderSupported || ctx->launcher != LAUNCHER_NONE) {
         return 0;
+    }
+    if (ctx->split.live) {
+        return xrSplitMostCurved(ctx) > SPLIT_FLAT;   // native (lane splitcurve-160)
     }
     return ctx->stereoMode != DEPTH_MODE_OFF || xrPictureCurved(ctx);
 }

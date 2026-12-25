@@ -763,7 +763,7 @@ static void testWhichRowsAreLive(void) {
     s = VOID_;
     s.split = 1;
     for (int row = 0; row < COG_SCREEN_ROW_COUNT; row++) {
-        CHECK(cogRowWhy(&s, COG_TAB_SCREEN, row) == (row == COG_SCREEN_ROW_PRESET || row == COG_SLIDER_CURVE ? COG_DEAD_BY_SPLIT : COG_LIVE));
+        CHECK(cogRowWhy(&s, COG_TAB_SCREEN, row) == (row == COG_SCREEN_ROW_PRESET ? COG_DEAD_BY_SPLIT : COG_LIVE));
     }
     // Native (lane perapp-160): Look per app is part of Remember per app, in a room too
     for (int room = 0; room < 2; room++) {

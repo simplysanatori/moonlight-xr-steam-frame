@@ -1131,6 +1131,15 @@ static uint64_t curveStateKey(XrCtx* ctx, const XrCurve* cv, XrPosef picturePose
     MIX(ctx->zoomPct); MIX(ctx->zoomX); MIX(ctx->zoomY); MIX(ctx->launcher);
     int glow = xrWorldGlowShown(ctx), roomOn = roomEffective(ctx), reduced = xrRoomReduced(ctx);
     MIX(glow); MIX(roomOn); MIX(reduced);
+    // Native (lane splitcurve-160): each of a split's screens, in their order
+    MIX(ctx->split.live);
+    for (int k = 0; ctx->split.live && k < splitCount(ctx->split.live); k++) {
+        SplitPlace at;
+        xrSplitPlace(ctx, ctx->split.order[k], &at);
+        MIX(ctx->split.order[k]); MIX(at.width); MIX(at.height); MIX(at.radius);
+        MIX(at.pose.position.x); MIX(at.pose.position.y); MIX(at.pose.position.z);
+        MIX(at.pose.orientation.x); MIX(at.pose.orientation.y); MIX(at.pose.orientation.z); MIX(at.pose.orientation.w);
+    }
 #undef MIX
     return h;
 }
@@ -1294,10 +1303,13 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
         // Native (lane eye-swapchains): each view its own swapchain's image
         xrProjectionEye(&cv->eyes[e], &views[e], cv->swapchain[e], cv->eyeW, cv->eyeH);
     }
+    // Native (lane splitcurve-160): or, of a split, each screen's own surface: one draw each in place of the picture's
+    MlxrPanelParams screens[SPLIT_MAX];
+    int surfaces = xrPictureSurfaces(ctx, views, &pp, screens);
     // Native (lane gpu-144): the picture's opaque middle (inside its filter's reach), which the room is not shaded behind (MLXR_ROOM_OCCLUDE)
     XrOccluder occ;
     memset(&occ, 0, sizeof(occ));
-    if (gpuKnob("MLXR_ROOM_OCCLUDE", 1)) {
+    if (gpuKnob("MLXR_ROOM_OCCLUDE", 1) && !ctx->split.live) {
         float keep = 1.0f - 2.0f * GLOW_HOLE_FILTER_FRAC;
         occ.pose = picturePose;
         // Native (lane picture-160): inside its edge fade, which the room shows through
@@ -1401,7 +1413,13 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
             if (!onepass) xrEyesBarrier(cmd, &et);
             et.clear = 0;
         }
-        xrEyesPanel(ctx, cmd, &et, &pp, src);
+        for (int k = 0; k < surfaces; k++) {
+            if (k > 0) {
+                if (!onepass) xrEyesBarrier(cmd, &et);
+                et.clear = 0;
+            }
+            xrEyesPanel(ctx, cmd, &et, &screens[k], src);
+        }
         ctx->screenPose = heldPose;
         if (!onepass) xrGpuTimeEnd(ctx, GPU_CURVE);
         // Native: the models last, over the picture, as their own layer was
@@ -3030,7 +3048,7 @@ static void perfRow(Host* h, int64_t now, uint64_t videoFrames) {
     r.load = ctx->sysNow;
     framesSince(h, &h->perfFrames, &r.frames);
     r.haveView = 1;
-    r.curve = xrPictureCurved(ctx) ? s->screen_curve : 0;
+    r.curve = ctx->split.live ? (int)lroundf(xrSplitMostCurved(ctx) * 100.0f) : xrPictureCurved(ctx) ? s->screen_curve : 0;
     int glowOn = 0;
     float glowLevel = 0.0f;
     ambiEffective(ctx, &glowOn, &glowLevel);
@@ -3930,6 +3948,7 @@ int xr_app_run(const XrAppConfig* cfg) {
         // seen by one eye only, so both eyes' halves go up in this projection
         // layer instead of upstream's two quads
         // Native (lane screens-160): the split comes up or goes here alone, once everything it hangs on is known
+        ctx->split.flatOnly = curve.failed;   // native (lane splitcurve-160): drawn and hit as flat screens then
         xrSplitStep(ctx);
         ctx->split.chainWhole = ctx->split.want != SPLIT_OFF && ctx->cylinderSupported && !curve.failed;
         int curvedNow = xrPictureProjected(ctx) && !curve.failed;

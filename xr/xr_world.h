@@ -94,6 +94,10 @@ int xrEyesWorldDepth(XrCtx* ctx, XrEyeTargets* t);
 void xrEyesPanel(XrCtx* ctx, VkCommandBuffer cmd, const XrEyeTargets* t, const MlxrPanelParams* pp,
                  const VkImageView* src);
 
+// Native (lane splitcurve-160): what the picture's own projection layer draws of it, back to front, how many: the
+// picture as pp has it, or each of a split's screens on its own surface, flat or bent, with its part of the one image
+int xrPictureSurfaces(const XrCtx* ctx, const XrView* views, const MlxrPanelParams* pp, MlxrPanelParams out[SPLIT_MAX]);
+
 // ---- the frame -------------------------------------------------------------------------
 // Where the rooms and the controller model are read from: ./assets (the
 // installed app runs from its own directory), else beside the binary, else
