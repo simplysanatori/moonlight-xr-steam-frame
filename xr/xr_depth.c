@@ -483,9 +483,13 @@ void xrDepthLook(XrCtx* ctx, const Settings* s) {
     }
     else if (mode == DEPTH_MODE_MODEL && was == DEPTH_MODE_OFF && !ctx->depthFailed) {
         // The one it had, or one started by the next xrDepthFrame; with no file for it the 3D stays off
-        ctx->depthModeSet = mode;
-        if (model != ctx->depthModel && !xrDepthChangeModel(ctx, s->depth_source)) ctx->depthModeSet = was;
-        if (ctx->depthModeSet == mode) ctx->depthReason[0] = '\0';
+        // (depthModel can be the one whose file was missing at the start, so its file is looked for too)
+        char path[640];
+        if (modelPathFor(ctx, model, path, sizeof(path))[0] != '\0' && access(path, R_OK) == 0) {
+            ctx->depthModeSet = mode;
+            xrDepthChangeModel(ctx, s->depth_source);   // 0 when it is the one there or on its way already
+            ctx->depthReason[0] = '\0';
+        }
     }
     pthread_mutex_lock(&g_stream3dLock);
     // The test patterns stay as they are: they are config.ini's, for a session
