@@ -2436,7 +2436,7 @@ Flickable {
         VrSwitch {
             key: "vr.wrist_glance"
             title: qsTr("Wrist glance")
-            summary: qsTr("Turn your palm or the inside of your wrist towards you to see the time, the headset's battery and how long you've been playing.")
+            tip: qsTr("Turn your palm or the inside of your wrist towards you to see the time, the headset's battery and how long you've been playing.")
         }
 
         // Native (lane wave4-headinput): head tracking to opentrack, off by default (head-look, What points and the

@@ -192,6 +192,24 @@ int main(int argc, char** argv) {
     CHECK(glanceQuad(s) == NULL);
     turnHand(c, HAND_LEFT, 0.0f);
 
+    // ---- back up with the time moved on: never the old picture
+    art = stripSum(c, NULL, NULL);
+    turnHand(c, HAND_LEFT, 90.0f);
+    frameAt(s, t + 2 * MIN);
+    turnHand(c, HAND_LEFT, 0.0f);
+    frameAt(s, t + 2 * MIN);
+    CHECK(glanceQuad(s) == NULL || stripSum(c, NULL, NULL) != art);
+    frameAt(s, t + 2 * MIN);
+    CHECK(glanceQuad(s) != NULL && stripSum(c, NULL, NULL) != art);
+    // and with nothing new, at once
+    turnHand(c, HAND_LEFT, 90.0f);
+    frameAt(s, t + 2 * MIN);
+    turnHand(c, HAND_LEFT, 0.0f);
+    xrPanelsStats(c, &draws, &ms);
+    frameAt(s, t + 2 * MIN);
+    xrPanelsStats(c, &draws, &ms);
+    CHECK(glanceQuad(s) != NULL && draws == 0);
+
     // ---- what keeps it away
     int* open[] = { &c->cogOpen, &c->kbOpen, &c->hostOpen, &c->exitConfirmOpen, &c->pickerOpen, &c->padMode };
     for (size_t i = 0; i < sizeof(open) / sizeof(open[0]); i++) {

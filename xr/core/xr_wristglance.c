@@ -82,9 +82,10 @@ int wristGlancePick(int had, int leftUp, int rightUp) {
     return leftUp ? 0 : rightUp ? 1 : -1;
 }
 
-int wristGlanceClear(XrPosef strip, XrVector3f at) {
+int wristGlanceClear(XrPosef strip, XrVector3f at, int up) {
     Vec3 d = { strip.position.x - at.x, strip.position.y - at.y, strip.position.z - at.z };
-    return vecDot(d, d) >= WRIST_GLANCE_CLEAR * WRIST_GLANCE_CLEAR;
+    float clear = up ? WRIST_GLANCE_CLEAR_UP : WRIST_GLANCE_CLEAR;
+    return vecDot(d, d) >= clear * clear;
 }
 
 int wristGlanceMinutes(int64_t startNs, int64_t nowNs) {

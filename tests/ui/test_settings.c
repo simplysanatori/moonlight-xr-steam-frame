@@ -146,7 +146,7 @@ static const char* const README_KEYS[] = {
     // VR Settings
     "pointer", "pointer_sleep", "show_ray", "controller_model", "head_aim",
     "head_aim_sensitivity", "head_aim_deadzone", "gamepad_toggle", "pad_grip", "rumble_mix", "rumble_intensity", "click_sound", "gaze",
-    "notices", "click_steadiness", "scroll_speed", "lightgun", "lightgun_reload", "lightgun_recoil", "pad_gyro", "pad_gyro_ratchet", "head_look", "head_look_px_deg", "opentrack", "opentrack_host", "opentrack_port", "pointer_source", "head_dwell_ms", "mouse_mode", "mouse_speed", "gyro_mouse", "gyro_mouse_speed", "pad_trackpad", "pad_deadzone_left", "pad_deadzone_right", "pad_trigger_left", "pad_trigger_right", "pad_curve_left", "pad_curve_right", "pad_rumble_left", "pad_rumble_right", "mouse_switching", "steam_controller_pointer", "back_as_guide", "hand_tracking", "wrist_glance", "passthrough", "environment", "depth_source", "env_res",
+    "notices", "click_steadiness", "scroll_speed", "lightgun", "lightgun_reload", "lightgun_recoil", "pad_gyro", "pad_gyro_ratchet", "head_look", "head_look_px_deg", "opentrack", "opentrack_host", "opentrack_port", "pointer_source", "head_dwell_ms", "mouse_mode", "mouse_speed", "gyro_mouse", "gyro_mouse_speed", "pad_trackpad", "pad_deadzone_left", "pad_deadzone_right", "pad_trigger_left", "pad_trigger_right", "pad_curve_left", "pad_curve_right", "pad_rumble_left", "pad_rumble_right", "mouse_switching", "steam_controller_pointer", "back_as_guide", "hand_tracking", "passthrough", "environment", "depth_source", "env_res",
     "picture_brightness", "picture_contrast", "picture_gamma", "picture_saturation",
     // VR Debugging
     "depth_rate", "depth_debug", "eye_swap", "file_log",

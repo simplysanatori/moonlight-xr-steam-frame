@@ -67,7 +67,7 @@ void xrWristGlanceFrame(XrCtx* ctx, int64_t now) {
         up[h] = wristGlanceStep(g, source, live, h, aim, ctx->headPose.position, now)
                 // Stats on the other wrist: never over them
                 && !(statsWristUp(ctx, HAND_LEFT + HAND_RIGHT - h)
-                     && !wristGlanceClear(g->pose, ctx->statsWrist[HAND_LEFT + HAND_RIGHT - h].pose.position));
+                     && !wristGlanceClear(g->pose, ctx->statsWrist[HAND_LEFT + HAND_RIGHT - h].pose.position, ctx->glanceHand == h));
     }
     ctx->glanceHand = may ? wristGlancePick(ctx->glanceHand, up[HAND_LEFT], up[HAND_RIGHT]) : -1;
 }

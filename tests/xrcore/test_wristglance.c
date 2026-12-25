@@ -93,7 +93,8 @@ int main(void) {
     CHECK(wristGlancePick(-1, 0, 0) == -1 && wristGlancePick(-1, 1, 1) == 0 && wristGlancePick(1, 1, 1) == 1);
     CHECK(wristGlancePick(0, 0, 1) == 1 && wristGlancePick(1, 1, 0) == 0 && wristGlancePick(1, 0, 0) == -1);
     XrPosef at = { { 0, 0, 0, 1 }, { 0, 0, -0.4f } };
-    CHECK(!wristGlanceClear(at, (XrVector3f){ 0.1f, 0, -0.4f }) && wristGlanceClear(at, (XrVector3f){ 0.2f, 0, -0.4f }));
+    CHECK(!wristGlanceClear(at, (XrVector3f){ 0.18f, 0, -0.4f }, 0) && wristGlanceClear(at, (XrVector3f){ 0.2f, 0, -0.4f }, 0));
+    CHECK(wristGlanceClear(at, (XrVector3f){ 0.18f, 0, -0.4f }, 1) && !wristGlanceClear(at, (XrVector3f){ 0.16f, 0, -0.4f }, 1));
 
     // ---- the time played
     CHECK(wristGlanceMinutes(0, 5000 * MS) == -1);

@@ -139,6 +139,7 @@ typedef struct XrPanels {
     // The report form (XrReportForm.java): the note, which takes
     // the keys
     char reportNote[2048];
+    int glanceUp;             // native (lane wristglance-160): the glance, at the last look
     int reportFocus;
     // Native (lane sentry-reports, 1.4.0): the chosen chips (1 and up, 0 none), and a Crash's hint line
     int reportArea, reportDuring;
@@ -957,6 +958,8 @@ static void updateClock(XrCtx* ctx, XrPanels* p, const char* clockText, int64_t 
     // Native (lane wristglance-160): the same strip on a wrist, with the time played where the cog's has the
     // slow connection badge
     const int glance = !ctx->cogOpen && xrWristGlanceUp(ctx);
+    const int came = glance && !p->glanceUp;
+    p->glanceUp = glance;
     if ((!ctx->cogOpen && !glance) || clockText == NULL) {
         return;
     }
@@ -974,6 +977,9 @@ static void updateClock(XrCtx* ctx, XrPanels* p, const char* clockText, int64_t 
     k.played = glance ? wristGlanceMinutes(ctx->playStartNs, now) : -1;
     if (!keyChanged(p, UI_PANEL_CLOCK, &k, sizeof(k))) {
         return;
+    }
+    if (came) {
+        ctx->glanceDrawn = 0;   // coming up with something new to show: not the old picture meanwhile
     }
     PanelJob j;
     memset(&j, 0, sizeof(j));

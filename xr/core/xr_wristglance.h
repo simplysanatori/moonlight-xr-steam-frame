@@ -17,8 +17,9 @@
 #define WRIST_GLANCE_DWELL_NS 220000000LL
 // A bare hand's strip, this far above its wrist
 #define WRIST_GLANCE_RISE 0.055f
-// Nearer than this to a window on the other wrist, the strip stays away
+// Nearer than this to a window on the other wrist, the strip stays away; once up it goes only nearer than the second
 #define WRIST_GLANCE_CLEAR 0.19f
+#define WRIST_GLANCE_CLEAR_UP 0.17f
 
 #define GLANCE_NONE 0
 #define GLANCE_CONTROLLER 1
@@ -47,8 +48,8 @@ void wristGlanceReset(WristGlance* g);
 int wristGlanceStep(WristGlance* g, int source, int live, int hand, XrPosef aim, XrVector3f eye, int64_t nowNs);
 // Of two wrists, the one that has the strip: the one that had it (-1 for none) while it stays up
 int wristGlancePick(int had, int leftUp, int rightUp);
-// Far enough from a window at at
-int wristGlanceClear(XrPosef strip, XrVector3f at);
+// Far enough from a window at at, the strip up (as it was) or not
+int wristGlanceClear(XrPosef strip, XrVector3f at, int up);
 // Whole minutes since the stream started, or -1 when there is none
 int wristGlanceMinutes(int64_t startNs, int64_t nowNs);
 
