@@ -8,6 +8,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
+#include <signal.h>
+#include <sys/prctl.h>
 #include <time.h>
 #include <unistd.h>
 #include <unordered_set>
@@ -102,6 +104,12 @@ std::string rowText(const std::string& clock, const std::vector<Sample>& win) {
 }
 
 int run(const std::vector<std::string>& args) {
+    // The launcher script gives its pid: end with it, however it ends (a leftover keeps the app running in Steam)
+    int parent = std::atoi(getEnv("MLXR_VRTIMING_PARENT", "0").c_str());
+    if (parent > 0) {
+        prctl(PR_SET_PDEATHSIG, SIGTERM);
+        if (getppid() != parent) return 0;   // it ended before the line above
+    }
     double seconds = args.size() > 0 ? std::atof(args[0].c_str()) : 30;
     if (args.size() > 1) g_out = std::fopen(args[1].c_str(), "w");
 
