@@ -1365,6 +1365,15 @@ static void testLook(void) {
     frames(ctx, 2, &fid, 0);
     xrSetStreamIdentity("", "");
     m6_ctx_free(ctx);
+
+    // The model's file is not there: a look asking for the same model leaves the 3D off, with its reason
+    settings_defaults(&s);
+    s.depth_source = DEPTH_SOURCE_EDGEPAD;
+    ctx = m6_ctx(&g, &FAKE, "/nonexistent", &s);
+    CHECK(ctx->depthModeSet == DEPTH_MODE_OFF && ctx->depthReason[0]);
+    xrDepthLook(ctx, &s);
+    CHECK(ctx->depthModeSet == DEPTH_MODE_OFF && ctx->depthReason[0]);
+    m6_ctx_free(ctx);
 }
 
 // ---- ipd (lane sbs-ipd) -----------------------------------------------------------------------
