@@ -588,7 +588,7 @@ static void testThePresetAccent(void) {
 // bands apart and every cell drawn inside its own band, clear of the reset
 // button where there is one and with a gap between neighbouring thumbs
 static void testTheRowsFit(void) {
-    static const int COUNTS[COG_TAB_COUNT] = { 12, 8, 20, 11, 17, 5, 0 };
+    static const int COUNTS[COG_TAB_COUNT] = { 12, 9, 20, 13, 17, 5, 0 };
     static const int RESET[COG_TAB_COUNT] = { 1, 1, 1, 1, 0, 0, 0 };
     for (int tab = 0; tab < COG_TAB_COUNT; tab++) {
         CHECK(cogTabRowCount(tab) == COUNTS[tab]);
@@ -620,6 +620,9 @@ static void testTheRowsFit(void) {
         { COG_TAB_ROOM, 1, COG_OPTION_AMBILIGHT, 2 },
         { COG_TAB_ROOM, 5, COG_OPTION_ROOM_LIGHT, 2 },
         { COG_TAB_ROOM, 7, COG_OPTION_SEAT, 2 },   // native (lane seat-rows)
+        { COG_TAB_ROOM, 8, COG_OPTION_LIGHTER_ROOMS, 2 },   // native (lane depth3d-160)
+        { COG_TAB_3D, 11, COG_OPTION_STEADY_DEPTH, 2 },
+        { COG_TAB_3D, 12, COG_OPTION_SWAP_EYES, 2 },
         { COG_TAB_PICTURE, 4, COG_OPTION_SHARPEN, 3 },
         { COG_TAB_PICTURE, 5, COG_OPTION_SUPERSAMPLE, 3 },
         { COG_TAB_PICTURE, 6, COG_OPTION_FOVEATED, 2 },
@@ -684,7 +687,8 @@ static void testTheRowsFit(void) {
           && COG_PICTURE_ROW_HDR_SATURATION == 16 && COG_PICTURE_ROW_HOTSPOT == 17
           && COG_PICTURE_ROW_SPLIT == 18 && COG_PICTURE_ROW_CPU_CORES == 19 && COG_PICTURE_ROW_COUNT == 20);
     CHECK(COG_ROW3D_SWITCH == 0 && COG_ROW3D_SOURCE == 1 && COG_ROW3D_MODEL == 2 && COG_ROW3D_PRESET == 3
-          && COG_ROW3D_SEPARATION == 4 && COG_ROW3D_CONVERGENCE == 5 && COG_ROW3D_EDGE == 6 && COG_ROW3D_BALANCE == 10);
+          && COG_ROW3D_SEPARATION == 4 && COG_ROW3D_CONVERGENCE == 5 && COG_ROW3D_EDGE == 6 && COG_ROW3D_BALANCE == 10
+          && COG_ROW3D_STEADY == 11 && COG_ROW3D_SWAP == 12);
     CHECK(COG_CONTROLS_ROW_SCROLL == 7 && COG_CONTROLS_ROW_MOUSE_SWITCH == 8 && COG_CONTROLS_ROW_PC_KEYS == 9 && COG_CONTROLS_ROW_HEAD_AIM == 10
           && COG_CONTROLS_ROW_AIM_SENSITIVITY == 11 && COG_CONTROLS_ROW_AIM_DEADZONE == 12
           && COG_CONTROLS_ROW_MOTION_AIM == 13 && COG_CONTROLS_ROW_MOTION_SPEED == 14
@@ -707,6 +711,7 @@ static void testWhichRowsAreLive(void) {
         for (int row = 0; row < cogTabRowCount(tab); row++) {
             int why = tab == COG_TAB_ROOM && row >= 4 ? COG_DEAD_ONLY_IN_ROOM
                     : tab == COG_TAB_CONTROLS && row >= 10 && row <= 12 ? COG_DEAD_HEAD_LOCK
+                    : tab == COG_TAB_3D && row == COG_ROW3D_SWAP ? COG_DEAD_NEEDS_PAIR   // native (lane depth3d-160)
                     // native (lane hdr10): HDR's tracks only with HDR on
                     : tab == COG_TAB_PICTURE && row >= COG_PICTURE_ROW_HDR_WHITE && row <= COG_PICTURE_ROW_HDR_SATURATION
                         ? COG_DEAD_GREYED : COG_LIVE;
@@ -813,8 +818,13 @@ static void testWhichRowsAreLive(void) {
     s.stereoOk = 1;
     s.stereoSource = STEREO_SOURCE_SBS;
     for (int row = 0; row < COG_ROW3D_COUNT; row++) {
-        int live = row == COG_ROW3D_SOURCE || row == COG_ROW3D_SWITCH || row == COG_ROW3D_CONVERGENCE;
+        int live = row == COG_ROW3D_SOURCE || row == COG_ROW3D_SWITCH || row == COG_ROW3D_CONVERGENCE || row == COG_ROW3D_SWAP;
         CHECK(cogRowWhy(&s, COG_TAB_3D, row) == (live ? COG_LIVE : COG_DEAD_NO_DEPTH));
+    }
+    // Native (lane depth3d-160): Swap eyes is for such a pair alone
+    s.stereoSource = STEREO_SOURCE_DEPTH;
+    for (int row = 0; row < COG_ROW3D_COUNT; row++) {
+        CHECK(cogRowWhy(&s, COG_TAB_3D, row) == (row == COG_ROW3D_SWAP ? COG_DEAD_NEEDS_PAIR : COG_LIVE));
     }
 }
 
@@ -956,7 +966,7 @@ static void testEveryTrackHasItsSteps(void) {
         for (int row = 0; row < COG_ROW3D_COUNT; row++) {
             int host = source != STEREO_SOURCE_DEPTH;
             int live = row == COG_ROW3D_SOURCE
-                    || (!host) || row == COG_ROW3D_CONVERGENCE || row == COG_ROW3D_SWITCH;
+                    || (host == (row == COG_ROW3D_SWAP)) || row == COG_ROW3D_CONVERGENCE || row == COG_ROW3D_SWITCH;
             CHECK(cog3dRowLive(1, source, row) == live);
             CHECK(cog3dRowLive(0, source, row) == (row == COG_ROW3D_SOURCE));
         }

@@ -467,6 +467,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     // PLAN 5.4: the motion reset, percent of luma to a fraction; 0 off
     ctx->depthMotion = (float)s->motion_reset / 100.0f;
     ctx->depthSteady = s->steady_depth;
+    ctx->swapEyes = s->swap_eyes;   // native (lane depth3d-160)
     ctx->ipdAware = s->ipd_aware;   // native (lane sbs-ipd)
     // PLAN 5.6: upstream's depth scale (depthLocal = vrDepthScale / 100) and
     // the overall shape's gain
@@ -525,6 +526,8 @@ void xrSettingsFromCtx(XrCtx* ctx, Settings* s) {
     s->supersampling = ctx->supersampleMode;
     s->picture_filter = ctx->pictureFilter;
     s->env_res_auto = ctx->roomAuto;
+    s->steady_depth = ctx->depthSteady;   // native (lane depth3d-160)
+    s->swap_eyes = ctx->swapEyes;
     s->chroma_from_luma = ctx->chromaFromLuma;
     s->glow = ctx->ambilightOn;
     s->glow_level = iround(ctx->ambiIntensity * 100.0f);
@@ -635,6 +638,9 @@ int xrStoreSetting(XrCtx* ctx, Settings* s, int setting, int value) {
     case SETTING_MOTION_AIM_SPEED: s->motion_aim_speed = value; break;
     case SETTING_KEYBOARD: s->keyboard = value == KEYBOARD_STEAM || value == KEYBOARD_FULLKB ? value : KEYBOARD_OURS; break;   // native (lane steamkb-160)
     case SETTING_WRIST_GLANCE: s->wrist_glance = value != 0; break;   // native (lane wristglance-160)
+    case SETTING_STEADY_DEPTH: s->steady_depth = value != 0; break;   // native (lane depth3d-160)
+    case SETTING_SWAP_EYES: s->swap_eyes = value != 0; break;
+    case SETTING_LIGHTER_ROOMS: s->env_res_auto = value != 0; break;
     case SETTING_AMBILIGHT: s->glow = value != 0; break;
     case SETTING_ROOM_LIGHT: s->screen_light = value != 0; break;
     case SETTING_HEAD_LOCK:

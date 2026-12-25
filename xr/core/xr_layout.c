@@ -202,11 +202,12 @@ int cog3dRowLive(int stereoOk, int source, int row) {
     }
     if (source != STEREO_SOURCE_DEPTH) {
         // A pair the PC drew has no depth model behind it: the preset, the
-        // depth track and the five depth-model rows (Edge, Depth detail,
-        // Depth shape, Motion reset, Eye balance) have nothing to set
-        return row == COG_ROW3D_CONVERGENCE || row == COG_ROW3D_SWITCH;
+        // depth track and the six depth-model rows (Edge, Depth detail,
+        // Depth shape, Motion reset, Eye balance, Steady depth) have nothing
+        // to set
+        return row == COG_ROW3D_CONVERGENCE || row == COG_ROW3D_SWITCH || row == COG_ROW3D_SWAP;
     }
-    return 1;
+    return row != COG_ROW3D_SWAP;
 }
 
 int sbsEyeHalf(int eye, int swap) {
@@ -594,6 +595,7 @@ static const CogRow ROOM_ROWS[COG_ROOM_ROW_COUNT] = {
     [COG_ROOM_ROW_LIGHT] = OPTION(COG_OPTION_ROOM_LIGHT, COG_ROOM_LIGHT_CELLS),
     [COG_ROOM_ROW_LIGHT_LEVEL] = TRACK((ROOM_LIGHT_MAX - ROOM_LIGHT_MIN) / 5),
     [COG_ROOM_ROW_SEAT] = OPTION(COG_OPTION_SEAT, COG_SEAT_CELLS),
+    [COG_ROOM_ROW_LIGHTER] = OPTION(COG_OPTION_LIGHTER_ROOMS, COG_LIGHTER_ROOMS_CELLS),   // native (lane depth3d-160)
 };
 
 // The picture's in whole units, the ones each value is kept in and its readout
@@ -635,6 +637,8 @@ static const CogRow DEPTH_ROWS[COG_ROW3D_COUNT] = {
     [COG_ROW3D_SHAPE] = TRACK(COG_DEPTH_STEPS),
     [COG_ROW3D_MOTION] = TRACK(COG_MOTION_STEPS),
     [COG_ROW3D_BALANCE] = TRACK(COG_BALANCE_STEPS),
+    [COG_ROW3D_STEADY] = OPTION(COG_OPTION_STEADY_DEPTH, COG_STEADY_DEPTH_CELLS),   // native (lane depth3d-160)
+    [COG_ROW3D_SWAP] = OPTION(COG_OPTION_SWAP_EYES, COG_SWAP_EYES_CELLS),
 };
 
 static const CogRow CONTROLS_ROWS[COG_CONTROLS_ROW_COUNT] = {
@@ -684,7 +688,7 @@ static const CogTab TABS[COG_TAB_COUNT] = {
     [COG_TAB_PICTURE] = { DISPLAY_ROWS, COG_PICTURE_ROW_COUNT, COG_PICTURE_ROW_V0, COG_PICTURE_ROW_STEP,
                           COG_PICTURE_ROW_HALF, COG_PICTURE_CELL_HALF, 0.038f, 1 },   // expanded panel: twenty rows
     [COG_TAB_3D] = { DEPTH_ROWS, COG_ROW3D_COUNT, COG_3D_ROW_V0, COG_3D_ROW_STEP, COG_3D_ROW_HALF, COG_3D_CELL_HALF,
-                     0.06f, 1 },
+                     0.052f, 1 },   // lane depth3d-160: thirteen rows
     [COG_TAB_CONTROLS] = { CONTROLS_ROWS, COG_CONTROLS_ROW_COUNT, COG_CONTROLS_ROW_V0, COG_CONTROLS_ROW_STEP,
                            COG_CONTROLS_ROW_HALF, COG_CONTROLS_CELL_HALF, 0.05f, 0 },
     [COG_TAB_ACCESS] = { ACCESS_ROWS, COG_ACCESS_ROW_COUNT, COG_ACCESS_ROW_V0, COG_ACCESS_ROW_STEP, COG_ACCESS_ROW_HALF,
@@ -799,7 +803,7 @@ int cogRowWhy(const CogState* state, int tab, int row) {
     }
     if (tab == COG_TAB_3D) {
         return cog3dRowLive(state->stereoOk, state->stereoSource, row) ? COG_LIVE
-                : state->stereoOk ? COG_DEAD_NO_DEPTH : COG_DEAD_NO_3D;
+                : !state->stereoOk ? COG_DEAD_NO_3D : row == COG_ROW3D_SWAP ? COG_DEAD_NEEDS_PAIR : COG_DEAD_NO_DEPTH;
     }
     if (tab == COG_TAB_CONTROLS) {
         if (row >= COG_CONTROLS_ROW_HEAD_AIM && row <= COG_CONTROLS_ROW_AIM_DEADZONE) {

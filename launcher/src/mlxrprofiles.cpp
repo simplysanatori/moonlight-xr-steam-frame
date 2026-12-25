@@ -116,12 +116,12 @@ QString printable(const QVariant& v)
 }
 
 // Keys of MlxrPrefs' config.ini table (vr["section.key"], not properties) a profile holds too: those whose
-// neighbours on the page it holds (the gamepad's, the gyro's and the bitrate's). Also in profileIniEntries().
+// neighbours on the page it holds (the gamepad's, the gyro's, the bitrate's and the 3D's). Also in profileIniEntries().
 const char* const kProfileVrIds[] = {
     "vr.pad_deadzone_left", "vr.pad_deadzone_right", "vr.pad_trigger_left", "vr.pad_trigger_right",
     "vr.pad_curve_left", "vr.pad_curve_right", "vr.pad_rumble_left", "vr.pad_rumble_right",
     "vr.gyro_mouse", "vr.gyro_mouse_speed", "vr.pad_trackpad", "stream.lower_bitrate_offer",
-    "vr.motion_aim", "vr.motion_aim_speed",
+    "vr.motion_aim", "vr.motion_aim_speed", "3d.steady_depth", "3d.swap_eyes",
 };
 
 // A saved or typed value of one of those as the VR client reads it; false when it is not one it takes

@@ -272,7 +272,8 @@ static int alive(const World* w, int tab, int row) {
     case COG_TAB_SCREEN: return !room || row == 8 || row == 9 || row == 11 || (row == 5 && w->resizable);   // 9: lane perapp-160, 11: lane vrrate
     // native (lane seat-rows): the seat row's choice is the Grand Cinema's and Home Theater's
     case COG_TAB_ROOM: return row == COG_ROOM_ROW_SEAT ? w->cell == ENV_CELL_GRAND_CINEMA || w->cell == ENV_CELL_HOME_THEATER : room || row < 4;
-    case COG_TAB_3D: return row == 1 || (w->stereo && (w->source == STEREO_SOURCE_DEPTH || row == 0 || row == 5));
+    // 12: lane depth3d-160, a pair the PC drew only
+    case COG_TAB_3D: return row == 1 || (w->stereo && ((w->source == STEREO_SOURCE_DEPTH) == (row != 12) || row == 0 || row == 5));
     case COG_TAB_CONTROLS:
         return row >= 13 ? 1 : row >= 10 ? w->headLocked && !room : !(w->gun && (row == 4 || row == 5));
     case COG_TAB_ACCESS: return row == 0;   // the controllers point, so the rest have nothing to set
@@ -339,6 +340,9 @@ static void cellMakes(const World* w, int tab, int row, int cell, Settings* s, T
         s->separation = presets[cell];
         break;
     }
+    case COG_TAB_3D * 100 + 11: s->steady_depth = cell; break;   // native (lane depth3d-160)
+    case COG_TAB_3D * 100 + 12: s->swap_eyes = cell; break;
+    case COG_TAB_ROOM * 100 + 8: s->env_res_auto = cell; break;
     case COG_TAB_CONTROLS * 100 + 0: t->padMode = cell; break;
     case COG_TAB_CONTROLS * 100 + 1: s->mouse_mode = cell; break;
     case COG_TAB_CONTROLS * 100 + 2:

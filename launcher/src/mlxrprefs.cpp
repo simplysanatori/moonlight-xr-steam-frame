@@ -140,6 +140,9 @@ const VrKey kVrKeys[] = {
     { "screen.split", 'e', 0, 0, 3, "off|two|three|wide-centre" },
     { "screen.per_app_look", 'b', 0, 0, 1, nullptr },   // Native (lane perapp-160)
     { "screen.corner_radius", 'i', 0, 0, 25, nullptr },   // Native (lane looks-160)
+    { "3d.steady_depth", 'b', 0, 0, 1, nullptr },   // Native (lane depth3d-160)
+    { "3d.swap_eyes", 'b', 0, 0, 1, nullptr },
+    { "vr.env_res_auto", 'b', 0, 0, 1, nullptr },
 };
 
 // Native (lane laser-mouse, 1.4.0): the keys older versions drop from config.ini, which the VR client keeps in
@@ -913,6 +916,8 @@ QVector<MlxrPrefs::IniEntry> MlxrPrefs::profileIniEntries() const
         { "vr", "motion_aim", m_vr.value("vr.motion_aim") },
         { "vr", "motion_aim_speed", m_vr.value("vr.motion_aim_speed") },
         { "stream", "lower_bitrate_offer", m_vr.value("stream.lower_bitrate_offer") },
+        { "3d", "steady_depth", m_vr.value("3d.steady_depth") },
+        { "3d", "swap_eyes", m_vr.value("3d.swap_eyes") },
     };
 }
 

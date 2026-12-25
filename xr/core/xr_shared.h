@@ -249,7 +249,7 @@
 // nothing. Every frame. As many as COG_OPTION_COUNT below, which the native
 // side checks when it builds.
 #define IN_MARKS    (IN_CLICK + 1)
-#define MARK_VALUES 32
+#define MARK_VALUES 35
 // 1 while the settings panel is up, fading out included, so Java keeps the
 // clock line over it up to the minute
 #define IN_COG_OPEN (IN_MARKS + MARK_VALUES)
@@ -676,10 +676,13 @@
 // Native (lane seat-rows): where in the room you sit, live in a room with more
 // than one row of seats, greyed elsewhere
 #define COG_ROOM_ROW_SEAT 7
-#define COG_ROOM_ROW_COUNT 8
-#define COG_ROOM_ROW_V0 0.170f
-#define COG_ROOM_ROW_STEP 0.095f
-#define COG_ROOM_ROW_HALF 0.047f
+// Native (lane depth3d-160): [vr] env_res_auto, every room's
+#define COG_ROOM_ROW_LIGHTER 8
+// Nine rows over the reset button. The last row's band ends at 0.899, clear of the button.
+#define COG_ROOM_ROW_COUNT 9
+#define COG_ROOM_ROW_V0 0.155f
+#define COG_ROOM_ROW_STEP 0.0875f
+#define COG_ROOM_ROW_HALF 0.0435f
 #define COG_ROOM_CELL_HALF 0.034f
 // The seat row's cells
 #define COG_SEAT_CELLS 2
@@ -704,8 +707,10 @@
 // zipdepth-light, zipdepth or edgepad, all fp16 on the GPU; the model restarts with the one chosen,
 // no question first); a row of preset cells over the depth
 // and convergence tracks; then the depth model's own five tracks, which act on
-// the next depth map. With a host-rendered pair only the switch, the source
-// and the convergence track act (which moves the two halves apart or together).
+// the next depth map; then Steady depth, the depth model's too ([3d]
+// steady_depth), and Swap eyes ([3d] swap_eyes), a host-rendered pair's. With
+// such a pair only the switch, the source, Swap eyes and the convergence track
+// act (which moves the two halves apart or together).
 #define COG_ROW3D_SWITCH 0
 #define COG_ROW3D_SOURCE 1
 #define COG_ROW3D_MODEL 2
@@ -717,7 +722,9 @@
 #define COG_ROW3D_SHAPE 8
 #define COG_ROW3D_MOTION 9
 #define COG_ROW3D_BALANCE 10
-#define COG_ROW3D_COUNT 11
+#define COG_ROW3D_STEADY 11   // native (lane depth3d-160)
+#define COG_ROW3D_SWAP 12
+#define COG_ROW3D_COUNT 13
 #define COG_MODEL_LIGHT 0
 #define COG_MODEL_FULL 1
 #define COG_MODEL_EDGEPAD 2
@@ -733,12 +740,12 @@
 #define COG_MOTION_STEPS ((MOTION_RESET_MAX - MOTION_RESET_MIN) / COG_MOTION_STEP)
 #define COG_BALANCE_STEP 10
 #define COG_BALANCE_STEPS ((EYE_BALANCE_MAX - EYE_BALANCE_MIN) / COG_BALANCE_STEP)
-// Eleven rows over the reset button. The last row's band ends at 0.89,
+// Thirteen rows over the reset button. The last row's band ends at 0.903,
 // clear of the button.
-#define COG_3D_ROW_V0 0.155f
-#define COG_3D_ROW_STEP 0.070f
-#define COG_3D_ROW_HALF 0.035f
-#define COG_3D_CELL_HALF 0.028f
+#define COG_3D_ROW_V0 0.1405f
+#define COG_3D_ROW_STEP 0.061f
+#define COG_3D_ROW_HALF 0.0304f
+#define COG_3D_CELL_HALF 0.0245f
 #define COG_STEREO_CELLS 2
 #define COG_SOURCE_CELLS STEREO_SOURCE_COUNT
 // The presets, in the order their cells are drawn. Each is a separation on the
@@ -915,7 +922,11 @@
 // Native (lane steamkb-160): Keyboard (Headset, Steam), [vr] keyboard, at once
 #define COG_OPTION_KEYBOARD 30
 #define COG_OPTION_WRIST_GLANCE 31   // native (lane wristglance-160): Off, On
-#define COG_OPTION_COUNT   32
+// Native (lane depth3d-160): the 3D tab's Steady depth and Swap eyes, the Room tab's Lighter rooms under load: Off, On
+#define COG_OPTION_STEADY_DEPTH 32
+#define COG_OPTION_SWAP_EYES 33
+#define COG_OPTION_LIGHTER_ROOMS 34
+#define COG_OPTION_COUNT   35
 #define COG_SHARPEN_CELLS 3
 #define COG_SUPERSAMPLE_CELLS 3
 // Off, then the stats window's styles: Full, Compact, Minimal, Graphs (stats_style full, hud, lite, graphs)
@@ -952,6 +963,9 @@
 #define COG_PC_KEYS_POS_CELLS 3
 #define COG_KEYBOARD_CELLS 3
 #define COG_WRIST_GLANCE_CELLS 2
+#define COG_STEADY_DEPTH_CELLS 2
+#define COG_SWAP_EYES_CELLS 2
+#define COG_LIGHTER_ROOMS_CELLS 2
 #define COG_SPLIT_CELLS 4     // native (lane screens-160): Off, Two, Three, Wide centre
 // The time and the battery on a strip just over the panel's top edge, drawn
 // (ui/panel_misc.c) when the minute or the battery moves. 3/8 of the panel's

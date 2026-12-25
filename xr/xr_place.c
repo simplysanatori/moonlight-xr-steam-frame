@@ -560,6 +560,10 @@ void xrLookIntoContext(XrCtx* ctx, const Settings* s) {
     xrSetDepthDefaults(ctx, settings_model_default_separation(s), 50, presets);
     ctx->separationPref = ctx->panelSeparation = ctx->separationCurrent = separationOf(settings_separation_units(s));
     ctx->convergence = (float)settings_convergence_percent(s) / 100.0f;
+    if (ctx->swapEyes != s->swap_eyes) {   // native (lane depth3d-160)
+        ctx->swapEyes = s->swap_eyes;
+        ctx->warpRedraw = 1;
+    }
     xrDepthLook(ctx, s);
 }
 

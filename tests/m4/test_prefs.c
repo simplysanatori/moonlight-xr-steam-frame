@@ -31,6 +31,8 @@ static void roundTripChanged(void) {
     in.picture_filter = 0;
     in.chroma_from_luma = 0;
     in.env_res_auto = 1;
+    in.steady_depth = 1;
+    in.swap_eyes = 1;
     in.stats = 1;
     in.glow = 1;
     in.glow_level = 35;
@@ -115,7 +117,12 @@ static void roundTripChanged(void) {
     xrSettingsFromCtx(ctx, &back);
     CHECK(back.sharpening == 1 && back.supersampling == 2 && back.stats == 1 && back.glow == 1);
     CHECK(back.picture_filter == 0 && back.chroma_from_luma == 0);
-    CHECK(back.env_res_auto == 1);
+    CHECK(back.env_res_auto == 1 && back.steady_depth == 1 && back.swap_eyes == 1);
+    // Native (lane depth3d-160): Lighter rooms off from the panel, with the rooms reduced: whole again at once
+    ctx->roomReduced = ctx->roomPressure = 1;
+    CHECK(cogApplyOption(ctx, COG_OPTION_LIGHTER_ROOMS, 1) == SETTING_LIGHTER_ROOMS && ctx->roomReduced == 1);
+    CHECK(cogApplyOption(ctx, COG_OPTION_LIGHTER_ROOMS, 0) == SETTING_LIGHTER_ROOMS && !ctx->roomAuto);
+    CHECK(ctx->roomReduced == 0 && ctx->roomPressure == 0);
     CHECK(back.glow_level == 35 && back.screen_light == 0 && back.pointer_sleep == 0);
     CHECK(back.controller_model == 1 && back.click_sound == 0 && back.pointer_dot == 0);
     CHECK(back.head_aim_sensitivity == in.head_aim_sensitivity && back.head_aim_deadzone == in.head_aim_deadzone);
@@ -334,6 +341,9 @@ static void storeSettings(void) {
         { SETTING_MOTION_AIM_SPEED, 250, &s.motion_aim_speed, 250 },
         { SETTING_KEYBOARD, 2, &s.keyboard, 2 },
         { SETTING_WRIST_GLANCE, 1, &s.wrist_glance, 1 },
+        { SETTING_STEADY_DEPTH, 1, &s.steady_depth, 1 },
+        { SETTING_SWAP_EYES, 1, &s.swap_eyes, 1 },
+        { SETTING_LIGHTER_ROOMS, 1, &s.env_res_auto, 1 },
         { SETTING_AMBILIGHT, 0, &s.glow, 0 },
         { SETTING_ROOM_LIGHT, 0, &s.screen_light, 0 },
         { SETTING_HEAD_LOCK, 1, &s.head_locked, 1 },
@@ -1241,7 +1251,9 @@ static void optionCells(void) {
             int live = cogRowLive(c, tab, row);
             CHECK(ui_cog_row_live(v, tab, row) == live);
             // native (lane screens-160): the split's row, head locked or in a room
-            CHECK(live || option == COG_OPTION_HEAD_AIM || option == COG_OPTION_SEAT || (option == COG_OPTION_SPLIT && round >= 2) || (round == 3 ? option == COG_OPTION_HEAD_LOCK : option == COG_OPTION_ROOM_LIGHT));
+            // native (lane depth3d-160): the 3D tab's two with no 3D here, and the rooms' own row
+            CHECK(live || option == COG_OPTION_STEADY_DEPTH || option == COG_OPTION_SWAP_EYES || (option == COG_OPTION_LIGHTER_ROOMS && round != 3)
+                  || option == COG_OPTION_HEAD_AIM || option == COG_OPTION_SEAT || (option == COG_OPTION_SPLIT && round >= 2) || (round == 3 ? option == COG_OPTION_HEAD_LOCK : option == COG_OPTION_ROOM_LIGHT));
             if (!live) continue;
             int drawn = ui_cog_option_cell(v, option);
             int logic = cogOptionValue(c, option, s->settings.head_locked);

@@ -1279,6 +1279,9 @@ int cogOptionValue(XrCtx* ctx, int option, int headLocked) {
     if (option == COG_OPTION_MOTION_AIM) return ctx->motion.setting;   // native (lane motionaim-160)
     if (option == COG_OPTION_KEYBOARD) return ctx->steamKb.setting;   // native (lane steamkb-160)
     if (option == COG_OPTION_WRIST_GLANCE) return ctx->wristGlanceOn;   // native (lane wristglance-160)
+    if (option == COG_OPTION_STEADY_DEPTH) return ctx->depthSteady ? 1 : 0;   // native (lane depth3d-160)
+    if (option == COG_OPTION_SWAP_EYES) return ctx->swapEyes ? 1 : 0;
+    if (option == COG_OPTION_LIGHTER_ROOMS) return ctx->roomAuto ? 1 : 0;
     if (option == COG_OPTION_MOUSE_MODE) {
         return ctx->mouseMode == MOUSE_MODE_RELATIVE ? 1 : 0;
     }
@@ -1349,6 +1352,26 @@ int cogApplyOption(XrCtx* ctx, int option, int cell) {
     if (option == COG_OPTION_KEYBOARD) {
         // Native (lane steamkb-160): from the next time the keyboard is opened
         return xrSteamKbChoose(ctx, cell) ? SETTING_KEYBOARD : -1;
+    }
+    if (option == COG_OPTION_STEADY_DEPTH) {
+        // Native (lane depth3d-160): from the next depth map (depthParamsOf)
+        ctx->depthSteady = cell != 0;
+        LOGEV("steady depth %s from the panel", cell != 0 ? "on" : "off");
+        return SETTING_STEADY_DEPTH;
+    }
+    if (option == COG_OPTION_SWAP_EYES) {
+        // Native (lane depth3d-160): at once, on a picture standing still too
+        ctx->swapEyes = cell != 0;
+        ctx->warpRedraw = 1;
+        LOGEV("swap eyes %s from the panel", cell != 0 ? "on" : "off");
+        return SETTING_SWAP_EYES;
+    }
+    if (option == COG_OPTION_LIGHTER_ROOMS) {
+        // Native (lane depth3d-160): Off draws the rooms whole again at once
+        ctx->roomAuto = cell != 0;
+        if (!ctx->roomAuto) ctx->roomReduced = ctx->roomPressure = 0;
+        LOGEV("lighter rooms under load %s from the panel", cell != 0 ? "on" : "off");
+        return SETTING_LIGHTER_ROOMS;
     }
     if (option == COG_OPTION_START_IN || option == COG_OPTION_FLAT_WINDOW) {
         // Native (lane flatvr-140): flatvr.ini, from the next stream (app/main.c writes it)
