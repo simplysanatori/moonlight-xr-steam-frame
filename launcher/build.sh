@@ -90,7 +90,7 @@ if [ "$(cat "$BUILD/.stamp" 2>/dev/null)" != "$STAMP" ]; then
 fi
 
 # a different FFmpeg (bundled or not, or another bundle) means a fresh qmake and a full rebuild
-QSTAMP="$(printf '%s\n' "${QMAKE_ARGS[@]}" "$PKG_CONFIG_PATH" | sha256sum | cut -c1-16)"
+QSTAMP="$(printf '%s\n' "${QMAKE_ARGS[@]}" "${PKG_CONFIG_PATH:-}" | sha256sum | cut -c1-16)"
 [ "$(cat "$BUILD/obj/.qmake-stamp" 2>/dev/null)" = "$QSTAMP" ] || rm -rf "$BUILD/obj"
 mkdir -p "$BUILD/obj"
 cd "$BUILD/obj"
