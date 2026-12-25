@@ -7210,7 +7210,7 @@ static void updateDwell(XrCtx* ctx, InputFrame* f) {
 // Native (lane stats-view): what is on a controller goes by its aim pose as the runtime gives it for
 // this frame, not the ray's smoothed one, as the controller's model is drawn (xr_model.c), so it does not swim
 // against the hand. A bare hand has none.
-static int wristAimNow(XrCtx* ctx, int h, XrPosef* aim) {
+int wristAimNow(XrCtx* ctx, int h, XrPosef* aim) {
     XrSpaceLocation loc = { XR_TYPE_SPACE_LOCATION };
     XrSpace space = ctx->aimSpaces[h];
     int live = ctx->profileKind[h] == PROFILE_CONTROLLER && space != XR_NULL_HANDLE

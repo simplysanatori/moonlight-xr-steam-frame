@@ -276,6 +276,7 @@ static const struct {
     [COG_OPTION_VR_RATE] = { UIS_ROW_VR_RATE, OPT_OFF_ON },   // native (lane vrrate)
     [COG_OPTION_SPLIT] = { UIS_ROW_SPLIT, OPT_SPLIT },   // native (lane screens-160)
     [COG_OPTION_PER_APP_LOOK] = { UIS_ROW_PER_APP_LOOK, OPT_OFF_ON },   // native (lane perapp-160)
+    [COG_OPTION_WRIST_GLANCE] = { UIS_ROW_WRIST_GLANCE, OPT_OFF_ON },   // native (lane wristglance-160)
 };
 
 static const char* row_name(int tab, int row) {

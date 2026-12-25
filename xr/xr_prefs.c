@@ -425,6 +425,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     xrSetGyroMouse(ctx, s->gyro_mouse, s->gyro_mouse_speed);   // native (1.6.0)
     xrSetMotionAim(ctx, s->motion_aim, s->motion_aim_speed);   // native (lane motionaim-160)
     ctx->steamKb.setting = s->keyboard == KEYBOARD_STEAM || s->keyboard == KEYBOARD_FULLKB ? s->keyboard : KEYBOARD_OURS;   // native (lane steamkb-160)
+    ctx->wristGlanceOn = s->wrist_glance != 0;   // native (lane wristglance-160)
     // Native (lane wave4-headinput): head-look (PLAN 4.4)
     xrSetHeadLook(ctx, s->head_look, s->head_look_px_deg);
     xrSetOpentrack(ctx, s->opentrack, s->opentrack_host, s->opentrack_port); // PLAN 4.5
@@ -519,6 +520,7 @@ void xrSettingsFromCtx(XrCtx* ctx, Settings* s) {
     s->motion_aim = ctx->motion.setting;   // native (lane motionaim-160)
     s->motion_aim_speed = ctx->motion.speed;
     s->keyboard = ctx->steamKb.setting;   // native (lane steamkb-160)
+    s->wrist_glance = ctx->wristGlanceOn;   // native (lane wristglance-160)
     s->sharpening = ctx->sharpenMode;
     s->supersampling = ctx->supersampleMode;
     s->picture_filter = ctx->pictureFilter;
@@ -631,6 +633,7 @@ int xrStoreSetting(XrCtx* ctx, Settings* s, int setting, int value) {
     case SETTING_MOTION_AIM: s->motion_aim = value != 0; break;   // native (lane motionaim-160)
     case SETTING_MOTION_AIM_SPEED: s->motion_aim_speed = value; break;
     case SETTING_KEYBOARD: s->keyboard = value == KEYBOARD_STEAM || value == KEYBOARD_FULLKB ? value : KEYBOARD_OURS; break;   // native (lane steamkb-160)
+    case SETTING_WRIST_GLANCE: s->wrist_glance = value != 0; break;   // native (lane wristglance-160)
     case SETTING_AMBILIGHT: s->glow = value != 0; break;
     case SETTING_ROOM_LIGHT: s->screen_light = value != 0; break;
     case SETTING_HEAD_LOCK:

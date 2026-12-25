@@ -142,6 +142,8 @@ static int g_running;          // a frame loop is up to take requests
 static int g_releaseAsked;     // xr_app_release_video waiting
 static unsigned g_releaseSerial, g_releaseDone;
 static atomic_int g_streaming;
+// Native (lane wristglance-160): when this stream started, 0 with none. A reconnect leaves it: the stream is on.
+static _Atomic int64_t g_playStartNs;
 static atomic_int g_lowerOffer; // native (lane streaming-160): xr_app_offer_lower_bitrate
 static char g_notices[4][160];
 static int g_noticeCount;
@@ -179,6 +181,12 @@ static int diagSessionWrite(void) {
 
 void xr_app_set_streaming(int on) {
     pthread_mutex_lock(&g_diagLock);
+    if (!on) {
+        atomic_store(&g_playStartNs, 0);
+    }
+    else if (atomic_load(&g_playStartNs) == 0) {
+        atomic_store(&g_playStartNs, nowNs());
+    }
     atomic_store(&g_streaming, on);
     if (!on && !g_diagVrUp) {
         diagSessionWrite();
@@ -3864,6 +3872,8 @@ int xr_app_run(const XrAppConfig* cfg) {
         xrSettingsFromCtx(ctx, &host.live);
         host.live.head_locked = cfg->settings->head_locked;
         xrStatsWristFrame(ctx, now);   // native (lane stats-view)
+        ctx->playStartNs = atomic_load(&g_playStartNs);
+        xrWristGlanceFrame(ctx, now);   // native (lane wristglance-160)
         updateTexts(&host, now, frames, videoFrames);
         xrPanelsUpdate(ctx, &host.live, &lv, host.statsText, host.clockText, now);
         // Native (1.6.0): a panel that opens lets go of what a gamepad's trackpad holds (pad_trackpad = mouse)

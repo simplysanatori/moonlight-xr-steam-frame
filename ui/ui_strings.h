@@ -131,6 +131,9 @@
     X(NATIVE_FULLKB_MISSING_MORE, "native_full_keyboard_missing_more", "Install it first, then choose it again.") \
     X(NATIVE_FULLKB_FAILED, "native_full_keyboard_failed", "Full Keyboard didn\'t open") \
     X(NATIVE_FULLKB_STEAM_MORE, "native_full_keyboard_steam_more", "Steam\'s keyboard opened instead. Is Full Keyboard running?") \
+    X(ROW_WRIST_GLANCE, "native_row_wrist_glance", "Wrist glance") \
+    X(NATIVE_PLAYED_MIN, "native_played_min", "%d min") \
+    X(NATIVE_PLAYED_HOURS, "native_played_hours", "%d h %02d min") \
     X(STEADY, "vr_panel_steady", "Steady") \
     X(NOTICE_CELL_ALL, "vr_panel_notices_all", "All") \
     X(NOTICE_CELL_IMPORTANT, "vr_panel_notices_important", "Important") \

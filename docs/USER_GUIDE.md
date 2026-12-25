@@ -327,6 +327,7 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | Rumble strength on the headset controllers (Gamepad) | 0 to 100 % | 100 %. Greyed with Enable rumble off. | `[vr] rumble_intensity` |
 | Left rumble strength, Right rumble strength (Gamepad) | 0 to 100 % | 100 %. On top of the row above. Greyed with Enable rumble off. | `[vr] pad_rumble_left`, `pad_rumble_right` |
 | Keyboard (Input) | Moonlight XR, Steam, Full Keyboard | Moonlight XR. The keyboard for typing to the PC; see [Steam's keyboard](#steams-keyboard) and [Full Keyboard](#full-keyboard). Full Keyboard can only be picked once it's installed. Greyed with the head or eyes pointing. | `[vr] keyboard` (`moonlight`, `steam`, `full_keyboard`) |
+| Wrist glance (Input) | Off, On | Off. See [Wrist glance](#wrist-glance). | `[vr] wrist_glance` |
 | Moonlight XR keyboard size (Input) | Compact, Full (tenkeyless) | Compact. You can type with both controllers at once on either. | `[vr] keyboard_layout` |
 | Hold to lock Shift, Ctrl, Alt or Win (Input) | 200 to 1500 ms | 500 ms, on both keyboards | `[vr] keyboard_hold_ms` |
 | Accents and symbols (Input) | Text, Compose key | Text. Compose key is for a Linux PC, see [Accented letters](#accented-letters). | `[vr] accent_keys` |
@@ -565,6 +566,7 @@ The tab is greyed when 3D cannot run. It shows why: 3D is off in settings, the d
 | Motion aim | Off, On | Off. See [Motion aim](#motion-aim). |
 | Motion aim speed | 10 to 400 % | 100 %. |
 | Keyboard | Headset, Steam | Headset. What the bar's Keyboard button opens; see [Steam's keyboard](#steams-keyboard). |
+| Wrist glance | Off, On | Off. See [Wrist glance](#wrist-glance). |
 
 ### About
 
@@ -770,6 +772,14 @@ To turn back without turning the game, hold a **grip** (either one, as long as i
 `hand_tracking = true` in `config.ini` (or **Hand tracking** on the launcher's Settings page, under Input settings; off by default) lets you point with your hands instead of the controllers. A hand's ray is the pointer, and a pinch of thumb and index finger is the trigger: a left click on the picture, a press on the bar and the menus.
 
 **The triple pinch** locks the hands out, so a stray pinch does not click: pinch three times quickly on one hand (the third within 0.9 seconds of the first). The headset shows "Hands locked"; locked hands have no ray and send no clicks. The same triple pinch unlocks them ("Hands unlocked"). The first two pinches are ordinary clicks, the third is never sent to the PC. Controllers are never locked. The first time a hand points in a session, a sheet explains this; **Don't show this again** keeps it away.
+
+### Wrist glance
+
+With **Wrist glance** on (the cog's Controls tab, or the launcher's Settings page under Input settings), turn your palm or the inside of your wrist towards you and a small strip shows the time, the headset's battery and how long you've been playing this stream. Turn it away and it goes. It works with a controller in your hand, and with a bare hand when Hand tracking is on (hold the palm there for a moment).
+
+The time played starts when the stream connects and keeps counting through a reconnect. A new stream starts from zero. With no stream the strip only has the time and battery.
+
+It gives way to anything else on that wrist: the stats (Stats position) and the PC Keys sheet (On wrist). With the stats on both wrists there's no glance. It also stays away while a menu or the keyboard is open, while the PC Keys sheet is up, and for bare hands while they're locked. In gamepad mode and with Motion aim it's only on bare hands, since turning a controller is part of playing.
 
 ### Head tracking for PC games (opentrack)
 

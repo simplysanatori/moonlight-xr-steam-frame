@@ -130,6 +130,7 @@ const VrKey kVrKeys[] = {
     { "vr.motion_aim", 'b', 0, 0, 1, nullptr },   // Native (lane motionaim-160)
     { "vr.motion_aim_speed", 'i', 100, 10, 400, nullptr },
     { "vr.keyboard", 'e', 0, 0, 2, "moonlight|steam|full_keyboard" },   // Native (lane steamkb-160)
+    { "vr.wrist_glance", 'b', 0, 0, 1, nullptr },   // Native (lane wristglance-160)
     { "screen.crop_left", 'i', 0, 0, 25, nullptr },
     { "screen.crop_right", 'i', 0, 0, 25, nullptr },
     { "screen.crop_top", 'i', 0, 0, 25, nullptr },

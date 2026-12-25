@@ -98,6 +98,7 @@
 #define SETTING_PER_APP_LOOK 83
 // Native (lane steamkb-160): the Controls tab's Keyboard row, its cell (KEYBOARD_), [vr] keyboard
 #define SETTING_KEYBOARD 84
+#define SETTING_WRIST_GLANCE 85   // native (lane wristglance-160)
 // Not upstream's: the knob's name for xr_display.c's log lines
 #define PROP_REFRESH "the refresh knob"
 

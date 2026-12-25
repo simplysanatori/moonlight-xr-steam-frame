@@ -362,6 +362,10 @@ void ui_draw_clock_strip(UiCanvas* cv, const UiClock* c) {
     dc_fill_rrect(&dc, 1.0f, 1.0f, COG_CLOCK_TEX_W - 1.0f, COG_CLOCK_TEX_H - 1.0f, 20.0f, 0xF0141416u);
     dc_text_center(&dc, UI_WEIGHT_REGULAR, 26.0f, COG_CLOCK_TEX_W * 0.5f, COG_CLOCK_TEX_H * 0.5f, 0xD0FFFFFFu, c->time);
     if (c->battery >= 0) clock_battery(&dc, c->battery, c->charging);
+    if (c->played && c->played[0]) {   // native (lane wristglance-160): where the slow connection pill goes
+        dc_text_fit_center(&dc, UI_WEIGHT_REGULAR, 20.0f, 304.0f, COG_CLOCK_TEX_H * 0.5f, 128.0f, 0xD0FFFFFFu,
+                           c->played);
+    }
     if (c->slow) {
         const float x0 = 234.0f, x1 = COG_CLOCK_TEX_W - 10.0f, y0 = 9.0f, y1 = COG_CLOCK_TEX_H - 9.0f;
         dc_fill_rrect(&dc, x0, y0, x1, y1, (y1 - y0) * 0.5f, 0xFFFFB74Du);
@@ -371,7 +375,7 @@ void ui_draw_clock_strip(UiCanvas* cv, const UiClock* c) {
 }
 
 void ui_draw_clock(UiCanvas* cv, const char* line) {
-    UiClock c = { line, -1, 0, 0 };
+    UiClock c = { line, -1, 0, 0, NULL };
     ui_draw_clock_strip(cv, &c);
 }
 
