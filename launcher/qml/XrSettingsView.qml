@@ -1706,6 +1706,14 @@ Flickable {
             onSwitched: function(on) { MlxrPrefs.sbsFull = on }
         }
 
+        // Native (lane depth3d-160): the headset's 3D tab's row ([3d] swap_eyes)
+        VrSwitch {
+            key: "3d.swap_eyes"
+            title: qsTr("Swap eyes")
+            tip: qsTr("For an SBS or Top-bottom picture with the right eye first.")
+            reason: MlxrPrefs.stereoSource === "depth" ? qsTr("3D source is the depth model") : ""
+        }
+
         VrChoice {
             key: "vr.depth_source"
             title: qsTr("Depth model")
@@ -1762,6 +1770,15 @@ Flickable {
             summary: qsTr("For fast scenes: Where the picture changes by more than this between depth maps, the old depth is not blended in, so moving edges leave no trail. Too low brings back flicker.")
             reason: MlxrPrefs.renderMode === 1 ? "" : qsTr("3D is off")
             onClicked: if (enabled) MlxrPrefs.motionReset = settingsPage.nextMotion()
+        }
+
+        // Native (lane depth3d-160): the headset's 3D tab's row ([3d] steady_depth)
+        VrSwitch {
+            key: "3d.steady_depth"
+            title: qsTr("Steady depth")
+            tip: qsTr("Smooths small flickers in the depth of things that stand still.")
+            reason: MlxrPrefs.renderMode !== 1 ? qsTr("3D is off")
+                    : MlxrPrefs.stereoSource !== "depth" ? qsTr("3D source is the PC's own pair") : ""
         }
 
         // Native (lane wave5-depth): upstream's depth scale, and the overall shape's gain beside it. Pressing a
@@ -2745,6 +2762,13 @@ Flickable {
             summary: qsTr("Takes effect at the next stream.")
             values: ["low", "standard", "high", "ultra"]
             names: [qsTr("Low"), qsTr("Standard"), qsTr("High"), qsTr("Ultra")]
+        }
+
+        // Native (lane depth3d-160): the headset's Room tab's row ([vr] env_res_auto)
+        VrSwitch {
+            key: "vr.env_res_auto"
+            title: qsTr("Lighter rooms under load")
+            tip: qsTr("Draws the rooms at a lower resolution while the headset can't keep up; the picture keeps its own.")
         }
 
         VrSwitch {
