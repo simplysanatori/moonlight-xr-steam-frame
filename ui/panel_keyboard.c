@@ -652,7 +652,7 @@ void panel_keyboard(Dc* dc) {
         uint32_t ink = lit ? 0xFF141416u : 0xFFFFFFFFu;
         if (label[0] == '@' && isMedia(label)) {
             mediaIcon(dc, label, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f, ink);
-        } else if (label[0] == '@') {
+        } else if (label[0] == '@' && label[1]) {   // a lone "@" is the character
             arrow(dc, label, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f, ink);
         } else {
             // a single character is what the key types, so it gets the room
