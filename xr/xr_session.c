@@ -659,7 +659,12 @@ static uint32_t hwColour(const mlxr_vframe* f, float* peak) {
     if (f->v4l2_quantization == V4L2_QUANTIZATION_FULL_RANGE) c |= MLXR_COLOUR_FULL_RANGE;
     if (f->v4l2_colorspace == V4L2_COLORSPACE_BT2020 || f->v4l2_ycbcr_enc == V4L2_YCBCR_ENC_BT2020) c |= MLXR_COLOUR_BT2020;
     if (f->v4l2_xfer_func == V4L2_XFER_FUNC_SMPTE2084) c |= MLXR_COLOUR_PQ;
-    const char* o = getenv("MLXR_VIDEO_COLOUR");
+    static const char* o;
+    static int looked;   // the environment is looked up once, not for every picture
+    if (!looked) {
+        o = getenv("MLXR_VIDEO_COLOUR");
+        looked = 1;
+    }
     if (o && *o) c = (uint32_t)strtoul(o, NULL, 0);
     return c;
 }
@@ -724,8 +729,12 @@ static void hdrPeakMeasure(const XrVk* vk, Video* vd, VkCommandBuffer cmd, const
         vd->peakOn = 0;
         return;
     }
-    const char* e = getenv("MLXR_HDR_PEAK");
-    if (e && e[0] == '0') return;
+    static int off = -1;   // the environment is looked up once, not every frame
+    if (off < 0) {
+        const char* e = getenv("MLXR_HDR_PEAK");
+        off = e && e[0] == '0';
+    }
+    if (off) return;
     if (!vd->peak && !vd->peakFailed && mlxr_hdr_peak_create(vk->phys, vk->device, &vd->peak)) {
         vd->peakFailed = 1;
         LOGW("hdr: no scene peak measurement (its compute pass failed); the PC's metadata or 1000 nits");
@@ -1067,17 +1076,24 @@ static float panelSharpenReachFor(int mode) {
 
 // Native (lane text-clarity): a config.ini switch with its variable over it
 // (for a headset A/B from the shortcut's launch options; never saved)
-static int knobOr(const char* name, int setting) {
-    const char* v = getenv(name);
-    return v != NULL && *v ? atoi(v) != 0 : setting != 0;
+// The frame loop asks every frame, so the variable is looked up once: *env starts KNOB_UNREAD.
+#define KNOB_UNREAD (-2)
+static int knobOr(const char* name, int* env, int setting) {
+    if (*env == KNOB_UNREAD) {
+        const char* v = getenv(name);
+        *env = v != NULL && *v ? atoi(v) != 0 : -1;   // -1: not set, the setting counts
+    }
+    return *env >= 0 ? *env : setting != 0;
 }
 
 static int pictureFilterOn(XrCtx* ctx) {
-    return knobOr("MLXR_PICTURE_FILTER", ctx->pictureFilter);
+    static int env = KNOB_UNREAD;
+    return knobOr("MLXR_PICTURE_FILTER", &env, ctx->pictureFilter);
 }
 
 static int chromaFromLumaOn(XrCtx* ctx) {
-    return knobOr("MLXR_CHROMA_FROM_LUMA", ctx->chromaFromLuma);
+    static int env = KNOB_UNREAD;
+    return knobOr("MLXR_CHROMA_FROM_LUMA", &env, ctx->chromaFromLuma);
 }
 
 // ---- native (lane gpu-144): switches and counts ------------------------------------------------
@@ -2455,6 +2471,7 @@ typedef struct Host {
     char statsText[1536]; // Native: was 512, which cut the last lines off once the app, perf and depth lines grew
     int64_t statsNs;
     char clockText[32];
+    time_t clockAt;       // the second clockText was written in (0: not yet)
     // Native (lane wave3-hud): the headset battery (read every 30 s), the stream's figures a second at a time
     // (the HUD, the slow connection badge), the compositor's timing, and the perf CSV
     int64_t batteryNs, netNs;
@@ -3165,9 +3182,12 @@ static void heatTick(Host* h, int64_t now, char* text, size_t cap) {
 static void updateTexts(Host* h, int64_t now, uint64_t frames, uint64_t videoFrames) {
     XrCtx* ctx = h->ctx;
     time_t t = time(NULL);
-    struct tm tm;
-    localtime_r(&t, &tm);
-    snprintf(h->clockText, sizeof(h->clockText), "%02d:%02d", tm.tm_hour, tm.tm_min);
+    if (t != h->clockAt) {   // once a second, not every frame
+        struct tm tm;
+        localtime_r(&t, &tm);
+        snprintf(h->clockText, sizeof(h->clockText), "%02d:%02d", tm.tm_hour, tm.tm_min);
+        h->clockAt = t;
+    }
     updateBattery(h, now);
     // The stream's figures a second at a time: the HUD, and the slow connection badge, which is up
     // whether or not the stats are
