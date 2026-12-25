@@ -729,7 +729,8 @@ static void addVideoLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layer
         pushLayer(ctx, layers, quad);
         return;
     }
-    int viewCount = view->stereo && ctx->drawnEyes == 2 ? 2 : 1;
+    // One eye's half for both without the projection layer: SteamVR shows no quad seen by one eye only
+    int viewCount = view->stereo && ctx->drawnEyes == 2 && ctx->cylinderSupported ? 2 : 1;
     for (int eye = 0; eye < viewCount; eye++) {
         XrSwapchainSubImage subImage;
         subImage.swapchain = ctx->swapchain;

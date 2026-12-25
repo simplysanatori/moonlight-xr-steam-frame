@@ -789,6 +789,7 @@ typedef struct XrCurve {
     VkImageView views[ROOM_EYES][CURVE_IMAGES];
     int eyeW, eyeH;
     int failed;
+    int missed; // frames in a row no image could be had
     int layerSaid;
     int filterSaid;            // native (lane text-clarity): the filter last logged
     // What a warp into this image counts as for videoStale: 1 the curve, 2 + 4
@@ -1246,9 +1247,12 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
         }
         if (!ok) {
             if (e > 0) xrReleaseSwapchainImage(cv->swapchain[0], &rl);
+            // Three frames in a row without an image: flat from here on
+            if (++cv->missed >= 3) cv->failed = 1;
             return 0;
         }
     }
+    cv->missed = 0;
     VkImage images[ROOM_EYES];
     VkImageView targets[ROOM_EYES];
     for (int e = 0; e < ROOM_EYES; e++) {
@@ -3958,6 +3962,11 @@ int xr_app_run(const XrAppConfig* cfg) {
         // seen by one eye only, so both eyes' halves go up in this projection
         // layer instead of upstream's two quads
         // Native (lane screens-160): the split comes up or goes here alone, once everything it hangs on is known
+        // No projection layer to curve in: the flat quad, and the pointer's hits flat with it
+        if (curve.failed && ctx->cylinderSupported) {
+            LOGW("curved picture: no projection layer to draw in, the picture is flat for this session");
+            ctx->cylinderSupported = 0;
+        }
         ctx->split.flatOnly = curve.failed;   // native (lane splitcurve-160): drawn and hit as flat screens then
         xrSplitStep(ctx);
         ctx->split.chainWhole = ctx->split.want != SPLIT_OFF && ctx->cylinderSupported && !curve.failed;
