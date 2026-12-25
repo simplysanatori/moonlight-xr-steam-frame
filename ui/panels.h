@@ -287,6 +287,7 @@ typedef struct {
     int battery;
     int charging;
     int slow;
+    const char* played;   // native (lane wristglance-160): on the wrist glance, how long the stream has been played
 } UiClock;
 void ui_draw_clock_strip(UiCanvas* cv, const UiClock* c);
 

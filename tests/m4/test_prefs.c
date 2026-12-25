@@ -333,6 +333,7 @@ static void storeSettings(void) {
         { SETTING_MOTION_AIM, 1, &s.motion_aim, 1 },
         { SETTING_MOTION_AIM_SPEED, 250, &s.motion_aim_speed, 250 },
         { SETTING_KEYBOARD, 2, &s.keyboard, 2 },
+        { SETTING_WRIST_GLANCE, 1, &s.wrist_glance, 1 },
         { SETTING_AMBILIGHT, 0, &s.glow, 0 },
         { SETTING_ROOM_LIGHT, 0, &s.screen_light, 0 },
         { SETTING_HEAD_LOCK, 1, &s.head_locked, 1 },

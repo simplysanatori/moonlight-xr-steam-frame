@@ -105,6 +105,8 @@ typedef struct {
     unsigned splashKey;   // native (lane wave6-splash): names the words drawn
     int splashStep, splashAlpha;
     int clockBattery, clockCharging, clockSlow;   // native (lane wave3-hud): the clock strip's extras
+    int clockGlance;          // native (lane wristglance-160): drawn for the wrist
+    char clockPlayed[24];
     UiPcItem* pcs;    // launcher lists, owned by the job
     UiAppItem* apps;
     int count, page, loading, failed;
@@ -137,6 +139,7 @@ typedef struct XrPanels {
     // The report form (XrReportForm.java): the note, which takes
     // the keys
     char reportNote[2048];
+    int glanceUp;             // native (lane wristglance-160): the glance, at the last look
     int reportFocus;
     // Native (lane sentry-reports, 1.4.0): the chosen chips (1 and up, 0 none), and a Crash's hint line
     int reportArea, reportDuring;
@@ -462,7 +465,7 @@ static int jobDraw(XrPanels* p, PanelJob* j, UiCanvas* cv, UiHits* hits) {
     switch (j->kind) {
     case JOB_PANEL: ui_draw_panel((UiPanelId)j->slot, cv, &j->view, NULL); break;
     case JOB_CLOCK: {
-        UiClock c = { j->text, j->clockBattery, j->clockCharging, j->clockSlow };
+        UiClock c = { j->text, j->clockBattery, j->clockCharging, j->clockSlow, j->clockPlayed };
         ui_draw_clock_strip(cv, &c);
         break;
     }
@@ -580,6 +583,7 @@ static void jobLand(XrCtx* ctx, XrPanels* p, const PanelJob* j, const UiHits* hi
             p->lastView.stereo_reason = p->lastStereoReason[0] ? p->lastStereoReason : NULL;
         }
         break;
+    case JOB_CLOCK: ctx->glanceDrawn = j->clockGlance; break;   // native (lane wristglance-160)
     case JOB_REPORT: ctx->reportReady = 1; break;
     case JOB_TOAST:
         ctx->toastDrawnKind = j->toastKind;
@@ -950,22 +954,32 @@ static void updateCog(XrCtx* ctx, XrPanels* p, const UiView* base) {
     submit(ctx, p, &j);
 }
 
-static void updateClock(XrCtx* ctx, XrPanels* p, const char* clockText) {
-    if (!ctx->cogOpen || clockText == NULL) {
+static void updateClock(XrCtx* ctx, XrPanels* p, const char* clockText, int64_t now) {
+    // Native (lane wristglance-160): the same strip on a wrist, with the time played where the cog's has the
+    // slow connection badge
+    const int glance = !ctx->cogOpen && xrWristGlanceUp(ctx);
+    const int came = glance && !p->glanceUp;
+    p->glanceUp = glance;
+    if ((!ctx->cogOpen && !glance) || clockText == NULL) {
         return;
     }
     // Native (lane wave3-hud): the time, and beside it the headset's battery and the slow connection badge
     struct {
         char time[32];
-        int battery, charging, slow;
+        int battery, charging, slow, glance, played;
     } k;
     memset(&k, 0, sizeof(k));
     snprintf(k.time, sizeof(k.time), "%s", clockText);
     k.battery = ctx->batteryPresent ? ctx->batteryPercent : -1;
     k.charging = ctx->batteryPresent && ctx->batteryCharging;
-    k.slow = ctx->slowConn != 0;
+    k.slow = !glance && ctx->slowConn != 0;
+    k.glance = glance;
+    k.played = glance ? wristGlanceMinutes(ctx->playStartNs, now) : -1;
     if (!keyChanged(p, UI_PANEL_CLOCK, &k, sizeof(k))) {
         return;
+    }
+    if (came) {
+        ctx->glanceDrawn = 0;   // coming up with something new to show: not the old picture meanwhile
     }
     PanelJob j;
     memset(&j, 0, sizeof(j));
@@ -975,6 +989,13 @@ static void updateClock(XrCtx* ctx, XrPanels* p, const char* clockText) {
     j.clockBattery = k.battery;
     j.clockCharging = k.charging;
     j.clockSlow = k.slow;
+    j.clockGlance = glance;
+    if (k.played >= 60) {
+        snprintf(j.clockPlayed, sizeof(j.clockPlayed), ui_str(UIS_NATIVE_PLAYED_HOURS), k.played / 60, k.played % 60);
+    }
+    else if (k.played >= 0) {
+        snprintf(j.clockPlayed, sizeof(j.clockPlayed), ui_str(UIS_NATIVE_PLAYED_MIN), k.played);
+    }
     submit(ctx, p, &j);
 }
 
@@ -1934,7 +1955,7 @@ void xrPanelsUpdate(XrCtx* ctx, const Settings* live, const XrLauncherView* laun
     updateOnce(ctx, p, &base, UI_PANEL_KOFI, ctx->kofiOpen || ctx->panelFades[FADE_KOFI].level > 0.0f);
     updateOnce(ctx, p, &base, UI_PANEL_HINT, ctx->hintOpen || ctx->panelFades[FADE_HINT].level > 0.0f);
     updateCog(ctx, p, &base);
-    updateClock(ctx, p, clockText);
+    updateClock(ctx, p, clockText, now);
     updateKeyboard(ctx, p, &base);
     updateExit(ctx, p, &base);
     updateStereoPick(ctx, p, &base);

@@ -151,6 +151,9 @@ MAP = [
     ("native_full_keyboard_missing_more", NATIVE),
     ("native_full_keyboard_failed", NATIVE),
     ("native_full_keyboard_steam_more", NATIVE),
+    ("native_row_wrist_glance", NATIVE),  # native (lane wristglance-160): the Wrist glance row and the time played
+    ("native_played_min", NATIVE),
+    ("native_played_hours", NATIVE),
     ("vr_panel_steady", NATIVE),
     ("vr_panel_notices_all", NATIVE),
     ("vr_panel_notices_important", NATIVE),

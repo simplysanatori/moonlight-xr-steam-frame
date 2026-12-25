@@ -14,6 +14,7 @@ add_library(mlxr_xrui STATIC
 target_sources(mlxr_xrui PRIVATE xr_keyboard.c xr_depth.c xr_host.c xr_padcard.c xr_kofi.c)
 target_sources(mlxr_xrui PRIVATE xr_zoom.c)
 target_sources(mlxr_xrui PRIVATE xr_split.c)   # native (lane screens-160)
+target_sources(mlxr_xrui PRIVATE xr_wristglance.c)   # native (lane wristglance-160)
 target_sources(mlxr_xrui PRIVATE xr_dwellmenu.c)   # native (lane radial-dwell)
 # Native (lane sentry-reports): the report sheet's Crash, Report a Problem and Suggest a Feature (report/)
 target_sources(mlxr_xrui PRIVATE xr_report.c)

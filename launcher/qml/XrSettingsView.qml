@@ -2432,6 +2432,13 @@ Flickable {
             summary: qsTr("Point with your hands; a pinch of thumb and index finger clicks. Three quick pinches lock the hands out.")
         }
 
+        // Native (lane wristglance-160): the Controls tab's Wrist glance row (PROPOSED text)
+        VrSwitch {
+            key: "vr.wrist_glance"
+            title: qsTr("Wrist glance")
+            tip: qsTr("Turn your palm or the inside of your wrist towards you to see the time, the headset's battery and how long you've been playing.")
+        }
+
         // Native (lane wave4-headinput): head tracking to opentrack, off by default (head-look, What points and the
         // mouse mode are under Accessibility)
         PrefSwitch {

@@ -45,6 +45,7 @@
 #include "xr_hud.h"
 #include "xr_statswrist.h"
 #include "xr_wristkeys.h"
+#include "xr_wristglance.h"
 #include "xr_diag.h"
 #include "xr_sysload.h"
 #include "xr_glow.h"
@@ -1702,6 +1703,13 @@ typedef struct XrCtx {
     int keysWoken;
     int hostDrawnWrist;
     int keysSettle;
+    // Native (lane wristglance-160): [vr] wrist_glance, each wrist's state, the hand with the strip (-1 none),
+    // whether the clock strip's slot holds the glance's picture, and when this stream started (0: none)
+    int wristGlanceOn;
+    WristGlance glance[HAND_COUNT];
+    int glanceHand;
+    int glanceDrawn;
+    int64_t playStartNs;
     // Native (lane pckeys-160): keysPress is each source's own, keysOver and keysWoken a bit for each. The sheet as
     // the rays have it (keysPose) is keysW by keysH. pcKeysWrist is [vr] pc_keys_wrist (PC_KEYS_WRIST_). Floating
     // (PC_KEYS_FLOAT): keysFloat, it is open; its place beside the picture goes by keysHomeFor, and once a grip
@@ -2122,5 +2130,11 @@ int xrDisplayHzMeasured(void);
 // The rate of xrWaitFrame's latest predictedDisplayPeriod, whole Hz, from the session's first frame on (0
 // before): a first word on the display's rate before a window has measured it. Any thread.
 int xrPacedDisplayHz(void);
+
+// Native (lane wristglance-160): a controller's aim in the local space, 0 while it is not tracked (xr_input.c);
+// the wrist glance's frame, after the stats', and whether its strip is up (xr_wristglance.c)
+int wristAimNow(XrCtx* ctx, int h, XrPosef* aim);
+void xrWristGlanceFrame(XrCtx* ctx, int64_t now);
+int xrWristGlanceUp(const XrCtx* ctx);
 
 #endif

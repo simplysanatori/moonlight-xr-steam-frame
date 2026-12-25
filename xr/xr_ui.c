@@ -1278,6 +1278,7 @@ int cogOptionValue(XrCtx* ctx, int option, int headLocked) {
     if (option == COG_OPTION_PC_KEYS_POS) return ctx->pcKeysPosition;   // native (lane deck-160)
     if (option == COG_OPTION_MOTION_AIM) return ctx->motion.setting;   // native (lane motionaim-160)
     if (option == COG_OPTION_KEYBOARD) return ctx->steamKb.setting;   // native (lane steamkb-160)
+    if (option == COG_OPTION_WRIST_GLANCE) return ctx->wristGlanceOn;   // native (lane wristglance-160)
     if (option == COG_OPTION_MOUSE_MODE) {
         return ctx->mouseMode == MOUSE_MODE_RELATIVE ? 1 : 0;
     }
@@ -1340,6 +1341,10 @@ int cogApplyOption(XrCtx* ctx, int option, int cell) {
             xrMotionAimSet(ctx, cell != 0, "the panel");
         }
         return SETTING_MOTION_AIM;
+    }
+    if (option == COG_OPTION_WRIST_GLANCE) {   // native (lane wristglance-160)
+        ctx->wristGlanceOn = cell != 0;
+        return SETTING_WRIST_GLANCE;
     }
     if (option == COG_OPTION_KEYBOARD) {
         // Native (lane steamkb-160): from the next time the keyboard is opened

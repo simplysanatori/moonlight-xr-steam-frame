@@ -56,6 +56,7 @@ typedef struct {
     XrCompositionLayerQuad launcher;
     XrCompositionLayerQuad overlay;   // the stats, in front
     XrCompositionLayerQuad wristStats[HAND_COUNT];   // or on the wrists
+    XrCompositionLayerQuad wristGlance;   // native (lane wristglance-160)
     XrCompositionLayerQuad handle;
     XrCompositionLayerQuad envButton;
     XrCompositionLayerQuad cogButton;
@@ -810,6 +811,16 @@ static void addWristStatsLayers(XrCtx* ctx, FrameLayers* layers) {
     }
 }
 
+// Native (lane wristglance-160): the glance, over everything like the stats on a wrist, once its picture is in
+static void addWristGlanceLayer(XrCtx* ctx, FrameLayers* layers) {
+    if (!xrWristGlanceUp(ctx) || !ctx->glanceDrawn) {
+        return;
+    }
+    atlasQuad(ctx, &layers->wristGlance, NULL, UI_PANEL_CLOCK, ctx->localSpace, ctx->glance[ctx->glanceHand].pose,
+              WRIST_GLANCE_W, WRIST_GLANCE_W * (float)COG_CLOCK_TEX_H / (float)COG_CLOCK_TEX_W);
+    pushLayer(ctx, layers, &layers->wristGlance);
+}
+
 // Whether a handle is reached from behind its panel: judged from where the ray
 // on it starts, as hoverSource judges the hover (screenProjectTwoSided), so a
 // controller held behind a panel the head is in front of (or the other way
@@ -1191,7 +1202,7 @@ static int cardLayerRoom(XrCtx* ctx, const FrameLayers* layers) {
     // Native (lane beam-order): the hover layers held aside to go in after the pointer count as they did
     // ahead of the cards in 1.3.1 (the models, among them, are in the reserve)
     int aside = (int)layers->tailCount - (int)layers->tailModels;
-    return (int)layers->count + aside + statsWristShown(ctx) + wristKeysUp(ctx) + 1 + CARD_LAYER_RESERVE <= cap;
+    return (int)layers->count + aside + statsWristShown(ctx) + wristKeysUp(ctx) + xrWristGlanceUp(ctx) + 1 + CARD_LAYER_RESERVE <= cap;
 }
 
 // The first-run controls card (PLAN 3.9), over the middle of the picture
@@ -1802,9 +1813,14 @@ void xrBuildLayers(XrCtx* ctx, const XrFrameIn* in, XrFrameOut* out) {
     }
     if (ctx->everRendered && ctx->shouldRender) {
         addWristStatsLayers(ctx, layers); // native (lane stats-view)
+        addWristGlanceLayer(ctx, layers); // native (lane wristglance-160)
     }
 
     uint32_t wanted = layers->count; // native (issue #5): before any drop, for xrLayerStatsLine
+    // Native (lane wristglance-160): over the limit, the glance goes before anything else
+    if (layers->count > (uint32_t)ctx->maxLayerCount) {
+        dropLayer(layers, &layers->wristGlance);
+    }
     // Native (lane statswrists-160): over the limit with the stats on both wrists, the right one's go first: the
     // left one has the same, and the frame then drops only what it would with one
     if (layers->count > (uint32_t)ctx->maxLayerCount && statsWristShown(ctx) == HAND_COUNT) {
