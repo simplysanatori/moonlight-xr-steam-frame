@@ -1035,7 +1035,7 @@ static void flatKbEmit(FlatUi* u, const KbfEvent* ev, int key) {
         else {
             const char* label = kbfLabelFor(flatKbMap(u), key, kbfDownMods(&u->kb), u->kb.caps);
             uint32_t cp = 0;
-            if (label && label[0] && label[0] != '@' && ui_utf8_count(label, -1) == 1)
+            if (label && label[0] && (label[0] != '@' || !label[1]) && ui_utf8_count(label, -1) == 1)   // a lone "@" is the character
                 ui_utf8_decode(label, label + strlen(label), &cp);
             code = (int)cp;
         }
