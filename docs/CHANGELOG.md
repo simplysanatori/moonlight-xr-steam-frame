@@ -6,9 +6,10 @@ Split screens, a stream test that finds settings for you, a much better keyboard
 
 ### Added
 
-- **Split screen:** Two, Three or Wide centre. Shows an ultrawide stream as separate screens you can place on their own.
+- **Split screen:** Two, Three or Wide centre. Shows an ultrawide stream as separate screens you can place on their own. Each screen has its own Curve.
 - **Test Stream** in a PC's menu: tries settings for about 90 seconds, then offers Lowest Latency, Balanced and Best Picture.
 - **Motion aim:** the right controller's turn moves the PC's mouse and the buttons press keys.
+- **Pointing controller:** Either, Right or Left. The other controller presses keys.
 - **Keyboard:** hold a letter for its accents. Russian, Ukrainian, Korean and Japanese layouts. Japanese converts to kanji in the headset.
 - **Keyboard:** Moonlight XR, Steam or Full Keyboard.
 - **Accents and symbols:** Text or Compose key, for Linux PCs.
@@ -16,14 +17,18 @@ Split screens, a stream test that finds settings for you, a much better keyboard
 - **PC Keys macros:** up to 32, and you can add, rename, move and remove them in the headset.
 - **Graphs** in Stats: frame time, GPU, CPU, GPU memory, temperature and network. Pause to look back up to five minutes, with a line on what caused a stutter.
 - **Stats position:** In front, Left wrist, Right wrist or Both wrists.
+- **Wrist glance:** the time, battery and time played.
 - **Look per app:** each app keeps its own picture, room and 3D settings.
 - **Favourites and recent apps** come first in the app list.
 - **View All Apps** for a PC that's asleep. Picking one wakes the PC and starts it.
 - **What's New** page.
 - **3D button:** hold it to pick Depth model, SBS, Top-bottom or Off.
 - **3D from the app's name:** add `[SBS]`, `[HSBS]`, `[TAB]` or `[HTAB]` to an app's name on the PC and it starts in 3D.
+- **Depth model:** EdgePad.
+- **Steady depth** and **Swap eyes** in the 3D tab.
 - **Offer a lower bitrate** when a dropped stream can't reconnect.
 - **Seat** in the Room tab: Left, Middle or Right in the Home Theater, Front or Back in the Grand Cinema.
+- **Lighter rooms under load** in the Room tab.
 - **Crop** for each edge of the picture, **Edge fade** and **Rounded corners**.
 - **Gamepad:** dead zone, trigger threshold, stick response and rumble strength for each hand.
 - **Gyro as mouse:** Off, On or While the left trigger is held.
@@ -33,7 +38,7 @@ Split screens, a stream test that finds settings for you, a much better keyboard
 
 ### Changed
 
-- You can type with both hands on the headset keyboard, and held keys repeat.
+- You can type with both hands on the Moonlight XR keyboard, and held keys repeat.
 - Press Shift twice for caps lock on the Compact keyboard.
 - Turning 3D off on an SBS or Top-bottom stream shows the whole PC picture.
 - Stats show the codec, 10-bit and HDR.
