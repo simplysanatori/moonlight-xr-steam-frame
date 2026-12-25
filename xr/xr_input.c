@@ -7708,7 +7708,10 @@ void xrUpdateInput(XrCtx* ctx, float distance, float quadWidth, float curvature,
             : actionBool(ctx, ctx->toggleAction, -1);
     // Native (lane pointer-clicks): a stick click is a right click now, so it
     // no longer switches the pointer off (MLXR_STICK_RIGHT_CLICK=0 gives that back)
-    if (toggle && !ctx->togglePrev && !controllersAway(ctx) && !ctx->stickRightClick) {
+    // Native (lane onehand-160): the keys hand's stick click is a key, and does not switch the pointer off
+    int keyClick = ctx->pointerOn && ctx->oneHandKeys != 0
+            && !seenStickClick(ctx, HAND_LEFT + HAND_RIGHT - (ctx->oneHandKeys - 1));
+    if (toggle && !ctx->togglePrev && !keyClick && !controllersAway(ctx) && !ctx->stickRightClick) {
         ctx->pointerOn = !ctx->pointerOn;
         LOGI("pointer %s", ctx->pointerOn ? "on" : "off");
     }
