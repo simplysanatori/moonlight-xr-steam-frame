@@ -1,0 +1,145 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: simplysanatori <149214925+simplysanatori@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 20:00:00 +0000
+Subject: [PATCH] PC list: show the address on PCs that share a name
+
+Moonlight XR Native. Tiles with a unique name stay as they were.
+---
+diff --git a/app/gui/computermodel.cpp b/app/gui/computermodel.cpp
+--- a/app/gui/computermodel.cpp
++++ b/app/gui/computermodel.cpp
+@@ -26,6 +26,11 @@
+ 
+     Q_ASSERT(index.row() < m_Computers.count());
+ 
++    // Before the lock below: it takes each PC's lock in turn, never two at once
++    if (role == SharedNameAddressRole) {
++        return sharedNameAddress(index.row());
++    }
++
+     NvComputer* computer = m_Computers[index.row()];
+     QReadLocker lock(&computer->lock);
+ 
+@@ -92,6 +97,42 @@
+     }
+ }
+ 
++QString ComputerModel::sharedNameAddress(int row) const
++{
++    QString name, address;
++    {
++        NvComputer* computer = m_Computers[row];
++        QReadLocker lock(&computer->lock);
++        name = computer->name;
++        // A PC that has not answered since the start has no active address yet
++        for (const NvAddress& a : { computer->activeAddress, computer->localAddress, computer->manualAddress,
++                                    computer->remoteAddress, computer->ipv6Address }) {
++            if (!a.isNull()) {
++                address = a.toString();
++                break;
++            }
++        }
++    }
++
++    for (int i = 0; i < m_Computers.count(); i++) {
++        if (i != row) {
++            QReadLocker lock(&m_Computers[i]->lock);
++            if (m_Computers[i]->name == name) {
++                return address;
++            }
++        }
++    }
++    return QString();
++}
++
++// One PC's new name or removal can change the other tiles too
++void ComputerModel::sharedNamesChanged()
++{
++    if (!m_Computers.isEmpty()) {
++        emit dataChanged(createIndex(0, 0), createIndex(m_Computers.count() - 1, 0), { SharedNameAddressRole });
++    }
++}
++
+ int ComputerModel::rowCount(const QModelIndex& parent) const
+ {
+     // We should not return a count for valid index values,
+@@ -116,6 +157,7 @@
+     names[ServerSupportedRole] = "serverSupported";
+     names[DetailsRole] = "details";
+     names[BrowsableRole] = "browsable";
++    names[SharedNameAddressRole] = "sharedNameAddress";
+ 
+     return names;
+ }
+@@ -155,6 +197,7 @@
+     m_Computers.removeAt(computerIndex);
+ 
+     endRemoveRows();
++    sharedNamesChanged();
+ }
+ 
+ class DeferredWakeHostTask : public QRunnable
+@@ -254,6 +297,7 @@
+         // Let the view know that this specific computer changed
+         int index = m_Computers.indexOf(computer);
+         emit dataChanged(createIndex(index, 0), createIndex(index, 0));
++        sharedNamesChanged();
+     }
+ }
+ 
+diff --git a/app/gui/computermodel.h b/app/gui/computermodel.h
+--- a/app/gui/computermodel.h
++++ b/app/gui/computermodel.h
+@@ -17,7 +17,8 @@
+         StatusUnknownRole,
+         ServerSupportedRole,
+         DetailsRole,
+-        BrowsableRole
++        BrowsableRole,
++        SharedNameAddressRole
+     };
+ 
+ public:
+@@ -59,6 +60,10 @@
+     void handlePairingCompleted(NvComputer* computer, QString error);
+ 
+ private:
++    // Moonlight XR Native: the PC's address when another PC in the list has the same name, else empty
++    QString sharedNameAddress(int row) const;
++    void sharedNamesChanged();
++
+     QVector<NvComputer*> m_Computers;
+     ComputerManager* m_ComputerManager;
+ };
+diff --git a/app/gui/PcView.qml b/app/gui/PcView.qml
+--- a/app/gui/PcView.qml
++++ b/app/gui/PcView.qml
+@@ -156,13 +156,27 @@
+ 
+             width: parent.width
+             anchors.top: pcIcon.bottom
+-            anchors.bottom: parent.bottom
++            anchors.bottom: pcAddressText.visible ? pcAddressText.top : parent.bottom
+             font.pointSize: 36
+             horizontalAlignment: Text.AlignHCenter
+             wrapMode: Text.Wrap
+             elide: Text.ElideRight
+         }
+ 
++        // Moonlight XR Native: tells PCs with the same name apart
++        Label {
++            id: pcAddressText
++            text: model.sharedNameAddress
++            visible: text !== ""
++
++            width: parent.width
++            anchors.bottom: parent.bottom
++            anchors.bottomMargin: 8
++            font.pointSize: 16
++            horizontalAlignment: Text.AlignHCenter
++            elide: Text.ElideMiddle
++        }
++
+         Loader {
+             id: pcContextMenuLoader
+             asynchronous: true
