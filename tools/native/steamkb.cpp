@@ -660,10 +660,8 @@ int run(const std::vector<std::string>& args) {
             say("open");
             bool gone = false;
             double at = nowS();
-            while (o.open && !gone) {
-                gone = letGo();
-                o.step();
-            }
+            // Let go of: straight to closing it. A step may wait on Steam for the dashboard, and the client stops us soon
+            while (o.open && !(gone = letGo())) o.step();
             // Closed as it opened, another keyboard may be in its place: then it is over once that one has gone too
             double last = nowS(), wait = last - at < 1.5 ? 1.0 : 0.0;
             for (bool said = false; !gone && nowS() - last < wait; gone = letGo()) {
