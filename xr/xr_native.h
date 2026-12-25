@@ -120,6 +120,16 @@ void xrSplitPlace(const XrCtx* ctx, int i, SplitPlace* place);
 int xrSplitHit(const XrCtx* ctx, XrPosef aim, float* u, float* v);
 int xrSplitSelected(const XrCtx* ctx);
 void xrSplitSelect(XrCtx* ctx, int i);
+// Native (lane splitcurve-160): the i-th screen's curve in force, the most curved one's (over SPLIT_FLAT, they are all
+// drawn in the curved picture's projection layer), and the selected one's set, with the radius it has at its distance: until
+// the user has moved one, the screens are re-placed round it so none covers another
+float xrSplitCurve(const XrCtx* ctx, int i);
+float xrSplitMostCurved(const XrCtx* ctx);
+void xrSplitBend(XrCtx* ctx, float curve);
+// The frame a screen's bar hangs in: as wide as a 16:9 screen's of its height where it is narrower, on its bend
+void xrSplitBar(const SplitPlace* at, BarFrame* bar);
+// The k-th screen from the back as mlxr_pass_panel draws it, and its part of the image (x0, y0, w, h)
+void xrSplitSurface(const XrCtx* ctx, int k, SplitPlace* at, float uv[4]);
 void xrSplitRecentre(XrCtx* ctx, float yaw);
 void xrSplitReset(XrCtx* ctx);
 // The way the picture faces, the middle of a split

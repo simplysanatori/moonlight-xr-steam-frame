@@ -829,10 +829,12 @@ If it makes you uneasy, make the leash larger (up to 60°) so it moves less ofte
 
 One wide stream, such as 3440x1440 or 5120x1440, shown as separate screens you place yourself. The PC still sees one display. **Two** is a half each, **Three** a third each, **Wide centre** the middle half with a quarter on each side. The row is on the Picture tab and on the flat window's Settings page.
 
-- Point under a screen for its bar. The bar and the corners work on that screen alone, and so do the Screen tab's Distance, Height, Tilt, Rotate and Size.
+- Point under a screen for its bar. The bar and the corners work on that screen alone, and so do the Screen tab's Distance, Height, Tilt, Rotate, Curve and Size.
 - The Screen tab's Reset puts the screens back as they start. A recentre turns them all together.
 - Each choice keeps its own places. The single screen's place is not changed, and comes back when you turn Split screen off.
-- The screens are flat, with no glow and no edge fade. Preset, Curve and Bring here are for the single screen.
+- The screens start flat. Until you move, turn or size one, their edges stay side by side whatever their curves. Only screens you have placed yourself can cover each other.
+- With any of them curved, Supersample is not used.
+- The screens have no glow and no edge fade. Preset and Bring here are for the single screen.
 - The single screen shows while 3D is on, in a room, with Head locked on or Follow, while zoomed in, and in the flat window. The split comes back after.
 
 In `config.ini` it is `[screen] split` (`off`, `two`, `three`, `wide-centre`), and the places are `split_two`, `split_three` and `split_wide`. Delete a place's line to start it over.

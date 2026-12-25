@@ -147,15 +147,15 @@ static void floatHome(XrCtx* ctx) {
     float lo = 0.0f, hi = 0.0f;   // how far left and right of its middle the picture goes
     int screens = ctx->split.live ? splitCount(ctx->split.live) : 1;
     for (int i = 0; i < screens; i++) {
-        SplitPlace at = { pose, width, 0.0f };
+        SplitPlace at = { pose, width, 0.0f, curved ? ctx->screenRadius : 0.0f };
         if (ctx->split.live) {
             xrSplitPlace(ctx, i, &at);
         }
         for (int side = -1; side <= 1; side += 2) {
             Vec3 edge = { at.width * 0.5f * (float)side, 0.0f, 0.0f };
-            if (curved) {
-                edge.x = curveArcX(ctx->screenRadius, edge.x);
-                edge.z = curveSpanDepth(ctx->screenRadius, edge.x, edge.x);
+            if (at.radius > 0.0f) {
+                edge.x = curveArcX(at.radius, edge.x);
+                edge.z = curveSpanDepth(at.radius, edge.x, edge.x);
             }
             Vec3 p = quatRotate(at.pose.orientation, edge);
             float a = wrapped(atan2f(at.pose.position.x + p.x - eye.x, -(at.pose.position.z + p.z - eye.z)) - yaw);

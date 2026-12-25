@@ -412,8 +412,10 @@ typedef struct XrSplit {
     int pointed;                    // the screen the pointer was on last
     int sentOn;                     // and the one the PC's cursor was last sent on
     int own;                        // a bit per mode: the user has moved its screens
+    float heading[SPLIT_MODES];     // native (lane splitcurve-160): where a recentre turned those nobody has moved
     int dirty;                      // a bit per mode: not written to config.ini yet
     int singleDirty;                // the single screen's place was not when the split came up
+    int flatOnly;                   // native (lane splitcurve-160): no projection layer to curve in, so flat (xr_session.c)
     XrPosef pose;
     float width, radius, size, kept[2];
 } XrSplit;

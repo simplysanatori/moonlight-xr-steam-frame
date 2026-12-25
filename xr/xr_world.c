@@ -323,6 +323,26 @@ void xrEyesPanel(XrCtx* ctx, VkCommandBuffer cmd, const XrEyeTargets* t, const M
     }
 }
 
+int xrPictureSurfaces(const XrCtx* ctx, const XrView* views, const MlxrPanelParams* pp, MlxrPanelParams out[SPLIT_MAX]) {
+    out[0] = *pp;
+    int count = splitCount(ctx->split.live);
+    for (int k = 0; ctx->split.live && k < count; k++) {
+        SplitPlace at;
+        float uv[4];
+        xrSplitSurface(ctx, k, &at, uv);
+        out[k] = *pp;
+        out[k].width = at.width;
+        out[k].height = at.height;
+        out[k].radius = at.radius;
+        out[k].segments = at.radius > 0.0f ? pp->segments : 1;
+        for (int e = 0; e < ROOM_EYES; e++) {
+            xrCurveMvp(views[e].fov, views[e].pose, at.pose, out[k].mvp[e]);
+            memcpy(out[k].uvRect[e], uv, sizeof(uv));
+        }
+    }
+    return count;
+}
+
 // ---- uploads and retirement ------------------------------------------------------------
 
 // Native, called by the room's loader hand off and the model's load

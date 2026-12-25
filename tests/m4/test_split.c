@@ -132,9 +132,7 @@ static int videos(const Scene* s, const XrCompositionLayerQuad* out[8]) {
 static Vec3 onScreen(XrCtx* c, int i, float u, float v) {
     SplitPlace p;
     xrSplitPlace(c, i, &p);
-    Vec3 local = { (u - 0.5f) * p.width, (0.5f - v) * p.height, 0.0f };
-    Vec3 off = quatRotate(p.pose.orientation, local);
-    return (Vec3){ p.pose.position.x + off.x, p.pose.position.y + off.y, p.pose.position.z + off.z };
+    return screenPoint(u, v, p.pose, p.width, p.height, p.radius, p.radius > 0.0f);
 }
 
 static int poseSame(XrPosef a, XrPosef b, float tol) {
@@ -483,8 +481,8 @@ static void track(Scene* s, int row, float pu) {
 }
 
 static void untouched(void) {
-    enum { MOVE, DISTANCE, HEIGHT, TILT, ROTATE, SIZE, RESET, RECENTRE, SLIDERS, PRESET, HERE, SHAPE, LOCK_ANGLE, STEP_COUNT };
-    static const char* const NAMES[STEP_COUNT] = { "a move", "Distance", "Height", "Tilt", "Rotate", "Size", "Reset", "a recentre",
+    enum { MOVE, DISTANCE, HEIGHT, TILT, ROTATE, SIZE, CURVE, RESET, RECENTRE, SLIDERS, PRESET, HERE, SHAPE, LOCK_ANGLE, STEP_COUNT };
+    static const char* const NAMES[STEP_COUNT] = { "a move", "Distance", "Height", "Tilt", "Rotate", "Size", "Curve", "Reset", "a recentre",
                                                    "the launcher's sliders", "a preset", "Bring here", "another picture and back",
                                                    "Angular-size lock" };
     for (int step = 0; step < STEP_COUNT; step++) {
@@ -519,6 +517,7 @@ static void untouched(void) {
         case TILT: track(s, COG_SLIDER_TILT, 0.7f); break;
         case ROTATE: track(s, COG_SLIDER_ROTATE, 0.7f); break;
         case SIZE: track(s, COG_SLIDER_SIZE, 0.8f); break;
+        case CURVE: track(s, COG_SLIDER_CURVE, 0.8f); break;
         case RESET:
             c->screenPose.position.y += 0.2f;
             c->poseDirty = 1;
@@ -554,9 +553,10 @@ static void untouched(void) {
         CHECK(c->split.live == SPLIT_THREE);
         xrSplitPlace(c, 2, &after);
         // what a control did, it did to the selected screen
-        int moved = !poseSame(before.pose, after.pose, 1e-3f) || fabsf(before.height - after.height) > 1e-3f;
-        CHECK(step > SIZE || moved);
-        if (step <= SIZE && !moved) fprintf(stderr, "  %s did nothing\n", NAMES[step]);
+        int moved = !poseSame(before.pose, after.pose, 1e-3f) || fabsf(before.height - after.height) > 1e-3f
+                || before.radius != after.radius;
+        CHECK(step > CURVE || moved);
+        if (step <= CURVE && !moved) fprintf(stderr, "  %s did nothing\n", NAMES[step]);
         CHECK(g_saves == 0);
         split(s, SPLIT_OFF);
         frame(s);
@@ -574,6 +574,313 @@ static void untouched(void) {
         CHECK_NEAR(out[2], was.pose.position.z, 1e-6);
         scene_free(s);
     }
+}
+
+// ---- a curve of its own (lane splitcurve-160) ----
+
+// The frame's layers with the curved picture's layer there, as the session has it once it is drawn
+static int projected(Scene* s, const XrCompositionLayerQuad** quads) {
+    static XrCompositionLayerProjection layer;
+    memset(&layer, 0, sizeof(layer));
+    layer.type = XR_TYPE_COMPOSITION_LAYER_PROJECTION;
+    s->curved = &layer;
+    scene_frame(s, NULL);
+    s->curved = NULL;
+    int n = 0;
+    for (uint32_t i = 0; i < s->out.count; i++) n += s->out.order[i] == (const XrCompositionLayerBaseHeader*)&layer;
+    *quads = NULL;
+    const XrCompositionLayerQuad* q[8];
+    if (videos(s, q) > 0) *quads = q[0];
+    return n;
+}
+
+static void bent(void) {
+    Scene* s = wide(3440, 1440);
+    XrCtx* c = s->ctx;
+    const XrCompositionLayerQuad *q[8], *quad;
+    static const float US[] = { 0.004f, 0.3f, 0.5f, 0.996f };
+    Single was = singleOf(s);
+    for (int mode = SPLIT_TWO; mode < SPLIT_MODES; mode++) {
+        split(s, mode);
+        int n = splitCount(mode);
+        SplitPlace start[SPLIT_MAX], at;
+        for (int i = 0; i < n; i++) {
+            xrSplitPlace(c, i, &start[i]);
+            CHECK(start[i].radius == 0.0f);
+        }
+        CHECK(!xrPictureProjected(c) && videos(s, q) == n);
+        uint32_t flatLayers = s->out.count;
+        // The Curve row bends the selected screen alone, and the panel shows its curve
+        xrSplitSelect(c, n - 1);
+        track(s, COG_SLIDER_CURVE, 0.75f);
+        float curve = xrSplitCurve(c, n - 1);
+        CHECK(curve > 0.5f && curve < 0.95f && c->panelCurve == was.curve);
+        for (int i = 0; i < n; i++) {
+            xrSplitPlace(c, i, &at);
+            CHECK((at.radius > 0.0f) == (i == n - 1));
+            // out a little to keep its edges where they meet the next one's, which stay
+            CHECK(poseSame(at.pose, start[i].pose, i == n - 1 ? 0.13f : 2e-3f) && fabsf(at.height - start[i].height) < 1e-4f);
+        }
+        CHECK_NEAR(at.radius, splitRadius(at.pose, curve), 1e-4);
+        Settings shown = s->settings;
+        xrSettingsFromCtx(c, &shown);
+        CHECK(shown.screen_curve == (int)lroundf(curve * 100.0f));
+        // All of them are in the one layer then, and no quad has the picture
+        CHECK(xrPictureProjected(c) && projected(s, &quad) == 1 && quad == NULL && s->out.count <= flatLayers);
+        // The others curved each its own way; the pointer and the beam are on the bend, at the right PC pixel
+        for (int i = 0; i + 1 < n; i++) {
+            xrSplitSelect(c, i);
+            xrSplitBend(c, i ? 0.4f : 1.0f);
+            c->poseDirty = 1;
+        }
+        frame(s);
+        for (int i = 0; i < n; i++) {
+            int x, w;
+            splitRegion(mode, i, c->videoWidth, &x, &w);
+            for (int k = 0; k < 4; k++) {
+                pointAt(s, onScreen(c, i, 0.5f, 0.4f), 2);
+                pointAt(s, onScreen(c, i, US[k], 0.4f), 60);
+                CHECK(g_out[IN_HIT] != 0.0f);
+                CHECK_NEAR(g_out[IN_U] * c->videoWidth, x + US[k] * w, 1.5);
+                CHECK_NEAR(g_out[IN_V], 0.4, 1e-3);
+                Vec3 on = onScreen(c, i, US[k], 0.4f);
+                CHECK_NEAR(c->beamEnd.x, on.x, 6e-3);
+                CHECK_NEAR(c->beamEnd.z, on.z, 6e-3);
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            SplitScreen home = c->split.layout[mode].at[i];
+            // Its bar and its buttons are on its own bend, and hit where they are drawn
+            pointAt(s, onScreen(c, i, 0.5f, 0.9f), 3);
+            xrSplitPlace(c, i, &at);
+            BarFrame bar;
+            xrSplitBar(&at, &bar);
+            CHECK(bar.curved && bar.radius == at.radius);
+            Vec3 under = screenPoint(0.5f, 1.0f + BAR_DROP_FRAC * bar.width / bar.height, bar.pose, bar.width, bar.height, bar.radius, 1);
+            pointAt(s, under, 3);
+            CHECK(c->hoverKind == HOVER_BAR && xrSplitSelected(c) == i && g_out[IN_HIT] == 0.0f);
+            CHECK_NEAR(c->beamEnd.z, under.z, 1e-2);
+            Vec3 local;
+            float size;
+            barSlotPlacement(BAR_SLOT_HOST, bar.width, bar.height, &local, &size);
+            curveLocal(&local, bar.radius, 1, NULL);
+            Vec3 off = quatRotate(bar.pose.orientation, local);
+            pointAt(s, (Vec3){ bar.pose.position.x + off.x, bar.pose.position.y + off.y, bar.pose.position.z + off.z }, 2);
+            CHECK(c->hoverKind == HOVER_HOSTBUTTON && xrSplitSelected(c) == i);
+            // Held by the bar and let go: the bend is the one it had
+            pointAt(s, onScreen(c, i, 0.5f, 0.9f), 3);
+            pointAt(s, under, 3);
+            g_grip = 1.0f;
+            pointAt(s, under, 2);
+            CHECK(c->grabMode == GRAB_MOVE);
+            pointAt(s, (Vec3){ under.x, under.y - 0.1f, under.z }, 5);
+            g_grip = 0.0f;
+            frame(s);
+            SplitPlace now;
+            xrSplitPlace(c, i, &now);
+            CHECK(!poseSame(now.pose, at.pose, 1e-2f) && now.radius == at.radius);
+            // A corner, from the hit on the bend: it grows and its arc keeps its shape
+            int right = i > 0;
+            pointAt(s, onScreen(c, i, right ? 0.9f : 0.1f, 0.8f), 3);
+            pointAt(s, onScreen(c, i, right ? 0.995f : 0.005f, 0.995f), 3);
+            CHECK(c->hoverKind == HOVER_CORNER && xrSplitSelected(c) == i);
+            g_grip = 1.0f;
+            frame(s);
+            CHECK(c->grabMode == GRAB_RESIZE);
+            float before = now.radius / now.width;
+            pointAt(s, onScreen(c, i, right ? 1.10f : -0.10f, 1.10f), 5);
+            g_grip = 0.0f;
+            frame(s);
+            xrSplitPlace(c, i, &now);
+            CHECK(now.height > at.height * 1.05f);
+            CHECK_NEAR(now.radius / now.width, before, 1e-3);
+            // and back where it was, out of the next one's way
+            int other = i ? 0 : 1;
+            xrSplitSelect(c, other);
+            c->split.layout[mode].at[i] = home;
+            c->poseDirty = 1;
+            frame(s);
+        }
+        // Without a layer to curve in they are flat, drawn and hit
+        c->split.flatOnly = 1;
+        frame(s);
+        xrSplitPlace(c, 0, &at);
+        CHECK(at.radius == 0.0f && !xrPictureProjected(c) && videos(s, q) == n);
+        c->split.flatOnly = 0;
+        // A room that came up after the picture was drawn: the layer that has it goes up, for that frame
+        xrSetEnvironment(c, ENV_CELL_HOME_THEATER);
+        CHECK(projected(s, &quad) == 1 && quad == NULL && !c->split.live);
+        xrSetEnvironment(c, ENV_CELL_VOID);
+        frame(s);
+        frame(s);
+        CHECK(c->split.live == mode && xrPictureProjected(c));
+        // Kept in the split's own key and read back; Reset has them flat, as they start
+        SplitPlace kept[SPLIT_MAX];
+        for (int i = 0; i < n; i++) xrSplitPlace(c, i, &kept[i]);
+        Settings file = s->settings;
+        xrApplySettings(c, &file);
+        frame(s);
+        for (int i = 0; i < n; i++) {
+            xrSplitPlace(c, i, &at);
+            CHECK(at.radius > 0.0f && fabsf(at.radius - kept[i].radius) < 1e-3f && poseSame(at.pose, kept[i].pose, 1.5e-3f));
+        }
+        xrSplitReset(c);
+        frame(s);
+        frame(s);
+        CHECK(!xrPictureProjected(c) && videos(s, q) == n);
+        track(s, COG_SLIDER_CURVE, 0.75f);
+        CHECK(xrPictureProjected(c));
+        track(s, COG_SLIDER_CURVE, COG_RUN_INSET / (COG_TRACK_R - COG_TRACK_L));
+        CHECK(!xrPictureProjected(c) && videos(s, q) == n);
+    }
+    split(s, SPLIT_OFF);
+    frame(s);
+    sameSingle(s, &was, "curved split screens");
+    scene_free(s);
+}
+
+// ---- ours until one is moved (lane splitcurve-160) ----
+
+static int g_hidden;
+
+// Columns hidden from the seat, as the session has the screens
+static int hiddenNow(XrCtx* c) {
+    int mode = c->split.live, bad = 0;
+    for (int i = 0; i < splitCount(mode); i++) {
+        int x, w;
+        splitRegion(mode, i, c->videoWidth, &x, &w);
+        for (int k = 0; k < w; k++) {
+            float u, v;
+            bad += xrSplitHit(c, aimAt((Vec3){ 0, 0, 0 }, onScreen(c, i, ((float)k + 0.5f) / (float)w, 0.45f)), &u, &v) != i;
+        }
+    }
+    g_hidden = bad > g_hidden ? bad : g_hidden;
+    return bad;
+}
+
+static void ours(void) {
+    for (int mode = SPLIT_TWO; mode < SPLIT_MODES; mode++) {
+        Scene* s = wide(3440, 1440);
+        XrCtx* c = s->ctx;
+        int n = splitCount(mode);
+        SplitPlace start[SPLIT_MAX], at, now[SPLIT_MAX];
+        char* text = mode == SPLIT_TWO ? s->settings.split_two : mode == SPLIT_THREE ? s->settings.split_three : s->settings.split_wide;
+        split(s, mode);
+        for (int i = 0; i < n; i++) xrSplitPlace(c, i, &start[i]);
+        // Along a drag of the row every step has them in step, moves them little and writes nothing until it is let go
+        for (int i = 0; i < n; i++) {
+            xrSplitSelect(c, i);
+            char before[SPLIT_TEXT_MAX];
+            snprintf(before, sizeof(before), "%s", text);
+            c->cogDragSlider = COG_SLIDER_CURVE;
+            for (int k = 0; k <= 50; k++) {
+                SplitPlace was[SPLIT_MAX];
+                for (int j = 0; j < n; j++) xrSplitPlace(c, j, &was[j]);
+                xrSplitBend(c, (float)k / 50.0f * (i == 1 ? 0.6f : 1.0f));
+                CHECK(hiddenNow(c) == 0);
+                CHECK(!xrSplitSave(c, &s->settings));
+                for (int j = 0; j < n && k > 1; j++) {
+                    xrSplitPlace(c, j, &at);
+                    CHECK(poseSame(at.pose, was[j].pose, 0.01f));
+                }
+            }
+            CHECK(strcmp(text, before) == 0);
+            c->cogDragSlider = -1;
+            c->poseDirty = 1;   // as the row does when it is let go
+            frame(s);
+            CHECK(strncmp(text, "auto 0 ", 7) == 0 && strcmp(text, before) != 0);
+        }
+        CHECK(hiddenNow(c) == 0);
+        // A grip let go where it was is no move, and a recentre turns them and leaves them ours
+        c->poseDirty = 1;
+        frame(s);
+        xrSplitRecentre(c, 0.4f);
+        frame(s);
+        CHECK(strncmp(text, "auto 229 ", 9) == 0 && hiddenNow(c) == 0);
+        if (n == 3) {
+            xrSplitPlace(c, 1, &at);
+            CHECK_NEAR(atan2f(-at.pose.position.x, -at.pose.position.z), 0.4, 1e-4);
+        }
+        // Another session: the same places, and still ours when a curve changes; another picture too
+        for (int i = 0; i < n; i++) xrSplitPlace(c, i, &now[i]);
+        Settings file = s->settings;
+        xrApplySettings(c, &file);
+        frame(s);
+        for (int i = 0; i < n; i++) {
+            xrSplitPlace(c, i, &at);
+            CHECK(poseSame(at.pose, now[i].pose, 3e-3f) && fabsf(at.radius - now[i].radius) < 0.02f);
+        }
+        xrSplitSelect(c, 0);
+        xrSplitBend(c, 0.3f);
+        CHECK(hiddenNow(c) == 0 && !c->split.own);
+        xrPictureShape(c, 5120, 1440);
+        frame(s);
+        CHECK(c->split.live == mode && hiddenNow(c) == 0 && !c->split.own);
+        xrPictureShape(c, 3440, 1440);
+        frame(s);
+        // All at nothing: the flat arrangement, where the recentre has it; and with that undone, today's
+        for (int i = 0; i < n; i++) {
+            xrSplitSelect(c, i);
+            xrSplitBend(c, 0.0f);
+        }
+        recentreScreen(c);
+        frame(s);
+        frame(s);
+        CHECK(text[0] == 0);
+        for (int i = 0; i < n; i++) {
+            xrSplitPlace(c, i, &at);
+            CHECK(memcmp(&at.pose, &start[i].pose, sizeof(at.pose)) == 0 && fabsf(at.width - start[i].width) < 1e-6f);
+        }
+        // One moved: the places are the user's, a curve leaves every one alone, and another session as well
+        xrSplitSelect(c, n - 1);
+        c->screenPose.position.y += 0.05f;
+        c->poseDirty = 1;
+        frame(s);
+        CHECK(text[0] != 0 && strncmp(text, "auto", 4) != 0 && c->split.own);
+        for (int again = 0; again < 2; again++) {
+            for (int i = 0; i < n; i++) xrSplitPlace(c, i, &now[i]);
+            track(s, COG_SLIDER_CURVE, again ? 0.3f : 0.8f);
+            for (int i = 0; i < n; i++) {
+                xrSplitPlace(c, i, &at);
+                CHECK(memcmp(&at.pose, &now[i].pose, sizeof(at.pose)) == 0 && at.width == now[i].width);
+            }
+            file = s->settings;
+            CHECK(strncmp(text, "auto", 4) != 0);
+            xrApplySettings(c, &file);
+            frame(s);
+            CHECK(c->split.own);
+        }
+        // Reset: flat, in the usual places, and ours again
+        xrSplitReset(c);
+        frame(s);
+        frame(s);
+        CHECK(text[0] == 0 && !c->split.own);
+        for (int i = 0; i < n; i++) {
+            xrSplitPlace(c, i, &at);
+            CHECK(memcmp(&at.pose, &start[i].pose, sizeof(at.pose)) == 0 && at.radius == 0.0f);
+        }
+        // Places kept by an earlier build for nothing but a recentre are ours; those of a moved one are not
+        SplitLayout old;
+        splitArrange(&old, mode, 3440.0f / 1440.0f);
+        splitRecentre(&old, mode, -0.6f);
+        for (int moved = 0; moved < 2; moved++) {
+            if (moved) old.at[0].pose.position.y += 0.02f;
+            CHECK(splitFormat(&old, mode, text, SPLIT_TEXT_MAX));
+            file = s->settings;
+            xrApplySettings(c, &file);
+            frame(s);
+            for (int i = 0; i < n; i++) {
+                xrSplitPlace(c, i, &at);
+                CHECK(poseSame(at.pose, old.at[i].pose, 1.5e-3f));
+            }
+            CHECK(!c->split.own == !moved);
+            xrSplitSelect(c, 0);
+            xrSplitBend(c, 1.0f);
+            if (!moved) CHECK(hiddenNow(c) == 0);
+        }
+        scene_free(s);
+    }
+    printf("ours: at most %d columns hidden\n", g_hidden);
 }
 
 // ---- what turns it off, and back ----
@@ -909,6 +1216,8 @@ int main(void) {
     rounded();
     handles();
     untouched();
+    bent();
+    ours();
     waits();
     kept();
     recentred();
