@@ -598,8 +598,7 @@ static void bent(void) {
     Scene* s = wide(3440, 1440);
     XrCtx* c = s->ctx;
     const XrCompositionLayerQuad *q[8], *quad;
-    // clear of the edges, where a bent screen reaches a little over the one beside it
-    static const float US[] = { 0.06f, 0.3f, 0.5f, 0.94f };
+    static const float US[] = { 0.004f, 0.3f, 0.5f, 0.996f };
     Single was = singleOf(s);
     for (int mode = SPLIT_TWO; mode < SPLIT_MODES; mode++) {
         split(s, mode);
@@ -619,7 +618,8 @@ static void bent(void) {
         for (int i = 0; i < n; i++) {
             xrSplitPlace(c, i, &at);
             CHECK((at.radius > 0.0f) == (i == n - 1));
-            CHECK(poseSame(at.pose, start[i].pose, 1e-5f) && fabsf(at.height - start[i].height) < 1e-4f);
+            // out a little to keep its edges where they meet the next one's, which stay
+            CHECK(poseSame(at.pose, start[i].pose, i == n - 1 ? 0.13f : 2e-3f) && fabsf(at.height - start[i].height) < 1e-4f);
         }
         CHECK_NEAR(at.radius, splitRadius(at.pose, curve), 1e-4);
         Settings shown = s->settings;
@@ -737,6 +737,150 @@ static void bent(void) {
     frame(s);
     sameSingle(s, &was, "curved split screens");
     scene_free(s);
+}
+
+// ---- ours until one is moved (lane splitcurve-160) ----
+
+static int g_hidden;
+
+// Columns hidden from the seat, as the session has the screens
+static int hiddenNow(XrCtx* c) {
+    int mode = c->split.live, bad = 0;
+    for (int i = 0; i < splitCount(mode); i++) {
+        int x, w;
+        splitRegion(mode, i, c->videoWidth, &x, &w);
+        for (int k = 0; k < w; k++) {
+            float u, v;
+            bad += xrSplitHit(c, aimAt((Vec3){ 0, 0, 0 }, onScreen(c, i, ((float)k + 0.5f) / (float)w, 0.45f)), &u, &v) != i;
+        }
+    }
+    g_hidden = bad > g_hidden ? bad : g_hidden;
+    return bad;
+}
+
+static void ours(void) {
+    for (int mode = SPLIT_TWO; mode < SPLIT_MODES; mode++) {
+        Scene* s = wide(3440, 1440);
+        XrCtx* c = s->ctx;
+        int n = splitCount(mode);
+        SplitPlace start[SPLIT_MAX], at, now[SPLIT_MAX];
+        char* text = mode == SPLIT_TWO ? s->settings.split_two : mode == SPLIT_THREE ? s->settings.split_three : s->settings.split_wide;
+        split(s, mode);
+        for (int i = 0; i < n; i++) xrSplitPlace(c, i, &start[i]);
+        // Along a drag of the row every step has them in step, moves them little and writes nothing until it is let go
+        for (int i = 0; i < n; i++) {
+            xrSplitSelect(c, i);
+            char before[SPLIT_TEXT_MAX];
+            snprintf(before, sizeof(before), "%s", text);
+            c->cogDragSlider = COG_SLIDER_CURVE;
+            for (int k = 0; k <= 50; k++) {
+                SplitPlace was[SPLIT_MAX];
+                for (int j = 0; j < n; j++) xrSplitPlace(c, j, &was[j]);
+                xrSplitBend(c, (float)k / 50.0f * (i == 1 ? 0.6f : 1.0f));
+                CHECK(hiddenNow(c) == 0);
+                CHECK(!xrSplitSave(c, &s->settings));
+                for (int j = 0; j < n && k > 1; j++) {
+                    xrSplitPlace(c, j, &at);
+                    CHECK(poseSame(at.pose, was[j].pose, 0.01f));
+                }
+            }
+            CHECK(strcmp(text, before) == 0);
+            c->cogDragSlider = -1;
+            c->poseDirty = 1;   // as the row does when it is let go
+            frame(s);
+            CHECK(strncmp(text, "auto 0 ", 7) == 0 && strcmp(text, before) != 0);
+        }
+        CHECK(hiddenNow(c) == 0);
+        // A grip let go where it was is no move, and a recentre turns them and leaves them ours
+        c->poseDirty = 1;
+        frame(s);
+        xrSplitRecentre(c, 0.4f);
+        frame(s);
+        CHECK(strncmp(text, "auto 229 ", 9) == 0 && hiddenNow(c) == 0);
+        if (n == 3) {
+            xrSplitPlace(c, 1, &at);
+            CHECK_NEAR(atan2f(-at.pose.position.x, -at.pose.position.z), 0.4, 1e-4);
+        }
+        // Another session: the same places, and still ours when a curve changes; another picture too
+        for (int i = 0; i < n; i++) xrSplitPlace(c, i, &now[i]);
+        Settings file = s->settings;
+        xrApplySettings(c, &file);
+        frame(s);
+        for (int i = 0; i < n; i++) {
+            xrSplitPlace(c, i, &at);
+            CHECK(poseSame(at.pose, now[i].pose, 3e-3f) && fabsf(at.radius - now[i].radius) < 0.02f);
+        }
+        xrSplitSelect(c, 0);
+        xrSplitBend(c, 0.3f);
+        CHECK(hiddenNow(c) == 0 && !c->split.own);
+        xrPictureShape(c, 5120, 1440);
+        frame(s);
+        CHECK(c->split.live == mode && hiddenNow(c) == 0 && !c->split.own);
+        xrPictureShape(c, 3440, 1440);
+        frame(s);
+        // All at nothing: the flat arrangement, where the recentre has it; and with that undone, today's
+        for (int i = 0; i < n; i++) {
+            xrSplitSelect(c, i);
+            xrSplitBend(c, 0.0f);
+        }
+        recentreScreen(c);
+        frame(s);
+        frame(s);
+        CHECK(text[0] == 0);
+        for (int i = 0; i < n; i++) {
+            xrSplitPlace(c, i, &at);
+            CHECK(memcmp(&at.pose, &start[i].pose, sizeof(at.pose)) == 0 && fabsf(at.width - start[i].width) < 1e-6f);
+        }
+        // One moved: the places are the user's, a curve leaves every one alone, and another session as well
+        xrSplitSelect(c, n - 1);
+        c->screenPose.position.y += 0.05f;
+        c->poseDirty = 1;
+        frame(s);
+        CHECK(text[0] != 0 && strncmp(text, "auto", 4) != 0 && c->split.own);
+        for (int again = 0; again < 2; again++) {
+            for (int i = 0; i < n; i++) xrSplitPlace(c, i, &now[i]);
+            track(s, COG_SLIDER_CURVE, again ? 0.3f : 0.8f);
+            for (int i = 0; i < n; i++) {
+                xrSplitPlace(c, i, &at);
+                CHECK(memcmp(&at.pose, &now[i].pose, sizeof(at.pose)) == 0 && at.width == now[i].width);
+            }
+            file = s->settings;
+            CHECK(strncmp(text, "auto", 4) != 0);
+            xrApplySettings(c, &file);
+            frame(s);
+            CHECK(c->split.own);
+        }
+        // Reset: flat, in the usual places, and ours again
+        xrSplitReset(c);
+        frame(s);
+        frame(s);
+        CHECK(text[0] == 0 && !c->split.own);
+        for (int i = 0; i < n; i++) {
+            xrSplitPlace(c, i, &at);
+            CHECK(memcmp(&at.pose, &start[i].pose, sizeof(at.pose)) == 0 && at.radius == 0.0f);
+        }
+        // Places kept by an earlier build for nothing but a recentre are ours; those of a moved one are not
+        SplitLayout old;
+        splitArrange(&old, mode, 3440.0f / 1440.0f);
+        splitRecentre(&old, mode, -0.6f);
+        for (int moved = 0; moved < 2; moved++) {
+            if (moved) old.at[0].pose.position.y += 0.02f;
+            CHECK(splitFormat(&old, mode, text, SPLIT_TEXT_MAX));
+            file = s->settings;
+            xrApplySettings(c, &file);
+            frame(s);
+            for (int i = 0; i < n; i++) {
+                xrSplitPlace(c, i, &at);
+                CHECK(poseSame(at.pose, old.at[i].pose, 1.5e-3f));
+            }
+            CHECK(!c->split.own == !moved);
+            xrSplitSelect(c, 0);
+            xrSplitBend(c, 1.0f);
+            if (!moved) CHECK(hiddenNow(c) == 0);
+        }
+        scene_free(s);
+    }
+    printf("ours: at most %d columns hidden\n", g_hidden);
 }
 
 // ---- what turns it off, and back ----
@@ -1073,6 +1217,7 @@ int main(void) {
     handles();
     untouched();
     bent();
+    ours();
     waits();
     kept();
     recentred();

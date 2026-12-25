@@ -51,10 +51,31 @@ static XrPosef facing(float yaw, float distance) {
     return p;
 }
 
+// Between two edges once a screen is bent, about a column: thirds of a picture are not whole columns, and a hair of
+// gap is better than one of them hidden
+#define ARRANGE_GAP_M 0.001f
+
+// How far out a screen's middle goes for its edges to be on the circle, and the half angle it takes from the seat
+static float bentDistance(float width, float curve, float* half) {
+    float lo = 0.5f * ARRANGE_RADIUS_M, hi = 1.5f * ARRANGE_RADIUS_M, d = 0.0f;
+    for (int k = 0; k < 30; k++) {
+        d = 0.5f * (lo + hi);
+        Vec3 edge = screenPoint(1.0f, 0.5f, facing(0.0f, d), width, 1.0f, splitRadius(facing(0.0f, d), curve), 1);
+        *half = atan2f(edge.x, -edge.z);
+        if (hypotf(edge.x, edge.z) < ARRANGE_RADIUS_M) lo = d;
+        else hi = d;
+    }
+    return d;
+}
+
 void splitArrange(SplitLayout* layout, int mode, float aspect) {
     memset(layout, 0, sizeof(*layout));
-    int count = splitCount(mode);
-    layout->selected = count == 3 ? 1 : 0;
+    layout->selected = splitCount(mode) == 3 ? 1 : 0;
+    splitRearrange(layout, mode, aspect, 0.0f);
+}
+
+void splitRearrange(SplitLayout* layout, int mode, float aspect, float heading) {
+    int count = splitCount(mode), bent = 0;
     if (!(aspect > 0.01f)) {
         aspect = 16.0f / 9.0f;
     }
@@ -62,18 +83,29 @@ void splitArrange(SplitLayout* layout, int mode, float aspect) {
     if (total > ARRANGE_HEIGHT_MAX_M * aspect) {
         total = ARRANGE_HEIGHT_MAX_M * aspect;
     }
-    float half[SPLIT_MAX], sum = 0.0f;
+    float half[SPLIT_MAX], away[SPLIT_MAX], sum = 0.0f;
+    for (int i = 0; i < count; i++) {
+        bent |= layout->at[i].curve > SPLIT_FLAT;
+    }
     for (int i = 0; i < count; i++) {
         // In twelfths, which both thirds and quarters are whole in
         int x, w;
         splitRegion(mode, i, 12, &x, &w);
         half[i] = asinf(total * (float)w / 12.0f / (2.0f * ARRANGE_RADIUS_M));
+        away[i] = ARRANGE_RADIUS_M * cosf(half[i]);
+        if (layout->at[i].curve > SPLIT_FLAT) {
+            away[i] = bentDistance(total * (float)w / 12.0f, layout->at[i].curve, &half[i]);
+        }
+        half[i] += bent ? 0.5f * ARRANGE_GAP_M / ARRANGE_RADIUS_M : 0.0f;
         sum += 2.0f * half[i];
     }
-    float left = sum * 0.5f;
+    // Curves of their own make the sides uneven: the seam or the middle screen is what stays ahead then
+    float left = heading + (bent ? 2.0f * half[0] + (count == 3 ? half[1] : 0.0f) : sum * 0.5f);
     for (int i = 0; i < count; i++) {
-        layout->at[i].pose = facing(left - half[i], ARRANGE_RADIUS_M * cosf(half[i]));
-        layout->at[i].height = total / aspect;
+        SplitScreen* s = &layout->at[i];
+        s->pose = facing(left - half[i], away[i]);
+        s->height = total / aspect;
+        s->radius = s->curve > SPLIT_FLAT ? splitRadius(s->pose, s->curve) : 0.0f;
         left -= 2.0f * half[i];
     }
 }
@@ -82,6 +114,22 @@ float splitRadius(XrPosef pose, float curve) {
     XrVector3f p = pose.position;
     float r = sqrtf(p.x * p.x + p.y * p.y + p.z * p.z) * (1.0f + 3.0f * (1.0f - curve));
     return r > SPLIT_RADIUS_MIN_M ? r : SPLIT_RADIUS_MIN_M;
+}
+
+int splitIsArranged(const SplitLayout* layout, int mode, float aspect, float heading) {
+    SplitLayout ours = *layout;
+    splitRearrange(&ours, mode, aspect, heading);
+    for (int i = 0; i < splitCount(mode); i++) {
+        const SplitScreen *a = &layout->at[i], *b = &ours.at[i];
+        XrVector3f p = a->pose.position, q = b->pose.position;
+        XrQuaternionf turn = quatMul(quatConj(b->pose.orientation), a->pose.orientation);
+        if (fabsf(p.x - q.x) > 0.002f || fabsf(p.y - q.y) > 0.002f || fabsf(p.z - q.z) > 0.002f
+                || fabsf(a->height - b->height) > 0.002f
+                || sqrtf(turn.x * turn.x + turn.y * turn.y + turn.z * turn.z) > 0.1f * DEG) {   // half the angle's sine
+            return 0;
+        }
+    }
+    return 1;
 }
 
 static int middleOf(const SplitLayout* layout, int mode, float* x, float* z) {
@@ -266,5 +314,59 @@ int splitParse(const char* text, int mode, SplitLayout* layout) {
         return 0;
     }
     *layout = read;
+    return 1;
+}
+
+#define TEXT_AUTO "auto"
+
+int splitFormatAuto(const SplitLayout* layout, int mode, float heading, char* out, size_t cap) {
+    if (cap == 0) {
+        return 0;
+    }
+    out[0] = 0;
+    if (mode <= SPLIT_OFF || mode >= SPLIT_MODES) {
+        return 0;
+    }
+    long turn = lroundf(heading / DEG * 10.0f), most = 0;
+    int n = snprintf(out, cap, TEXT_AUTO " %ld", turn);
+    for (int i = 0; i < splitCount(mode); i++) {
+        long curve = lroundf(layout->at[i].curve * 100.0f);
+        curve = curve > 100 ? 100 : curve > lroundf(SPLIT_FLAT * 100.0f) ? curve : 0;
+        most = curve > most ? curve : most;
+        if (n > 0 && (size_t)n < cap) {
+            n += snprintf(out + n, cap - (size_t)n, " %ld", curve);
+        }
+    }
+    if (n < 0 || (size_t)n >= cap || (turn == 0 && most == 0)) {
+        out[0] = 0;
+    }
+    return n > 0 && (size_t)n < cap;
+}
+
+int splitParseAuto(const char* text, int mode, SplitLayout* layout, float* heading) {
+    int count = splitCount(mode), v[1 + SPLIT_MAX] = { 0 }, used = 0;
+    if (text == NULL || mode <= SPLIT_OFF || mode >= SPLIT_MODES || strncmp(text, TEXT_AUTO, strlen(TEXT_AUTO)) != 0) {
+        return 0;
+    }
+    text += strlen(TEXT_AUTO);
+    for (int k = 0; k <= count; k++) {
+        if (*text != ' ' || sscanf(text, "%7d%n", &v[k], &used) != 1) {
+            return 0;
+        }
+        text += used;
+        if (k == 0 ? v[k] < -1800 || v[k] > 1800 : v[k] < 0 || v[k] > 100) {
+            return 0;
+        }
+    }
+    while (*text == ' ') text++;
+    if (*text != 0) {
+        return 0;
+    }
+    memset(layout, 0, sizeof(*layout));
+    layout->selected = count == 3 ? 1 : 0;
+    for (int i = 0; i < count; i++) {
+        layout->at[i].curve = (float)v[1 + i] / 100.0f;
+    }
+    *heading = (float)v[0] / 10.0f * DEG;
     return 1;
 }

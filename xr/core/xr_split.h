@@ -57,6 +57,12 @@ float splitLocalU(int mode, int i, int pictureW, float u);
 
 // The default arrangement for a picture of that shape (width over height)
 void splitArrange(SplitLayout* layout, int mode, float aspect);
+// Native (lane splitcurve-160): the same round the curves the screens have now, turned to a heading: their edges stay
+// on the circle and in step, whatever each one's curve, so none hides a column of another from the seat. The middle
+// screen, or the seam between two, stays put. All flat it is splitArrange's.
+void splitRearrange(SplitLayout* layout, int mode, float aspect, float heading);
+// Whether every screen stands where splitRearrange has it, to the text's rounding
+int splitIsArranged(const SplitLayout* layout, int mode, float aspect, float heading);
 // The whole arrangement turned about the seat until its middle is at a heading
 // of yaw radians (positive to the left)
 void splitRecentre(SplitLayout* layout, int mode, float yaw);
@@ -87,5 +93,10 @@ int splitHit(const SplitPlace* places, const int* order, int count, XrPosef aim,
 #define SPLIT_RADIUS_MAX_M 99.0f
 int splitFormat(const SplitLayout* layout, int mode, char* out, size_t cap);
 int splitParse(const char* text, int mode, SplitLayout* layout);
+// Native (lane splitcurve-160): the arrangement nobody has moved, "auto", its heading in tenths of a degree and each
+// screen's curve in percent: no places in it, so it is made anew for the picture there is. Flat and straight ahead
+// it is no text at all. Read back, the layout has only the curves (splitRearrange).
+int splitFormatAuto(const SplitLayout* layout, int mode, float heading, char* out, size_t cap);
+int splitParseAuto(const char* text, int mode, SplitLayout* layout, float* heading);
 
 #endif

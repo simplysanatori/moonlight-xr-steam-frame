@@ -66,13 +66,37 @@ static void push(XrCtx* ctx) {
     ctx->lockActive = 0;
 }
 
+static int splitBent(const SplitLayout* l, int mode) {
+    int bent = 0;
+    for (int i = 0; i < splitCount(mode); i++) {
+        bent |= l->at[i].curve > SPLIT_FLAT;
+    }
+    return bent;
+}
+
+static float aspectOf(const XrCtx* ctx) {
+    return (float)ctx->videoWidth / (float)ctx->videoHeight;
+}
+
+// The arrangement of ours, for the picture's shape now and round the curves its screens have
 static void arrange(XrCtx* ctx, int mode) {
     SplitLayout* l = &ctx->split.layout[mode];
-    int selected = l->selected, had = l->at[0].height > 0.0f;
-    splitArrange(l, mode, (float)ctx->videoWidth / (float)ctx->videoHeight);
-    if (had) {
-        l->selected = selected;
+    if (!(l->at[0].height > 0.0f)) {
+        l->selected = splitCount(mode) == 3 ? 1 : 0;
     }
+    splitRearrange(l, mode, aspectOf(ctx), ctx->split.heading[mode]);
+}
+
+// Native (lane splitcurve-160): whether the user has moved, turned or sized a screen, by where they stand: a curve
+// alone, a recentre or a grip let go where it was leave the arrangement ours
+static int placed(XrCtx* ctx) {
+    XrSplit* p = &ctx->split;
+    int mode = p->live;
+    pull(ctx);
+    if (!(p->own & bitOf(mode)) && !splitIsArranged(&p->layout[mode], mode, aspectOf(ctx), p->heading[mode])) {
+        p->own |= bitOf(mode);
+    }
+    return (p->own & bitOf(mode)) != 0;
 }
 
 int xrSplitHold(XrCtx* ctx) {
@@ -83,9 +107,8 @@ int xrSplitHold(XrCtx* ctx) {
     }
     pull(ctx);
     // What was moved and not yet written is the arrangement's, or the single screen's from before
-    if (ctx->poseDirty) {
+    if (ctx->poseDirty && placed(ctx)) {
         p->dirty |= bitOf(mode);
-        p->own |= bitOf(mode);
     }
     ctx->poseDirty = p->singleDirty;
     p->singleDirty = 0;
@@ -113,6 +136,13 @@ void xrSplitRelease(XrCtx* ctx, int mode) {
     p->kept[1] = ctx->widthKept[SCREEN_SLOT_SHOWN].at[1];
     p->singleDirty = ctx->poseDirty;
     ctx->poseDirty = 0;
+    // Native (lane splitcurve-160): places kept from before "auto" that only a recentre had written are ours
+    SplitLayout* l = &p->layout[mode];
+    float heading = splitHeading(l, mode);
+    if ((p->own & bitOf(mode)) && !splitBent(l, mode) && splitIsArranged(l, mode, aspectOf(ctx), heading)) {
+        p->own &= ~bitOf(mode);
+        p->heading[mode] = heading;
+    }
     // Nobody has moved it: as it starts, for the picture's shape now
     if (!(p->own & bitOf(mode))) {
         arrange(ctx, mode);
@@ -187,10 +217,20 @@ float xrSplitMostCurved(const XrCtx* ctx) {
 
 void xrSplitBend(XrCtx* ctx, float curve) {
     SplitLayout* l = &ctx->split.layout[ctx->split.live];
-    if (ctx->split.live) {
-        l->at[l->selected].curve = curve;
+    if (!ctx->split.live) {
+        return;
+    }
+    int own = placed(ctx);
+    l->at[l->selected].curve = curve;
+    if (own) {
         ctx->screenRadius = splitRadius(ctx->screenPose, curve);
     }
+    else {
+        // Where we put them, their edges stay in step with the drag. The menu keeps its place through one.
+        arrange(ctx, ctx->split.live);
+        push(ctx);
+    }
+    ctx->split.dirty |= bitOf(ctx->split.live);   // written once the row is let go (xrSplitSave)
 }
 
 void xrSplitBar(const SplitPlace* at, BarFrame* bar) {
@@ -268,14 +308,21 @@ void xrSplitSelect(XrCtx* ctx, int i) {
 }
 
 void xrSplitRecentre(XrCtx* ctx, float yaw) {
-    if (!ctx->split.live) {
+    XrSplit* p = &ctx->split;
+    if (!p->live) {
         return;
     }
-    pull(ctx);
-    splitRecentre(&ctx->split.layout[ctx->split.live], ctx->split.live, yaw);
+    if (placed(ctx)) {
+        splitRecentre(&p->layout[p->live], p->live, yaw);
+    }
+    else {
+        p->heading[p->live] = yaw;
+        arrange(ctx, p->live);
+    }
     push(ctx);
     ctx->grabMode = GRAB_NONE;
-    ctx->poseDirty = 1;
+    ctx->poseDirty = 0;
+    p->dirty |= bitOf(p->live);
 }
 
 void xrSplitReset(XrCtx* ctx) {
@@ -283,6 +330,10 @@ void xrSplitReset(XrCtx* ctx) {
     if (!p->live) {
         return;
     }
+    for (int i = 0; i < SPLIT_MAX; i++) {
+        p->layout[p->live].at[i].curve = 0.0f;
+    }
+    p->heading[p->live] = 0.0f;
     arrange(ctx, p->live);
     push(ctx);
     ctx->grabMode = GRAB_NONE;
@@ -305,9 +356,9 @@ int xrSplitMoved(XrCtx* ctx) {
         return 0;
     }
     if (ctx->poseDirty) {
-        pull(ctx);
-        p->own |= bitOf(p->live);
-        p->dirty |= bitOf(p->live);
+        if (placed(ctx)) {
+            p->dirty |= bitOf(p->live);
+        }
         ctx->poseDirty = 0;
     }
     return 1;
@@ -328,6 +379,7 @@ void xrSplitFromSettings(XrCtx* ctx, const Settings* s) {
     p->want = s->screen_split > SPLIT_OFF && s->screen_split < SPLIT_MODES ? s->screen_split : SPLIT_OFF;
     p->own = p->dirty = 0;
     memset(p->layout, 0, sizeof(p->layout));
+    memset(p->heading, 0, sizeof(p->heading));
     for (int m = SPLIT_TWO; m < SPLIT_MODES; m++) {
         const char* text = textOf((Settings*)s, m);
         if (splitParse(text, m, &p->layout[m])) {
@@ -338,7 +390,7 @@ void xrSplitFromSettings(XrCtx* ctx, const Settings* s) {
                 p->layout[m].at[i].radius *= p->layout[m].at[i].height / was;
             }
         }
-        else if (text[0] != 0) {
+        else if (text[0] != 0 && !splitParseAuto(text, m, &p->layout[m], &p->heading[m])) {
             LOGW("split screen: the places kept for %s cannot be read, the screens start as they do", splitName(m));
         }
     }
@@ -346,7 +398,7 @@ void xrSplitFromSettings(XrCtx* ctx, const Settings* s) {
 
 int xrSplitSave(XrCtx* ctx, Settings* s) {
     XrSplit* p = &ctx->split;
-    if (!p->dirty) {
+    if (!p->dirty || ctx->cogDragSlider >= 0) {
         return 0;
     }
     for (int m = SPLIT_TWO; m < SPLIT_MODES; m++) {
@@ -355,6 +407,9 @@ int xrSplitSave(XrCtx* ctx, Settings* s) {
             text[0] = 0;
             if (p->own & bitOf(m)) {
                 splitFormat(&p->layout[m], m, text, SPLIT_TEXT_MAX);
+            }
+            else {
+                splitFormatAuto(&p->layout[m], m, p->heading[m], text, SPLIT_TEXT_MAX);
             }
         }
     }

@@ -121,7 +121,8 @@ int xrSplitHit(const XrCtx* ctx, XrPosef aim, float* u, float* v);
 int xrSplitSelected(const XrCtx* ctx);
 void xrSplitSelect(XrCtx* ctx, int i);
 // Native (lane splitcurve-160): the i-th screen's curve in force, the most curved one's (over SPLIT_FLAT, they are all
-// drawn in the curved picture's projection layer), and the selected one's set, with the radius it has at its distance
+// drawn in the curved picture's projection layer), and the selected one's set, with the radius it has at its distance: until
+// the user has moved one, the screens are re-placed round it so none covers another
 float xrSplitCurve(const XrCtx* ctx, int i);
 float xrSplitMostCurved(const XrCtx* ctx);
 void xrSplitBend(XrCtx* ctx, float curve);

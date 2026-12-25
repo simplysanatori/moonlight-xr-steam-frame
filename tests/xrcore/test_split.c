@@ -203,6 +203,118 @@ static void bends(void) {
     CHECK(order[1] == 0);
 }
 
+// ---- native (lane splitcurve-160): where we put them, whatever the curves ----
+
+static float g_gapMost, g_gapLeast = 1e9f;
+static long g_columns;
+
+// Columns of the picture that another screen hides, from an eye that far right of the seat's middle; from the seat
+// the gaps between neighbours too, in columns
+static int hidden(const SplitLayout* l, int mode, int w, int h, float eye) {
+    SplitPlace p[SPLIT_MAX];
+    int order[SPLIT_MAX], bad = 0, n = splitCount(mode), bent = 0;
+    places(l, mode, w, h, p);
+    splitOrder(p, n, order);
+    for (int i = 0; i < n; i++) {
+        int x, pw;
+        splitRegion(mode, i, w, &x, &pw);
+        bent |= p[i].radius > 0.0f;
+        for (int k = 0; k < pw; k++) {
+            Vec3 at = screenPoint(((float)k + 0.5f) / (float)pw, k % 2 ? 0.05f : 0.6f, p[i].pose, p[i].width, p[i].height,
+                                  p[i].radius, p[i].radius > 0.0f);
+            XrPosef aim = towards(at.x - eye, at.y, at.z);
+            float u = -1.0f, v;
+            aim.position.x = eye;
+            bad += splitHit(p, order, n, aim, &u, &v) != i || fabsf(u * (float)pw - (float)k - 0.5f) > 0.5f;
+            g_columns++;
+        }
+    }
+    for (int i = 0; bent && eye == 0.0f && i + 1 < n; i++) {
+        Vec3 a = screenPoint(1.0f, 0.5f, p[i].pose, p[i].width, p[i].height, p[i].radius, p[i].radius > 0.0f);
+        Vec3 b = screenPoint(0.0f, 0.5f, p[i + 1].pose, p[i + 1].width, p[i + 1].height, p[i + 1].radius, p[i + 1].radius > 0.0f);
+        float gap = sinf(atan2f(b.x, -b.z) - atan2f(a.x, -a.z)) * hypotf(a.x, a.z) / (p[i].height / (float)h);
+        g_gapMost = fmaxf(g_gapMost, gap);
+        g_gapLeast = fminf(g_gapLeast, gap);
+        CHECK_NEAR(hypotf(a.x, a.z), hypotf(b.x, b.z), 2e-3);   // as deep, so the two eyes agree
+    }
+    return bad;
+}
+
+static void inStep(void) {
+    static const int SIZES[][2] = { { 5120, 1440 }, { 2560, 1080 }, { 3440, 1440 }, { 1367, 768 } };
+    static const float CURVES[] = { 0.0f, 0.02f, 0.25f, 0.5f, 0.75f, 1.0f };
+    int worst = 0, worstEye = 0;
+    for (int z = 0; z < 4; z++) {
+        int w = SIZES[z][0], h = SIZES[z][1];
+        float aspect = (float)w / (float)h;
+        for (int m = SPLIT_TWO; m < SPLIT_MODES; m++) {
+            int n = splitCount(m);
+            SplitLayout l, flat;
+            splitArrange(&flat, m, aspect);
+            l = flat;
+            for (int mix = 0; mix < (n == 3 ? 216 : 36); mix++) {
+                int c[3] = { mix % 6, mix / 6 % 6, mix / 36 };
+                for (int i = 0; i < n; i++) l.at[i].curve = CURVES[c[i]];
+                splitRearrange(&l, m, aspect, 0.0f);
+                int from = hidden(&l, m, w, h, 0.0f);
+                worst = from > worst ? from : worst;
+                if (from) fprintf(stderr, "  %dx%d mode %d curves %d %d %d: %d hidden\n", w, h, m, c[0], c[1], c[2], from);
+                for (int e = -1; e <= 1 && z == 2; e += 2) {
+                    from = hidden(&l, m, w, h, 0.032f * (float)e);
+                    worstEye = from > worstEye ? from : worstEye;
+                }
+                // The middle, a screen or a seam, stays ahead; and it is ours, turned or not, until one is moved
+                if (n == 3) CHECK_NEAR(l.at[1].pose.position.x, 0.0, 1e-5);
+                CHECK(splitIsArranged(&l, m, aspect, 0.0f) && !splitIsArranged(&l, m, aspect, 0.02f));
+                if (mix == 0) CHECK(memcmp(&l, &flat, sizeof(l)) == 0);
+            }
+            // back at nothing it is today's, to the bit
+            for (int i = 0; i < n; i++) l.at[i].curve = 0.0f;
+            splitRearrange(&l, m, aspect, 0.0f);
+            CHECK(memcmp(&l, &flat, sizeof(l)) == 0);
+            // the ways of being moved
+            for (int how = 0; how < 4; how++) {
+                l = flat;
+                if (how == 0) l.at[1].pose.position.y += 0.01f;
+                if (how == 1) l.at[1].pose.orientation = quatMul(l.at[1].pose.orientation, axisAngleQuat((Vec3){ 0, 0, 1 }, 0.01f));
+                if (how == 2) l.at[0].height *= 1.02f;
+                if (how == 3) l.at[0].pose.position.z -= 0.01f;
+                CHECK(!splitIsArranged(&l, m, aspect, 0.0f));
+            }
+            // turned: each to the same place about the seat, and the old text of it is known for ours
+            SplitLayout turned = flat, read;
+            char t[SPLIT_TEXT_MAX];
+            splitRearrange(&turned, m, aspect, 0.7f);
+            CHECK_NEAR(splitHeading(&turned, m), 0.7, 1e-4);
+            CHECK(splitFormat(&turned, m, t, sizeof(t)) && splitParse(t, m, &read));
+            CHECK(splitIsArranged(&read, m, aspect, splitHeading(&read, m)));
+        }
+    }
+    printf("arranged by curve: %ld columns looked at, at most %d hidden from the seat, %d from an eye; gaps %.2f to %.2f columns\n",
+           g_columns, worst, worstEye, g_gapLeast, g_gapMost);
+    CHECK(worst == 0 && worstEye == 0 && g_gapLeast >= 0.0f && g_gapMost < 2.0f);
+}
+
+static void autoText(void) {
+    SplitLayout l, r;
+    char t[SPLIT_TEXT_MAX];
+    float turn = 9.0f;
+    splitArrange(&l, SPLIT_THREE, ASPECT);
+    CHECK(splitFormatAuto(&l, SPLIT_THREE, 0.0f, t, sizeof(t)) && t[0] == 0);
+    l.at[0].curve = 0.004f;   // drawn flat
+    CHECK(splitFormatAuto(&l, SPLIT_THREE, 0.0f, t, sizeof(t)) && t[0] == 0);
+    l.at[2].curve = 0.65f;
+    CHECK(splitFormatAuto(&l, SPLIT_THREE, -0.5f, t, sizeof(t)) && strcmp(t, "auto -286 0 0 65") == 0);
+    CHECK(splitParseAuto(t, SPLIT_THREE, &r, &turn) && r.selected == 1 && r.at[0].curve == 0.0f);
+    CHECK_NEAR(r.at[2].curve, 0.65, 1e-6);
+    CHECK_NEAR(turn, -0.5, 1e-3);
+    CHECK(!splitParse(t, SPLIT_THREE, &r));   // which is what an older build makes of it
+    static const char* const BAD[] = { "", "auto", "auto 0", "auto 0 50", "auto 0 50 101", "auto 0 -1 50", "auto 1801 5 5", "auto 0 5 5 5",
+                                       "auto0 5 5", "auto 0 5 x", "auto 0 5 5;", "0 0 -2000 0 0 0 1000;0 0 -2000 0 0 0 1000" };
+    for (int i = 0; i < 12; i++) CHECK(!splitParseAuto(BAD[i], SPLIT_TWO, &r, &turn));
+    CHECK(!splitFormatAuto(&l, SPLIT_THREE, 0.0f, t, 8) && t[0] == 0);
+}
+
 static void text(void) {
     char t[SPLIT_TEXT_MAX], again[SPLIT_TEXT_MAX];
     for (int m = SPLIT_TWO; m < SPLIT_MODES; m++) {
@@ -272,6 +384,8 @@ int main(void) {
     recentre();
     hits();
     bends();
+    inStep();
+    autoText();
     text();
     return checksDone("split");
 }
