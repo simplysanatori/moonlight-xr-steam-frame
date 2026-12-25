@@ -2476,6 +2476,7 @@ typedef struct Host {
     // (the HUD, the slow connection badge), the compositor's timing, and the perf CSV
     int64_t batteryNs, netNs;
     char batteryDir[600];
+    unsigned batterySaid;   // the low battery notices already shown (mlxr_battery_low)
     MlxrHudCum hudPrev;
     MlxrHudFigures fig;
     uint64_t hudVideo;
@@ -2760,6 +2761,11 @@ static void updateBattery(Host* h, int64_t now) {
     ctx->batteryPresent = b.present;
     ctx->batteryPercent = b.percent;
     ctx->batteryCharging = b.charging;
+    if (atomic_load(&g_streaming) && mlxr_battery_low(&b, &h->batterySaid)) {
+        char text[48];
+        snprintf(text, sizeof(text), "Headset battery: %d%%", b.percent);
+        xrPanelsNotice(ctx, text);
+    }
 }
 
 // perf-<stamp>.csv next to vrtiming.log: a row every 5 s while the stats are on and a stream is up
