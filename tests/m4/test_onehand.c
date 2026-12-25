@@ -92,7 +92,7 @@ static void step(void) {
     c->headPose = (XrPosef){ { 0, 0, 0, 1 }, { 0, 0, 0 } };
     c->headPoseValid = 1;
     xrDefaultPlacement(&distance, &width, &curvature);
-    xrUpdateInput(c, distance, width, 0.0f, 0, 1, 0, 0, out);
+    xrUpdateInput(c, distance, width, 0.0f, 0, 1, 0, st.pointer_sleep, out);
     buttons = (int)out[IN_BUTTONS];
     for (int i = 0; i < c->bindKeyCount; i++) {
         const XrBindKey* k = &c->bindKeys[i];
@@ -215,9 +215,14 @@ static void right(void) {
     lost[L] = 1;
     step();
     letGo();
+    // still untracked: fresh presses are keys, the ray and the left button stay the right one's
+    rest();
+    hand[L].y = 1.0f;
+    hand[L].trigger = 1.0f;
+    aim(5);
+    CHECK(keysDown['W'] && buttons == VR_BUTTON_RIGHT && c->rayRow.chosen == R && c->oneHandKeys == L + 1);
     lost[L] = 0;
-    aim(3);
-    letGo();
+    rest();
     walk();
 
     // the right one gone: the left one points, and its keys go
@@ -267,7 +272,13 @@ static void putDown(void) {
     setUp(POINT_HAND_RIGHT);
     rest();
     hand[L].y = 1.0f;
-    frames((int)(12.0f * 144.0f));
+    frames((int)(6.0f * 144.0f));
+    // the right one's pointer asleep: the left trigger is still its key
+    hand[L].trigger = 1.0f;
+    frames(3);
+    CHECK(c->pointerSleepOn && keysDown['W'] && buttons == VR_BUTTON_RIGHT && c->oneHandKeys == L + 1);
+    hand[L].trigger = 0.0f;
+    frames((int)(6.0f * 144.0f));
     CHECK(keysDown['W'] && c->oneHandKeys == L + 1);
     hand[L].trigger = 1.0f;
     frames(3);

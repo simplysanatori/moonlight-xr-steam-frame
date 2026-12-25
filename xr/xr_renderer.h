@@ -1355,6 +1355,7 @@ typedef struct XrCtx {
     OneHand oneHand;
     int oneHandKeys;
     int oneHandOff;
+    int oneHandTracked;   // the keys hand was tracked last frame
     // Pointer mode's table with the left (0) or the right (1) controller's buttons the other one's
     XrBindTable bindOneHand[2];
     int spaceRecentred;

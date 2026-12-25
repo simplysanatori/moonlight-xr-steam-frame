@@ -288,6 +288,8 @@ Flickable {
     function fromLabel(info) {
         if (!info || !info.ok) return ""
         if (info.from === 2) return qsTr("set for this app")
+        // Native (lane onehand-160): a [pointer] line that counts for the other controller too
+        if (info.from === 1 && !perApp && bindPage.mode === 3 && !info.explicit) return qsTr("from Pointer mode")
         if (info.from === 1) return perApp ? qsTr("from Every app") : qsTr("set in your file")
         return qsTr("default")
     }

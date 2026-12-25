@@ -694,7 +694,7 @@ With **Left** pointing no button is Esc, as the right controller has no View; bi
 
 So a button you had already set keeps what you gave it, until an `[onehand]` line says otherwise. The pointing controller only ever takes `[pointer]` and the app's `pointer.` lines. A chord belongs to `[onehand]` when you write it there; chords under `[pointer]` work as before.
 
-**Menus.** While the cog menu, the keyboard or another of the headset's panels is open, both controllers point and have their pointer-mode buttons. During play only the pointing controller reaches the bar; the right Menu button opens the cog either way. The mode switch and disconnect are where they were. With PC Keys on your wrist, the other controller can still press it.
+**Menus.** While the cog menu, the keyboard or another of the headset's panels is open, both controllers point and have their pointer-mode buttons. During play only the pointing controller reaches the bar; the right Menu button opens the cog either way. The mode switch and disconnect are where they were.
 
 **One controller.** If either controller is off or not tracked, the one left points, as with Either. If the pointing one has not moved or been touched for 10 seconds, pull the other one's trigger and it takes the ray until the pointing one is picked up again; that pull does not click.
 
@@ -975,7 +975,7 @@ The mouse pointer lands on the left eye's half of the PC's desktop. The ambient 
 
 ## Controllers
 
-The cog's **Controls** tab has the controller rows together: **Mode**, **Mouse mode**, **Show controllers**, **Ray**, **Pointer sleep**, **Click steadiness**, **Click sound**, **Scroll speed**, **Mouse switching**, **PC Keys position**, the head aim rows, **Motion aim** and **Keyboard**.
+The cog's **Controls** tab has the controller rows together: **Mode**, **Mouse mode**, **Show controllers**, **Ray**, **Pointer sleep**, **Click steadiness**, **Click sound**, **Scroll speed**, **Mouse switching**, **PC Keys position**, the head aim rows, **Motion aim**, **Keyboard** and **Pointing controller**.
 
 | Row | What it does |
 | --- | --- |

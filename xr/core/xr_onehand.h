@@ -24,7 +24,7 @@ typedef struct {
 typedef struct {
     int setting;  // POINT_HAND_
     int apply;    // the controllers are the pointer's, on the PC's picture, with no panel up
-    int there[2]; // a controller, switched on and located
+    int there[2];   // 0 left, 1 right: the pointing one tracked, the other one switched on
     int moved;    // the pointing one moved, or something on it is down
     int press;    // the other one's trigger was pulled this frame
     float dt;

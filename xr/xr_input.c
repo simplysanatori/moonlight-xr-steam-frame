@@ -3581,11 +3581,13 @@ static void oneHandFrame(XrCtx* ctx, InputFrame* f) {
     };
     if (ctx->pointHand != POINT_HAND_EITHER) {
         for (int h = 0; h < HAND_COUNT; h++) {
-            g.there[h] = f->aimValid[h] && ctx->profileKind[h] == PROFILE_CONTROLLER && !ctx->steam.hand[h].on;
+            // The keys hand needs no tracking: in a lap it stays keys and never turns into a second mouse
+            g.there[h] = (h != point || f->aimValid[h]) && ctx->profileKind[h] == PROFILE_CONTROLLER
+                    && !ctx->steam.hand[h].on;
         }
         g.moved = f->handMoved[point] || ctx->triggerDown[point] || controllerPressed(ctx, f, point)
                 || stickPushed(f->stick[point]);
-        g.press = ctx->triggerEdge[other] && f->hovers[other] != HOVER_WRISTKEYS;
+        g.press = f->aimValid[other] && ctx->triggerEdge[other] && f->hovers[other] != HOVER_WRISTKEYS;
     }
     OneHandOut o = oneHandStep(&ctx->oneHand, &g);
     if (o.off + 1 != ctx->oneHandOff) {
@@ -5596,15 +5598,17 @@ static void bindPointerStep(XrCtx* ctx, const InputFrame* f, float* out) {
         }
     }
     bindModeFrame(ctx, keys >= 0 ? XR_BIND_MODE_ONEHAND + keys : XR_BIND_MODE_POINTER, down, out);
-    // Native (lane onehand-160): lost tracking lets its keys go until the controls are let go, as motion
-    // aim does
-    if (keys >= 0 && ctx->aimSrc[keys] != AIM_POSE) {
+    // Native (lane onehand-160): as its tracking goes, what the keys hand holds is let go until the controls
+    // are; a press made after that counts
+    int tracked = keys >= 0 && ctx->aimSrc[keys] == AIM_POSE;
+    if (keys >= 0 && !tracked && ctx->oneHandTracked) {
         for (int i = 0; i < XR_BIND_SRC_COUNT; i++) {
             if ((i < XR_BIND_SRC_RIGHT_TRIGGER) == (keys == HAND_LEFT)) {
                 ctx->bindRun.ignore |= down & XR_BIND_BIT(i);
             }
         }
     }
+    ctx->oneHandTracked = tracked;
     // Native (lane steamkb-160): the buttons are Steam's keyboard's while it is up
     int appsOnly = xrSteamKbUp(ctx);
     if (appsOnly && !ctx->bindAppsOnly) {
@@ -8274,6 +8278,7 @@ void xrSetPointHand(XrCtx* ctx, int setting) {
     // Whatever keys are held go with the table, on the next frame (bindModeFrame)
     ctx->oneHandKeys = 0;
     ctx->oneHandOff = 0;
+    ctx->oneHandTracked = 0;
 }
 
 static void motionRest(XrCtx* ctx) {
