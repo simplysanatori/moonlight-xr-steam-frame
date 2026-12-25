@@ -249,7 +249,7 @@
 // nothing. Every frame. As many as COG_OPTION_COUNT below, which the native
 // side checks when it builds.
 #define IN_MARKS    (IN_CLICK + 1)
-#define MARK_VALUES 35
+#define MARK_VALUES 36
 // 1 while the settings panel is up, fading out included, so Java keeps the
 // clock line over it up to the minute
 #define IN_COG_OPEN (IN_MARKS + MARK_VALUES)
@@ -857,12 +857,14 @@
 // Native (lane steamkb-160): the keyboard for typing to the PC (Headset, Steam)
 #define COG_CONTROLS_ROW_KEYBOARD 15
 #define COG_CONTROLS_ROW_WRIST_GLANCE 16   // native (lane wristglance-160)
-#define COG_CONTROLS_ROW_COUNT 17
-// Sixteen rows and no reset button: the last band ends at 0.9689.
+// Native (lane onehand-160): Pointing controller (Either, Right, Left)
+#define COG_CONTROLS_ROW_POINT_HAND 17
+#define COG_CONTROLS_ROW_COUNT 18
+// Eighteen rows and no reset button: the last band ends at 0.9684.
 #define COG_CONTROLS_ROW_V0 0.1390f
-#define COG_CONTROLS_ROW_STEP 0.0503f
-#define COG_CONTROLS_ROW_HALF 0.0250f
-#define COG_CONTROLS_CELL_HALF 0.0215f
+#define COG_CONTROLS_ROW_STEP 0.0474f
+#define COG_CONTROLS_ROW_HALF 0.0236f
+#define COG_CONTROLS_CELL_HALF 0.0205f
 // The scroll speed's places along its track, the flat Settings page's own
 // (percent: 50, 75, 100, 150, 200, 300, xr_layout.h scrollStepPercent)
 #define COG_SCROLL_STEPS 5
@@ -926,7 +928,9 @@
 #define COG_OPTION_STEADY_DEPTH 32
 #define COG_OPTION_SWAP_EYES 33
 #define COG_OPTION_LIGHTER_ROOMS 34
-#define COG_OPTION_COUNT   35
+// Native (lane onehand-160): Pointing controller (Either, Right, Left), [vr] point_hand, at once
+#define COG_OPTION_POINT_HAND 35
+#define COG_OPTION_COUNT   36
 #define COG_SHARPEN_CELLS 3
 #define COG_SUPERSAMPLE_CELLS 3
 // Off, then the stats window's styles: Full, Compact, Minimal, Graphs (stats_style full, hud, lite, graphs)
@@ -966,6 +970,7 @@
 #define COG_STEADY_DEPTH_CELLS 2
 #define COG_SWAP_EYES_CELLS 2
 #define COG_LIGHTER_ROOMS_CELLS 2
+#define COG_POINT_HAND_CELLS 3
 #define COG_SPLIT_CELLS 4     // native (lane screens-160): Off, Two, Three, Wide centre
 // The time and the battery on a strip just over the panel's top edge, drawn
 // (ui/panel_misc.c) when the minute or the battery moves. 3/8 of the panel's

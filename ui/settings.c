@@ -22,6 +22,7 @@
 #include "xr_access.h"
 #include "xr_radial.h"
 #include "xr_headaim.h"
+#include "xr_onehand.h"   // native (lane onehand-160)
 #include "xr_gamepad.h"
 #include "xr_gyromouse.h"
 #include "xr_motionaim.h"
@@ -100,6 +101,8 @@ _Static_assert(sizeof(DWELL_STYLE_NAMES) / sizeof(DWELL_STYLE_NAMES[0]) == DWELL
 
 static const char* const STEAMCTL_NAMES[] = { "off", "tracked", "gyro" };
 _Static_assert(sizeof(STEAMCTL_NAMES) / sizeof(STEAMCTL_NAMES[0]) == SC_POINTER_COUNT, "steam_controller_pointer names follow SC_POINTER_");
+static const char* const POINT_HAND_NAMES[] = { "either", "right", "left" };   // native (lane onehand-160)
+_Static_assert(sizeof(POINT_HAND_NAMES) / sizeof(POINT_HAND_NAMES[0]) == POINT_HAND_COUNT, "point_hand names follow POINT_HAND_");
 static const char* const MOUSE_MODE_NAMES[] = { "absolute", "relative" };
 _Static_assert(sizeof(MOUSE_MODE_NAMES) / sizeof(MOUSE_MODE_NAMES[0]) == MOUSE_MODE_COUNT, "mouse_mode names follow MOUSE_MODE_");
 static const char* const LIGHTGUN_NAMES[] = { "auto", "on", "off" };
@@ -303,6 +306,7 @@ static const SettingDesc TABLE[] = {
     DI("vr", "motion_aim_speed", motion_aim_speed, MOTION_AIM_SPEED_MIN, MOTION_AIM_SPEED_MAX, MOTION_AIM_SPEED_DEFAULT, "native: percent, how far motion_aim moves the mouse (100 is 10 pixels a degree)"),
     DE("vr", "keyboard", keyboard, KEYBOARD_NAMES, 0, "native: Controls tab Keyboard: what the keyboard button opens for typing to the PC, moonlight (this app's), steam (Steam's) or full_keyboard (the Full Keyboard app, when it is installed). The last two need SteamVR and a controller to point with; this app's is used otherwise"),   // native (lane steamkb-160)
     DB("vr", "wrist_glance", wrist_glance, 0, "native: Controls tab Wrist glance: the time, the headset battery and how long this stream has been played, on a wrist whose palm side faces you (a controller's or, with hand_tracking, a bare hand's)"),   // native (lane wristglance-160)
+    DE("vr", "point_hand", point_hand, POINT_HAND_NAMES, POINT_HAND_EITHER, "native: Controls tab Pointing controller: either (both point, the same mouse), right or left (only that one has a ray and moves the PC's mouse, and the other one's buttons are keys, bindings.ini [onehand])"),   // native (lane onehand-160)
     // debug
     DI("debug", "depth_rate", depth_rate, DEPTH_RATE_MIN, DEPTH_RATE_MAX, DEPTH_RATE_DEFAULT, "seekbar_vr_inference_cadence: the most depth maps made per second (the 3D picture follows the video; fewer saves the CPU)"),
     DI("debug", "depth_threads", depth_threads, DEPTH_THREADS_MIN, DEPTH_THREADS_MAX, DEPTH_THREADS_DEFAULT, "native: the CPU threads the depth model runs on in 3D, 1..4; 2 as Moonlight XR runs it, 3 makes each depth map a few milliseconds sooner (up to about 10) for another core's worth of CPU (the MLXR_DEPTH_THREADS variable overrides it); read when the model starts"),
@@ -1875,6 +1879,7 @@ int settings_option_cell(const Settings* s, const SessionToggles* t, int option)
     case COG_OPTION_MOTION_AIM: return s->motion_aim != 0;   // native (lane motionaim-160)
     case COG_OPTION_WRIST_GLANCE: return s->wrist_glance != 0;   // native (lane wristglance-160)
     case COG_OPTION_KEYBOARD: return clamp_int(s->keyboard, 0, COG_KEYBOARD_CELLS - 1);   // native (lane steamkb-160)
+    case COG_OPTION_POINT_HAND: return clamp_int(s->point_hand, 0, COG_POINT_HAND_CELLS - 1);   // native (lane onehand-160)
     case COG_OPTION_PC_KEYS_POS: return clamp_int(s->pc_keys_position, 0, COG_PC_KEYS_POS_CELLS - 1);   // native (lane deck-160)
     case COG_OPTION_STEADY_DEPTH: return s->steady_depth != 0;   // native (lane depth3d-160)
     case COG_OPTION_SWAP_EYES: return s->swap_eyes != 0;

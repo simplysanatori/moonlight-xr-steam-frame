@@ -46,7 +46,7 @@ static const char* const APP_NAMES[] = { "keyboard", "ray", "recentre", "cog", "
                                          "aimfine" };
 _Static_assert(sizeof(APP_NAMES) / sizeof(APP_NAMES[0]) == XR_BIND_APP_COUNT, "an app name a code");
 
-static const char* const MODE_NAMES[] = { "pointer", "gamepad", "motion" };
+static const char* const MODE_NAMES[] = { "pointer", "gamepad", "motion", "onehand" };
 _Static_assert(sizeof(MODE_NAMES) / sizeof(MODE_NAMES[0]) == XR_BIND_MODES, "a name a mode");
 
 typedef struct {
@@ -474,6 +474,7 @@ typedef struct {
 #define MODE_P XR_BIND_MODE_POINTER
 #define MODE_G XR_BIND_MODE_GAMEPAD
 #define MODE_M XR_BIND_MODE_MOTION
+#define MODE_O XR_BIND_MODE_ONEHAND
 #define GRAB_NOTE "over our UI it grabs, whatever it is bound to"
 
 // Today's fixed maps (USER_GUIDE.md "Controllers", xr_pressfix.c
@@ -548,6 +549,29 @@ static const DefaultBind DEFAULTS[] = {
     { MODE_M, B(RIGHT_X), XR_BIND_ACT_KEY, 'R', "reload" },
     { MODE_M, B(RIGHT_Y), XR_BIND_ACT_KEY, 'E', "use" },
     { MODE_M, B(RIGHT_MENU), XR_BIND_ACT_APP, XR_BIND_APP_COG, "open the cog panel" },
+
+    // Native (lane onehand-160): both controllers' as the one that does not point. Motion aim's left side,
+    // and on the right the face buttons where its d-pad has them: top, right, bottom, left
+    { MODE_O, B(LEFT_TRIGGER), XR_BIND_ACT_MOUSE, XR_BIND_MOUSE_RIGHT, "right click" },
+    { MODE_O, B(LEFT_GRIP), XR_BIND_ACT_KEY, 0x20, "jump" },
+    { MODE_O, B(LEFT_BUMPER), XR_BIND_ACT_KEY, 0x09, NULL },
+    { MODE_O, B(LEFT_STICK), XR_BIND_ACT_STICK, XR_BIND_STICK_WASD, "W, A, S and D" },
+    { MODE_O, B(LEFT_STICK_CLICK), XR_BIND_ACT_KEY, 0xA0, "sprint" },
+    { MODE_O, B(LEFT_VIEW), XR_BIND_ACT_KEY, 0x1B, "held with the left grip: pointer/gamepad switch" },
+    { MODE_O, B(LEFT_DPAD_UP), XR_BIND_ACT_KEY, '1', NULL },
+    { MODE_O, B(LEFT_DPAD_DOWN), XR_BIND_ACT_KEY, '3', NULL },
+    { MODE_O, B(LEFT_DPAD_LEFT), XR_BIND_ACT_KEY, '4', NULL },
+    { MODE_O, B(LEFT_DPAD_RIGHT), XR_BIND_ACT_KEY, '2', NULL },
+    { MODE_O, B(RIGHT_TRIGGER), XR_BIND_ACT_MOUSE, XR_BIND_MOUSE_RIGHT, "right click" },
+    { MODE_O, B(RIGHT_GRIP), XR_BIND_ACT_KEY, 0x20, "jump" },
+    { MODE_O, B(RIGHT_BUMPER), XR_BIND_ACT_KEY, 0x09, NULL },
+    { MODE_O, B(RIGHT_STICK), XR_BIND_ACT_STICK, XR_BIND_STICK_WASD, "W, A, S and D" },
+    { MODE_O, B(RIGHT_STICK_CLICK), XR_BIND_ACT_KEY, 0xA0, "sprint" },
+    { MODE_O, B(RIGHT_Y), XR_BIND_ACT_KEY, '1', NULL },
+    { MODE_O, B(RIGHT_B), XR_BIND_ACT_KEY, '2', NULL },
+    { MODE_O, B(RIGHT_A), XR_BIND_ACT_KEY, '3', NULL },
+    { MODE_O, B(RIGHT_X), XR_BIND_ACT_KEY, '4', NULL },
+    { MODE_O, B(RIGHT_MENU), XR_BIND_ACT_APP, XR_BIND_APP_COG, "open or close the cog panel" },
 };
 #define DEFAULT_COUNT ((int)(sizeof(DEFAULTS) / sizeof(DEFAULTS[0])))
 
@@ -649,6 +673,10 @@ int xrBindDefaultText(char* out, size_t cap) {
         "#   [app \"Time Crisis 2\"]\n"
         "#   pointer.right.x = mouse:right\n"
         "#   gamepad.left.grip = none\n"
+        "#\n"
+        "# [onehand] is for the controller that does not point, with Pointing controller\n"
+        "# on Right or Left. A [pointer] line for that controller counts there too, and\n"
+        "# an [onehand] line goes over it. An app's lines go over both.\n"
         "#\n"
         "# Never bindable: the pointer/gamepad switch chords (left.view+left.grip,\n"
         "# left.stick_click+right.stick_click, both triggers with both grips), the\n"
@@ -839,7 +867,7 @@ static void readSection(Reader* r, char* buf, char* p) {
     }
     else {
         addError(r->errs, r->line, col,
-                 "unknown section '%.*s' ([pointer], [gamepad], [motion] or [app \"Name\"])", (int)wn, q);
+                 "unknown section '%.*s' ([pointer], [gamepad], [motion], [onehand] or [app \"Name\"])", (int)wn, q);
         return;
     }
     char* rest = skipSpace(close + 1);
@@ -860,11 +888,12 @@ static const char* reservedWhy(uint64_t sources, int mode) {
         return "holds the disconnect chord (left.view+right.menu+left.bumper+right.bumper), "
                "which cannot be bound";
     }
-    if (mode == XR_BIND_MODE_POINTER && (sources & POINTER_BACK) == POINTER_BACK) {
+    int pointerLike = mode == XR_BIND_MODE_POINTER || mode == XR_BIND_MODE_ONEHAND;
+    if (pointerLike && (sources & POINTER_BACK) == POINTER_BACK) {
         return "holds right.menu+right.grip, which gives the pointer back to the controllers in pointer "
                "mode, so it cannot be bound there";
     }
-    if (mode == XR_BIND_MODE_POINTER && (sources & GRIPS) != 0) {
+    if (pointerLike && (sources & GRIPS) != 0) {
         return "has a grip in it, which grabs over the UI in pointer mode, so it cannot be bound "
                "there";
     }
@@ -902,7 +931,7 @@ static void readBinding(Reader* r, char* buf, char* p) {
     if (r->app >= 0) {
         if (named < 0) {
             addError(r->errs, r->line, (int)(lhs - buf) + 1,
-                     "in an [app] section a line starts pointer., gamepad. or motion. (pointer.right.x = ...)");
+                     "in an [app] section a line starts pointer., gamepad., motion. or onehand. (pointer.right.x = ...)");
             return;
         }
         mode = named;
@@ -910,7 +939,7 @@ static void readBinding(Reader* r, char* buf, char* p) {
     }
     else if (named >= 0) {
         addError(r->errs, r->line, (int)(lhs - buf) + 1,
-                 "pointer., gamepad. and motion. are for [app] sections; [%s] is one mode already",
+                 "pointer., gamepad., motion. and onehand. are for [app] sections; [%s] is one mode already",
                  xrBindModeName(r->mode));
         return;
     }
@@ -1085,7 +1114,7 @@ int xrBindParse(XrBindSet* s, const char* text, XrBindErrors* errs) {
         }
         if (r.section == SECTION_NONE) {
             addError(r.errs, r.line, (int)(l - buf) + 1,
-                     "a binding before any section ([pointer], [gamepad], [motion] or [app \"Name\"])");
+                     "a binding before any section ([pointer], [gamepad], [motion], [onehand] or [app \"Name\"])");
             continue;
         }
         readBinding(&r, buf, l);
@@ -1246,16 +1275,22 @@ void xrBindResolve(const XrBindSet* s, int mode, const char* app, XrBindTable* o
                 }
             }
         }
-        for (int i = 0; i < s->ruleCount; i++) {
-            const XrBindRule* r = &s->rules[i];
-            if (r->app < 0 && r->mode == mode) {
-                setBinding(out, r->sources, &r->action, XR_BIND_FROM_MODE);
+        // Native (lane onehand-160): a [pointer] line counts for [onehand] too, under its own
+        const int under = mode == XR_BIND_MODE_ONEHAND ? XR_BIND_MODE_POINTER : mode;
+        for (int pass = under == mode; pass < 2; pass++) {
+            for (int i = 0; i < s->ruleCount; i++) {
+                const XrBindRule* r = &s->rules[i];
+                if (r->app < 0 && r->mode == (pass == 0 ? under : mode)) {
+                    setBinding(out, r->sources, &r->action, XR_BIND_FROM_MODE);
+                }
             }
         }
-        for (int i = 0; appIdx >= 0 && i < s->ruleCount; i++) {
-            const XrBindRule* r = &s->rules[i];
-            if (r->app == appIdx && r->mode == mode) {
-                setBinding(out, r->sources, &r->action, XR_BIND_FROM_APP);
+        for (int pass = under == mode; appIdx >= 0 && pass < 2; pass++) {
+            for (int i = 0; i < s->ruleCount; i++) {
+                const XrBindRule* r = &s->rules[i];
+                if (r->app == appIdx && r->mode == (pass == 0 ? under : mode)) {
+                    setBinding(out, r->sources, &r->action, XR_BIND_FROM_APP);
+                }
             }
         }
     }
@@ -1267,6 +1302,18 @@ void xrBindResolve(const XrBindSet* s, int mode, const char* app, XrBindTable* o
         }
     }
     out->chordCount = n;
+}
+
+void xrBindOneHandTable(const XrBindTable* pointer, const XrBindTable* onehand, int keysLeft, XrBindTable* out) {
+    *out = *pointer;
+    int first = keysLeft ? XR_BIND_SRC_LEFT_TRIGGER : XR_BIND_SRC_RIGHT_TRIGGER;
+    int end = keysLeft ? XR_BIND_SRC_RIGHT_TRIGGER : XR_BIND_SRC_COUNT;
+    for (int i = first; i < end; i++) {
+        out->single[i] = onehand->single[i];
+        out->from[i] = onehand->from[i];
+    }
+    out->chordCount = onehand->chordCount;
+    memcpy(out->chords, onehand->chords, sizeof(out->chords));
 }
 
 // ---- the table at work ---------------------------------------------------------------------------

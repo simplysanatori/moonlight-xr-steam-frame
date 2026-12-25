@@ -359,6 +359,7 @@ static void cellMakes(const World* w, int tab, int row, int cell, Settings* s, T
     case COG_TAB_CONTROLS * 100 + 13: s->motion_aim = cell; break;   // native (lane motionaim-160)
     case COG_TAB_CONTROLS * 100 + 15: s->keyboard = cell; break;   // native (lane steamkb-160)
     case COG_TAB_CONTROLS * 100 + 16: s->wrist_glance = cell; break;   // native (lane wristglance-160)
+    case COG_TAB_CONTROLS * 100 + 17: s->point_hand = cell; break;   // native (lane onehand-160)
     case COG_TAB_ACCESS * 100 + 0: s->pointer_source = cell; break;
     default: CHECK(0); break;
     }

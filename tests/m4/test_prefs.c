@@ -344,6 +344,7 @@ static void storeSettings(void) {
         { SETTING_STEADY_DEPTH, 1, &s.steady_depth, 1 },
         { SETTING_SWAP_EYES, 1, &s.swap_eyes, 1 },
         { SETTING_LIGHTER_ROOMS, 1, &s.env_res_auto, 1 },
+        { SETTING_POINT_HAND, 2, &s.point_hand, 2 },
         { SETTING_AMBILIGHT, 0, &s.glow, 0 },
         { SETTING_ROOM_LIGHT, 0, &s.screen_light, 0 },
         { SETTING_HEAD_LOCK, 1, &s.head_locked, 1 },

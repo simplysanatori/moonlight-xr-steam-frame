@@ -23,8 +23,8 @@ pointer.right.trigger = mouse:left
 gamepad.right.grip = pad:rb
 ```
 
-- **Sections.** `[pointer]`, `[gamepad]` and `[motion]` (motion aim) are the modes for every app. `[app "Name"]` is one host app, its name matched case blind against `Settings.app` (the name the app list shows). Lines in an app section start with the mode: `pointer.` or `gamepad.`. A section may appear more than once; its lines add up.
-- **Layering** (`xrBindResolve(set, mode, app)`): the defaults, then the mode's section, then the app's lines for that mode. A later layer replaces a control (or a chord with exactly the same controls); a chord bound to `none` is removed.
+- **Sections.** `[pointer]`, `[gamepad]`, `[motion]` (motion aim) and `[onehand]` (the controller that doesn't point, `[vr] point_hand`) are the modes for every app. `[app "Name"]` is one host app, its name matched case blind against `Settings.app` (the name the app list shows). Lines in an app section start with the mode: `pointer.`, `gamepad.`, `motion.` or `onehand.`. A section may appear more than once; its lines add up.
+- **Layering** (`xrBindResolve(set, mode, app)`): the defaults, then the mode's section, then the app's lines for that mode. `onehand` is layered as the `onehand` defaults, `[pointer]`, `[onehand]`, the app's `pointer.` lines, then its `onehand.` lines, and `xrBindOneHandTable` puts its keys hand over the pointer table. A later layer replaces a control (or a chord with exactly the same controls); a chord bound to `none` is removed.
 - **Lines.** `control = action`, or a chord `control+control[+control[+control]] = action` (two to four controls, all held together). Spaces are free around `=` and `+`. Names are case blind. `#` or `;` starts a comment, also after a line. A UTF-8 byte order mark and `\r\n` line ends are accepted.
 
 ### Controls (sources)
@@ -62,9 +62,9 @@ The parser is strict but never fatal: a bad line is left out with an error and e
 
 - an unknown section, control, action kind, key, mouse button, wheel direction, pad button, stick use or app command (each with the list of what is allowed);
 - a line before any section, without `=`, with nothing on one side, longer than 512 characters;
-- in an app section a line without `pointer.`/`gamepad.`/`motion.`, and that prefix outside one;
+- in an app section a line without `pointer.`/`gamepad.`/`motion.`/`onehand.`, and that prefix outside one;
 - the same control or chord twice in one section and mode ("already bound on line N"; the first stands), a control twice in a chord, a chord of more than four or with a whole stick in it, more than 8 chords per section and mode, more than 256 lines or 32 apps;
-- `pad:` (and `stick:pad_left`/`pad_right`) in pointer mode or motion aim, a `stick:` action on a button, a button action on a whole stick;
+- `pad:` (and `stick:pad_left`/`pad_right`) in pointer mode, motion aim or `[onehand]`, a `stick:` action on a button, a button action on a whole stick;
 - the reserved chords above, and `left.system`/`right.system`.
 
 ## The defaults
@@ -113,6 +113,10 @@ The whole default file (`xrBindDefaultText`; `test_bind.c` checks this block aga
 #   [app "Time Crisis 2"]
 #   pointer.right.x = mouse:right
 #   gamepad.left.grip = none
+#
+# [onehand] is for the controller that does not point, with Pointing controller
+# on Right or Left. A [pointer] line for that controller counts there too, and
+# an [onehand] line goes over it. An app's lines go over both.
 #
 # Never bindable: the pointer/gamepad switch chords (left.view+left.grip,
 # left.stick_click+right.stick_click, both triggers with both grips), the
@@ -228,6 +232,44 @@ The whole default file (`xrBindDefaultText`; `test_bind.c` checks this block aga
 #right.x = key:R                          ; reload
 #right.y = key:E                          ; use
 #right.menu = app:cog                     ; open the cog panel
+#right.trigger_touch = none
+#right.stick_touch = none
+#right.a_touch = none
+#right.b_touch = none
+#right.x_touch = none
+#right.y_touch = none
+
+[onehand]
+#left.trigger = mouse:right               ; right click
+#left.grip = key:space                    ; jump
+#left.bumper = key:tab
+#left.stick = stick:wasd                  ; W, A, S and D
+#left.stick_up = none
+#left.stick_down = none
+#left.stick_left = none
+#left.stick_right = none
+#left.stick_click = key:shift             ; sprint
+#left.view = key:esc                      ; held with the left grip: pointer/gamepad switch
+#left.dpad_up = key:1
+#left.dpad_down = key:3
+#left.dpad_left = key:4
+#left.dpad_right = key:2
+#left.trigger_touch = none
+#left.stick_touch = none
+#right.trigger = mouse:right              ; right click
+#right.grip = key:space                   ; jump
+#right.bumper = key:tab
+#right.stick = stick:wasd                 ; W, A, S and D
+#right.stick_up = none
+#right.stick_down = none
+#right.stick_left = none
+#right.stick_right = none
+#right.stick_click = key:shift            ; sprint
+#right.a = key:3
+#right.b = key:2
+#right.x = key:4
+#right.y = key:1
+#right.menu = app:cog                     ; open or close the cog panel
 #right.trigger_touch = none
 #right.stick_touch = none
 #right.a_touch = none

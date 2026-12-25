@@ -75,6 +75,7 @@
 #include "xr_gamepad.h"
 #include "xr_gyromouse.h"
 #include "xr_motionaim.h"
+#include "xr_onehand.h"
 #include "xr_bindrun.h"
 #include "xr_scroll.h"
 #include "xr_lightgun.h"
@@ -1353,6 +1354,15 @@ typedef struct XrCtx {
     // than the mode shortcut's
     MotionAim motion;
     int padStartOk;
+    // Native (lane onehand-160): [vr] point_hand (POINT_HAND_) and what it makes of this frame: the hand
+    // whose buttons are keys and the hand with no ray, each plus one, 0 for neither
+    int pointHand;
+    OneHand oneHand;
+    int oneHandKeys;
+    int oneHandOff;
+    int oneHandTracked;   // the keys hand was tracked last frame
+    // Pointer mode's table with the left (0) or the right (1) controller's buttons the other one's
+    XrBindTable bindOneHand[2];
     int spaceRecentred;
     XrQuaternionf padGyroPrev;
     int64_t padGyroPrevNs;

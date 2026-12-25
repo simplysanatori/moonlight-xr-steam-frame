@@ -695,8 +695,8 @@ QString MlxrBindings::resetAll(const QString& app)
 }
 
 // Test hook, MLXR_LAUNCHER_BIND_OPS: edits made at start, "~" between them, "|" between fields:
-//   set|<app or ->|<pointer|gamepad|motion>|<control or chord>|<action>
-//   reset|<app or ->|<pointer|gamepad|motion>|<control or chord>
+//   set|<app or ->|<pointer|gamepad|motion|onehand>|<control or chord>|<action>
+//   reset|<app or ->|<pointer|gamepad|motion|onehand>|<control or chord>
 //   resetall|<app or ->
 void MlxrBindings::runOps(const QString& script)
 {
@@ -704,7 +704,8 @@ void MlxrBindings::runOps(const QString& script)
         const QStringList f = op.split('|');
         const QString app = f.size() > 1 && f[1] != "-" ? f[1] : QString();
         const int mode = f.size() > 2 && f[2] == "gamepad" ? XR_BIND_MODE_GAMEPAD
-                         : f.size() > 2 && f[2] == "motion" ? XR_BIND_MODE_MOTION : XR_BIND_MODE_POINTER;
+                         : f.size() > 2 && f[2] == "motion" ? XR_BIND_MODE_MOTION
+                         : f.size() > 2 && f[2] == "onehand" ? XR_BIND_MODE_ONEHAND : XR_BIND_MODE_POINTER;
         QString r;
         if (f[0] == "set" && f.size() >= 5) {
             r = setBinding(app, mode, f[3], f[4]);

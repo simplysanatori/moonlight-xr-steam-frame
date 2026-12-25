@@ -134,6 +134,11 @@
     X(ROW_WRIST_GLANCE, "native_row_wrist_glance", "Wrist glance") \
     X(NATIVE_PLAYED_MIN, "native_played_min", "%d min") \
     X(NATIVE_PLAYED_HOURS, "native_played_hours", "%d h %02d min") \
+    /* native (lane onehand-160): the Pointing controller row (PROPOSED text) */ \
+    X(ROW_POINT_HAND, "native_row_point_hand", "Pointing controller") \
+    X(POINT_EITHER, "native_point_either", "Either") \
+    X(POINT_RIGHT, "native_point_right", "Right") \
+    X(POINT_LEFT, "native_point_left", "Left") \
     X(STEADY, "vr_panel_steady", "Steady") \
     X(NOTICE_CELL_ALL, "vr_panel_notices_all", "All") \
     X(NOTICE_CELL_IMPORTANT, "vr_panel_notices_important", "Important") \

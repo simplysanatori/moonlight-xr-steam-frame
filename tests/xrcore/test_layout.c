@@ -588,7 +588,7 @@ static void testThePresetAccent(void) {
 // bands apart and every cell drawn inside its own band, clear of the reset
 // button where there is one and with a gap between neighbouring thumbs
 static void testTheRowsFit(void) {
-    static const int COUNTS[COG_TAB_COUNT] = { 12, 9, 20, 13, 17, 5, 0 };
+    static const int COUNTS[COG_TAB_COUNT] = { 12, 9, 20, 13, 18, 5, 0 };
     static const int RESET[COG_TAB_COUNT] = { 1, 1, 1, 1, 0, 0, 0 };
     for (int tab = 0; tab < COG_TAB_COUNT; tab++) {
         CHECK(cogTabRowCount(tab) == COUNTS[tab]);
@@ -649,6 +649,7 @@ static void testTheRowsFit(void) {
         { COG_TAB_CONTROLS, 13, COG_OPTION_MOTION_AIM, 2 },   // native (lane motionaim-160)
         { COG_TAB_CONTROLS, 15, COG_OPTION_KEYBOARD, 3 },   // native (lane steamkb-160)
         { COG_TAB_CONTROLS, 16, COG_OPTION_WRIST_GLANCE, 2 },   // native (lane wristglance-160)
+        { COG_TAB_CONTROLS, 17, COG_OPTION_POINT_HAND, 3 },   // native (lane onehand-160)
     };
     int seen[COG_OPTION_COUNT] = { 0 };
     for (size_t i = 0; i < sizeof OPTIONS / sizeof OPTIONS[0]; i++) {
@@ -692,7 +693,7 @@ static void testTheRowsFit(void) {
     CHECK(COG_CONTROLS_ROW_SCROLL == 7 && COG_CONTROLS_ROW_MOUSE_SWITCH == 8 && COG_CONTROLS_ROW_PC_KEYS == 9 && COG_CONTROLS_ROW_HEAD_AIM == 10
           && COG_CONTROLS_ROW_AIM_SENSITIVITY == 11 && COG_CONTROLS_ROW_AIM_DEADZONE == 12
           && COG_CONTROLS_ROW_MOTION_AIM == 13 && COG_CONTROLS_ROW_MOTION_SPEED == 14
-          && COG_CONTROLS_ROW_KEYBOARD == 15 && COG_CONTROLS_ROW_WRIST_GLANCE == 16);
+          && COG_CONTROLS_ROW_KEYBOARD == 15 && COG_CONTROLS_ROW_WRIST_GLANCE == 16 && COG_CONTROLS_ROW_POINT_HAND == 17);
     // The tab bar's slots run left to right with nothing between them
     for (int t = 0; t < COG_TAB_COUNT; t++) {
         CHECK(cogTabRight(t) - cogTabLeft(t) > 0.07f);

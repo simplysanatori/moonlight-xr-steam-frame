@@ -1282,6 +1282,7 @@ int cogOptionValue(XrCtx* ctx, int option, int headLocked) {
     if (option == COG_OPTION_STEADY_DEPTH) return ctx->depthSteady ? 1 : 0;   // native (lane depth3d-160)
     if (option == COG_OPTION_SWAP_EYES) return ctx->swapEyes ? 1 : 0;
     if (option == COG_OPTION_LIGHTER_ROOMS) return ctx->roomAuto ? 1 : 0;
+    if (option == COG_OPTION_POINT_HAND) return ctx->pointHand;   // native (lane onehand-160)
     if (option == COG_OPTION_MOUSE_MODE) {
         return ctx->mouseMode == MOUSE_MODE_RELATIVE ? 1 : 0;
     }
@@ -1348,6 +1349,11 @@ int cogApplyOption(XrCtx* ctx, int option, int cell) {
     if (option == COG_OPTION_WRIST_GLANCE) {   // native (lane wristglance-160)
         ctx->wristGlanceOn = cell != 0;
         return SETTING_WRIST_GLANCE;
+    }
+    if (option == COG_OPTION_POINT_HAND) {
+        // Native (lane onehand-160): from the moment the panel is closed
+        xrSetPointHand(ctx, cell);
+        return SETTING_POINT_HAND;
     }
     if (option == COG_OPTION_KEYBOARD) {
         // Native (lane steamkb-160): from the next time the keyboard is opened

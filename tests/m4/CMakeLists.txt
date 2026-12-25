@@ -82,7 +82,7 @@ mlxr_link_openxr(test_m4_beamline)
 add_test(NAME m4_beamline COMMAND test_m4_beamline)
 
 # Native (1.6.0): typing with both hands, and gamepad mode's tuning, with the same seam
-foreach(t typing padtune wristkeys motionaim steamkb wristglance)
+foreach(t typing padtune wristkeys motionaim steamkb wristglance onehand)
   add_executable(test_m4_${t} test_${t}.c)
   target_link_libraries(test_m4_${t} PRIVATE m4_scene mlxr_launcher mlxr_stream)
   target_compile_options(test_m4_${t} PRIVATE -Werror)
