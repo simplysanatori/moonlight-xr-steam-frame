@@ -1956,7 +1956,10 @@ static void splitGroup(void) {
             splitOrder(at, n, c->split.order);
             CHECK(c->split.order[n - 1] == n - 1 && l->at[0].curve == 0.0f);
             runOnce(c, splitBody, &ss);
+            // A software Vulkan filters with a few levels of noise either way; a picture out of its place is out
+            // the same way all over, which the mean of each screen shows
             int seen[SPLIT_MAX] = { 0 }, bad = 0, off = 0, offBad = 0, worst = 0;
+            long lean[SPLIT_MAX][2] = { { 0 } };
             for (int e = 0; e < 2; e++) {
                 m5_readback(&g, shot.eye[e].img.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, EYE, EYE, px);
                 const XrView* view = &shot.views[e];
@@ -1989,14 +1992,23 @@ static void splitGroup(void) {
                         const uint8_t* q = from + ((size_t)sy * W + sx) * 4;
                         int d = abs(p[0] - q[0]) > abs(p[1] - q[1]) ? abs(p[0] - q[0]) : abs(p[1] - q[1]);
                         worst = d > worst ? d : worst;
-                        bad += d > 3 || p[3] != 255;
+                        bad += d > 8 || p[3] != 255;
+                        lean[on[0]][0] += p[0] - q[0];
+                        lean[on[0]][1] += p[1] - q[1];
                     }
                 }
             }
             printf("  split %s%s: %d, %d, %d pixels on the screens, the furthest %d from the picture's; %d off them\n",
                    splitName(mode), crop ? ", cropped" : "", seen[0], seen[1], seen[2], worst, off);
             CHECK(bad == 0 && offBad == 0 && off > 500);
-            for (int i = 0; i < n; i++) CHECK(seen[i] > 100);
+            for (int i = 0; i < n; i++) {
+                CHECK(seen[i] > 100);
+                for (int a = 0; a < 2 && seen[i] > 0; a++) {
+                    float mean = (float)lean[i][a] / (float)seen[i];
+                    if (fabsf(mean) >= 0.7f) printf("  screen %d leans %.2f %s\n", i, mean, a ? "down" : "across");
+                    CHECK(fabsf(mean) < 0.7f);
+                }
+            }
             xrSplitReset(c);
         }
     }
