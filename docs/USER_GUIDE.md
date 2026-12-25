@@ -545,8 +545,7 @@ The Room tab is always there, in a room, in the void and in passthrough.
 | Preset | Comfort, Balanced, Strong. |
 | Depth | How far apart the eyes' pictures are. The part of the track past the model's default is amber: depth there is harder on the eyes. |
 | Convergence | Where the screen plane sits in depth. Default 50. With SBS or Top-bottom it moves the two halves apart (above 50, the picture goes behind the screen) or together (below 50, it comes out). |
-| Edge, Depth detail, Depth shape, Motion reset, Steady depth | See [Edges](#edges). |
-| Eye balance | See `[3d] eye_balance` under [Advanced: config.ini](#advanced-configini). |
+| Steady depth | Off or On. See [Edges](#edges). |
 | Swap eyes | Off or On. For an SBS or Top-bottom picture with the right eye first. Greyed "only with SBS or Top-bottom" with the depth model, whose 3D it never touches. |
 | Reset | Back to the model's values. |
 

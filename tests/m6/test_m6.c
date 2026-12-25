@@ -704,9 +704,14 @@ static void testParams(void) {
     waitReady(ctx, &fid);
     CHECK(fakeLive != NULL && fakeLive->params.steady == 1);
     if (fakeLive != NULL) {
-        ctx->depthSteady = 0;
+        // from the 3D tab's row, on the engine running (lane depth3d-160)
+        MlxrDepthEngine* running = fakeLive;
+        CHECK(cogApplyOption(ctx, COG_OPTION_STEADY_DEPTH, 0) == SETTING_STEADY_DEPTH);
         frames(ctx, 1, &fid, 0);
-        CHECK(fakeLive->params.steady == 0);
+        CHECK(fakeLive == running && fakeLive->params.steady == 0);
+        cogApplyOption(ctx, COG_OPTION_STEADY_DEPTH, 1);
+        frames(ctx, 1, &fid, 0);
+        CHECK(fakeLive == running && fakeLive->params.steady == 1);
     }
     m6_ctx_free(ctx);
 
