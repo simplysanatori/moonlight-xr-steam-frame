@@ -258,11 +258,13 @@ When a stream starts, the profile of the app, or else of its PC, is in force for
 | 3D | on, off | on. This is the 3D switch; the bar's 3D button and the headset's 3D tab change it too. See [3D](#3d). |
 | 3D source | Depth model, SBS from the PC, Top-bottom from the PC | Depth model. Press to step through them. See [SBS 3D](#sbs-3d). The headset's 3D tab has the same row. |
 | Full-size SBS | on, off | off. On: the PC's pair has a full picture per eye (3840x1080 for two 1920x1080 eyes). Off: half-size, both eyes squeezed into one 1920x1080 frame. Greyed with the depth model. |
-| Depth model | ZipDepth Light, ZipDepth Full, Off (2D only) | ZipDepth Full. Both run on the GPU, fp16 where the driver has it: Full at 512x288, Light at 352x192 (about a third less GPU time per depth map, coarser depth edges). Greyed with SBS or Top-bottom. The headset's 3D tab has ZipDepth Light and ZipDepth Full too. In `config.ini`: `[vr] depth_source`. |
+| Swap eyes | on, off | off. For an SBS or Top-bottom picture with the right eye first. Greyed with the depth model. In `config.ini`: `[3d] swap_eyes`. |
+| Depth model | ZipDepth Light, ZipDepth Full, EdgePad, Off (2D only) | ZipDepth Full. All run on the GPU, fp16 where the driver has it: Full and EdgePad at 512x288, Light at 352x192 (about a third less GPU time per depth map, coarser depth edges). EdgePad: see [3D](#3d). Greyed with SBS or Top-bottom. The headset's 3D tab has the three models too. In `config.ini`: `[vr] depth_source`. |
 | 3D depth | 1 to 100 | The depth model's own value. The headset's 3D tab calls it Depth. Greyed with the 3D off, and with SBS or Top-bottom as the 3D source. |
 | 3D convergence | 0 to 100 | 50. Greyed with the 3D off. With SBS or Top-bottom it moves the two halves apart or together. |
 | 3D edge | 0, 25, 50, 75, 100 (press to step) | 0. See [3D](#3d). Greyed with the 3D off. |
 | 3D motion reset | Off, 5, 10, 20, 30 % (press to step) | Off. See [3D](#3d). Greyed with the 3D off. |
+| Steady depth | on, off | off. See [3D](#edges). Greyed with the 3D off, and with SBS or Top-bottom. In `config.ini`: `[3d] steady_depth`. |
 | 3D depth detail | 50 to 200 % (press to step) | 100 %. See [3D](#3d). Greyed with the 3D off. |
 | 3D depth shape | 50 to 200 % (press to step) | 100 %. See [3D](#3d). Greyed with the 3D off. |
 | 3D eye balance | Right eye 100 %, 50 %, Even, Left eye 50 %, 100 % (press to step) | Even. See `[3d] eye_balance` under [Advanced: config.ini](#advanced-configini). Greyed with the 3D off. |
@@ -349,6 +351,7 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | Passthrough (UI) | on, off | off. Only Environment's Automatic reads it, so it is greyed with any other environment. | `[vr] passthrough` |
 | Void colour, Background dim (UI) | #rrggbb; 0 to 100 % (press to step) | #000000, 0 %. The cog's Room tab has Background dim. | `[vr] void_color`, `background_dim` |
 | Room detail (UI) | Low, Standard, High, Ultra | Standard | `[vr] env_res` |
+| Lighter rooms under load (UI) | on, off | off. The cog's Room tab has it too. | `[vr] env_res_auto` |
 | Screen light, Glow, Glow level, Glow spread (UI) | on, off; 0 to 100 %; 10 to 100 % | on, off, 50 %, 50 %. Glow level and Glow spread are greyed with the glow off. | `[display] screen_light`, `glow`, `glow_level`, `glow_spread` |
 | Screen distance, Screen size, Screen curve (UI) | 20 to 800 cm; 80 to 800 cm wide; 0 to 100 % | 300 cm, 300 cm, 0 % | `[screen] distance_cm`, `width_cm`, `curve` |
 | Crop left, Crop right, Crop top, Crop bottom (UI) | 0 to 25 % | 0 %. The screen takes the shape of what's left. | `[screen] crop_left`, `crop_right`, `crop_top`, `crop_bottom` |
@@ -478,7 +481,7 @@ With this on, a change you make in the headset during a stream is saved for that
 - Brightness, contrast, gamma and saturation
 - Glow, Glow level and Glow spread, and the glow in each room
 - The room (or passthrough, or the void) and the seat
-- 3D source, Depth model, the depth preset, Depth and Convergence
+- 3D source, Swap eyes, Depth model, the depth preset, Depth and Convergence
 
 Anything you didn't change in that app follows your general settings, so an app you never touched looks like the rest. The app's own values win over a stream profile, and a profile wins over the general settings. A 3D tag in the app's name still picks the 3D source when the stream starts, over the app's own.
 
@@ -502,6 +505,7 @@ The Room tab is always there, in a room, in the void and in passthrough.
 | Screen light | Off, On | On. The screen lights the room. Shared by all rooms. Greyed "only in a room" outside one. |
 | Light level | 0 to 100 % | 75 %. How much the screen lights the room. Per room. Greyed "only in a room" outside one. |
 | Seat | Home Theater: Left, Middle, Right. Grand Cinema: Front, Back | Middle in Home Theater, Back in Grand Cinema. Where you sit. Per room. Synthwave has no seats. |
+| Lighter rooms under load | Off, On | Off. Draws the room at three quarters of its width and height while the headset can't keep up, and full again once it can. The streamed picture keeps its resolution. Shared by all rooms. Greyed "only in a room" outside one. |
 
 **Reset** puts Background dim, Glow level and Glow spread back, and not the void's colour, which only the file has (or the launcher's Settings page: **Void colour**, under UI settings, next to **Background dim**; press a row to step it).
 
@@ -537,13 +541,16 @@ The Room tab is always there, in a room, in the void and in passthrough.
 | --- | --- |
 | 3D | On or Off. Remembered between sessions. |
 | 3D source | Depth model, SBS, Top-bottom. Where the 3D comes from: the depth model, or a pair the PC renders itself. Takes effect at once and is remembered. See [SBS 3D](#sbs-3d). |
-| Depth model | ZipDepth Light or ZipDepth Full (the default), the same choice as the Settings page's Depth model row. The model restarts with the new choice (the picture is flat for a moment) and it is remembered. |
+| Depth model | ZipDepth Light, ZipDepth Full (the default) or EdgePad, the same choice as the Settings page's Depth model row. The model restarts with the new choice (the picture is flat for a moment) and it is remembered. |
 | Preset | Comfort, Balanced, Strong. |
 | Depth | How far apart the eyes' pictures are. The part of the track past the model's default is amber: depth there is harder on the eyes. |
 | Convergence | Where the screen plane sits in depth. Default 50. With SBS or Top-bottom it moves the two halves apart (above 50, the picture goes behind the screen) or together (below 50, it comes out). |
+| Edge, Depth detail, Depth shape, Motion reset, Steady depth | See [Edges](#edges). |
+| Eye balance | See `[3d] eye_balance` under [Advanced: config.ini](#advanced-configini). |
+| Swap eyes | Off or On. For an SBS or Top-bottom picture with the right eye first. Greyed "only with SBS or Top-bottom" with the depth model, whose 3D it never touches. |
 | Reset | Back to the model's values. |
 
-The tab is greyed when 3D cannot run. It shows why: 3D is off in settings, the depth model is not installed, or it did not load. The 3D source row stays live, so SBS and Top-bottom work without the depth model. With SBS or Top-bottom, Preset, Depth and Depth model are greyed ("the PC draws the depth").
+The tab is greyed when 3D cannot run. It shows why: 3D is off in settings, the depth model is not installed, or it did not load. The 3D source row stays live, so SBS and Top-bottom work without the depth model. With SBS or Top-bottom, only 3D, 3D source, Convergence and Swap eyes work; the other rows are greyed.
 
 ### Controls
 
@@ -879,14 +886,15 @@ The headset turns the 2D stream into 3D with a depth model running on the Frame.
 - Turn it on or off with the bar's 3D button, the 3D tab, or the 3D switch on the flat Settings page.
 - Comfort, Balanced and Strong set the depth. Depth and Convergence fine-tune it.
 - 3D is on by default and remembered.
-- The default model is ZipDepth Full (fp16, on the GPU). `depth_source` in `config.ini` (and the Depth model rows) chooses `zipdepth` (ZipDepth Full), `zipdepth-light` (ZipDepth Light: a smaller depth map, less GPU work, coarser depth edges) or `off`.
+- The default model is ZipDepth Full (fp16, on the GPU). `depth_source` in `config.ini` (and the Depth model rows) chooses `zipdepth` (ZipDepth Full), `zipdepth-light` (ZipDepth Light: a smaller depth map, less GPU work, coarser depth edges), `edgepad` (EdgePad) or `off`.
+- EdgePad has slightly tighter depth edges than ZipDepth Full in most scenes and loses more of the faint ones. I estimate 3 to 20 % more GPU work. I only measured it on a desktop, not on the headset.
 - The depth model runs on the GPU (ncnn's CPU path is kept as a fallback).
 
 ### Edges
 
 Each eye sees a little more of what is behind a person or an object on one side: the left eye on the left, the right eye on the right. Earlier versions filled that sliver by stretching the person's own edge across it, which showed as a fuzzy, furry outline in one eye only, most of all on hair or a dark outline against a bright sky or page. That gap is now filled from the background beside it, so the edge is as sharp in both eyes. This is on by default; `MLXR_HOLE_FILL=0` brings back the old look.
 
-These four are on the flat window's Settings page, in `config.ini` (`[3d]`) and on the headset's 3D tab (Edge, Depth detail, Depth shape, Motion reset; they move the picture as you drag them, and are greyed while the 3D source is SBS or Top-bottom, since the PC then draws the pair). On the tab Edge steps by 25, Depth detail and Depth shape by 10 and Motion reset by 5.
+These five are on the flat window's Settings page, in `config.ini` (`[3d]`) and on the headset's 3D tab (Edge, Depth detail, Depth shape, Motion reset, Steady depth; they change the picture right away, and are greyed while the 3D source is SBS or Top-bottom, since the PC then draws the pair). On the tab Edge steps by 25, Depth detail and Depth shape by 10 and Motion reset by 5.
 
 | Setting | Key | Values | What it does |
 | --- | --- | --- | --- |
@@ -894,8 +902,9 @@ These four are on the flat window's Settings page, in `config.ini` (`[3d]`) and 
 | Motion Reset | `motion_reset` | 0 to 50 (%) | 0, off. The depth is smoothed over time so it does not flicker, which leaves a short trail of the old depth behind something moving fast. With this set, where the picture changes by more than this percentage between two depth maps the smoothing starts again there, so fast edges leave no trail. About 10 suits fast games; too low brings back flicker. |
 | Depth Detail | `depth_scale` | 0 to 200 (%) | 100. Moonlight XR's depth scale. The depth between things near each other, such as a face in front of a wall, scaled without moving the picture as a whole further in or out. |
 | Depth Shape | `depth_global` | 0 to 200 (%) | 100. The depth of the picture as a whole, from the near ground to the far sky, scaled toward the screen plane. Lower is easier on the eyes; Depth Detail keeps things standing apart. |
+| Steady depth | `steady_depth` | `true`, `false` | `false`. Moonlight XR's Stabilise depth. Smooths small flickers in the depth of things that stand still. A clear change in depth goes through at once. |
 
-At their defaults all four leave the picture as before.
+At their defaults all five leave the picture the same as previous versions.
 
 ### Heat
 
@@ -911,7 +920,7 @@ Turn it on:
 
 1. On the cog's 3D tab, set **3D source** to **SBS** (left eye in the left half) or **Top-bottom** (left eye in the top half). The flat window's Settings page has the same row. The bar's 3D button then reads SBS or TB.
 2. Make the PC send the pair (see below).
-3. If the depth looks inside out, the PC's pair has the right eye first: set `[debug] eye_swap = true` in `config.ini`.
+3. If the depth looks inside out, the PC's pair has the right eye first: turn **Swap eyes** on, on the 3D tab or the flat window's Settings page. If you had set `[debug] eye_swap = true` for this, set it back to `false`: the two undo each other.
 4. **Convergence** moves the two halves apart or together. 50 is the pair as the PC drew it.
 
 **For one app only.** Put a tag in the app's name on the PC (Sunshine or Apollo) and its streams start in 3D by themselves:
@@ -1483,19 +1492,21 @@ A crash waits in `~/.local/state/moonlight-xr` until you answer the offer, for 7
 | `[vr] accent_keys` | `text`, `compose` | `text`. How accented letters and symbols from the Compact keyboard reach the PC. See [Accented letters](#accented-letters). |
 | `[ui] language` | `auto`, `en`, `cs`, `da`, `de`, `es`, `fi`, `fr`, `it`, `nb`, `nl`, `pl`, `pt-BR`, `sv`, `tr`, `ru`, `uk`, `ja`, `ko`, `zh-CN`, `zh-TW` | `auto`. The headset's language, read at start; see [Language](#language). |
 | `[vr] keyboard_keymap` | `qwerty`, `azerty` (French), `qwertz` (German), `russian`, `ukrainian`, `korean`, `japanese`. What the headset keyboard's keys say. The PC must be on the matching Windows layout, except for `japanese`. | `qwerty` |
-| `[vr] depth_source` | `zipdepth` (ZipDepth Full), `zipdepth-light` (ZipDepth Light), `off` | `zipdepth` (1.4.0's `zipdepth-int8` reads as `zipdepth-light`; `midas` is gone and a file that still says it gets `zipdepth`) |
+| `[vr] depth_source` | `zipdepth` (ZipDepth Full), `zipdepth-light` (ZipDepth Light), `edgepad` (EdgePad), `off` | `zipdepth` (1.4.0's `zipdepth-int8` reads as `zipdepth-light`; `midas` is gone and a file that still says it gets `zipdepth`) |
 | `[3d] stereo_source` | `depth`, `sbs`, `top-bottom` | `depth`. The 3D tab's 3D source row (Depth model, SBS, Top-bottom). See [SBS 3D](#sbs-3d). |
 | `[3d] sbs_full` | `true`, `false` | `false`. The PC's pair has a full-size picture per eye (3840x1080 side by side, 1920x2160 top-bottom). |
+| `[3d] swap_eyes` | `true`, `false` | `false`. The 3D tab's Swap eyes row, for an SBS or Top-bottom pair with the right eye first. |
 | `[3d] ipd_aware` | `true`, `false` | `false`. The 3D's strength follows the IPD you set on the headset, and far things are never drawn further apart than your eyes. |
 | `[vr] hand_tracking` | `true`, `false` | `false`. See [Hand tracking](#hand-tracking). |
 | `[vr] gaze` | `true`, `false` | `false`. Needs eye tracking from SteamVR; see [Accessibility](#accessibility). |
 | `[vr] pointer` | `true`, `false` | `true`. `false` turns the controllers' pointer off, so only the switch to gamepad mode is read. |
 | `[vr] env_res` | `low`, `standard`, `high`, `ultra` | `standard`. How sharp the rooms are drawn: `low` is half the headset's recommended size, `ultra` the largest the runtime allows. Read when a room is built, so it applies from the next stream. |
+| `[vr] env_res_auto` | `true`, `false` | `false`. The Room tab's Lighter rooms under load row. |
 | `[debug] depth_rate` | 5 to 45 | 20. The most depth maps made per second in 3D. Lower saves the CPU; the picture still follows the video. |
 | `[debug] depth_threads` | 1 to 4 | 2. CPU threads the depth model runs on. 3 makes each depth map a few milliseconds sooner (up to about 10) and uses another core. `MLXR_DEPTH_THREADS` overrides it. Read when the model starts. |
-| `[3d] edge_sharpness`, `motion_reset`, `depth_scale`, `depth_global` | see [3D](#edges) | 0, 0, 100, 100 |
+| `[3d] edge_sharpness`, `motion_reset`, `depth_scale`, `depth_global`, `steady_depth` | see [3D](#edges) | 0, 0, 100, 100, `false` |
 | `[debug] depth_debug` | `true`, `false` | `false`. Shows the depth map in place of the picture. |
-| `[debug] eye_swap` | `true`, `false` | `false`. Swaps the left and right eye in 3D. For checking a wrong-way picture, and for an SBS or Top-bottom pair with the right eye first. |
+| `[debug] eye_swap` | `true`, `false` | `false`. Swaps the left and right eye of all 3D, the depth model's too, and turns Convergence round for a pair. For checking a wrong-way picture. For a pair with the right eye first use Swap eyes (`[3d] swap_eyes`). |
 | `[stream] aspect` | `4:3`, `16:9`, `16:10`, `21:9`, `32:9` | `16:9`. The flat window's Aspect ratio. A preset resolution sets it to its own shape. |
 | `[stream] resolution` | a preset's width x height (`2560x1440`, `3440x1440` ...), or `custom` | `2560x1440`. The flat window writes it with each change; the stream itself uses the size the flat window passes. Any other width x height reads as `custom` with that size. |
 | `[stream] custom_width`, `custom_height` | 256 to 8192 | 2560 and 1440. The size used with `resolution = custom`. |
