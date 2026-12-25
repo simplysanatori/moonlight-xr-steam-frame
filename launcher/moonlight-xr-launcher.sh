@@ -70,11 +70,12 @@ if [ -f "$LOCK" ] && [ ! -s "$LOCK" ]; then
 fi
 # SteamVR's own frame timing for the whole run (frames the compositor reused,
 # dropped or reprojected), a line a second into vrtiming.log, the last run's
-# kept as .1: read-only, MLXR_VRTIMING=0 turns it off
+# kept as .1: read-only, MLXR_VRTIMING=0 turns it off.
+# It ends with this script, also when a signal ends the script (MLXR_VRTIMING_PARENT)
 PROBE_PID=
 if [ "${MLXR_VRTIMING:-1}" != 0 ] && [ -x "$HERE/mlxr-frame-tools" ]; then
     [ -f "$LOGDIR/vrtiming.log" ] && mv -f "$LOGDIR/vrtiming.log" "$LOGDIR/vrtiming.log.1"
-    "$HERE/mlxr-frame-tools" vrtiming 86400 "$LOGDIR/vrtiming.log" >/dev/null 2>&1 &
+    MLXR_VRTIMING_PARENT=$$ "$HERE/mlxr-frame-tools" vrtiming 86400 "$LOGDIR/vrtiming.log" >/dev/null 2>&1 &
     PROBE_PID=$!
 fi
 {
