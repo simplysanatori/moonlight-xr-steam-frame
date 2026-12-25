@@ -1594,9 +1594,10 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
     // (72, 90, 120 or 144), 144 at most. A higher Moonlight setting or --mode is clamped, here and
     // for the stream. Native (lane refresh): the ceiling was 90. SteamVR reports the rate about a
     // second after the session starts, before a stream normally begins; a launch that comes
-    // sooner waits for it up to 3 s, and without it the cap is 90 (fps_cap.h).
+    // sooner waits for it up to 3 s, and without it the cap is 90 (fps_cap.h). In Flat nothing reports a
+    // rate, so neither wait below is made; a switch to VR settles its rate then (rateRematch).
     int displayHz = xrReportedDisplayHz();
-    for (int i = 0; displayHz <= 0 && i < 30 && !atomic_load(&g_workerQuit); i++) {
+    for (int i = 0; displayHz <= 0 && i < 30 && !atomic_load(&g_fvFlat) && !atomic_load(&g_workerQuit); i++) {
         struct timespec ts = { 0, 100000000L };
         nanosleep(&ts, NULL);
         displayHz = xrReportedDisplayHz();
@@ -1613,7 +1614,7 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
     }
     else {
         int pacedHz = xrPacedDisplayHz();
-        for (int i = 0; pacedHz <= 0 && i < 15 && !atomic_load(&g_workerQuit); i++) {
+        for (int i = 0; pacedHz <= 0 && i < 15 && !atomic_load(&g_fvFlat) && !atomic_load(&g_workerQuit); i++) {
             struct timespec ts = { 0, 100000000L };
             nanosleep(&ts, NULL);
             pacedHz = xrPacedDisplayHz();
@@ -3214,6 +3215,7 @@ int main(int argc, char** argv) {
         gamepadsStart(padDisconnectHook, NULL);
     }
     pthread_t th;
+    atomic_store(&g_fvFlat, fvStartFlat != 0); // before the worker, which reads it at the launch
     pthread_create(&th, NULL, worker, NULL);
     // Native (lane flatvr-140): VR and the flat window take turns; a 1.3.4 run is the one VR presenter
     if (g_args.modeStdin) {
