@@ -338,7 +338,7 @@ static const SettingDesc TABLE[] = {
     DI("3d", "convergence", convergence, -1, 100, -1, "seekbar_vr_convergence: percent; -1 is the depth model's own (50)"),
     DB("3d", "stereo", stereo, 1, "native: the 3D switch (bar button, 3D tab) as it was last left; on to begin with, as upstream started every session"),
     DI("3d", "eye_balance", eye_balance, EYE_BALANCE_MIN, EYE_BALANCE_MAX, EYE_BALANCE_DEFAULT, "native: 3D Eye Balance, percent. How the depth shift is shared by the eyes: 0 evenly, +100 all in the left eye (the right eye keeps the picture as streamed), -100 all in the right. The total between the eyes does not change"),
-    DE("3d", "stereo_source", stereo_source, SOURCE3D_NAMES, STEREO_SOURCE_DEPTH, "native: the 3D tab's 3D source: depth (the depth model makes the 3D from a 2D stream), sbs (the PC renders a side by side pair, left eye in the left half: a 3D film, a game's own SBS mode, ReShade SuperDepth3D) or top-bottom (left eye in the top half); with sbs and top-bottom no depth model runs, the convergence track moves the halves apart or together, and [debug] eye_swap swaps them"),
+    DE("3d", "stereo_source", stereo_source, SOURCE3D_NAMES, STEREO_SOURCE_DEPTH, "native: the 3D tab's 3D source: depth (the depth model makes the 3D from a 2D stream), sbs (the PC renders a side by side pair, left eye in the left half: a 3D film, a game's own SBS mode, ReShade SuperDepth3D) or top-bottom (left eye in the top half); with sbs and top-bottom no depth model runs, the convergence track moves the halves apart or together, and swap_eyes swaps them"),
     DB("3d", "sbs_full", sbs_full, 0, "native: an sbs or top-bottom stream carries a full size picture per eye (3840x1080 for two 1920x1080 eyes, shown 16:9); false: half size, each eye squeezed to half the width or height (1920x1080 for both eyes, stretched back to 16:9)"),
     DI("3d", "edge_sharpness", edge_sharpness, EDGE_SHARPNESS_MIN, EDGE_SHARPNESS_MAX, EDGE_SHARPNESS_DEFAULT, "native: Edge, how closely the 3D's depth keeps to the edges in the picture, 0..100; 0 is Moonlight XR's own soft edges, higher keeps hair and thin outlines on their own depth (the upsample's colour match tightens from 0.25 to 0.10 and the snap to the nearer side rises from off to full)"),
     DI("3d", "depth_scale", depth_scale, DEPTH_SCALE_MIN, DEPTH_SCALE_MAX, DEPTH_SCALE_DEFAULT, "seekbar_vr_depth_scale: Depth detail, percent; the depth between neighbouring things (a face in front of a wall, the folds of a coat) scaled around the picture's overall shape. 100 is the depth as the model makes it, higher pops the detail out more"),
@@ -346,6 +346,7 @@ static const SettingDesc TABLE[] = {
     DI("3d", "motion_reset", motion_reset, MOTION_RESET_MIN, MOTION_RESET_MAX, MOTION_RESET_DEFAULT, "native: Motion reset, percent the picture's brightness at a spot may change by between two depth maps before the depth there stops being averaged with the old ones, so a moving edge leaves no trail of its old depth; 0 never (the smoothing as it always was), about 10 for fast scenes"),
     DB("3d", "steady_depth", steady_depth, 0, "Moonlight XR's Stabilise depth: small flickers in the depth of still surfaces are smoothed over more depth maps; a clear change in depth goes through at once"),
     DB("3d", "ipd_aware", ipd_aware, 0, "native: 3D that follows your IPD, read from the headset as its dial has it: the depth model's strength is scaled by it (as set at 63 mm), and the furthest things are kept from being further apart on the screen than your eyes are, at its size and zoom, for the depth model and for a PC's pair moved apart by the convergence track; false: the 3D is the same for everyone"),
+    DB("3d", "swap_eyes", swap_eyes, 0, "native: the 3D tab's Swap eyes, for an sbs or top-bottom pair with the right eye first (right eye in the left or the top half); the depth model's 3D does not use it"),
     // screen
     DI("screen", "distance_cm", screen_distance_cm, 20, 800, 300, "Screen tab: distance in centimetres"),
     DI("screen", "height_cm", screen_height_cm, -200, 200, 0, "Screen tab: height of the centre above eye level, centimetres"),
@@ -706,6 +707,7 @@ static const char* const LOOK_KEYS[] = {
     "rooms.room_4_seat", "rooms.room_5_seat", "rooms.room_6_seat",
     "rooms.room_4_glow", "rooms.room_5_glow", "rooms.room_6_glow",   // the Glow row in a room
     "3d.stereo_source", "vr.depth_source", "3d.separation", "3d.convergence",
+    "3d.swap_eyes",
 };
 #define LOOK_KEY_COUNT ((int)(sizeof(LOOK_KEYS) / sizeof(LOOK_KEYS[0])))
 _Static_assert(sizeof(LOOK_KEYS) / sizeof(LOOK_KEYS[0]) <= APP_LOOK_KEYS_MAX, "a look has a bit and a value for each key");
@@ -1872,6 +1874,9 @@ int settings_option_cell(const Settings* s, const SessionToggles* t, int option)
     case COG_OPTION_MOTION_AIM: return s->motion_aim != 0;   // native (lane motionaim-160)
     case COG_OPTION_KEYBOARD: return clamp_int(s->keyboard, 0, COG_KEYBOARD_CELLS - 1);   // native (lane steamkb-160)
     case COG_OPTION_PC_KEYS_POS: return clamp_int(s->pc_keys_position, 0, COG_PC_KEYS_POS_CELLS - 1);   // native (lane deck-160)
+    case COG_OPTION_STEADY_DEPTH: return s->steady_depth != 0;   // native (lane depth3d-160)
+    case COG_OPTION_SWAP_EYES: return s->swap_eyes != 0;
+    case COG_OPTION_LIGHTER_ROOMS: return s->env_res_auto != 0;
     case COG_OPTION_MOUSE_MODE: return s->mouse_mode == MOUSE_MODE_RELATIVE;
     case COG_OPTION_HEAD_LOCK: return settings_head_lock_cell(s);
     case COG_OPTION_HEAD_AIM: return t->head_aim;

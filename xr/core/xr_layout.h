@@ -285,6 +285,7 @@ typedef struct CogState {
 // Native (lane steamkb-160): Steam's keyboard
 #define COG_DEAD_NO_STEAMVR 16  // the runtime is another one, or its OpenVR can't be had
 #define COG_DEAD_KB_HEAD 18     // the head or the eyes point, and only ours can be typed on with them
+#define COG_DEAD_NEEDS_PAIR 19  // native (lane depth3d-160): only for a pair the PC drew
 int cogRowWhy(const CogState* state, int tab, int row);
 // What keeps the split from showing, whatever its mode: COG_LIVE for nothing
 int cogSplitWhy(const CogState* state);
@@ -425,8 +426,9 @@ int cogPresetAt(int units, const int presets[COG_PRESET_CELLS]);
 // Native (PLAN 4.3): whether a 3D tab row can act. The 3D source row always
 // can; the others need a stereo mode (stereoOk); and with a host-rendered pair
 // (source not STEREO_SOURCE_DEPTH) the preset, the depth track and the depth
-// model's five (Edge, Depth detail, Depth shape, Motion reset, Eye balance)
-// have no depth to set, so only the convergence track and the switch act.
+// model's six (Edge, Depth detail, Depth shape, Motion reset, Eye balance,
+// Steady depth) have no depth to set, so only the convergence track, Swap eyes
+// and the switch act. Swap eyes is for such a pair alone.
 int cog3dRowLive(int stereoOk, int source, int row);
 
 // Native (PLAN 4.3): the host-rendered pair's plain arithmetic, apart from the

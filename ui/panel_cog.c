@@ -162,6 +162,8 @@ static void dead_row(Dc* dc, int tab, int row, const char* name, int why) {
                  // native (lane steamkb-160)
                  : why == COG_DEAD_NO_STEAMVR ? UIS_NEEDS_STEAMVR
                  : why == COG_DEAD_KB_HEAD ? UIS_NEEDS_CONTROLLERS
+                 // native (lane depth3d-160)
+                 : why == COG_DEAD_NO_DEPTH ? UIS_SBS_NO_DEPTH : why == COG_DEAD_NEEDS_PAIR ? UIS_ONLY_FOR_PAIR
                  : UIS_SET_BY_ROOM;
     label(dc, name, y, 0);
     greyed_reason(dc, y, ui_str(reason));
@@ -273,6 +275,9 @@ static const struct {
     [COG_OPTION_PC_KEYS_POS] = { UIS_ROW_PC_KEYS_POS, OPT_PC_KEYS_POS },   // native (lane deck-160)
     [COG_OPTION_MOTION_AIM] = { UIS_ROW_MOTION_AIM, OPT_OFF_ON },   // native (lane motionaim-160)
     [COG_OPTION_KEYBOARD] = { UIS_ROW_KEYBOARD, OPT_KEYBOARD },   // native (lane steamkb-160)
+    [COG_OPTION_STEADY_DEPTH] = { UIS_ROW_STEADY_DEPTH, OPT_OFF_ON },   // native (lane depth3d-160)
+    [COG_OPTION_SWAP_EYES] = { UIS_ROW_SWAP_EYES, OPT_OFF_ON },
+    [COG_OPTION_LIGHTER_ROOMS] = { UIS_ROW_LIGHTER_ROOMS, OPT_OFF_ON },
     [COG_OPTION_VR_RATE] = { UIS_ROW_VR_RATE, OPT_OFF_ON },   // native (lane vrrate)
     [COG_OPTION_SPLIT] = { UIS_ROW_SPLIT, OPT_SPLIT },   // native (lane screens-160)
     [COG_OPTION_PER_APP_LOOK] = { UIS_ROW_PER_APP_LOOK, OPT_OFF_ON },   // native (lane perapp-160)
@@ -284,7 +289,8 @@ static const char* row_name(int tab, int row) {
         UIS_ROW_PER_APP_LOOK, UIS_ROW_ANGULAR_LOCK,
         UIS_ROW_VR_RATE };
     static const UiStr ROOM[COG_ROOM_ROW_COUNT] = { UIS_ROW_BACKGROUND, UIS_ROW_GLOW, UIS_ROW_GLOW_LEVEL,
-        UIS_ROW_GLOW_SPREAD, UIS_ROW_ROOM_BRIGHTNESS, UIS_ROW_SCREEN_LIGHT, UIS_ROW_LIGHT_LEVEL, UIS_ROW_SEAT };
+        UIS_ROW_GLOW_SPREAD, UIS_ROW_ROOM_BRIGHTNESS, UIS_ROW_SCREEN_LIGHT, UIS_ROW_LIGHT_LEVEL, UIS_ROW_SEAT,
+        UIS_ROW_LIGHTER_ROOMS };
     static const UiStr PICTURE[PICTURE_VALUES] = { UIS_ROW_BRIGHTNESS, UIS_ROW_CONTRAST, UIS_ROW_GAMMA, UIS_ROW_SATURATION };
     static const UiStr CONTROLS[COG_CONTROLS_ROW_COUNT] = {
         [COG_CONTROLS_ROW_SCROLL] = UIS_ROW_SCROLL_SPEED,
@@ -740,6 +746,13 @@ static void tab_3d(Dc* dc) {
     label(dc, ui_str(UIS_ROW_3D_SOURCE), y, 1);
     cells(dc, COG_TAB_3D, COG_ROW3D_SOURCE, SOURCES, COG_SOURCE_CELLS, y, 1, tick_half, src);
     depth_tracks(dc, ok && !host_drawn, tick_half);
+    // native (lane depth3d-160): the depth model's Steady depth, and Swap eyes for a pair the PC drew
+    for (int row = COG_ROW3D_STEADY; row <= COG_ROW3D_SWAP; row++) {
+        int why = row_why(v, COG_TAB_3D, row);
+        if (why == COG_LIVE) option_row(dc, COG_TAB_3D, row);
+        else if (why == COG_DEAD_NO_3D) greyed_option_row(dc, COG_TAB_3D, row);
+        else dead_row(dc, COG_TAB_3D, row, row_name(COG_TAB_3D, row), why);
+    }
     // native (1.3.3, issue #6): the depth model, Light, Full or EdgePad (depth_source zipdepth-light, zipdepth, edgepad); with
     // the 3D off in settings its place says why instead
     static const UiStr MODELS[COG_MODEL_CELLS] = { UIS_DEPTH_LIGHT, UIS_DEPTH_FULL, UIS_DEPTH_EDGEPAD };

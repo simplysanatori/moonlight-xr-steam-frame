@@ -1328,10 +1328,12 @@ static void recordCapture(XrCtx* ctx, XrDepth* d, const MlxrVideo* video, uint64
 // Native (PLAN 4.3): a pair the host drew. No capture for the model, no
 // upsample, no offset search: each eye reads its own half, moved sideways by
 // the convergence track (the halves apart for more than 0.5, together for
-// less), eye 0 the left (or top) half. [debug] eye_swap is the layers' (which
-// image each eye's view shows), as for the depth model's pair. Switched off,
-// the frame is drawn whole, flat (native, lane picture-160: it was the left
-// eye's half alone).
+// less), eye 0 the left (or top) half, or the other with [3d] swap_eyes (native,
+// lane depth3d-160): the pair's own, so the convergence track keeps its way and
+// the depth model's 3D is never turned round. [debug] eye_swap is the layers'
+// (which image each eye's view shows), for both; the two on undo each other here.
+// Switched off, the frame is drawn whole, flat (native, lane picture-160: it was
+// the left eye's half alone).
 static void sbsPicture(XrCtx* ctx, const MlxrVideo* video, XrDepthDraw* out) {
     int eyes = ctx->stereoLive ? 2 : 1;
     int split = eyes != 2 ? MLXR_SPLIT_NONE : ctx->stereoSource == STEREO_SOURCE_TB ? MLXR_SPLIT_TB : MLXR_SPLIT_SBS;
@@ -1343,7 +1345,7 @@ static void sbsPicture(XrCtx* ctx, const MlxrVideo* video, XrDepthDraw* out) {
         w->convergence = ctx->convergence;
         w->srcInset = ctx->srcInsetOn ? 0.5f / (float)video->width : -1.0f;
         w->split = split;
-        w->half = eye;
+        w->half = sbsEyeHalf(eye, ctx->swapEyes);
         // More than 0.5 sends the picture behind the screen: the left eye's
         // half moves left (reads further right), the right eye's right
         w->shift = eye == 0 ? shift : -shift;

@@ -241,6 +241,7 @@ typedef struct Settings {
     int motion_reset;      // native (PLAN 5.4): percent luma change that restarts a depth texel's average; 0 off
     int steady_depth;      // Moonlight XR v0.5's steadier depth average (depthStableBlend); 0 off
     int ipd_aware;         // native (lane sbs-ipd): the 3D's strength and its far limit from the headset's IPD
+    int swap_eyes;         // native (lane depth3d-160): an sbs or top-bottom pair with the right eye first
     int depth_scale;       // PLAN 5.6, upstream vrDepthScale: percent gain on the depth's local detail (100 as made)
     int depth_global;      // native (PLAN 5.6): percent gain on the depth's overall shape around the convergence (100 as made)
 

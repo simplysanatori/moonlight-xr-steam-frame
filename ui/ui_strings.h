@@ -376,6 +376,11 @@
     X(PT_GLOW_BODY, "native_pt_glow_body", "Glow with passthrough adds GPU load and can cause ghosting, stutter or glitches.") \
     X(OFF_IN_PASSTHROUGH, "native_off_in_passthrough", "off in passthrough") \
     X(ROW_EDGE, "native_row_edge", "Edge")     X(ROW_DEPTH_DETAIL, "native_row_depth_detail", "Depth detail")     X(ROW_DEPTH_SHAPE, "native_row_depth_shape", "Depth shape")     X(ROW_MOTION_RESET, "native_row_motion_reset", "Motion reset")     X(ROW_EYE_BALANCE, "native_row_eye_balance", "Eye balance") \
+    /* native (lane depth3d-160): the 3D tab's Steady depth and Swap eyes, why the second is greyed, and the Room tab's (PROPOSED text) */ \
+    X(ROW_STEADY_DEPTH, "native_row_steady_depth", "Steady depth") \
+    X(ROW_SWAP_EYES, "native_row_swap_eyes", "Swap eyes") \
+    X(ONLY_FOR_PAIR, "native_only_for_pair", "only with SBS or Top-bottom") \
+    X(ROW_LIGHTER_ROOMS, "native_row_lighter_rooms", "Lighter rooms under load") \
     X(NATIVE_EXIT_APP, "native_exit_app", "Quit Moonlight XR for Frame?") \
     X(NATIVE_PAIR_LATER, "native_pair_later", "Pair with mlxr-cli") \
     X(NATIVE_NOT_PAIRED, "native_not_paired", "%s is not paired: Pair with mlxr-cli") \

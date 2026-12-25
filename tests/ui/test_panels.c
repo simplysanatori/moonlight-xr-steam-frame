@@ -482,7 +482,7 @@ static void test_cog_rows_present(void) {
     // native (lane wave3-tidy): the depth model's five tracks (Edge, Depth
     // detail, Depth shape, Motion reset, Eye balance), live with the depth
     // model as the source
-    CHECK(COG_ROW3D_COUNT == 11 && COG_ROW3D_BALANCE == 10);
+    CHECK(COG_ROW3D_COUNT == 13 && COG_ROW3D_BALANCE == 10);
     for (int row = COG_ROW3D_EDGE; row <= COG_ROW3D_BALANCE; row++) {
         CHECK(cogRowIsTrack(COG_TAB_3D, row));
         CHECK(ui_cog_row_live(&v, COG_TAB_3D, row));
@@ -559,8 +559,17 @@ static void test_cog_rows_present(void) {
             CHECK(i >= 0 && hits.hit[i].enabled);
         }
         for (int row = 0; row < COG_ROW3D_COUNT; row++) {
-            // the preset, the depth track and the five depth-model tracks have nothing to set
-            CHECK(ui_cog_row_live(&vs, COG_TAB_3D, row) == (row == COG_ROW3D_CONVERGENCE || row == COG_ROW3D_SWITCH || row == COG_ROW3D_SOURCE));
+            // the preset, the depth track and the six depth-model rows have nothing to set
+            CHECK(ui_cog_row_live(&vs, COG_TAB_3D, row) == (row == COG_ROW3D_CONVERGENCE || row == COG_ROW3D_SWITCH || row == COG_ROW3D_SOURCE
+                                                            || row == COG_ROW3D_SWAP));
+        }
+        // native (lane depth3d-160): Swap eyes to press, Steady depth not
+        for (int c = 0; c < COG_SWAP_EYES_CELLS; c++) {
+            i = ui_hits_find(&hits, UI_HIT_CELL, COG_ROW3D_SWAP, c);
+            CHECK(i >= 0 && hits.hit[i].enabled);
+            if (i >= 0) CHECK_NEAR((hits.hit[i].v0 + hits.hit[i].v1) * 0.5f, cogRowV(COG_TAB_3D, COG_ROW3D_SWAP), 1e-5);
+            i = ui_hits_find(&hits, UI_HIT_CELL, COG_ROW3D_STEADY, c);
+            CHECK(i >= 0 && !hits.hit[i].enabled);
         }
         for (int row = COG_ROW3D_EDGE; row <= COG_ROW3D_BALANCE; row++) {
             i = ui_hits_find(&hits, UI_HIT_TRACK_RUN, row, -1);

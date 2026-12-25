@@ -380,6 +380,11 @@ MAP = [
     ("native_row_depth_shape", NATIVE),
     ("native_row_motion_reset", NATIVE),
     ("native_row_eye_balance", NATIVE),
+    # native (lane depth3d-160): the 3D and Room tabs' new rows
+    ("native_row_steady_depth", NATIVE),
+    ("native_row_swap_eyes", NATIVE),
+    ("native_only_for_pair", NATIVE),
+    ("native_row_lighter_rooms", NATIVE),
     ("native_tile_later", NATIVE),
     ("native_dot", NATIVE),
     ("native_ray", "vr_panel_ray"),

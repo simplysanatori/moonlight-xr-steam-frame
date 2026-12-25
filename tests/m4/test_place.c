@@ -1324,6 +1324,7 @@ static void lookFromTheStart(void) {
     s->picture_gamma = 100;
     settings_look_begin(s, hash);
     s->picture_gamma = 70;
+    s->swap_eyes = 1;   // native (lane depth3d-160)
     s->environment = xrEnvironmentSetting(ENV_CELL_HOME_THEATER);
     s->passthrough = 0;
     settings_look_keep(s);
@@ -1336,12 +1337,13 @@ static void lookFromTheStart(void) {
     CHECK(s->look_app == hash && s->picture_gamma == 70);
     xrApplySettings(sc->ctx, s);
     CHECK(sc->ctx->pictureUnits[PICTURE_GAMMA] == 70 && sc->ctx->pickerChoice == ENV_CELL_HOME_THEATER);
+    CHECK(sc->ctx->swapEyes == 1);
     // it stays until the stream has its names, and no stream after all puts the general settings back
     xrLayoutFrame(sc->ctx, s, 800000000000LL);
     CHECK(s->look_app == hash && sc->ctx->pictureUnits[PICTURE_GAMMA] == 70);
     xrStreamIdentityEnd();
     xrLayoutFrame(sc->ctx, s, 801000000000LL);
-    CHECK(s->look_app == 0 && sc->ctx->pictureUnits[PICTURE_GAMMA] == 100);
+    CHECK(s->look_app == 0 && sc->ctx->pictureUnits[PICTURE_GAMMA] == 100 && sc->ctx->swapEyes == 0);
     xrLookStart(s);
     CHECK(s->look_app == 0);
     unsetenv("MLXR_STREAM_PC");

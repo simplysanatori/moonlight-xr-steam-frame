@@ -98,6 +98,11 @@
 #define SETTING_PER_APP_LOOK 83
 // Native (lane steamkb-160): the Controls tab's Keyboard row, its cell (KEYBOARD_), [vr] keyboard
 #define SETTING_KEYBOARD 84
+// Native (lane depth3d-160): the 3D tab's Steady depth and Swap eyes, [3d] steady_depth and swap_eyes, and the Room
+// tab's Lighter rooms under load, [vr] env_res_auto: 0 Off, 1 On
+#define SETTING_STEADY_DEPTH 85
+#define SETTING_SWAP_EYES 86
+#define SETTING_LIGHTER_ROOMS 87
 // Not upstream's: the knob's name for xr_display.c's log lines
 #define PROP_REFRESH "the refresh knob"
 

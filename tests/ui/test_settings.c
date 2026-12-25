@@ -1663,6 +1663,20 @@ static void test_stats_style(void) {
     CHECK(info.bad == 0 && s.keyboard == 2 && settings_option_cell(&s, &t, COG_OPTION_KEYBOARD) == 2);
     settings_from_text(&s, "[vr]\nkeyboard = piano\n", &info);
     CHECK(info.bad == 1 && s.keyboard == 2);
+    // native (lane depth3d-160): Steady depth, Swap eyes and Lighter rooms under load, all off to begin with
+    settings_defaults(&s);
+    CHECK(!s.steady_depth && !s.swap_eyes && !s.env_res_auto && !s.eye_swap);
+    CHECK(settings_option_cell(&s, &t, COG_OPTION_STEADY_DEPTH) == 0 && settings_option_cell(&s, &t, COG_OPTION_SWAP_EYES) == 0
+          && settings_option_cell(&s, &t, COG_OPTION_LIGHTER_ROOMS) == 0);
+    settings_from_text(&s, "[3d]\nsteady_depth = true\nswap_eyes = true\n[vr]\nenv_res_auto = true\n", &info);
+    CHECK(info.bad == 0 && info.unknown == 0 && s.swap_eyes == 1 && !s.eye_swap);   // the old [debug] key is its own
+    CHECK(settings_option_cell(&s, &t, COG_OPTION_STEADY_DEPTH) == 1 && settings_option_cell(&s, &t, COG_OPTION_SWAP_EYES) == 1
+          && settings_option_cell(&s, &t, COG_OPTION_LIGHTER_ROOMS) == 1);
+    text = settings_to_text(&s);
+    settings_defaults(&back);
+    settings_from_text(&back, text, NULL);
+    CHECK(settings_equal(&back, &s));
+    free(text);
 }
 
 // The Head locked row's third cell, the leash, the per app switch and the
@@ -1872,13 +1886,14 @@ static void test_looks(void) {
     s.environment = 4;
     s.passthrough = 0;
     s.stereo_source = STEREO_SOURCE_TB;
+    s.swap_eyes = 1;   // native (lane depth3d-160)
     s.depth_source = DEPTH_SOURCE_LIGHT;
     s.separation = 13;
     s.edge_sharpness = 50;   // not a look's: everywhere
     CHECK(settings_look_keep(&s) == 1 && settings_look_keep(&s) == 0);
     CHECK(s.look_count == 1 && look_int(&s, 0xa1, "vr.picture_gamma") == 80 && look_int(&s, 0xa1, "vr.environment") == 4);
     CHECK(look_int(&s, 0xa1, "display.glow") == -999 && look_int(&s, 0xa1, "3d.edge_sharpness") == -999);
-    CHECK(look_int(&s, 0xa1, "3d.convergence") == -999);
+    CHECK(look_int(&s, 0xa1, "3d.convergence") == -999 && look_int(&s, 0xa1, "3d.swap_eyes") == 1);
     char* text = settings_to_text(&s);
     char* at = strstr(text, "\n[screen.look.000000a1]\n");
     CHECK(at != NULL);

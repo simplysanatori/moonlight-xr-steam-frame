@@ -953,6 +953,18 @@ static void testSbs(void) {
     CHECK(lastDraw.eye[0].shift > 0.0f && lastDraw.eye[1].shift < 0.0f);
     CHECK_NEAR(lastDraw.eye[0].shift, xrDepthSbsShift(ctx->convergence), 1e-6);
     CHECK_NEAR(lastDraw.eye[1].shift, -lastDraw.eye[0].shift, 1e-6);
+    // Native (lane depth3d-160): Swap eyes, a pair with the right eye first: each eye the other half, moved the same way
+    CHECK(cogRowLive(ctx, COG_TAB_3D, COG_ROW3D_SWAP) && !cogRowLive(ctx, COG_TAB_3D, COG_ROW3D_STEADY));
+    float wasShift = lastDraw.eye[0].shift;
+    CHECK(ctx->warpRedraw == 0 && cogApplyOption(ctx, COG_OPTION_SWAP_EYES, 1) == SETTING_SWAP_EYES);
+    CHECK(ctx->warpRedraw == 1);   // a picture standing still is drawn again
+    frames(ctx, 1, &fid, 0);
+    CHECK(lastDraw.eye[0].half == 1 && lastDraw.eye[1].half == 0 && lastDraw.eye[0].eye == 0 && lastDraw.eye[1].eye == 1);
+    CHECK_NEAR(lastDraw.eye[0].shift, wasShift, 1e-6);
+    CHECK(cogOptionValue(ctx, COG_OPTION_SWAP_EYES, 0) == 1);
+    cogApplyOption(ctx, COG_OPTION_SWAP_EYES, 0);
+    frames(ctx, 1, &fid, 0);
+    CHECK(lastDraw.eye[0].half == 0 && lastDraw.eye[1].half == 1);
     // The rows: nothing for the preset and depth rows to set
     CHECK(!cogRowLive(ctx, COG_TAB_3D, COG_ROW3D_PRESET) && !cogRowLive(ctx, COG_TAB_3D, COG_ROW3D_SEPARATION));
     CHECK(cogRowLive(ctx, COG_TAB_3D, COG_ROW3D_CONVERGENCE) && cogRowLive(ctx, COG_TAB_3D, COG_ROW3D_SWITCH));
@@ -1065,6 +1077,17 @@ static void testSbs(void) {
     CHECK(lastDraw.upsampled == 1 && lastDraw.eye[0].split == MLXR_SPLIT_NONE && lastDraw.eye[1].split == MLXR_SPLIT_NONE);
     CHECK(info.upsampleImage != VK_NULL_HANDLE);
     CHECK(cogRowLive(ctx, COG_TAB_3D, COG_ROW3D_PRESET) && cogRowLive(ctx, COG_TAB_3D, COG_ROW3D_SEPARATION));
+    // Native (lane depth3d-160): Swap eyes left on from a film: greyed, and the depth model's 3D is drawn the same
+    CHECK(!cogRowLive(ctx, COG_TAB_3D, COG_ROW3D_SWAP) && cogRowLive(ctx, COG_TAB_3D, COG_ROW3D_STEADY));
+    XrDepthDraw unswapped = lastDraw;
+    ctx->swapEyes = 1;
+    frames(ctx, 1, &fid, 0);
+    CHECK(ctx->drawnEyes == 2 && lastDraw.eyes == 2);
+    for (int e = 0; e < 2; e++) {
+        CHECK(lastDraw.eye[e].eye == e && lastDraw.eye[e].half == unswapped.eye[e].half);
+        CHECK(lastDraw.eye[e].disparity == unswapped.eye[e].disparity && lastDraw.eye[e].split == MLXR_SPLIT_NONE);
+    }
+    ctx->swapEyes = 0;
 
     // SBS again: the captures stop and no depth pass is recorded; the model idles
     sourceCell(ctx, STEREO_SOURCE_SBS, out);
