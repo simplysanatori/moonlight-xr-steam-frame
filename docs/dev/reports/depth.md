@@ -52,3 +52,13 @@ A live XR session with the compositor and decode competing; real `mlxr_pass_down
 - 5.4 `[3d] motion_reset` (percent luma, 0 off): `depthMotionReset` after the per texel blend, on the guide's luma against the last map's.
 - 5.6 `[3d] depth_scale` (upstream vrDepthScale, depthLocal) and `depth_global` (depthGlobal, upstream fixed at 100); 100/100 skips the remap.
 - 5.5: `[debug] depth_threads` (default 2) only. Not done, as not contained: capture at frame arrival (needs its own submit outside the frame's command buffer and a second timeline; the capture time is already the frame's own, so the age figure is unchanged by it); the governor switching to the int8 model before halving the rate (a model change is a stop, a load of 15-90 ms plus warm-up, a new map size, a new downscale target and new textures, mid-stream). No new latency was measured: the Frame was not used by this lane.
+
+## Moonlight XR 0.5's edge guard (lane depth3d-160)
+Measured, not added. The guard ported into `warp.frag` and rendered over 9 scenes x 3 depth map widths x 2 separations x 3 Edge values x 3 depth-edge offsets, both eyes (972 renders each, 1024x64, desktop GPU). Error is the smear next to edges against the ideally shifted picture, in pixels per row and eye:
+
+| | No guard | Upstream's guard | Guard off the filled gaps |
+|---|---|---|---|
+| Hole fill off | 12.87 | 10.90 | 10.90 |
+| Hole fill on (ours) | 8.92 | 8.96 | 8.91 |
+
+It takes 15 % off without our hole fill and nothing worth a setting with it: 0.4 % worse as upstream has it (better in 224 renders, worse in 316), 0.2 % better kept off the filled gaps. Not measured: the cubic depth filter (off by default), real streams, the headset.
