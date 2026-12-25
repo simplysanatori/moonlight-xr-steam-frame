@@ -109,6 +109,38 @@ static void testFind(void) {
     unsetenv("MLXR_BATTERY_DIR");
 }
 
+static int lowAt(int percent, int charging, unsigned* said) {
+    MlxrBattery b = { .present = 1, .percent = percent, .charging = charging };
+    return mlxr_battery_low(&b, said);
+}
+
+static void testLow(void) {
+    unsigned said = 0;
+    CHECK(!lowAt(16, 0, &said));
+    CHECK(lowAt(15, 0, &said));
+    CHECK(!lowAt(14, 0, &said));
+    CHECK(lowAt(5, 0, &said));
+    CHECK(!lowAt(4, 0, &said));
+    // charged to 11: only the lower level speaks again
+    CHECK(!lowAt(11, 1, &said));
+    CHECK(!lowAt(10, 0, &said));
+    CHECK(lowAt(5, 0, &said));
+    // 20 is not above 15 plus 5, 21 is
+    CHECK(!lowAt(20, 1, &said));
+    CHECK(!lowAt(15, 0, &said));
+    CHECK(!lowAt(21, 1, &said));
+    CHECK(!lowAt(15, 1, &said));
+    CHECK(lowAt(15, 0, &said));
+    // first read under both levels: one notice
+    said = 0;
+    CHECK(lowAt(3, 0, &said));
+    CHECK(!lowAt(3, 0, &said));
+    // no battery
+    MlxrBattery none = { 0 };
+    said = 0;
+    CHECK(!mlxr_battery_low(&none, &said));
+}
+
 int main(void) {
     snprintf(g_root, sizeof(g_root), "/tmp/mlxr-battery-test-XXXXXX");
     if (mkdtemp(g_root) == NULL) {
@@ -117,6 +149,7 @@ int main(void) {
     }
     testParse();
     testFind();
+    testLow();
     char cmd[320];
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_root);
     if (system(cmd) != 0) {

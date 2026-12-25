@@ -32,4 +32,8 @@ int mlxr_battery_read(const char* dir, MlxrBattery* b);
 // "87%" for the strip; "" when not present
 void mlxr_battery_text(const MlxrBattery* b, char* buf, size_t cap);
 
+// Whether to say the battery is low now: once at 15 and once at 5 percent, each again only after it
+// has been above that level plus 5, and never while charging. said keeps what was said, 0 to start.
+int mlxr_battery_low(const MlxrBattery* b, unsigned* said);
+
 #endif

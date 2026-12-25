@@ -119,3 +119,20 @@ void mlxr_battery_text(const MlxrBattery* b, char* buf, size_t cap) {
         snprintf(buf, cap, "%d%%", b->percent);
     }
 }
+
+int mlxr_battery_low(const MlxrBattery* b, unsigned* said) {
+    static const int levels[] = { 15, 5 };
+    if (!b->present) {
+        return 0;
+    }
+    int say = 0;
+    for (unsigned i = 0; i < sizeof(levels) / sizeof(levels[0]); i++) {
+        if (b->percent > levels[i] + 5) {
+            *said &= ~(1u << i);
+        } else if (b->percent <= levels[i] && !b->charging && !b->full && !(*said & (1u << i))) {
+            *said |= 1u << i;
+            say = 1;
+        }
+    }
+    return say;
+}
