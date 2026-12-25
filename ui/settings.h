@@ -169,6 +169,7 @@ typedef struct Settings {
     int motion_aim;        // native (lane motionaim-160): turning the right controller aims, the buttons are keys
     int motion_aim_speed;  // percent (MOTION_AIM_SPEED_MIN..MAX)
     int keyboard;          // native (lane steamkb-160): what types to the PC: 0 the headset's keyboard, 1 Steam's (xr_steamkb.h KEYBOARD_)
+    int point_hand;        // native (lane onehand-160): POINT_HAND_ (xr_onehand.h), which controller points
     int pad_trackpad;      // native (1.6.0): PAD_TRACKPAD_* : a physical pad's touchpad goes to the PC as such, or is its mouse
     int mouse_speed;       // native (1.6.0): percent of the motion MOUSE_MODE_RELATIVE sends (MOUSE_SPEED_MIN..MAX)
     // Native (1.6.0): each controller's own tuning in gamepad mode (xr_gamepad.h PadTune)

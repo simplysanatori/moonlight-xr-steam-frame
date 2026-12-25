@@ -2298,6 +2298,16 @@ Flickable {
             suffix: "%"
         }
 
+        // Native (lane onehand-160): the headset's Pointing controller row, Controls tab (PROPOSED text)
+        VrChoice {
+            key: "vr.point_hand"
+            title: qsTr("Pointing controller")
+            tip: qsTr("With Right or Left, only that controller moves the PC's mouse and the other one presses keys.")
+            reason: MlxrPrefs.pointerSource !== "controller" ? qsTr("Needs the controllers to point") : ""
+            values: ["either", "right", "left"]
+            names: [qsTr("Either"), qsTr("Right"), qsTr("Left")]
+        }
+
         // The cog's Ray row: Off, Dot (the dot where the ray lands) or Ray (the ray and the dot)
         PrefRow {
             id: rayRow

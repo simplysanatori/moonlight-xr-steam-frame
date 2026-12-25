@@ -239,6 +239,7 @@ static const UiStr OPT_RAY[] = { UIS_OFF, UIS_NATIVE_DOT, UIS_NATIVE_RAY };
 static const UiStr OPT_STEADY[] = { UIS_OFF, UIS_NORMAL, UIS_STEADY };
 static const UiStr OPT_NOTICES[] = { UIS_NOTICE_CELL_ALL, UIS_NOTICE_CELL_IMPORTANT, UIS_OFF };
 static const UiStr OPT_MOUSE_MODE[] = { UIS_MOUSE_ABSOLUTE, UIS_MOUSE_RELATIVE };
+static const UiStr OPT_POINT_HAND[] = { UIS_POINT_EITHER, UIS_POINT_RIGHT, UIS_POINT_LEFT };   // native (lane onehand-160)
 static const UiStr OPT_START_IN[] = { UIS_START_LAST_USED, UIS_START_VR, UIS_START_FLAT };
 static const UiStr OPT_SPLIT[] = { UIS_OFF, UIS_SPLIT_TWO, UIS_SPLIT_THREE, UIS_SPLIT_WIDE };   // native (lane screens-160)
 static const struct {
@@ -273,6 +274,7 @@ static const struct {
     [COG_OPTION_PC_KEYS_POS] = { UIS_ROW_PC_KEYS_POS, OPT_PC_KEYS_POS },   // native (lane deck-160)
     [COG_OPTION_MOTION_AIM] = { UIS_ROW_MOTION_AIM, OPT_OFF_ON },   // native (lane motionaim-160)
     [COG_OPTION_KEYBOARD] = { UIS_ROW_KEYBOARD, OPT_KEYBOARD },   // native (lane steamkb-160)
+    [COG_OPTION_POINT_HAND] = { UIS_ROW_POINT_HAND, OPT_POINT_HAND },   // native (lane onehand-160)
     [COG_OPTION_VR_RATE] = { UIS_ROW_VR_RATE, OPT_OFF_ON },   // native (lane vrrate)
     [COG_OPTION_SPLIT] = { UIS_ROW_SPLIT, OPT_SPLIT },   // native (lane screens-160)
     [COG_OPTION_PER_APP_LOOK] = { UIS_ROW_PER_APP_LOOK, OPT_OFF_ON },   // native (lane perapp-160)

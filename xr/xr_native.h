@@ -98,6 +98,8 @@
 #define SETTING_PER_APP_LOOK 83
 // Native (lane steamkb-160): the Controls tab's Keyboard row, its cell (KEYBOARD_), [vr] keyboard
 #define SETTING_KEYBOARD 84
+// Native (lane onehand-160): the Controls tab's Pointing controller, [vr] point_hand (POINT_HAND_)
+#define SETTING_POINT_HAND 85
 // Not upstream's: the knob's name for xr_display.c's log lines
 #define PROP_REFRESH "the refresh knob"
 
@@ -608,6 +610,8 @@ int xrGazeValid(const XrCtx* ctx);
 // where the ray lands) or MOUSE_MODE_RELATIVE (the ray's movement goes as mouse motion); out of range
 // is absolute
 void xrSetMouseMode(XrCtx* ctx, int mode);
+// Native (lane onehand-160): [vr] point_hand, POINT_HAND_ (xr_onehand.h); out of range is either
+void xrSetPointHand(XrCtx* ctx, int setting);
 // Native (1.6.0): [vr] mouse_speed, percent of what MOUSE_MODE_RELATIVE sends (MOUSE_SPEED_MIN..MAX)
 void xrSetMouseSpeed(XrCtx* ctx, int percent);
 // Native (1.6.0): [vr] gyro_mouse (GYRO_MOUSE_) and gyro_mouse_speed. While it is on pad_gyro is off

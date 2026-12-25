@@ -206,9 +206,12 @@ int xrBindHostButton(int mouseCode);
 #define XR_BIND_MODE_GAMEPAD 1
 // Native (lane motionaim-160): motion aim (xr_motionaim.h), the controls as keys and mouse buttons
 #define XR_BIND_MODE_MOTION 2
-#define XR_BIND_MODES 3
+// Native (lane onehand-160): [onehand], the buttons of the controller that does not point (xr_onehand.h).
+// It is layered over pointer mode's, so a [pointer] line counts there too.
+#define XR_BIND_MODE_ONEHAND 3
+#define XR_BIND_MODES 4
 
-// The file's word for a mode: "pointer", "gamepad", "motion"
+// The file's word for a mode: "pointer", "gamepad", "motion", "onehand"
 const char* xrBindModeName(int mode);
 
 // Where a resolved binding came from
@@ -311,6 +314,11 @@ typedef struct {
 // the name matched case blind against Settings.app). s NULL is the defaults
 // alone, app NULL or empty no app.
 void xrBindResolve(const XrBindSet* s, int mode, const char* app, XrBindTable* out);
+
+// Native (lane onehand-160): pointer mode's table while one controller points: pointer's for that hand's
+// controls and onehand's for the other's, keysLeft saying which that is. onehand is xrBindResolve's for
+// XR_BIND_MODE_ONEHAND, which has the pointer lines in it, so its chords are the ones that count.
+void xrBindOneHandTable(const XrBindTable* pointer, const XrBindTable* onehand, int keysLeft, XrBindTable* out);
 
 // ---- the table at work ---------------------------------------------------------------------------
 // The controls down this frame off both controllers as the pad reads them

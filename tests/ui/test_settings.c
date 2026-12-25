@@ -1663,6 +1663,18 @@ static void test_stats_style(void) {
     CHECK(info.bad == 0 && s.keyboard == 2 && settings_option_cell(&s, &t, COG_OPTION_KEYBOARD) == 2);
     settings_from_text(&s, "[vr]\nkeyboard = piano\n", &info);
     CHECK(info.bad == 1 && s.keyboard == 2);
+    // native (lane onehand-160): which controller points
+    settings_defaults(&s);
+    CHECK(s.point_hand == 0 && settings_option_cell(&s, &t, COG_OPTION_POINT_HAND) == 0);
+    settings_from_text(&s, "[vr]\npoint_hand = left\n", &info);
+    CHECK(info.bad == 0 && info.unknown == 0 && s.point_hand == 2 && settings_option_cell(&s, &t, COG_OPTION_POINT_HAND) == 2);
+    text = settings_to_text(&s);
+    settings_defaults(&back);
+    settings_from_text(&back, text, NULL);
+    CHECK(back.point_hand == 2);
+    free(text);
+    settings_from_text(&s, "[vr]\npoint_hand = both\n", &info);
+    CHECK(info.bad == 1 && s.point_hand == 2);
 }
 
 // The Head locked row's third cell, the leash, the per app switch and the

@@ -71,7 +71,7 @@ public:
     Q_INVOKABLE QVariantList reservedChords() const;
 
     // ---- what the file says ----
-    // One control or chord ("right.x", "left.view+right.menu") in one mode (0 pointer, 1 gamepad, 2 motion aim) for
+    // One control or chord ("right.x", "left.view+right.menu") in one mode (0 pointer, 1 gamepad, 2 motion aim, 3 one controller) for
     // an app ("" = every app): {ok, action, from, explicit, defaultAction} with action as the file
     // writes it, from 0 default / 1 the mode's section / 2 the app's section, explicit true when the
     // file has a line for exactly this scope

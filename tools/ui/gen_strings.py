@@ -151,6 +151,10 @@ MAP = [
     ("native_full_keyboard_missing_more", NATIVE),
     ("native_full_keyboard_failed", NATIVE),
     ("native_full_keyboard_steam_more", NATIVE),
+    ("native_row_point_hand", NATIVE),  # native (lane onehand-160): the Pointing controller row
+    ("native_point_either", NATIVE),
+    ("native_point_right", NATIVE),
+    ("native_point_left", NATIVE),
     ("vr_panel_steady", NATIVE),
     ("vr_panel_notices_all", NATIVE),
     ("vr_panel_notices_important", NATIVE),

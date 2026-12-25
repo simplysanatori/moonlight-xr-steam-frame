@@ -28,7 +28,7 @@ Flickable {
     readonly property color panelColor: "#303030"
 
     // ---- what the page shows ----
-    // 0 pointer mode, 1 gamepad mode, 2 motion aim (the core's XR_BIND_MODE_)
+    // 0 pointer mode, 1 gamepad mode, 2 motion aim, 3 the other controller (the core's XR_BIND_MODE_)
     property int mode: 0
     // false: the [pointer] and [gamepad] sections, every app. true: one app's lines over them
     property bool perApp: false
@@ -666,7 +666,7 @@ Flickable {
 
         Cat { text: qsTr("Controller bindings") }
         Note {
-            text: qsTr("What each button on the Frame's two controllers does, in pointer mode, gamepad mode and motion aim, for every app or for one app. " +
+            text: qsTr("What each button on the Frame's two controllers does, in pointer mode, gamepad mode and motion aim, and on the controller that doesn't point, for every app or for one app. " +
                        "Changes are saved to %1 as you make them and take effect when the next stream starts. " +
                        "Your comments and the rest of the file are kept; only the lines you change are rewritten.").arg(MlxrBindings.path)
         }
@@ -899,6 +899,17 @@ Flickable {
                     bindPage.pendingChord = ""
                 }
             }
+            // Native (lane onehand-160): [onehand], with Pointing controller on Right or Left (PROPOSED text)
+            Chip {
+                objectName: "modeOneHand"
+                text: qsTr("Other controller")
+                on: bindPage.mode === 3
+                onClicked: {
+                    bindPage.mode = 3
+                    bindPage.openSource = ""
+                    bindPage.pendingChord = ""
+                }
+            }
         }
         Note {
             Layout.topMargin: 6
@@ -907,6 +918,8 @@ Flickable {
                   ? qsTr("Pointer mode: the ray points at the PC's screen and the buttons click, scroll and type.")
                   : bindPage.mode === 1
                   ? qsTr("Gamepad mode: the two controllers act as one Xbox pad on the PC.")
+                  : bindPage.mode === 3
+                  ? qsTr("Other controller: with Pointing controller on Right or Left, what the one that doesn't point does.")
                   : qsTr("Motion aim: the right controller's turn moves the PC's mouse and the buttons press keys.")
         }
 

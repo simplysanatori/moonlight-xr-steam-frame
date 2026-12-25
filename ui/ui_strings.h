@@ -131,6 +131,11 @@
     X(NATIVE_FULLKB_MISSING_MORE, "native_full_keyboard_missing_more", "Install it first, then choose it again.") \
     X(NATIVE_FULLKB_FAILED, "native_full_keyboard_failed", "Full Keyboard didn\'t open") \
     X(NATIVE_FULLKB_STEAM_MORE, "native_full_keyboard_steam_more", "Steam\'s keyboard opened instead. Is Full Keyboard running?") \
+    /* native (lane onehand-160): the Pointing controller row (PROPOSED text) */ \
+    X(ROW_POINT_HAND, "native_row_point_hand", "Pointing controller") \
+    X(POINT_EITHER, "native_point_either", "Either") \
+    X(POINT_RIGHT, "native_point_right", "Right") \
+    X(POINT_LEFT, "native_point_left", "Left") \
     X(STEADY, "vr_panel_steady", "Steady") \
     X(NOTICE_CELL_ALL, "vr_panel_notices_all", "All") \
     X(NOTICE_CELL_IMPORTANT, "vr_panel_notices_important", "Important") \

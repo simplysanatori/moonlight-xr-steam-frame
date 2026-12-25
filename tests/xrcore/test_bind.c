@@ -452,7 +452,7 @@ static void testErrors(void) {
                 "at most 4", 0);
 
     // The mode prefix: needed in an [app] section, nowhere else
-    expectError("[app \"X\"]\nright.x = key:F\n", 2, 1, "pointer., gamepad. or motion.", 0);
+    expectError("[app \"X\"]\nright.x = key:F\n", 2, 1, "pointer., gamepad., motion. or onehand.", 0);
     expectError("[pointer]\npointer.right.x = key:F\n", 2, 1, "[app] sections", 0);
     expectError("[motion]\nmotion.right.x = key:F\n", 2, 1, "[app] sections", 0);
     // Native (lane motionaim-160): motion aim's section, which takes what pointer mode's does and a grip in a chord

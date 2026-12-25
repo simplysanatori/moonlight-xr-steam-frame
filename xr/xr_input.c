@@ -2313,6 +2313,10 @@ static int canPoint(XrCtx* ctx, const InputFrame* f, int h) {
     if (h >= HAND_COUNT) {
         return 1;
     }
+    // Native (lane onehand-160): point_hand's other controller has no ray, but on the PC Keys sheet
+    if (ctx->oneHandOff == h + 1 && f->hovers[h] != HOVER_WRISTKEYS) {
+        return 0;
+    }
     return !f->pinchOnly[h] && !(gazePointing(ctx) && (headPointing(ctx) || !handInUse(ctx, h)));
 }
 
@@ -3559,6 +3563,51 @@ static int onPanelAt(const InputFrame* f, int src, XrPosef pose, float w, float 
 static int onKeys(XrCtx* ctx, const InputFrame* f, int h) {
     return ctx->kbOpen && f->hovers[h] == HOVER_KBPANEL
             && !(ctx->reportOpen && onPanelAt(f, h, ctx->reportPose, ctx->reportW, ctx->reportH));
+}
+
+// Native (lane onehand-160): [vr] point_hand's frame (xr_onehand.h), before the pointing source is picked.
+// It holds on the PC's picture only: with a panel or a keyboard of ours up, or anything else that already
+// says who points, both controllers are as with Either.
+static void oneHandFrame(XrCtx* ctx, InputFrame* f) {
+    int point = ctx->pointHand == POINT_HAND_LEFT ? HAND_LEFT : HAND_RIGHT;
+    int other = HAND_LEFT + HAND_RIGHT - point;
+    OneHandGate g = {
+        .setting = ctx->pointHand,
+        .apply = !controllersAway(ctx) && !ctx->motion.on && !headPointing(ctx) && ctx->streaming
+                && ctx->launcher == LAUNCHER_NONE && !panelUp(ctx) && !xrEyeCalUp(ctx) && !xrSteamKbUp(ctx)
+                // (what the other one is still carrying is let go of first)
+                && !(ctx->grabMode != GRAB_NONE && ctx->grabHand == other),
+        .dt = f->dt,
+    };
+    if (ctx->pointHand != POINT_HAND_EITHER) {
+        for (int h = 0; h < HAND_COUNT; h++) {
+            g.there[h] = f->aimValid[h] && ctx->profileKind[h] == PROFILE_CONTROLLER && !ctx->steam.hand[h].on;
+        }
+        g.moved = f->handMoved[point] || ctx->triggerDown[point] || controllerPressed(ctx, f, point)
+                || stickPushed(f->stick[point]);
+        g.press = ctx->triggerEdge[other] && f->hovers[other] != HOVER_WRISTKEYS;
+    }
+    OneHandOut o = oneHandStep(&ctx->oneHand, &g);
+    if (o.off + 1 != ctx->oneHandOff) {
+        LOGI("pointing controller: %s", o.off < 0 ? "either" : o.off == HAND_LEFT ? "right" : "left");
+    }
+    ctx->oneHandKeys = o.keys + 1;
+    ctx->oneHandOff = o.off + 1;
+    if (o.woke) {
+        swallowTrigger(ctx, other);
+        ctx->triggerEdge[other] = 0;
+    }
+    if (o.off < 0) {
+        return;
+    }
+    if (f->hovers[o.off] != HOVER_WRISTKEYS) {
+        f->hovers[o.off] = HOVER_NONE;
+        f->onStats[o.off] = 0;
+    }
+    // The pointer is with the one that has a ray from this frame on
+    if (ctx->pick.has && ctx->pick.prev == o.off) {
+        ctx->pick.prev = HAND_LEFT + HAND_RIGHT - o.off;
+    }
 }
 
 // Chooses the source doing the pointing, and what it is over
@@ -5165,6 +5214,11 @@ static void bindResolve(XrCtx* ctx) {
         ctx->bindRunTable[m] = ctx->bindTable[m];
         xrBindTableExpandSticks(&ctx->bindRunTable[m]);
     }
+    for (int h = 0; h < HAND_COUNT; h++) {   // native (lane onehand-160)
+        xrBindOneHandTable(&ctx->bindTable[XR_BIND_MODE_POINTER], &ctx->bindTable[XR_BIND_MODE_ONEHAND],
+                           h == HAND_LEFT, &ctx->bindOneHand[h]);
+        xrBindTableExpandSticks(&ctx->bindOneHand[h]);
+    }
     XrBindTable def;
     xrBindResolve(NULL, XR_BIND_MODE_GAMEPAD, NULL, &def);
     // A grip the file names is the file's, even as pad:lb or pad:rb, which
@@ -5182,15 +5236,20 @@ static void bindLogTables(XrCtx* ctx, const char* why) {
     char modes[XR_BIND_MODES][1024];
     int n = 0;
     for (int m = 0; m < XR_BIND_MODES; m++) {
-        n += xrBindSummary(&ctx->bindTable[m], modes[m], sizeof(modes[m]));
+        modes[m][0] = '\0';
+        // (the other controller's table only counts with point_hand set)
+        if (m != XR_BIND_MODE_ONEHAND || ctx->pointHand != POINT_HAND_EITHER) {
+            n += xrBindSummary(&ctx->bindTable[m], modes[m], sizeof(modes[m]));
+        }
     }
     if (n == 0) {
         LOGI("bindings%s%s%s: the defaults", why, ctx->bindApp[0] ? " for " : "", ctx->bindApp);
         return;
     }
-    LOGI("bindings%s%s%s: pointer mode %s; gamepad mode %s; motion aim %s", why,
+    LOGI("bindings%s%s%s: pointer mode %s; gamepad mode %s; motion aim %s; other controller %s", why,
          ctx->bindApp[0] ? " for " : "", ctx->bindApp, modes[0][0] ? modes[0] : "as the defaults",
-         modes[1][0] ? modes[1] : "as the defaults", modes[2][0] ? modes[2] : "as the defaults");
+         modes[1][0] ? modes[1] : "as the defaults", modes[2][0] ? modes[2] : "as the defaults",
+         modes[3][0] ? modes[3] : "as the defaults");
 }
 
 int xrBindLoad(XrCtx* ctx, const char* path) {
@@ -5468,8 +5527,13 @@ static void bindStickMouse(XrCtx* ctx, const XrBindTable* t, float dt) {
 // Whether a stick's click does anything in pointer mode: its binding, unless
 // that is still the default and MLXR_STICK_RIGHT_CLICK=0 gave the click back
 // its old job of switching the pointer
+// Native (lane onehand-160): pointer mode's table this frame
+static const XrBindTable* pointerTable(const XrCtx* ctx) {
+    return ctx->oneHandKeys != 0 ? &ctx->bindOneHand[ctx->oneHandKeys - 1] : &ctx->bindRunTable[XR_BIND_MODE_POINTER];
+}
+
 static int bindPointerClickLive(XrCtx* ctx, int h) {
-    const XrBindTable* t = &ctx->bindRunTable[XR_BIND_MODE_POINTER];
+    const XrBindTable* t = pointerTable(ctx);
     int src = BIND_SRC_CLICK(h);
     if (t->from[src] == XR_BIND_FROM_DEFAULT && !ctx->stickRightClick) {
         return 0;
@@ -5494,7 +5558,8 @@ static void bindPointerStep(XrCtx* ctx, const InputFrame* f, float* out) {
     if (!ctx->bindReady) {
         bindResolve(ctx);
     }
-    const XrBindTable* t = &ctx->bindRunTable[XR_BIND_MODE_POINTER];
+    const XrBindTable* t = pointerTable(ctx);
+    int keys = ctx->oneHandKeys - 1;   // native (lane onehand-160): or -1
     uint64_t down = bindControlsDown(ctx);
     for (int h = 0; h < HAND_COUNT; h++) {
         uint64_t trig = XR_BIND_BIT(BIND_SRC_TRIGGER(h));
@@ -5503,7 +5568,7 @@ static void bindPointerStep(XrCtx* ctx, const InputFrame* f, float* out) {
                 && !ctx->triggerSwallowed[h] && !barTakesPress(ctx, f, h)) {
             down |= trig;
         }
-        if (t->from[BIND_SRC_CLICK(h)] == XR_BIND_FROM_DEFAULT && !ctx->stickRightClick) {
+        if (h != keys && t->from[BIND_SRC_CLICK(h)] == XR_BIND_FROM_DEFAULT && !ctx->stickRightClick) {
             down &= ~XR_BIND_BIT(BIND_SRC_CLICK(h));
         }
     }
@@ -5513,9 +5578,33 @@ static void bindPointerStep(XrCtx* ctx, const InputFrame* f, float* out) {
     if (ctx->grabMode != GRAB_NONE || ctx->statsOver || f->hover == HOVER_BAR
             || f->hover == HOVER_CORNER || f->hover == HOVER_KBBAR
             || (f->hover == HOVER_WRISTKEYS && ctx->pcKeysPosition == PC_KEYS_FLOAT)) {
-        down &= ~(XR_BIND_BIT(XR_BIND_SRC_LEFT_GRIP) | XR_BIND_BIT(XR_BIND_SRC_RIGHT_GRIP));
+        // Native (lane onehand-160): the other controller's grip is its own, wherever the pointing one is
+        for (int h = 0; h < HAND_COUNT; h++) {
+            if (h != keys) {
+                down &= ~XR_BIND_BIT(BIND_SRC_GRIP(h));
+            }
+        }
     }
-    bindModeFrame(ctx, XR_BIND_MODE_POINTER, down, out);
+    if (keys >= 0) {
+        // Native (lane onehand-160): View is the mode switch's while it is held with the left grip, and a
+        // trigger on the PC Keys sheet is the sheet's
+        if (!ctx->padStartOk) {
+            down &= ~XR_BIND_BIT(XR_BIND_SRC_LEFT_VIEW);
+        }
+        if (f->hovers[keys] == HOVER_WRISTKEYS) {
+            down &= ~XR_BIND_BIT(BIND_SRC_TRIGGER(keys));
+        }
+    }
+    bindModeFrame(ctx, keys >= 0 ? XR_BIND_MODE_ONEHAND + keys : XR_BIND_MODE_POINTER, down, out);
+    // Native (lane onehand-160): lost tracking lets its keys go until the controls are let go, as motion
+    // aim does
+    if (keys >= 0 && ctx->aimSrc[keys] != AIM_POSE) {
+        for (int i = 0; i < XR_BIND_SRC_COUNT; i++) {
+            if ((i < XR_BIND_SRC_RIGHT_TRIGGER) == (keys == HAND_LEFT)) {
+                ctx->bindRun.ignore |= down & XR_BIND_BIT(i);
+            }
+        }
+    }
     // Native (lane steamkb-160): the buttons are Steam's keyboard's while it is up
     int appsOnly = xrSteamKbUp(ctx);
     if (appsOnly && !ctx->bindAppsOnly) {
@@ -5976,8 +6065,11 @@ static void sendPointer(XrCtx* ctx, InputFrame* f, int hit) {
     {
         int h = f->hand;
         int touching = ctx->triggerDown[h] || ctx->triggerValue[h] > CLICK_TOUCH_VALUE
-                || (!ctx->padMode && (actionBool(ctx, ctx->rightClickAction, -1)
-                                      || actionBool(ctx, ctx->middleClickAction, -1)));
+                // Native (lane onehand-160): with keys on the other controller, by what they do
+                || (!ctx->padMode && (ctx->oneHandKeys != 0
+                        ? (ctx->bindMouse & (VR_BUTTON_RIGHT | VR_BUTTON_MIDDLE)) != 0
+                        : actionBool(ctx, ctx->rightClickAction, -1)
+                          || actionBool(ctx, ctx->middleClickAction, -1)));
         // Native (lane wave2-lightgun-gyro): a lightgun wants the aim as it is, so the policy turns
         // the press fix, the double-click wait and the hold off whatever Click steadiness says
         PressFixCfg pressCfg = ctx->pressCfg;
@@ -6156,12 +6248,13 @@ static void updateScroll(XrCtx* ctx, InputFrame* f, int hit) {
     // gamepad shortcut they scroll nothing
     float x = 0.0f, y = 0.0f;
     if (!controllersAway(ctx) && !chordHasStickClick(ctx)) {
-        const XrBindTable* t = &ctx->bindRunTable[XR_BIND_MODE_POINTER];
+        const XrBindTable* t = pointerTable(ctx);
         // Native (lane pointer-clicks): pressing a stick in tilts it, which
         // must not scroll the page under the click
         int clicking = 0;
         for (int h = 0; h < HAND_COUNT; h++) {
-            clicking |= ctx->padSeen[h].stickClick && bindPointerClickLive(ctx, h);
+            // (the other controller's click is a key, and stops no scroll: lane onehand-160)
+            clicking |= ctx->oneHandKeys != h + 1 && ctx->padSeen[h].stickClick && bindPointerClickLive(ctx, h);
         }
         for (int h = 0; h < HAND_COUNT && !clicking; h++) {
             bindStickTilt(t, h, &ctx->padSeen[h], XR_BIND_STICK_SCROLL, &x, &y);
@@ -7426,6 +7519,7 @@ static void pointerPass(XrCtx* ctx, InputFrame* f) {
     mouseSource(ctx, f);   // native (lane laser-mouse)
     keysClaimPress(ctx, f, SRC_MOUSE);   // native (lane pckeys-160)
     updatePointerWake(ctx, f);
+    oneHandFrame(ctx, f);   // native (lane onehand-160)
     pickPointingSource(ctx, f);
     splitPoint(ctx, f, f->hand, f->hover);   // native (lane screens-160)
     rayRowEnd(ctx, f);
@@ -8162,6 +8256,24 @@ void xrSetMotionAim(XrCtx* ctx, int setting, int speed) {
     if (ctx->motion.setting != was) {
         xrMotionAimSet(ctx, ctx->motion.setting, "the settings");
     }
+}
+
+// Native (lane onehand-160): see xr_native.h
+void xrSetPointHand(XrCtx* ctx, int setting) {
+    if (ctx == NULL) {
+        return;
+    }
+    static const char* const names[POINT_HAND_COUNT] = { "either", "right", "left" };
+    setting = setting > 0 && setting < POINT_HAND_COUNT ? setting : POINT_HAND_EITHER;
+    if (setting == ctx->pointHand) {
+        return;
+    }
+    LOGEV("pointing controller: %s", names[setting]);
+    ctx->pointHand = setting;
+    memset(&ctx->oneHand, 0, sizeof(ctx->oneHand));
+    // Whatever keys are held go with the table, on the next frame (bindModeFrame)
+    ctx->oneHandKeys = 0;
+    ctx->oneHandOff = 0;
 }
 
 static void motionRest(XrCtx* ctx) {

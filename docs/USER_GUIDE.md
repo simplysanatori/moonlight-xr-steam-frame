@@ -341,6 +341,7 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | PC Keys position (Input) | Panel, On wrist, Floating | Panel. On wrist puts the PC Keys sheet on a controller too; see [On your wrist](#pc-keys-on-your-wrist). Floating leaves it open; see [Beside the screen](#pc-keys-floating). | `[vr] pc_keys_position` (`panel`, `wrist`, `floating`) |
 | PC Keys wrist (Input) | Left, Right | Left. Which wrist the sheet is on with On wrist. The other controller presses it. | `[vr] pc_keys_wrist` (`left`, `right`) |
 | Motion aim, Motion aim speed (Input) | Off, On; 10 to 400 % | Off, 100 %. See [Motion aim](#motion-aim). The speed is greyed with it Off. | `[vr] motion_aim`, `motion_aim_speed` |
+| Pointing controller (Input) | Either, Right, Left | Either. See [Pointing controller](#pointing-controller). | `[vr] point_hand` (`either`, `right`, `left`) |
 | Show controllers (Input) | Off, Frame, Gun, Your own model (press to step) | Off. See [Controllers](#controllers). | `[vr] controller_model` |
 | Head aim, Aim sensitivity, Aim dead zone (Input) | on, off; 1 to 30 px/°; 0 to 20 °/s | off, 8, 2 | `[vr] head_aim`, `head_aim_sensitivity`, `head_aim_deadzone` |
 | Look to point, Hand tracking (Input) | on, off | off, off. Look to point makes the eyes point while no controller is in use; the Accessibility tab shows whether eye tracking reaches the app. | `[vr] gaze`, `hand_tracking` |
@@ -565,6 +566,7 @@ The tab is greyed when 3D cannot run. It shows why: 3D is off in settings, the d
 | Motion aim | Off, On | Off. See [Motion aim](#motion-aim). |
 | Motion aim speed | 10 to 400 % | 100 %. |
 | Keyboard | Headset, Steam | Headset. What the bar's Keyboard button opens; see [Steam's keyboard](#steams-keyboard). |
+| Pointing controller | Either, Right, Left | Either. See [Pointing controller](#pointing-controller). Takes effect when you close the menu. |
 
 ### About
 
@@ -664,6 +666,39 @@ This is the default. The ray from either controller is the mouse.
 Every button can be changed in `bindings.ini`, for every app or for one app. See [Changing the buttons](#changing-the-buttons).
 
 A click is sent at the point you aimed at before the trigger pull moved the controller. After a click the cursor waits for half a second while you keep aiming near it, so the second click of a double click lands on the first one. Move the ray away and the cursor follows at once. The Controls tab's **Click steadiness** row turns this off or makes it stronger.
+
+### Pointing controller
+
+For games played with mouse and keyboard where you aim at things on the screen. With **Pointing controller** on **Right** or **Left** (Controls tab, or the Settings page), only that controller has a ray and moves the PC's mouse, with the buttons it has in pointer mode. The other one presses keys:
+
+| Control | Other controller on the left (Right points) | Other controller on the right (Left points) |
+| --- | --- | --- |
+| Thumbstick | W A S D | W A S D |
+| Thumbstick click | Shift | Shift |
+| Trigger | Right click | Right click |
+| Grip | Space | Space |
+| Bumper | Tab | Tab |
+| D-pad, or Y / B / A / X | 1 (up), 2 (right), 3 (down), 4 (left) | Y is 1, B is 2, A is 3, X is 4 |
+| View | Esc | |
+| Menu | | Open or close the cog menu |
+
+With **Left** pointing no button is Esc, as the right controller has no View; bind one if you need it.
+
+**Changing them.** The `[onehand]` section of `bindings.ini`, or **Other controller** on the Controller bindings page. For the controller that doesn't point, each line below goes over the ones before it:
+
+1. the defaults in the table;
+2. your `[pointer]` lines for that controller;
+3. your `[onehand]` lines;
+4. an app's `pointer.` lines;
+5. the same app's `onehand.` lines.
+
+So a button you had already set keeps what you gave it, until an `[onehand]` line says otherwise. The pointing controller only ever takes `[pointer]` and the app's `pointer.` lines. A chord belongs to `[onehand]` when you write it there; chords under `[pointer]` work as before.
+
+**Menus.** While the cog menu, the keyboard or another of the headset's panels is open, both controllers point and have their pointer-mode buttons. During play only the pointing controller reaches the bar; the right Menu button opens the cog either way. The mode switch and disconnect are where they were. With PC Keys on your wrist, the other controller can still press it.
+
+**One controller.** If either controller is off or not tracked, the one left points, as with Either. If the pointing one has not moved or been touched for 10 seconds, pull the other one's trigger and it takes the ray until the pointing one is picked up again; that pull does not click.
+
+Keys are let go when a panel opens, the headset comes off, a controller loses tracking or turns off, or the mode or this setting changes. A thumbstick still held after that does nothing until you let it go. The setting does nothing in gamepad mode, in motion aim, with **Pointer** on Head or Eyes, with hand tracking or with the Steam Controller.
 
 ### Lightgun mode
 
@@ -793,7 +828,7 @@ right.grip = key:R             ; the right grip presses R instead of RB
 pointer.right.trigger = mouse:left
 ```
 
-An action is `key:` (a key, with `ctrl+`, `shift+`, `alt+`, `win+` in front), `mouse:left|right|middle|x1|x2`, `wheel:up|down|left|right`, `pad:` (a gamepad button, gamepad mode only), `stick:` (what a whole thumbstick does: `scroll`, `mouse`, `wasd`, `arrows`, `dpad`) or `app:keyboard|ray|recentre|cog|3d|gamepad|bringhere|host|zoomin|zoomout|zoomreset|lookhold|aimfine` (`zoomin`, `zoomout` and `zoomreset` are [Zoom and pan](#zoom-and-pan); `lookhold` pauses head-look while held; `aimfine` and `lookhold` are the grips of [Motion aim](#motion-aim)). A line that is not right is left out: `moonlight.log` says which line and why, and the headset shows "bindings.ini: N errors, see log". The mode switch shortcuts, the disconnect chord, the right Menu with the right grip (pointer mode's way back to the controllers) and the grips' grab over the bar and corners cannot be changed. The full list is in the file itself. The flat launcher's **Controller bindings** page edits the same file ([BINDINGS.md](BINDINGS.md)). The headset reads the file when a stream starts, so a change takes effect at the next stream start.
+An action is `key:` (a key, with `ctrl+`, `shift+`, `alt+`, `win+` in front), `mouse:left|right|middle|x1|x2`, `wheel:up|down|left|right`, `pad:` (a gamepad button, gamepad mode only), `stick:` (what a whole thumbstick does: `scroll`, `mouse`, `wasd`, `arrows`, `dpad`) or `app:keyboard|ray|recentre|cog|3d|gamepad|bringhere|host|zoomin|zoomout|zoomreset|lookhold|aimfine` (`zoomin`, `zoomout` and `zoomreset` are [Zoom and pan](#zoom-and-pan); `lookhold` pauses head-look while held; `aimfine` and `lookhold` are the grips of [Motion aim](#motion-aim)). A line that is not right is left out: `moonlight.log` says which line and why, and the headset shows "bindings.ini: N errors, see log". The mode switch shortcuts, the disconnect chord, the right Menu with the right grip (pointer mode's way back to the controllers) and the grips' grab over the bar and corners cannot be changed. `[onehand]` is the controller that doesn't point ([Pointing controller](#pointing-controller)). The full list is in the file itself. The flat launcher's **Controller bindings** page edits the same file ([BINDINGS.md](BINDINGS.md)). The headset reads the file when a stream starts, so a change takes effect at the next stream start.
 
 ### Switching between the modes
 

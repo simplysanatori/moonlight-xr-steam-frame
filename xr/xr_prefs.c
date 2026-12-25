@@ -436,6 +436,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     // (docs/dev/accessibility.md): still keys of config.ini, so a file with them reads as before, but
     // not read here, so the app never takes the headset button or reads that path
     xrSetMouseMode(ctx, s->mouse_mode);           // native (lane headinput-finish, PLAN 4b.10)
+    xrSetPointHand(ctx, s->point_hand);           // native (lane onehand-160)
     xrSetMouseSpeed(ctx, s->mouse_speed);
     xrPadBridgeSetBackAsGuide(s->back_as_guide);  // native (lane headinput-finish, PLAN 4b.10)
     xrSetScrollSpeed(ctx, s->scroll_speed);
@@ -560,6 +561,7 @@ void xrSettingsFromCtx(XrCtx* ctx, Settings* s) {
     s->mouse_switching = ctx->mouseSwitch;
     s->scroll_speed = ctx->scrollSpeed;
     s->mouse_mode = ctx->mouseMode;
+    s->point_hand = ctx->pointHand;   // native (lane onehand-160)
     s->cog_tab = cogTabToFile(ctx->cogTab);
     s->pointer_dot = ctx->dotOn;
     s->keyboard_layout = ctx->kbLayout;
@@ -661,6 +663,7 @@ int xrStoreSetting(XrCtx* ctx, Settings* s, int setting, int value) {
     case SETTING_CLICK_STEADY: s->click_steadiness = value; break;
     case SETTING_COG_TAB: s->cog_tab = cogTabToFile(value); break;
     case SETTING_MOUSE_MODE: s->mouse_mode = value; break;
+    case SETTING_POINT_HAND: s->point_hand = value > 0 && value < POINT_HAND_COUNT ? value : POINT_HAND_EITHER; break;   // native (lane onehand-160)
     case SETTING_SCROLL_SPEED: s->scroll_speed = value; break;
     case SETTING_MOUSE_SWITCH: s->mouse_switching = value != 0; break;   // native (lane laser-mouse)
     case SETTING_CONTROLLER_MODEL:
