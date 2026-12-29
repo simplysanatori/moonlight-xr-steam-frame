@@ -513,6 +513,36 @@ static void roomPanelsGroup(void) {
     panelsStep(s, ENV_CELL_PASSTHROUGH);
     CHECK(!c->statsMoved && !c->kbMoved && gap(c->statsPose, statsHome) < 1e-4f);
 
+    // Another seat takes the picture along at the press, before any layer is built: the room is drawn from there
+    // already (3D on: into the picture's own layer)
+    for (int cell = ENV_CELL_HOME_THEATER; cell <= ENV_CELL_GRAND_CINEMA; cell++) {
+        panelsStep(s, cell);
+        int st = roomEffective(c);
+        CHECK(st > 0 && c->roomPlacedSeat == 0);
+        XrPosef was = c->screenPose;
+        XrPosef own = c->savedScreenPose;
+        float width = c->screenWidth, out[IN_SLOTS];
+        cogApplyCell(c, COG_TAB_ROOM, COG_ROOM_ROW_SEAT, COG_SEAT_CELL_FRONT, out);
+        int seat = c->roomSeat[st];
+        Vec3 sit = roomSeatOffset(st, roomScaleFor(-1.0f, st), seat);
+        CHECK(seat != 0 && c->roomPlacedSeat == seat && fabsf(sit.x) + fabsf(sit.y) + fabsf(sit.z) > 0.5f);
+        CHECK(fabsf(c->screenPose.position.x - (was.position.x - sit.x)) < 1e-5f
+              && fabsf(c->screenPose.position.y - (was.position.y - sit.y)) < 1e-5f
+              && fabsf(c->screenPose.position.z - (was.position.z - sit.z)) < 1e-5f && c->screenWidth == width);
+        XrPosef hung = c->screenPose;
+        panelsStep(s, cell);
+        CHECK(memcmp(&c->screenPose, &hung, sizeof(hung)) == 0 && memcmp(&c->savedScreenPose, &own, sizeof(own)) == 0);
+        c->roomSeat[st] = 0;
+        // Not a room that isn't up yet: the picture is still the user's own
+        panelsStep(s, ENV_CELL_VOID);
+        xrSetEnvironment(c, cell);
+        XrPosef free = c->screenPose;
+        cogApplyCell(c, COG_TAB_ROOM, COG_ROOM_ROW_SEAT, COG_SEAT_CELL_FRONT, out);
+        CHECK(!c->roomHoldingScreen && memcmp(&c->screenPose, &free, sizeof(free)) == 0);
+        c->roomSeat[st] = 0;
+        panelsStep(s, ENV_CELL_VOID);
+    }
+
     // From one room to another the picture goes to the other room's wall
     panelsStep(s, ENV_CELL_HOME_THEATER);
     movePanels(c);
