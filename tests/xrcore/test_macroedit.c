@@ -111,6 +111,33 @@ static void edits(void) {
     free(less);
 }
 
+// Hold: hold: in front of each of its keys, and off again; the rest of the line as it was
+static void holds(void) {
+    CHECK(is(xrMacroTextHold(FILE_TEXT, "quick save", 1),
+             "\xEF\xBB\xBF# mine\r\n  Quick save  =  hold:F5   ; the usual\r\nnot right\r\n\r\nTwice = down:alt, tab, tab, up:alt\r\n"
+             "[other]\r\nx = y"));
+    CHECK(is(xrMacroTextHold("A = ctrl+m,e\tkey:w # a key, or two\nB = F5", "A", 1), "A = hold:ctrl+m,hold:e\thold:w # a key, or two\nB = F5"));
+    CHECK(is(xrMacroTextHold("A = hold:ctrl+m,HOLD:e\thold:w # a key, or two\nB = F5", "A", 0), "A = ctrl+m,e\tw # a key, or two\nB = F5"));
+    CHECK(is(xrMacroTextHold("A=v", "A", 1), "A=hold:v") && is(xrMacroTextHold("A=hold:v", "A", 0), "A=v"));
+    CHECK(is(xrMacroTextHold("A = v", "A", 0), "A = v") && is(xrMacroTextHold("A = hold:v", "A", 1), "A = hold:v"));
+    // not one with other steps, a question or five keys
+    CHECK(xrMacroTextHold(FILE_TEXT, "Twice", 1) == NULL && xrMacroTextHold("A = !v", "A", 1) == NULL
+          && xrMacroTextHold("A = a b c d e", "A", 1) == NULL && xrMacroTextHold(FILE_TEXT, "Nope", 1) == NULL);
+    // the longest line there can be
+    char big[600], *got;
+    int len = snprintf(big, sizeof(big), "A = ");
+    for (int i = 0; i < 32; i++) len += snprintf(big + len, sizeof(big) - (size_t)len, "%s ", i & 1 ? "ctrl+shift+alt+win+esc" : "b");
+    got = xrMacroTextHold(big, "A", 1);
+    CHECK(got == NULL);   // its line would be longer than the parser reads
+    free(got);
+    memset(big, ' ', 500);
+    memcpy(big, "A = b", 5);
+    snprintf(big + 498, sizeof(big) - 498, "c");
+    got = xrMacroTextHold(big, "A", 1);
+    CHECK(got != NULL && strlen(got) == strlen(big) + 10 && xrMacrosParse(&g_m, got) == 1 && xrHostSeqHolds(&g_m.macro[0].seq));
+    free(got);
+}
+
 static void files(void) {
     char dir[] = "/tmp/mlxr-macroedit-XXXXXX", path[64], link[64];
     CHECK(mkdtemp(dir) != NULL);
@@ -139,6 +166,7 @@ int main(void) {
     combos();
     names();
     edits();
+    holds();
     files();
     return checksDone("macroedit");
 }

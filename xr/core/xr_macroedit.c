@@ -231,6 +231,51 @@ char* xrMacroTextRename(const char* text, const char* name, const char* to) {
     return checked(splice(text, s.at, old, to, strlen(to)), count, to);
 }
 
+char* xrMacroTextHold(const char* text, const char* name, int hold) {
+    XrMacros* m = parsed(text);
+    int i = findName(m, name);
+    if (i < 0 || !xrMacroCanHold(&m->macro[i])) {
+        free(m);
+        return NULL;
+    }
+    int count = m->count;
+    int held = xrHostSeqHolds(&m->macro[i].seq);
+    Span s = lineSpan(text, m->macro[i].line);
+    free(m);
+    const char* end = text + s.at + s.len;
+    const char* p = memchr(text + s.at, '=', s.len);
+    char line[1024];   // of 511 characters at most
+    size_t n = 0;
+    int was = '=';
+    if (held == (hold != 0) || p == NULL) {
+        return held == (hold != 0) ? strdup(text) : NULL;
+    }
+    size_t at = (size_t)(++p - text);
+    for (int comment = 0; p < end && n + 8 < sizeof(line); was = *p++) {
+        int first = strchr("= \t,", was) != NULL && strchr(" \t,", *p) == NULL;
+        comment |= first && was != ',' && (*p == ';' || *p == '#');
+        if (first && !comment) {
+            // "key:" before a key means nothing, and hold: does not go with it
+            size_t lead = strncasecmp(p, held ? "hold:" : "key:", held ? 5 : 4) == 0 ? (held ? 5 : 4) : 0;
+            n += (size_t)snprintf(line + n, sizeof(line) - n, "%s", hold ? "hold:" : "");
+            p += lead;
+        }
+        line[n++] = *p;
+    }
+    if (p < end) {
+        return NULL;
+    }
+    char* out = checked(splice(text, at, (size_t)(end - text) - at, line, n), count, name);
+    m = out != NULL ? parsed(out) : NULL;
+    int ok = m != NULL && xrHostSeqHolds(&m->macro[findName(m, name)].seq) == (hold != 0);
+    free(m);
+    if (!ok) {
+        free(out);
+        return NULL;
+    }
+    return out;
+}
+
 char* xrMacroTextRemove(const char* text, const char* name) {
     XrMacros* m = parsed(text);
     int i = findName(m, name);

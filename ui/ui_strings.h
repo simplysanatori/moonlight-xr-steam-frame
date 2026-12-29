@@ -234,6 +234,7 @@
     X(HOST_EDIT_LEFT, "native_host_edit_left", "Move left") \
     X(HOST_EDIT_RIGHT, "native_host_edit_right", "Move right") \
     X(HOST_EDIT_REMOVE, "native_host_edit_remove", "Remove") \
+    X(HOST_EDIT_HOLD, "native_host_edit_hold", "Hold") \
     X(HOST_EDIT_HINT, "native_host_edit_hint", "Pick a macro to change it") \
     X(HOST_EDIT_REMOVE_Q, "native_host_edit_remove_q", "Remove %s?") \
     X(HOST_EDIT_KEYS, "native_host_edit_keys", "Press its keys") \

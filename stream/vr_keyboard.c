@@ -38,8 +38,9 @@ void vrkb_init(VrKeyboard* k, VrKeyboardSink sink) {
 
 // A key is up: the last one before it still down, under[0], is the held one again
 static void letKey(VrKeyboard* k, int vk) {
-    int all[VRKB_UNDER + 1] = { k->heldKey, k->under[0], k->under[1], k->under[2] };
+    int all[VRKB_UNDER + 1] = { k->heldKey };
     int out[VRKB_UNDER + 1] = { 0 };
+    memcpy(all + 1, k->under, sizeof(k->under));
     for (int i = 0, n = 0; i <= VRKB_UNDER; i++) {
         if (all[i] != 0 && all[i] != vk) out[n++] = all[i];
     }

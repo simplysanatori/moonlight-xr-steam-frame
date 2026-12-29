@@ -99,32 +99,43 @@ static void pcPage(Dc* dc, int confirm) {
     }
 }
 
+// Native (1.6.0): what is under the name of a macro that is held for as long as its cell is pressed
+static const char* holdHint(const UiView* v, int cell) {
+    return v->host_holds & (1u << (cell - XR_HOST_MACRO_FIRST)) ? ui_str(UIS_HOST_EDIT_HOLD) : NULL;
+}
+
 // Native (lane pckeys-160): the page that edits the macros: what it does to the one picked, and the macros where
 // the main page has them
 static void editPage(Dc* dc, int confirm) {
     static const UiStr ACTION[] = { UIS_HOST_EDIT_ADD, UIS_HOST_EDIT_RENAME, UIS_HOST_EDIT_LEFT, UIS_HOST_EDIT_RIGHT,
-                                    UIS_HOST_EDIT_REMOVE };
+                                    UIS_HOST_EDIT_REMOVE, UIS_HOST_EDIT_HOLD };
     const UiView* v = dc->v;
     float r[4];
+    const XrHostSheet sheet = { .page = XR_HOST_PAGE_EDIT, .macros = v->host_macro_all, .macroPage = v->host_macro_page,
+                                .chosen = v->host_chosen, .canHold = v->host_can_hold };
     for (int i = 0; i < XR_HOST_CELLS; i++) {
-        int kind = xrHostEditCellKind(i, v->host_macro_all, v->host_macro_page, v->host_chosen);
+        int kind = xrHostEditCellKind(&sheet, i);
         if (kind == XR_HOST_CELL_NONE) continue;
         int macro = kind == XR_HOST_CELL_MACRO;
         const char* label = macro ? v->host_macro[i - XR_HOST_MACRO_FIRST] : ui_str(ACTION[i]);
+        const char* hint = macro ? holdHint(v, i)
+                         : i == XR_HOST_EDIT_HOLD && kind == XR_HOST_CELL_ACTION ? ui_str(v->host_is_hold ? UIS_ON : UIS_OFF)
+                         : NULL;
         uint32_t ink = kind == XR_HOST_CELL_ACTION_OFF ? DIM : i == XR_HOST_EDIT_REMOVE ? DANGER : INK;
         int picked = macro && v->host_macro_page * XR_HOST_MACRO_SLOTS + i - XR_HOST_MACRO_FIRST == v->host_chosen;
         xrHostCellRect(i, r);
         if (picked) {
             dc_fill_rrect(dc, r[0] * dc->nw, r[1] * dc->nh, r[2] * dc->nw, r[3] * dc->nh, 14.0f, 0x50FFFFFFu);
         }
-        cell(dc, i, label, 25.0f, NULL, ink, !confirm && dc_hover(dc, UI_HIT_HOST_CELL, i, -1));
+        cell(dc, i, label, 25.0f, hint, ink, !confirm && dc_hover(dc, UI_HIT_HOST_CELL, i, -1));
         if (!confirm && kind != XR_HOST_CELL_ACTION_OFF) {
             dc_hit_uv(dc, UI_HIT_HOST_CELL, i, kind, r[0], r[1], r[2], r[3], 1);
         }
     }
     if (v->host_macro_all > 0 && v->host_chosen < 0) {
-        xrHostCellRect(5, r);
-        dc_text_fit_left(dc, UI_WEIGHT_REGULAR, 21.0f, 34.0f, (r[1] + r[3]) * 0.5f * dc->nh, dc->nw - 68.0f, 0x80FFFFFFu,
+        xrHostCellRect(XR_HOST_EDIT_HOLD + 1, r);
+        float x = r[0] * dc->nw;
+        dc_text_fit_left(dc, UI_WEIGHT_REGULAR, 21.0f, x, (r[1] + r[3]) * 0.5f * dc->nh, dc->nw - 34.0f - x, 0x80FFFFFFu,
                          ui_str(UIS_HOST_EDIT_HINT));
     }
 }
@@ -193,6 +204,11 @@ void panel_host(Dc* dc) {
             hint = ui_str(UIS_HOST_SEND_KEYS_HINT);
         } else {
             label = v->host_macro[i - XR_HOST_MACRO_FIRST];
+            hint = holdHint(v, i);
+        }
+        if (i != 0 && i == v->host_held) {   // native (1.6.0): down on the PC now
+            xrHostCellRect(i, r);
+            dc_fill_rrect(dc, r[0] * dc->nw, r[1] * dc->nh, r[2] * dc->nw, r[3] * dc->nh, 14.0f, 0x50FFFFFFu);
         }
         cell(dc, i, label, 25.0f, hint, ink, !confirm && dc_hover(dc, UI_HIT_HOST_CELL, i, -1));
         if (!confirm) {

@@ -1074,7 +1074,8 @@ static void updateHost(XrCtx* ctx, XrPanels* p, const UiView* base) {
         return;
     }
     struct {
-        int zone, confirm, count, page, wrist, all, macroPage, chosen;
+        int zone, confirm, count, page, wrist, all, macroPage, chosen, held, canHold, isHold;
+        unsigned holds;
         char names[XR_HOST_MACRO_SLOTS][XR_MACRO_NAME];
         char label[XR_HOST_CMD_NAME];
         XrHostInfo info;
@@ -1091,7 +1092,15 @@ static void updateHost(XrCtx* ctx, XrPanels* p, const UiView* base) {
     k.chosen = k.page == XR_HOST_PAGE_EDIT ? ctx->hostChosen : -1;
     k.count = xrHostMacrosOnPage(k.all, k.macroPage);
     for (int i = 0; i < k.count; i++) {
-        snprintf(k.names[i], sizeof(k.names[i]), "%s", ctx->macros.macro[k.macroPage * XR_HOST_MACRO_SLOTS + i].name);
+        const XrMacro* m = &ctx->macros.macro[k.macroPage * XR_HOST_MACRO_SLOTS + i];
+        snprintf(k.names[i], sizeof(k.names[i]), "%s", m->name);
+        k.holds |= (unsigned)xrHostSeqHolds(&m->seq) << i;
+    }
+    // Native (1.6.0): the macro held down now, and whether the one picked is or can be one
+    k.held = ctx->hostHeld.src != 0 && ctx->hostHeld.page == k.macroPage ? ctx->hostHeld.cell : 0;
+    if (k.chosen >= 0 && k.chosen < k.all) {
+        k.canHold = xrMacroCanHold(&ctx->macros.macro[k.chosen]);
+        k.isHold = xrHostSeqHolds(&ctx->macros.macro[k.chosen].seq);
     }
     if (k.confirm >= 0 && k.page == XR_HOST_PAGE_PC) {
         // a command: its name is the question
@@ -1136,6 +1145,10 @@ static void updateHost(XrCtx* ctx, XrPanels* p, const UiView* base) {
     v.host_macro_all = k.all;
     v.host_macro_page = k.macroPage;
     v.host_chosen = k.chosen;
+    v.host_holds = k.holds;
+    v.host_held = k.held;
+    v.host_can_hold = k.canHold;
+    v.host_is_hold = k.isHold;
     v.host_macros = k.count;
     for (int i = 0; i < k.count; i++) {
         snprintf(v.host_macro[i], sizeof(v.host_macro[i]), "%s", k.names[i]);

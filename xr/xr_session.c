@@ -2476,6 +2476,27 @@ static void saveSettings(Host* h, const char* why) {
     }
 }
 
+// Native (1.6.0): the session can end between two frames, with no input pass after it to let go of a macro held
+// on the PC Keys sheet
+static void letHeldKeysGo(Host* h) {
+    XrCtx* ctx = h->ctx;
+    const XrAppHooks* hk = &h->cfg->hooks;
+    if (!xrHostHolding(ctx)) {
+        return;
+    }
+    for (int i = 0; i <= XR_HOST_HOLD_KEYS; i++) {
+        h->out[IN_KEY] = -1.0f;
+        xrHostFrame(ctx, h->out, nowNs(), 0);
+        if (h->out[IN_KEY] >= 0.0f && hk->key) {
+            hk->key(hk->user, (int)h->out[IN_KEY], (int)h->out[IN_KEY_MODS]);
+        }
+    }
+    if (h->heldKbMods != 0 && hk->modifiers) {
+        hk->modifiers(hk->user, 0);
+    }
+    h->heldKbMods = 0;
+}
+
 // The IN_ slots the input pass filled, to the app, the panels and config.ini
 static void dispatchInput(Host* h, XrUiEvents* ev) {
     XrCtx* ctx = h->ctx;
@@ -3755,6 +3776,7 @@ int xr_app_run(const XrAppConfig* cfg) {
 
         if (!ctx->sessionRunning) {
             host.shownTime = 0;
+            letHeldKeysGo(&host);
             struct timespec ts = { 0, 10000000 };
             nanosleep(&ts, NULL);
             continue;

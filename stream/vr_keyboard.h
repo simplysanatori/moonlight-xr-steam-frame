@@ -13,12 +13,13 @@ typedef struct VrKeyboardSink {
     void (*text)(void* user, const char* utf8);
 } VrKeyboardSink;
 
-#define VRKB_UNDER 3
+#define VRKB_UNDER 7
 typedef struct VrKeyboard {
     VrKeyboardSink sink;
     int held;   // KBF_* modifiers (xr_kbfull.h) the host has been told are down
     int heldKey; // the last Full keyboard key sent down and not yet up (its VK), or 0
-    // Native (1.6.0): the keys still down from before it, since each hand holds its own
+    // Native (1.6.0): the keys still down from before it, since each hand holds its own, and a macro held on the
+    // PC Keys sheet up to four
     int under[VRKB_UNDER];
     // Native (lane hosttext-160): a character vrkb_type would send as text goes as keys: those of a US
     // keyboard, the accented letters with the Compose key ([vr] accent_keys). 0 after vrkb_init

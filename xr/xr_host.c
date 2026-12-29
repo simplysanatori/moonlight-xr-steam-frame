@@ -219,9 +219,16 @@ void keysFloatPlace(XrCtx* ctx) {
     floatHome(ctx, &beside);
 }
 
+// The sheet as it is now, for its zones and cells
+static XrHostSheet sheetNow(const XrCtx* ctx, int wrist) {
+    int n = ctx->hostChosen;
+    return (XrHostSheet){ ctx->hostPage, ctx->macros.count, ctx->hostMacroPage, n, ctx->hostInfo.cmdCount,
+                          ctx->hostConfirm >= 0, wrist,
+                          n >= 0 && n < ctx->macros.count && xrMacroCanHold(&ctx->macros.macro[n]) };
+}
+
 int xrHostZone(XrCtx* ctx, float u, float v) {
-    XrHostSheet s = { ctx->hostPage, ctx->macros.count, ctx->hostMacroPage, ctx->hostChosen, ctx->hostInfo.cmdCount,
-                      ctx->hostConfirm >= 0, 0 };
+    XrHostSheet s = sheetNow(ctx, 0);
     return xrHostSheetZone(&s, u, v);
 }
 
@@ -260,6 +267,7 @@ static int editFile(XrCtx* ctx, int action, const char* name, const char* with) 
     char* text = was == NULL ? NULL
                : action == XR_HOST_EDIT_ADD ? xrMacroTextAdd(was, name, with)
                : action == XR_HOST_EDIT_RENAME ? xrMacroTextRename(was, name, with)
+               : action == XR_HOST_EDIT_HOLD ? xrMacroTextHold(was, name, with != NULL)
                : action == XR_HOST_EDIT_REMOVE ? xrMacroTextRemove(was, name) : xrMacroTextSwap(was, name, with);
     int ok = text != NULL && xrMacroFileWrite(path, text);
     free(was);
@@ -344,7 +352,8 @@ static int editPress(XrCtx* ctx, int zone) {
         }
         return 1;
     }
-    int kind = xrHostEditCellKind(zone, ctx->macros.count, ctx->hostMacroPage, n);
+    XrHostSheet sheet = sheetNow(ctx, 0);
+    int kind = xrHostEditCellKind(&sheet, zone);
     if (kind == XR_HOST_CELL_MACRO) {
         int hit = ctx->hostMacroPage * XR_HOST_MACRO_SLOTS + zone - XR_HOST_MACRO_FIRST;
         ctx->hostChosen = hit == n ? -1 : hit;
@@ -368,6 +377,10 @@ static int editPress(XrCtx* ctx, int zone) {
             break;
         case XR_HOST_EDIT_REMOVE:
             ctx->hostConfirm = zone;
+            break;
+        case XR_HOST_EDIT_HOLD:
+            editFile(ctx, zone, name, xrHostSeqHolds(&ctx->macros.macro[n].seq) ? NULL : "hold");
+            choose(ctx, name);
             break;
         default: {
             char other[XR_MACRO_NAME];
@@ -482,8 +495,7 @@ void xrHostWristNear(XrCtx* ctx) {
 }
 
 int xrHostWristZone(XrCtx* ctx, float u, float v) {
-    XrHostSheet s = { ctx->hostPage, ctx->macros.count, ctx->hostMacroPage, ctx->hostChosen, ctx->hostInfo.cmdCount,
-                      ctx->hostConfirm >= 0, 1 };
+    XrHostSheet s = sheetNow(ctx, 1);
     return xrHostSheetZone(&s, u, v);
 }
 
@@ -544,6 +556,9 @@ static int pressZone(XrCtx* ctx, int zone, int* tick) {
         return zone;
     }
     int kind = xrHostCellSeq(zone, ctx->hostMacroPage, &ctx->macros, &seq, &confirm, label, sizeof(label));
+    if (kind == XR_HOST_CELL_MACRO && xrHostSeqHolds(&seq)) {
+        return zone;   // only a trigger that is down on it holds it (xrHostHoldPress)
+    }
     if (kind == XR_HOST_CELL_KEYS) {
         // Send keys: the keyboard up, one combo, sent whole
         xrHostClose(ctx);
@@ -566,6 +581,13 @@ int xrHostKeyHeld(int mods) {
     return (mods & (KBF_FLAG_DOWN | KBF_FLAG_UP | KBF_FLAG_CHORD | KBF_FLAG_HOLD | KBF_FLAG_LET)) != 0;
 }
 
+static void putKey(float* out, const XrHostEmit* e) {
+    static const int FLAGS[5] = { KBF_FLAG_CHORD, KBF_FLAG_DOWN, KBF_FLAG_UP, KBF_FLAG_HOLD,
+                                  KBF_FLAG_LET };
+    out[IN_KEY] = (float)(KB_CODE_VK + e->vk);
+    out[IN_KEY_MODS] = (float)((e->mods & KBF_MOD_MASK) | FLAGS[e->kind]);
+}
+
 // The next key of the sequence into the key slot, if it is free
 static void runStep(XrCtx* ctx, float* out, int64_t now) {
     if (!xrHostRunBusy(&ctx->hostRun) || out == NULL || out[IN_KEY] >= 0.0f) {
@@ -575,14 +597,56 @@ static void runStep(XrCtx* ctx, float* out, int64_t now) {
     if (!xrHostRunStep(&ctx->hostRun, (long long)now, &e)) {
         return;
     }
-    static const int FLAGS[5] = { KBF_FLAG_CHORD, KBF_FLAG_DOWN, KBF_FLAG_UP, KBF_FLAG_HOLD,
-                                  KBF_FLAG_LET };
-    out[IN_KEY] = (float)(KB_CODE_VK + e.vk);
-    out[IN_KEY_MODS] = (float)((e.mods & KBF_MOD_MASK) | FLAGS[e.kind]);
+    if (e.kind == XR_HOST_EMIT_LET) {
+        e.mods &= ~xrHostHoldMods(&ctx->hostHold);
+    }
+    putKey(out, &e);
+}
+
+// ---- a macro held down (hold: steps) ----------------------------------------------------------------------
+
+int xrHostHoldPress(XrCtx* ctx, int zone, int src) {
+    XrHostSeq seq;
+    int confirm = 0;
+    char label[XR_MACRO_NAME];
+    if (ctx->hostPage != XR_HOST_PAGE_MAIN || ctx->hostConfirm >= 0
+            || xrHostCellSeq(zone, ctx->hostMacroPage, &ctx->macros, &seq, &confirm, label, sizeof(label))
+                    != XR_HOST_CELL_MACRO || !xrHostSeqHolds(&seq)) {
+        return 0;
+    }
+    if (ctx->hostHeld.src == 0 && xrHostHoldStart(&ctx->hostHold, &seq)) {
+        memset(&ctx->hostHeld, 0, sizeof(ctx->hostHeld));
+        ctx->hostHeld.src = src + 1;
+        ctx->hostHeld.cell = zone;
+        ctx->hostHeld.page = ctx->hostMacroPage;
+        LOGEV("host holds %s", label);
+    }
+    return 1;
+}
+
+int xrHostHolding(const XrCtx* ctx) {
+    return ctx->hostHeld.src != 0 || ctx->hostHold.down > 0 || xrHostHoldMods(&ctx->hostHold) != 0;
+}
+
+// Its keys, one event a frame. Not asked for by this frame's pass, it is over: they come up
+static void holdStep(XrCtx* ctx, float* out, int live) {
+    if (ctx->hostHeld.src != 0 && (!live || !ctx->hostHeld.asked)) {
+        ctx->hostHeld.src = 0;
+        xrHostHoldEnd(&ctx->hostHold, !live);
+        LOGEV("host lets go of what it held%s", live ? "" : ", nothing is read any more");
+    }
+    ctx->hostHeld.asked = 0;
+    XrHostEmit e;
+    if (out != NULL && out[IN_KEY] < 0.0f && xrHostHoldStep(&ctx->hostHold, &e)) {
+        e.mods |= ctx->kbMods;
+        putKey(out, &e);
+    }
 }
 
 void xrHostFrame(XrCtx* ctx, float* out, int64_t now, int live) {
-    if (!live || ctx->launcher != LAUNCHER_NONE) {
+    live = live && ctx->launcher == LAUNCHER_NONE;
+    holdStep(ctx, out, live);
+    if (!live) {
         // Nothing more is typed: the chord is dropped, and the sequence but for what it holds,
         // which comes up a key a frame. The stream may well go on (SteamVR's menu)
         xrHostRunAbort(&ctx->hostRun);

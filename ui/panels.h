@@ -186,6 +186,11 @@ typedef struct {
     // host_confirm_cmd is 2 (Remove). kb_compose 2 and kb_chord 2 say it is for a macro's name and keys
     int host_macro_all, host_macro_page;
     int host_chosen;
+    // Native (1.6.0): of the macros showing, a bit for each one that is held for as long as its cell is pressed;
+    // the cell of the one held now (0 none); and of the one picked, whether it can be held and whether it is
+    unsigned host_holds;
+    int host_held;
+    int host_can_hold, host_is_hold;
     int kb_compose;
     char kb_compose_text[64];
     KanaView kana;               // native (1.6.0): the Japanese layout (kana.on), as its keys are (xr_kana.h)

@@ -24,6 +24,8 @@ int xrMacroNameClean(const XrMacros* m, const char* typed, int self, char out[XR
 char* xrMacroTextAdd(const char* text, const char* name, const char* steps);
 char* xrMacroTextRename(const char* text, const char* name, const char* to);
 char* xrMacroTextRemove(const char* text, const char* name);
+// Its keys held for as long as its cell is pressed (hold: in front of each), or tapped again
+char* xrMacroTextHold(const char* text, const char* name, int hold);
 // The two macros in each other's place
 char* xrMacroTextSwap(const char* text, const char* a, const char* b);
 

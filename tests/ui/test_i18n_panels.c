@@ -244,6 +244,8 @@ static void build_states(void) {
                 st->v.host_macros = XR_HOST_MACRO_SLOTS;
                 st->v.host_macro_all = XR_MACRO_MAX;
                 st->v.host_chosen = chosen;
+                st->v.host_holds = 2;
+                st->v.host_can_hold = st->v.host_is_hold = wrist;
                 for (int i = 0; i < XR_HOST_MACRO_SLOTS; i++) snprintf(st->v.host_macro[i], XR_MACRO_NAME, "Macro %d", i + 1);
                 st->v.host_info.apollo = st->v.host_info.clipRead = st->v.host_info.clipSet = 1;
                 st->v.host_info.cmdWhy = XR_HOSTINFO_NONE_SET;

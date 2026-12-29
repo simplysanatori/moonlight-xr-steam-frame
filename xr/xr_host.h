@@ -22,6 +22,11 @@ int xrHostZone(XrCtx* ctx, float u, float v);
 // keys puts the keyboard up in chord mode, Close puts the sheet away. 1 in
 // *tick if the press is one to click for.
 int xrHostPress(XrCtx* ctx, float u, float v, int* tick);
+// Native (1.6.0): a trigger going down on a zone: 1 if it is a macro of hold: steps, which is then down for as long
+// as hostHeld is asked for every frame (xr_input.c holdHostKeys, keepHostKeys). No other press plays one.
+int xrHostHoldPress(XrCtx* ctx, int zone, int src);
+// Whether it still has a key or a modifier down on the PC, for a session that ended with no input pass after it
+int xrHostHolding(const XrCtx* ctx);
 // Native (lane deck-160): the sheet on a wrist, [vr] pc_keys_position. Its page, question, hover and
 // atlas slot are the sheet's own: only one of the two is ever up. wristKeysMay: nothing is in its way (a
 // panel, the launcher, the head pointing); wristKeysUp: it is up, drawn and pressable; wristKeysDrawn:

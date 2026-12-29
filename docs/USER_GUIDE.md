@@ -1196,6 +1196,7 @@ To add one in the headset, open the sheet, then **Clipboard, commands**, then **
 
 - **Add** opens the headset keyboard. Press the keys (the modifiers, then the key), type a name and press Enter. With no name it is called by its keys. Hide cancels.
 - Pick a macro, then **Rename**, **Move left**, **Move right** or **Remove**. Remove asks first.
+- **Hold** on that page keeps the picked macro's keys down for as long as you press its cell, for push to talk. A macro with other steps in it, or one that asks first, can't be held.
 
 A macro added this way is one combo. For more steps, edit the file. Comments and the other lines in it stay as they are.
 
@@ -1206,6 +1207,7 @@ Macros live in `macros.ini` next to `config.ini` (`~/.config/moonlight-xr/macros
 | `ctrl+shift+esc` | Taps that key with those modifiers held. Names are the same as in `bindings.ini` (`key:` names): letters, digits, `F1` to `F24`, `esc`, `tab`, `enter`, `space`, arrows, `volumeup` and so on, or a Windows virtual key as `0x41`. Modifiers are `ctrl`, `shift`, `alt` and `win`. |
 | `down:alt` and `up:alt` | Presses a key and leaves it down, and lets it go. For when the order matters, like holding Alt while tapping Tab twice. A macro that ends with something still down lets it go. |
 | `wait:200` | Waits that many milliseconds (1 to 5000) before the next step. |
+| `hold:v` or `hold:ctrl+m` | Keeps the key down for as long as you press the macro's cell. A macro of these can't have other steps or a `!`, and holds up to four keys besides the modifiers. |
 
 A `!` in front of the first step makes the macro ask first, like Alt+F4 does. A line starting with `#` or `;` is a comment, and so is the end of a line after ` ;` or ` #`. `[macros]` as a section heading is allowed and not needed.
 
@@ -1215,9 +1217,12 @@ Task manager = ctrl+shift+esc
 Alt-Tab twice = down:alt, tab, tab, up:alt
 Snip = win+shift+s
 Mute mic = ctrl+alt+m
+Push to talk = hold:v
 Paste and send = ctrl+v, wait:150, enter
 Lock PC = !win+l
 ```
+
+A held macro says **Hold** under its name. Its keys go down as you pull the trigger, and the sheet stays open. The ray can leave the cell while you hold. The keys come up when you let go of the trigger, and also when the sheet closes or hides, the controller loses tracking or changes, you switch to or from gamepad mode, the SteamVR menu opens, the headset comes off, you leave VR or the stream drops. With **PC Keys position** on **Floating** or **On wrist** you can hold one while you play. Only one can be held at a time.
 
 A line that is not right is left out, the rest still work, and `moonlight.log` names the first one and why. Up to 32 macros of 32 steps each.
 

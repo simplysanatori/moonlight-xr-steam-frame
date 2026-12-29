@@ -1849,8 +1849,12 @@ static void test_host_macro_pages(void) {
                     v.host_macro_page = mp;
                     v.host_macros = xrHostMacrosOnPage(ALL[a], mp);
                     v.host_chosen = chosen;
+                    // (1.6.0) some of them held, one of those down, and the one picked one that can be, or not
+                    v.host_holds = w ? 0x15 : 0;
+                    v.host_held = w ? XR_HOST_MACRO_FIRST : 0;
+                    v.host_can_hold = v.host_is_hold = a & 1;
                     for (int i = 0; i < XR_HOST_MACRO_SLOTS; i++) snprintf(v.host_macro[i], sizeof v.host_macro[i], "Macro %d", i + 1);
-                    XrHostSheet sheet = { page, ALL[a], mp, chosen, 0, 0, w };
+                    XrHostSheet sheet = { page, ALL[a], mp, chosen, 0, 0, w, a & 1 };
                     Guarded g;
                     draw(UI_PANEL_HOST, &v, 1.0f, &g);
                     check_hits_inside("host pages");

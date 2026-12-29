@@ -476,6 +476,7 @@ MAP = [
     ("native_host_edit_left", NATIVE),
     ("native_host_edit_right", NATIVE),
     ("native_host_edit_remove", NATIVE),
+    ("native_host_edit_hold", NATIVE),
     ("native_host_edit_hint", NATIVE),
     ("native_host_edit_remove_q", NATIVE),
     ("native_host_edit_keys", NATIVE),

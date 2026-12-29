@@ -319,6 +319,24 @@ static void testEditing(Scene* s) {
     type(c, "ray");
     CHECK(xrHostComposeFeed(c, 13) == 1);
     CHECK(fileIs("[macros]\nXray = X\nMute  mic = ctrl+M\n") && c->hostChosen == 0 && c->hostOpen);
+    // Held for as long as it is pressed, and tapped again; a press of it on the main page is no tap then
+    CHECK(pressCell(c, XR_HOST_EDIT_HOLD, &tick) == XR_HOST_EDIT_HOLD);
+    CHECK(fileIs("[macros]\nXray = hold:X\nMute  mic = ctrl+M\n") && c->hostChosen == 0 && c->hostOpen);
+    c->hostPage = XR_HOST_PAGE_MAIN;
+    CHECK(pressCell(c, XR_HOST_MACRO_FIRST, &tick) == XR_HOST_MACRO_FIRST && !xrHostRunBusy(&c->hostRun) && c->hostOpen);
+    CHECK(xrHostHoldPress(c, XR_HOST_MACRO_FIRST, HAND_RIGHT) && !xrHostHoldPress(c, XR_HOST_MACRO_FIRST + 1, HAND_RIGHT)
+          && !xrHostHoldPress(c, 0, HAND_RIGHT) && !xrHostHoldPress(c, XR_HOST_ZONE_CLOSE, HAND_RIGHT));
+    CHECK(c->hostHeld.src == HAND_RIGHT + 1 && c->hostHeld.cell == XR_HOST_MACRO_FIRST && xrHostHolding(c));
+    for (int i = 0; i < 3; i++) {
+        out[IN_KEY] = -1.0f;
+        xrHostFrame(c, out, 1000, 0);   // the session gone, as xr_session.c lets go of it then
+    }
+    CHECK(!xrHostHolding(c));
+    out[IN_KEY] = -1.0f;
+    c->hostPage = XR_HOST_PAGE_EDIT;
+    CHECK(!xrHostHoldPress(c, XR_HOST_MACRO_FIRST, HAND_RIGHT));   // there it is picked
+    CHECK(pressCell(c, XR_HOST_EDIT_HOLD, &tick) == XR_HOST_EDIT_HOLD);
+    CHECK(fileIs("[macros]\nXray = X\nMute  mic = ctrl+M\n") && c->hostChosen == 0);
     // Removed, once the question is answered; Cancel first
     CHECK(pressCell(c, XR_HOST_MACRO_FIRST + 1, &tick) == XR_HOST_MACRO_FIRST + 1 && c->hostChosen == 1);
     CHECK(!xrHostRunBusy(&c->hostRun));   // here a macro is picked, not sent

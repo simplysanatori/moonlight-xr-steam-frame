@@ -107,5 +107,24 @@ int main(void) {
         for (int vk = 0; vk < 256; vk++) CHECK(!g_down[vk]);
         CHECK(m.heldKey == 0 && m.held == 0);
     }
+    // Native (1.6.0): a macro held down for push to talk, with more keys tapped and held beside it than the PC has
+    // been told of: its own stay down, and everything held is let go at once as the stream or VR ends
+    XrMacros macros;
+    XrHostHold h;
+    XrHostEmit e;
+    memset(&h, 0, sizeof(h));
+    memset(g_down, 0, sizeof(g_down));
+    CHECK(xrMacrosParse(&macros, "Talk = hold:ctrl+v, hold:a, hold:b, hold:c") == 1 && xrHostHoldStart(&h, &macros.macro[0].seq));
+    while (xrHostHoldStep(&h, &e)) vrkb_type(&m, KB_CODE_VK + e.vk, e.mods | FLAGS[e.kind]);
+    for (int i = 0; i < 4; i++) run(&m, KB_CODE_VK + 'J' + i, KBF_FLAG_DOWN);
+    run(&m, 'x', 0);
+    run(&m, KB_CODE_VK + 0x25, KBF_LWIN | KBF_LSHIFT | KBF_FLAG_CHORD);
+    CHECK(g_down['V'] && g_down['A'] && g_down['B'] && g_down['C'] && g_down[0xA2] && !g_down[0x5B]);
+    for (int i = 0; i < 4; i++) run(&m, KB_CODE_VK + 'J' + i, KBF_FLAG_UP);
+    CHECK(g_down['V'] && g_down['A'] && g_down['B'] && g_down['C'] && g_down[0xA2] && !g_down['J']);
+    g_log[0] = '\0';
+    vrkb_release_all(&m);
+    CHECK(strcmp(g_log, "-43/2 -42/2 -41/2 -56/2 -a2/0 ") == 0);
+    for (int vk = 0; vk < 256; vk++) CHECK(!g_down[vk]);
     return checksDone("m4 vrkb");
 }

@@ -265,6 +265,10 @@ static int parseSteps(const char* rhs, XrMacro* out, char* why, size_t cap) {
             kind = XR_HOST_STEP_UP;
             spec = t + 3;
         }
+        else if (hasPrefix(t, "hold:")) {
+            kind = XR_HOST_STEP_HOLD;
+            spec = t + 5;
+        }
         else if (hasPrefix(t, "key:")) {
             spec = t + 4;
         }
@@ -276,7 +280,7 @@ static int parseSteps(const char* rhs, XrMacro* out, char* why, size_t cap) {
             snprintf(why, cap, "'%s': %s", t, err[0] != '\0' ? err : "not a key");
             return 0;
         }
-        if (kind != XR_HOST_STEP_TAP && a.mods != 0) {
+        if ((kind == XR_HOST_STEP_DOWN || kind == XR_HOST_STEP_UP) && a.mods != 0) {
             snprintf(why, cap, "'%s': down: and up: take one key, not a chord", t);
             return 0;
         }
@@ -287,6 +291,18 @@ static int parseSteps(const char* rhs, XrMacro* out, char* why, size_t cap) {
     }
     if (out->seq.count == 0) {
         snprintf(why, cap, "no steps");
+        return 0;
+    }
+    int holds = 0;
+    for (int i = 0; i < out->seq.count; i++) {
+        holds += out->seq.step[i].kind == XR_HOST_STEP_HOLD;
+    }
+    if (holds > 0 && (holds < out->seq.count || out->confirm)) {
+        snprintf(why, cap, "hold: goes with no other step, and no !");
+        return 0;
+    }
+    if (holds > 0 && !xrMacroCanHold(out)) {
+        snprintf(why, cap, "more than %d keys held", XR_HOST_HOLD_KEYS);
         return 0;
     }
     return 1;
@@ -495,7 +511,7 @@ void xrHostRunAbort(XrHostRun* r) {
 }
 
 int xrHostRunStart(XrHostRun* r, const XrHostSeq* seq) {
-    if (seq == NULL || seq->count <= 0) {
+    if (seq == NULL || seq->count <= 0 || xrHostSeqHolds(seq)) {
         return 0;
     }
     // Whatever the last run still holds is let go before this one starts: its
@@ -604,6 +620,83 @@ int xrHostRunStep(XrHostRun* r, long long nowNs, XrHostEmit* e) {
         emit(e, XR_HOST_EMIT_UP, st->vk, r->heldMods);
         return 1;
     }
+}
+
+// ---- a macro held down -----------------------------------------------------------------------------------
+
+int xrHostSeqHolds(const XrHostSeq* seq) {
+    return seq->count > 0 && seq->step[0].kind == XR_HOST_STEP_HOLD;
+}
+
+// The keys and modifiers its steps have between them. Returns how many keys, which may be more than there is
+// room for.
+static int holdKeys(const XrHostSeq* seq, XrHostHold* h) {
+    int n = 0;
+    memset(h, 0, sizeof(*h));
+    for (int i = 0; i < seq->count; i++) {
+        const XrHostStep* st = &seq->step[i];
+        int bit = xrHostModBit(st->vk);
+        int seen = bit != 0;
+        h->mods |= st->mods | bit;
+        for (int k = 0; k < n && k < XR_HOST_HOLD_KEYS; k++) {
+            seen |= h->keys[k] == st->vk;
+        }
+        if (!seen) {
+            if (n < XR_HOST_HOLD_KEYS) {
+                h->keys[n] = st->vk;
+            }
+            n++;
+        }
+    }
+    return n;
+}
+
+int xrMacroCanHold(const XrMacro* m) {
+    XrHostHold h;
+    int kind = m->seq.count > 0 ? m->seq.step[0].kind : XR_HOST_STEP_WAIT;
+    if (m->confirm || (kind != XR_HOST_STEP_TAP && kind != XR_HOST_STEP_HOLD)) {
+        return 0;
+    }
+    for (int i = 1; i < m->seq.count; i++) {
+        if (m->seq.step[i].kind != kind) {
+            return 0;
+        }
+    }
+    return holdKeys(&m->seq, &h) <= XR_HOST_HOLD_KEYS;
+}
+
+int xrHostHoldStart(XrHostHold* h, const XrHostSeq* seq) {
+    if (h->on || h->down > 0 || !xrHostSeqHolds(seq)) {
+        return 0;
+    }
+    int n = holdKeys(seq, h);
+    h->count = n < XR_HOST_HOLD_KEYS ? n : XR_HOST_HOLD_KEYS;
+    h->on = 1;
+    return 1;
+}
+
+void xrHostHoldEnd(XrHostHold* h, int cut) {
+    h->on = 0;
+    if (cut) {
+        h->count = h->down;
+    }
+}
+
+int xrHostHoldStep(XrHostHold* h, XrHostEmit* e) {
+    if (h->down < h->count) {
+        emit(e, XR_HOST_EMIT_DOWN, h->keys[h->down++], h->mods);
+        return 1;
+    }
+    if (h->on || h->down == 0) {
+        return 0;
+    }
+    h->count = --h->down;
+    emit(e, XR_HOST_EMIT_UP, h->keys[h->down], h->mods);
+    return 1;
+}
+
+int xrHostHoldMods(const XrHostHold* h) {
+    return h->on || h->count > 0 ? h->mods : 0;
 }
 
 // ---- Send keys -------------------------------------------------------------------------------------------
@@ -788,20 +881,23 @@ void xrHostMacroPageRect(int page, float r[4]) {
     uv(x, 22.0f, x + 62.0f, 70.0f, r);
 }
 
-int xrHostEditCellKind(int cell, int macros, int macroPage, int chosen) {
+int xrHostEditCellKind(const XrHostSheet* s, int cell) {
     if (cell >= XR_HOST_MACRO_FIRST) {
-        return xrHostCellKind(cell, xrHostMacrosOnPage(macros, macroPage));
+        return xrHostCellKind(cell, xrHostMacrosOnPage(s->macros, s->macroPage));
     }
-    int on = chosen >= 0 && chosen < macros;
+    int on = s->chosen >= 0 && s->chosen < s->macros;
     switch (cell) {
         case XR_HOST_EDIT_ADD:
-            on = macros < XR_MACRO_MAX;
+            on = s->macros < XR_MACRO_MAX;
             break;
         case XR_HOST_EDIT_LEFT:
-            on = on && chosen > 0;
+            on = on && s->chosen > 0;
             break;
         case XR_HOST_EDIT_RIGHT:
-            on = on && chosen < macros - 1;
+            on = on && s->chosen < s->macros - 1;
+            break;
+        case XR_HOST_EDIT_HOLD:
+            on = on && s->canHold;
             break;
         case XR_HOST_EDIT_RENAME:
         case XR_HOST_EDIT_REMOVE:
@@ -828,7 +924,7 @@ int xrHostSheetZone(const XrHostSheet* s, float u, float v) {
         return zone;
     }
     for (int cell = 0; !s->confirm && cell < XR_HOST_CELLS; cell++) {
-        int kind = xrHostEditCellKind(cell, s->macros, s->macroPage, s->chosen);
+        int kind = xrHostEditCellKind(s, cell);
         xrHostCellRect(cell, r);
         if (kind != XR_HOST_CELL_NONE && kind != XR_HOST_CELL_ACTION_OFF && inRect(r, u, v)) {
             return cell;
