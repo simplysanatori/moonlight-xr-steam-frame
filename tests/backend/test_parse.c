@@ -530,8 +530,21 @@ static void test_hostfeat(void)
     CHECK(mlxr_hostfeat_http_text(500) == NULL);
 }
 
+/* whose answer an address gave: the saved PC's, or another one's (with fake hosts in test_netpath.c too) */
+static void test_uuid_other_pc(void)
+{
+    const char *saved = "6E1F0C2A-3B4D-4E5F-8A9B-0C1D2E3F4A5B";
+    CHECK(mlxr_uuid_other_pc(saved, "0A7B6C5D-3B4D-4E5F-8A9B-0C1D2E3F4A5B"));
+    CHECK(!mlxr_uuid_other_pc(saved, saved));
+    CHECK(!mlxr_uuid_other_pc(saved, "6e1f0c2a-3b4d-4e5f-8a9b-0c1d2e3f4a5b"));   /* its own, whatever the case */
+    /* no uuid on one side says nothing: taken as the saved PC */
+    CHECK(!mlxr_uuid_other_pc("", saved) && !mlxr_uuid_other_pc(NULL, saved));
+    CHECK(!mlxr_uuid_other_pc(saved, "") && !mlxr_uuid_other_pc(saved, NULL));
+}
+
 int main(void)
 {
+    test_uuid_other_pc();
     test_hostfeat();
     test_xml();
     test_serverinfo();
