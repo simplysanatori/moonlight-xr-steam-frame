@@ -49,6 +49,25 @@ static void rule(void) {
     g.moved = 1;
     o = oneHandStep(&s, &g);
     CHECK(o.keys == 0 && o.off == 0);
+    // taken, a gap in its tracking is not its being touched; the other one gone starts again
+    g.moved = 0;
+    for (int i = 0; i < 11; i++) oneHandStep(&s, &g);
+    g.press = 1;
+    o = oneHandStep(&s, &g);
+    CHECK(o.woke && o.off == 1);
+    g.press = 0;
+    g.there[1] = 0;
+    o = oneHandStep(&s, &g);
+    CHECK(o.keys == -1 && o.off == -1);
+    g.there[1] = 1;
+    o = oneHandStep(&s, &g);
+    CHECK(o.keys == -1 && o.off == 1);
+    g.there[0] = 0;
+    o = oneHandStep(&s, &g);
+    CHECK(o.keys == -1 && o.off == -1);
+    g.there[0] = 1;
+    o = oneHandStep(&s, &g);
+    CHECK(o.keys == 0 && o.off == 0);
     // a pull before it has lain there is a key like any other
     g.moved = 0;
     g.press = 1;

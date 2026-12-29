@@ -295,6 +295,34 @@ static void putDown(void) {
     rest();
 }
 
+// The left one takes the ray from the right one lying there (its stick in use, so its own pointer isn't asleep)
+static void take(void) {
+    setUp(POINT_HAND_RIGHT);
+    rest();
+    hand[L].y = 1.0f;
+    frames((int)(11.0f * 144.0f));
+    hand[L].trigger = 1.0f;
+    frames(3);
+    rest();
+    CHECK(c->oneHandKeys == 0 && c->oneHandOff == R + 1);
+}
+
+// ...and has it until the right one is picked up, not until its tracking has a gap
+static void gap(void) {
+    take();
+    lost[R] = 1;
+    frames(80);
+    lost[R] = 0;
+    frames(5);
+    CHECK(c->oneHandKeys == 0 && c->oneHandOff == R + 1);
+    hand[L].trigger = 1.0f;
+    frames(3);
+    CHECK(buttons == VR_BUTTON_LEFT && c->rayRow.chosen == L);
+    rest();
+    aim(3);
+    CHECK(c->oneHandKeys == L + 1);
+}
+
 static void waysIn(void) {
     setUp(POINT_HAND_RIGHT);
     // the mode switch, the left grip first (a space) or the View first: no key stays down
@@ -336,6 +364,7 @@ int main(void) {
     either();
     right();
     putDown();
+    gap();
     waysIn();
     scene_free(s);
     return checksDone("m4 onehand");
