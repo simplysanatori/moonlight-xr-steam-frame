@@ -37,6 +37,7 @@ NavigableDialog {
     modal: true
 
     function resetState() {   // not reset(): that is Dialog's own signal (Qt 6), which a function cannot replace
+        closeTimer.stop()
         previewing = false
         consenting = false
         status = ""
@@ -68,6 +69,7 @@ NavigableDialog {
     }
 
     function sendNow() {
+        closeTimer.stop()   // a Save just before it
         dialog.consenting = false
         dialog.busy = true
         MlxrReport.send(dialog.kind, dialog.part, noteField.text, dialog.area)
@@ -76,6 +78,7 @@ NavigableDialog {
     onOpened: noteField.forceActiveFocus()
     // Don't Send: the button, Escape, a press outside; Save and Send answered it already
     onClosed: {
+        closeTimer.stop()
         if (!answered && kind === "crash") {
             MlxrReport.dismiss(part)
         }
