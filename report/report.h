@@ -90,7 +90,8 @@ MlxrSendResult mlxr_report_send(const MlxrReport* r, const MlxrReportDirs* d, Ml
 // Reports waiting in the queue (older than a week are dropped here)
 int mlxr_report_queue_count(const MlxrReportDirs* d);
 // Send Saved Reports: oldest first, stops at the first that cannot go; out says how the last one went,
-// sent how many went. Our own limit after one went is MLXR_SEND_OK with that one's reference
+// sent how many went. Our own limit after one went is MLXR_SEND_OK with that one's reference; only ones that
+// can't be read (dropped) is MLXR_SEND_UNREADABLE, with no reference
 MlxrSendResult mlxr_report_queue_send(const MlxrReportDirs* d, MlxrSendOutcome* out, int* sent);
 // The headline and hint for a reason key (English; the apps have their own string tables)
 const char* mlxr_report_title(const char* key);

@@ -5787,6 +5787,17 @@ static float clampUnit(float v) {
     return v < -1.0f ? -1.0f : (v > 1.0f ? 1.0f : v);
 }
 
+// stick:scroll, any mode: the tilt of the sticks bound to it into the wheel. A wheel: binding says its own
+// direction, so reverse_scroll_sticks is not for those (bindApply)
+static void stickScroll(const XrCtx* ctx, ScrollAcc* a, float x, float y, float dt, int* v, int* side) {
+    scrollAccStep(a, clampUnit(x), clampUnit(y), dt,
+                  scrollNotchesPerSec(ctx->scrollSpeed, SCROLL_CLICKS_PER_SEC), SCROLL_DEADZONE, v, side);
+    if (ctx->scrollRev) {
+        *v = -*v;
+        *side = -*side;
+    }
+}
+
 // stick:mouse, any mode: the host's mouse moved by the stick
 static void bindStickMouse(XrCtx* ctx, const XrBindTable* t, float dt) {
     for (int h = 0; h < HAND_COUNT; h++) {
@@ -5941,9 +5952,7 @@ static void bindPadSticks(XrCtx* ctx, const XrBindTable* t, float dt) {
         bindStickTilt(t, h, &ctx->padSeen[h], XR_BIND_STICK_SCROLL, &sx, &sy);
     }
     int wv = 0, wh = 0;
-    scrollAccStep(&ctx->padScroll, clampUnit(sx), clampUnit(sy), dt,
-                  scrollNotchesPerSec(ctx->scrollSpeed, SCROLL_CLICKS_PER_SEC), SCROLL_DEADZONE,
-                  &wv, &wh);
+    stickScroll(ctx, &ctx->padScroll, sx, sy, dt, &wv, &wh);
     ctx->bindWheelV += wv;
     ctx->bindWheelH += wh;
 }
@@ -6570,9 +6579,7 @@ static void updateScroll(XrCtx* ctx, InputFrame* f, int hit) {
             && (f->hover == HOVER_NONE || f->hover == HOVER_HALO || f->hover == HOVER_PASSWIN);
     int v = 0, side = 0;
     if (hit || offPicture) {
-        scrollAccStep(&ctx->scroll, clampUnit(x), clampUnit(y), f->dt,
-                      scrollNotchesPerSec(ctx->scrollSpeed, SCROLL_CLICKS_PER_SEC), SCROLL_DEADZONE,
-                      &v, &side);
+        stickScroll(ctx, &ctx->scroll, x, y, f->dt, &v, &side);
     }
     else {
         scrollAccReset(&ctx->scroll);

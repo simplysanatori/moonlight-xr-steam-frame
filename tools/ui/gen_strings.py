@@ -137,7 +137,7 @@ MAP = [
     ("native_stats_wrist", NATIVE),  # native (lane deck-160): the PC Keys position row
     ("native_row_pc_keys_position", NATIVE),
     ("native_pc_keys_panel", NATIVE),
-    ("native_row_motion_aim", NATIVE),  # native (lane motionaim-160): the Motion aim rows and notice
+    ("native_row_motion_aim", "motion_mode"),  # native (lane motionaim-160): the Motion aim rows and notice
     ("native_row_motion_aim_speed", NATIVE),
     ("native_row_keyboard", NATIVE),  # native (lane steamkb-160): the Keyboard row, its reasons and the notice
     ("native_keyboard_moonlight", NATIVE),
@@ -241,7 +241,7 @@ MAP = [
     ("native_host_hint_steam", NATIVE),
     ("native_host_hint_gamebar", NATIVE),
     ("native_host_hint_move", NATIVE),
-    ("native_host_hint_paste", NATIVE),
+    ("native_host_hint_paste", "deck_paste"),
     ("native_host_hint_taskmgr", NATIVE),
     ("native_host_hint_close_window", NATIVE),
     # the report sheet
@@ -250,13 +250,15 @@ MAP = [
     ("vr_report_note_hint", SAME),
     # upstream describes what is sent; here the note is saved on the Frame
     ("vr_report_sends", DRIFT),
-    # upstream "Send", here "Save"
+    # upstream "Send", here "Save". Upstream has a "Save" too, but the sheet's explanations are English and name its
+    # buttons, so Save and Send stay English until those are translated (upstream's Chinese Send is "send report" too,
+    # which a suggestion isn't)
     ("bug_report_send_direct", DRIFT),
     ("native_report_zip", NATIVE),
     ("native_report_zip_done", NATIVE),
     ("native_report_zip_fail", NATIVE),
     ("native_report_zip_busy", NATIVE),
-    ("native_report_tab_problem", NATIVE),
+    ("native_report_tab_problem", "title_bug_report"),
     ("native_report_tab_feature", NATIVE),
     ("native_report_feature_label", NATIVE),
     ("native_report_feature_hint", NATIVE),
@@ -267,11 +269,11 @@ MAP = [
     ("native_report_crash_unexpected", NATIVE),
     ("native_report_crash_gpu", NATIVE),
     ("native_report_dont_send", NATIVE),
-    ("native_report_close", NATIVE),
+    ("native_report_close", "vr_kofi_close"),
     ("native_report_save_crash", NATIVE),
     ("native_report_upload", NATIVE),
     ("native_report_see", NATIVE),
-    ("native_report_back", NATIVE),
+    ("native_report_back", "title_settings_back"),
     ("native_report_goes_send", NATIVE),
     ("native_report_goes_feature", NATIVE),
     ("native_report_goes_feature_send", NATIVE),
@@ -310,7 +312,7 @@ MAP = [
     ("native_report_hint_stopped", NATIVE),
     ("native_report_hint_unexpected", NATIVE),
     ("native_report_area", NATIVE),
-    ("native_report_area_streaming", NATIVE),
+    ("native_report_area_streaming", "xrl_settings"),
     ("native_report_area_display", NATIVE),
     ("native_report_area_controls", NATIVE),
     ("native_report_area_audio", NATIVE),
@@ -389,7 +391,7 @@ MAP = [
     ("native_row_eye_balance", NATIVE),
     # native (lane depth3d-160): the 3D and Room tabs' new rows
     ("native_row_steady_depth", NATIVE),
-    ("native_row_swap_eyes", NATIVE),
+    ("native_row_swap_eyes", "title_vr_eye_swap"),
     ("native_only_for_pair", NATIVE),
     ("native_row_lighter_rooms", NATIVE),
     ("native_row_passthrough_window", NATIVE),  # native (lane pass-160): the Passthrough window row
@@ -416,7 +418,7 @@ MAP = [
     ("native_disconnected_idle", NATIVE),
     # native (lane a11y-tab): the Accessibility tab
     ("native_tab_access", NATIVE),
-    ("native_row_pointer_source", NATIVE),
+    ("native_row_pointer_source", "vr_panel_pointer"),
     ("native_cell_controller", NATIVE),
     ("native_cell_head", NATIVE),
     ("native_cell_eyes", NATIVE),
@@ -475,16 +477,16 @@ MAP = [
     ("native_lower_title", NATIVE),
     ("native_lower_body", NATIVE),
     ("native_lower_try", NATIVE),
-    ("native_lower_close", NATIVE),
+    ("native_lower_close", "vr_kofi_close"),
     ("native_lower_trying", NATIVE),
     # native (lane pckeys-160): PC Keys left open beside the screen, and its macros edited there
-    ("native_pc_keys_floating", NATIVE),
+    ("native_pc_keys_floating", "deck_float"),
     ("native_host_edit", NATIVE),
     ("native_host_edit_add", NATIVE),
     ("native_host_edit_rename", NATIVE),
     ("native_host_edit_left", NATIVE),
     ("native_host_edit_right", NATIVE),
-    ("native_host_edit_remove", NATIVE),
+    ("native_host_edit_remove", "deck_remove"),
     ("native_host_edit_hold", NATIVE),
     ("native_host_edit_hint", NATIVE),
     ("native_host_app", NATIVE),
@@ -495,6 +497,12 @@ MAP = [
     ("native_host_edit_failed", NATIVE),
     # native (lane kana-160): the Japanese keyboard without Anthy on the headset
     ("native_kana_no_convert", NATIVE),
+    # native (lane mouse-160): Send Saved Reports with only ones that can't be read
+    ("native_report_send_unreadable", NATIVE),
+    # upstream's word for one of these cards' and pages' own
+    ("native_firstrun_pad_l", "vr_panel_gamepad"),
+    ("native_padcard_generic", "vr_panel_gamepad"),
+    ("native_host_page_back", "title_settings_back"),
 ]
 
 # Keys of lanes not merged into main yet, all written for this port: listed so that their merges
@@ -502,18 +510,18 @@ MAP = [
 PENDING = [
     # wave3-cards: the first-run and gamepad cards
     "native_firstrun_title", "native_firstrun_bar_l", "native_firstrun_bar", "native_firstrun_cog_l",
-    "native_firstrun_cog", "native_firstrun_kb_l", "native_firstrun_kb", "native_firstrun_pad_l",
+    "native_firstrun_cog", "native_firstrun_kb_l", "native_firstrun_kb",
     "native_firstrun_pad_menu_grip", "native_firstrun_pad_sticks", "native_firstrun_pad_triggers_grips",
     "native_firstrun_host_l", "native_firstrun_host", "native_firstrun_keys_l", "native_firstrun_keys",
     "native_firstrun_mouse_l", "native_firstrun_mouse", "native_firstrun_mouse_both",
     "native_firstrun_mouse_off", "native_padcard_xbox", "native_padcard_playstation",
-    "native_padcard_nintendo", "native_padcard_steam", "native_padcard_generic", "native_padcard_gyro",
+    "native_padcard_nintendo", "native_padcard_steam", "native_padcard_gyro",
     "native_padcard_touchpad", "native_padcard_hint", "native_padcard_start_menu",
     "native_padcard_start_options", "native_padcard_start_plus", "native_padcard_start_generic",
     "native_padcard_back_view", "native_padcard_back_create", "native_padcard_back_minus",
     "native_padcard_back_generic",
     # wave4-apollo: the Host sheet's PC page
-    "native_host_page_pc", "native_host_page_back", "native_host_pc_title", "native_host_paste",
+    "native_host_page_pc", "native_host_pc_title", "native_host_paste",
     "native_host_copy", "native_host_confirm_run_q", "native_host_confirm_run", "native_host_pc_not_apollo",
     "native_host_pc_no_permission", "native_host_pc_no_commands", "native_host_compose_prompt",
     # wave6-kofi

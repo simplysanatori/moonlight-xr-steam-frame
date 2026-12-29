@@ -139,6 +139,9 @@ const VrKey kVrKeys[] = {
     { "vr.motion_aim_accel", 'i', 0, 0, 200, nullptr },
     { "vr.motion_aim_deadzone", 'i', 1, 0, 10, nullptr },
     { "vr.stick_mouse_speed", 'i', 1200, 200, 4000, nullptr },
+    { "vr.reverse_scroll_mouse", 'b', 0, 0, 1, nullptr },   // Native (lane mouse-160)
+    { "vr.reverse_scroll_sticks", 'b', 0, 0, 1, nullptr },
+    { "vr.swap_mouse_buttons", 'b', 0, 0, 1, nullptr },
     { "screen.crop_left", 'i', 0, 0, 25, nullptr },
     { "screen.crop_right", 'i', 0, 0, 25, nullptr },
     { "screen.crop_top", 'i', 0, 0, 25, nullptr },

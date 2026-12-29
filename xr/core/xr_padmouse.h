@@ -125,7 +125,10 @@ typedef struct {
     // Settings, set with padMouseConfigure
     int chord;
     int scroll;
+    int scrollRev;   // native (lane mouse-160): the stick scrolls the other way round (the caller sets it)
     int on;
+    // Native (lane mouse-160): on, but something else has the pad (padMousePause)
+    int waiting;
     // The chord is being held, and since when
     int holding;
     int64_t holdStartNs;
@@ -162,6 +165,11 @@ int padMouseWantsTick(const PadMouse* pm);
 // forgets the chord. The sink hears the buttons up; mode off is not announced
 // (this is focus lost, the stream ending, a pad gone, not the user's choice).
 void padMouseRelease(PadMouse* pm, const PadMouseSink* sink);
+
+// Native (lane mouse-160): Flat's keyboard has the pad. What the host has down is let go and the mode waits: until
+// waiting is 0 again a step gives the host nothing and hears Y alone (sink->keyboard, to hide it). buttons is what the
+// pad holds now. What is still held when the wait ends does nothing until it is let go. Off: nothing to do.
+void padMousePause(PadMouse* pm, int buttons, const PadMouseSink* sink);
 
 // The curve: pixels a second for a stick deflection 0..1 (before the dead
 // zone), and the dead-zoned travel 0..1 it is made from

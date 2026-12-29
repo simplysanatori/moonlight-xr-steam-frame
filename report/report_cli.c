@@ -19,7 +19,8 @@
 // KIND: problem, feature or crash. Options: --part vr|launcher, --note-file FILE (/dev/stdin works),
 // --names a:b, --settings-file FILE, --previewed (send only), --event-id ID, --area AREA, --during WHEN,
 // --perf-file FILE. Send prints result=ok|offline|timeout|rate-limited|rejected|already|no-dsn, ref=,
-// wait_minutes= and saved=, and exits 0, 3, 4, 5, 6, 7 or 8 for them.
+// wait_minutes= and saved=, and exits 0, 3, 4, 5, 6, 7 or 8 for them. queue-send prints the same, and can also
+// print unreadable, with exit 9.
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <errno.h>
@@ -191,12 +192,13 @@ static const char* result_word(MlxrSendResult r) {
     case MLXR_SEND_RATE_LIMITED: return "rate-limited";
     case MLXR_SEND_REJECTED: return "rejected";
     case MLXR_SEND_ALREADY: return "already";
+    case MLXR_SEND_UNREADABLE: return "unreadable";
     default: return "no-dsn";
     }
 }
 static int result_exit(MlxrSendResult r) {
-    static const int CODES[] = { 0, 3, 4, 5, 6, 7, 8 };
-    return (int)r >= 0 && (int)r <= 6 ? CODES[r] : 1;
+    static const int CODES[] = { 0, 3, 4, 5, 6, 7, 8, 9 };
+    return (int)r >= 0 && (int)r <= 7 ? CODES[r] : 1;
 }
 static void print_outcome(const MlxrSendOutcome* o) {
     printf("result=%s\nref=%s\nevent_id=%s\nwait_minutes=%d\nsaved=%s\n", result_word(o->result), o->ref, o->event_id,

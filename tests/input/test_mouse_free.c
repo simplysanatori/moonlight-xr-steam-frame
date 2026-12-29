@@ -270,6 +270,16 @@ static void freeMode(void) {
     }
     evmouse_free_scroll(40, -30);
     CHECK(nrec == 12 && rec[10].kind == 3 && rec[10].a == 40 && rec[11].kind == 4 && rec[11].a == -30);
+    // Native (lane mouse-160): reversed once, not again on the way back to the host
+    evmouse_set_reverse_scroll(1);
+    put(EV_REL, REL_WHEEL, 1);
+    put(EV_SYN, SYN_REPORT, 0);
+    pump();
+    f = take();
+    CHECK(f.wheel == -120);
+    evmouse_free_scroll(f.wheel, f.hwheel);
+    CHECK(nrec == 13 && rec[12].kind == 3 && rec[12].a == -120);
+    evmouse_set_reverse_scroll(0);
     // the hold back, over the picture: the host has the press and gets the release
     nrec = 0;
     key(BTN_MIDDLE, 1);
@@ -295,6 +305,56 @@ static void freeMode(void) {
     key(BTN_LEFT, 1); // pinned again: straight to the host
     key(BTN_LEFT, 0);
     CHECK(nrec == 2 && rec[0].a == BUTTON_LEFT);
+    stop();
+}
+
+// Native (lane mouse-160): [vr] swap_mouse_buttons
+static void swapped(void) {
+    // pinned: the two are each other, the rest are themselves
+    start();
+    evmouse_set_swap_buttons(1);
+    key(BTN_LEFT, 1);
+    CHECK(hostDown == 1u << BUTTON_RIGHT);
+    key(BTN_RIGHT, 1);
+    CHECK(hostDown == (1u << BUTTON_RIGHT | 1u << BUTTON_LEFT));
+    key(BTN_LEFT, 0);
+    CHECK(hostDown == 1u << BUTTON_LEFT);
+    key(BTN_RIGHT, 0);
+    key(BTN_SIDE, 1);
+    CHECK(hostDown == 1u << BUTTON_X1);
+    key(BTN_SIDE, 0);
+    // held while it is turned off, and on again: up as it went down
+    key(BTN_LEFT, 1);
+    evmouse_set_swap_buttons(0);
+    CHECK(hostDown == 1u << BUTTON_RIGHT);
+    key(BTN_LEFT, 0);
+    CHECK(hostDown == 0 && !badRelease);
+    key(BTN_LEFT, 1);
+    CHECK(hostDown == 1u << BUTTON_LEFT);
+    evmouse_set_swap_buttons(1);
+    key(BTN_LEFT, 0);
+    CHECK(hostDown == 0 && !badRelease);
+    // let go of by a focus loss: the late release says nothing, and the next press is swapped
+    key(BTN_RIGHT, 1);
+    CHECK(hostDown == 1u << BUTTON_LEFT);
+    evmouse_set_active(0);
+    CHECK(hostDown == 0);
+    pump();
+    evmouse_set_swap_buttons(0);
+    evmouse_set_active(1);
+    int before = nrec;
+    key(BTN_RIGHT, 0);
+    CHECK(nrec == before && !badRelease);
+    // free: the headset's own click is the physical right button too
+    toFree();
+    evmouse_set_swap_buttons(1);
+    key(BTN_RIGHT, 1);
+    EvMouseFree f = take();
+    CHECK(f.hasButton && f.button == BUTTON_LEFT && f.down);
+    evmouse_set_swap_buttons(0);
+    key(BTN_RIGHT, 0);
+    f = take();
+    CHECK(f.hasButton && f.button == BUTTON_LEFT && !f.down);
     stop();
 }
 
@@ -432,6 +492,7 @@ int main(void) {
     pinned();
     toggled();
     freeMode();
+    swapped();
     letGo();
     filter();
     held();

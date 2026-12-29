@@ -56,15 +56,18 @@ static void test_tables(void) {
                 CHECK(t == en);
             }
         }
-        // every language upstream completed has the 105 keys it shares with this port (111 less the Ko-fi
-        // sheet's Not now and title, which drifted, and its scan line, its "free" line, the 3D tab's
-        // "harder on the eyes" and the Display tab, which are gone)
-        if (l > 0) CHECK(own == 105);
+        // every language upstream completed has the 119 strings it shares with this port: 100 under their own
+        // key and 19 with the text of another of upstream's (gen_strings.py's MAP)
+        if (l > 0) CHECK(own == 119);
     }
     // the strings written for this port are English everywhere (docs/dev/i18n.md lists them)
     CHECK(!translated_somewhere[UIS_NATIVE_PC_LIST_TITLE]);
     CHECK(!translated_somewhere[UIS_OK]);
     CHECK(!translated_somewhere[UIS_REPORT_SEND]);   // "Save" here, "Send" upstream
+    // the report sheet's explanations name its buttons, so they are all in one language: English until both can change
+    CHECK(!translated_somewhere[UIS_REPORT_GOES_SEND] && !translated_somewhere[UIS_REPORT_GOES_CRASH_SEND]);
+    CHECK(!translated_somewhere[UIS_REPORT_SAVE_CRASH] && !translated_somewhere[UIS_REPORT_UPLOAD]);
+    CHECK(!translated_somewhere[UIS_SEAT_BACK]);     // a row of seats, not "go back"
     CHECK(!translated_somewhere[UIS_KOFI_TITLE]);    // this port's author's page here, upstream's there
     CHECK(translated_somewhere[UIS_CANCEL]);         // upstream's applist_menu_cancel
     CHECK(translated_somewhere[UIS_ROW_DISTANCE]);

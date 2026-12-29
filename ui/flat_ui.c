@@ -265,6 +265,12 @@ int flatui_cursor_shown(int menuOpen, int x, int y, int fx, int fy, int fw, int 
     return !over;
 }
 
+int flatui_kb_toggle(int page) {
+    return page == FLATUI_CLOSED ? FLATUI_KEYBOARD : page == FLATUI_KEYBOARD ? FLATUI_CLOSED : -1;
+}
+
+int flatui_wheel(int notches, int reversed) { return (reversed ? -notches : notches) * 120; }
+
 unsigned flatui_buttons_up(unsigned* held, const int up[4]) {
     unsigned out = 0;
     for (int b = 1; b <= 3; b++)

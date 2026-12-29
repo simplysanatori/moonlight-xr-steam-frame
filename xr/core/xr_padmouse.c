@@ -112,9 +112,18 @@ static void letGo(PadMouse* pm, const PadMouseSink* sink) {
 void padMouseRelease(PadMouse* pm, const PadMouseSink* sink) {
     letGo(pm, sink);
     pm->on = 0;
+    pm->waiting = 0;
     pm->holding = 0;
     pm->strip = 0;
     pm->prevButtons = 0;
+}
+
+void padMousePause(PadMouse* pm, int buttons, const PadMouseSink* sink) {
+    if (!pm->on) return;
+    letGo(pm, sink);
+    pm->waiting = 1;
+    pm->holding = 0;
+    pm->strip = pm->prevButtons = buttons & BUTTON_MASK;
 }
 
 int padMouseWantsTick(const PadMouse* pm) { return pm->on || pm->holding; }
@@ -183,6 +192,7 @@ static void emulate(PadMouse* pm, const PadMouseIn* in, int held, int64_t nowNs,
         pm->remScroll = pm->remHScroll = 0.0f;
     }
     int v = takeWhole(&pm->remScroll), h = takeWhole(&pm->remHScroll);
+    if (pm->scrollRev) v = -v, h = -h;
     if (v && sink && sink->scroll) sink->scroll(sink->user, v);
     if (h && sink && sink->hscroll) sink->hscroll(sink->user, h);
 }
@@ -209,6 +219,14 @@ PadMouseOut padMouseStep(PadMouse* pm, const PadMouseIn* in, int live, int64_t n
     if (!live) {
         padMouseRelease(pm, sink);
         pm->prevButtons = buttons;
+        return out;
+    }
+
+    if (pm->on && pm->waiting) {
+        if ((buttons & PAD_Y) && !(pm->prevButtons & PAD_Y) && sink && sink->keyboard) sink->keyboard(sink->user);
+        pm->strip = pm->prevButtons = buttons;
+        pm->lastNs = nowNs;
+        out.neutral = 1;
         return out;
     }
 

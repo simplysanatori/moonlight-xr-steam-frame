@@ -1582,6 +1582,7 @@ static void sendToast(XrCtx* ctx, const XrReportResult* r) {
         break;
     case MLXR_SEND_REJECTED: snprintf(line, sizeof(line), "%s", ui_str(UIS_REPORT_SEND_REJECTED)); break;
     case MLXR_SEND_NO_DSN: snprintf(line, sizeof(line), "%s", ui_str(UIS_REPORT_NO_DSN)); break;
+    case MLXR_SEND_UNREADABLE: snprintf(line, sizeof(line), "%s", ui_str(UIS_NATIVE_REPORT_SEND_UNREADABLE)); break;
     default: snprintf(line, sizeof(line), "%s", ui_str(UIS_REPORT_NOT_SENT)); break;   // offline
     }
     xrPanelsNotice(ctx, line);

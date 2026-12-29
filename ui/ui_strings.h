@@ -511,7 +511,9 @@
     X(NATIVE_LOWER_CLOSE, "native_lower_close", "Close") \
     X(NATIVE_LOWER_TRYING, "native_lower_trying", "Reconnecting at %d Mbps…") \
     /* native (lane kana-160): the Japanese keyboard without Anthy on the headset */ \
-    X(NATIVE_KANA_NO_CONVERT, "native_kana_no_convert", "No kanji conversion on this headset")
+    X(NATIVE_KANA_NO_CONVERT, "native_kana_no_convert", "No kanji conversion on this headset") \
+    /* native (lane mouse-160): Send Saved Reports with only ones that can't be read (PROPOSED text) */ \
+    X(NATIVE_REPORT_SEND_UNREADABLE, "native_report_send_unreadable", "Nothing was sent. The saved report can't be read.")
 
 typedef enum {
 #define X(id, key, en) UIS_##id,

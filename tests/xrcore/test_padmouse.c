@@ -464,6 +464,18 @@ static void testScroll(void) {
     run(&pm, &in, 100, &now);
     CHECK(sumScroll > 100 && sumDx >= 178 && sumDx <= 182 && sumDy == 0);
 
+    // Native (lane mouse-160), [vr] reverse_scroll_sticks: the wheel the other way round, the pointer as ever
+    pm.scrollRev = 1;
+    clearEvents();
+    run(&pm, &in, 100, &now);
+    CHECK(sumScroll < -100 && sumDx >= 178 && sumDx <= 182 && sumDy == 0);
+    clearEvents();
+    in.leftY = 0;
+    in.leftX = STICK;
+    run(&pm, &in, 100, &now);
+    CHECK(sumHScroll < -100 && sumScroll >= -1);
+    pm.scrollRev = 0;
+
     // None: the left stick points and the right one is idle
     padMouseConfigure(&pm, PAD_MOUSE_CHORD_START_HOLD, PAD_MOUSE_SCROLL_NONE);
     clearEvents();

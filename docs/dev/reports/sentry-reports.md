@@ -10,7 +10,7 @@ What the user sees is in the user guide ([Reports](../../USER_GUIDE.md#reports))
 | `report/mask.c` | `tools/bug-report.sh`'s masking rules in C, in the script's order, with its regular expressions' exact behaviour (lookarounds, backtracking, token numbering). |
 | `report/collect.c` | The log tails, the system versions, the names to mask, `config.ini` filtered, and the bug report zip itself (`mlxr-cli report zip` = `bug-report.sh`'s zip). |
 | `report/report.c` | The three reports: `report.txt`, the attachments, the event, Save, the preview. |
-| `report/sentry.c` | The DSN, the envelope and the request (libcurl, `curl_global_init` once). A send ends as one of `MlxrSendResult`: sent, offline, timeout (and 5xx), rate-limited (429, `Retry-After` kept), rejected (any other HTTP answer), already sent, no DSN. |
+| `report/sentry.c` | The DSN, the envelope and the request (libcurl, `curl_global_init` once). A send ends as one of `MlxrSendResult`: sent, offline, timeout (and 5xx), rate-limited (429, `Retry-After` kept), rejected (any other HTTP answer), already sent, no DSN, unreadable (Send Saved Reports with nothing it can read). |
 | `report/outbox.c` | `reports/sent.log`, the limits (30 s, 10 a day), the queue (`reports/outgoing/queue/<event id>`, 5 at most, 7 days) and Send Saved Reports. |
 | `report/report_cli.c` | `mlxr-cli report ...`: what the flat launcher runs, and the tests' way in. |
 | `xr/xr_report.c` | The worker thread behind the headset's report sheet, and the crash offer after the session is focused. |

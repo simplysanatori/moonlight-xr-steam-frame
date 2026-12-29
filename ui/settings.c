@@ -325,6 +325,10 @@ static const SettingDesc TABLE[] = {
     DI("vr", "motion_aim_accel", motion_aim_accel, 0, MOTION_AIM_ACCEL_MAX, MOTION_AIM_ACCEL_DEFAULT, "native: percent more speed on a fast turn: none up to 30 degrees a second, all of it from 240; not while app:aimfine is held"),
     DI("vr", "motion_aim_deadzone", motion_aim_deadzone, 0, MOTION_AIM_DEADZONE_MAX, MOTION_AIM_DEADZONE_DEFAULT, "native: degrees a second motion aim's turn has to pass before the mouse moves"),
     DI("vr", "stick_mouse_speed", stick_mouse_speed, STICK_MOUSE_SPEED_MIN, STICK_MOUSE_SPEED_MAX, STICK_MOUSE_SPEED_DEFAULT, "native: pixels a second the PC's mouse moves with a thumbstick bound to stick:mouse all the way over"),
+    // Native (lane mouse-160): the launcher's rows alone
+    DB("vr", "reverse_scroll_mouse", reverse_scroll_mouse, 0, "native: a physical mouse scrolls the other way round, its sideways wheel too, and so does a gamepad's trackpad with pad_trackpad = mouse"),
+    DB("vr", "reverse_scroll_sticks", reverse_scroll_sticks, 0, "native: the thumbsticks scroll the other way round: the controllers' (stick:scroll in bindings.ini) and, while a gamepad is a mouse, its own. wheel:up and wheel:down keep their direction"),
+    DB("vr", "swap_mouse_buttons", swap_mouse_buttons, 0, "native: a physical mouse's left button is the right one and its right button the left one, on the PC and in the headset's menus"),
     // debug
     DI("debug", "depth_rate", depth_rate, DEPTH_RATE_MIN, DEPTH_RATE_MAX, DEPTH_RATE_DEFAULT, "seekbar_vr_inference_cadence: the most depth maps made per second (the 3D picture follows the video; fewer saves the CPU)"),
     DI("debug", "depth_threads", depth_threads, DEPTH_THREADS_MIN, DEPTH_THREADS_MAX, DEPTH_THREADS_DEFAULT, "native: the CPU threads the depth model runs on in 3D, 1..4; 2 as Moonlight XR runs it, 3 makes each depth map a few milliseconds sooner (up to about 10) for another core's worth of CPU (the MLXR_DEPTH_THREADS variable overrides it); read when the model starts"),

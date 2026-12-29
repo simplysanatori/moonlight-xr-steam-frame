@@ -349,6 +349,9 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | Stick mouse speed (Input) | 200 to 4000 px/s | 1200 px/s. For a thumbstick that moves the PC's mouse (`stick:mouse`, [Changing the buttons](#changing-the-buttons)), all the way over. | `[vr] stick_mouse_speed` |
 | Mouse speed (Input) | 25 to 400 % | 100 %. Greyed unless Mouse mode is Relative. | `[vr] mouse_speed` |
 | Mouse switching (Input) | on, off | on. Holding a mouse's middle button 3 s switches it to the free pointer; see [A mouse in the headset](#a-mouse-in-the-headset). | `[vr] mouse_switching` |
+| Reverse mouse scrolling (Input) | on, off | off. A mouse's wheel, up and down and sideways, and a gamepad's trackpad with **Gamepad trackpad** on Mouse, scroll the other way. | `[vr] reverse_scroll_mouse` |
+| Reverse thumbstick scrolling (Input) | on, off | off. The controllers' thumbsticks, and the scroll stick of [a gamepad that is the PC's mouse](#a-gamepad-as-the-pcs-mouse), scroll the other way. In Flat it's the thumbstick of the controller with the laser. | `[vr] reverse_scroll_sticks` |
+| Swap left and right mouse buttons (Input) | on, off | off. While you stream, a mouse's right button is the left click and its left button is the right click, in VR (the headset's menus too, with the [free pointer](#a-mouse-in-the-headset)) and in Flat. The laser, trackpads and gamepads keep theirs. | `[vr] swap_mouse_buttons` |
 | PC Keys position (Input) | Panel, On wrist, Floating | Panel. On wrist puts the PC Keys sheet on a controller too; see [On your wrist](#pc-keys-on-your-wrist). Floating leaves it open; see [Beside the screen](#pc-keys-floating). | `[vr] pc_keys_position` (`panel`, `wrist`, `floating`) |
 | PC Keys wrist (Input) | Left, Right | Left. Which wrist the sheet is on with On wrist. The other controller presses it. | `[vr] pc_keys_wrist` (`left`, `right`) |
 | Motion aim, Motion aim speed (Input) | Off, On; 10 to 400 % | Off, 100 %. See [Motion aim](#motion-aim). The speed is greyed with it Off. | `[vr] motion_aim`, `motion_aim_speed` |
@@ -1083,8 +1086,10 @@ Hold **Start** on a Bluetooth or USB gamepad for a second and the gamepad become
 | Right stick | Scrolls (up and down, or sideways, whichever way you lean) |
 | A, B, X | Left, right and middle click |
 | LB, RB | Back and forward (the mouse's side buttons) |
-| Y | Show or hide the headset keyboard |
+| Y | Show or hide the headset keyboard, or in Flat the flat window's |
 | D-pad | The arrow keys |
+
+In Flat the keyboard has the gamepad while it's open: the D-pad or the left stick moves over the keys and A presses. Y or B hides it, and the gamepad is a mouse again.
 
 Everything the PC had down is let go when the mode ends, when the stream goes out of focus (the dashboard, taking the headset off) and when the stream ends; the gamepad is a gamepad again after any of them. `pad_mouse_chord` in `config.ini` (or **Gamepad as mouse** on the launcher's Settings page) picks the chord: Start held, Start and Back held, or off. `pad_mouse_scroll` picks the scrolling stick (the other one points). The notice follows the **Notices** setting and is left out when that is **Off**.
 
@@ -1348,7 +1353,7 @@ Press **Start+Select+L1+R1** on a controller: Moonlight's disconnect chord opens
 
 #### The keyboard
 
-The headset's Full keyboard, with the letters **Moonlight XR keyboard layout** chose (the PC must be on the matching Windows layout). The picture stays where it is and shows through the keyboard, and the pointer over the picture is still the PC's. Point and click a key, or move with the D-pad or the left stick and press A. Every key goes to the PC as a real key press. Shift, Ctrl, Alt and Win light for the next key (hold one to keep it down, tap it again to let go); Caps toggles. **Hide** (or B) puts it away; Start+Select+L1+R1 opens the Quick Menu. With the laser pointing at the window (no grip), the right controller's **Y** shows or hides it too.
+The headset's Full keyboard, with the letters **Moonlight XR keyboard layout** chose (the PC must be on the matching Windows layout). The picture stays where it is and shows through the keyboard, and the pointer over the picture is still the PC's. Point and click a key, or move with the D-pad or the left stick and press A. Every key goes to the PC as a real key press. Shift, Ctrl, Alt and Win light for the next key (hold one to keep it down, tap it again to let go); Caps toggles. **Hide** (or B) puts it away; Start+Select+L1+R1 opens the Quick Menu. With the laser pointing at the window (no grip), the right controller's **Y** shows or hides it too. So does **Y** on [a gamepad that is the PC's mouse](#a-gamepad-as-the-pcs-mouse).
 
 ### Mouse, controllers and keyboard in Flat
 
@@ -1566,6 +1571,7 @@ After **Send**, a notice says how it went:
 
 - "Report sent. Thank you! Reference: 1a2b3c4d" (or "Suggestion sent..."). The reference is the start of the report's ID; the full IDs are in `~/Games/MoonlightXRNative/reports/sent.log`.
 - "No connection", "Sentry did not answer" or "Too many reports right now": the report is kept, and **Send Saved Reports** on the About tab sends it when you press it. Up to 5 are kept, for 7 days.
+- "Nothing was sent. The saved report can't be read.": the kept report's file is missing or empty, so it's dropped.
 - "Report not accepted": it is saved as a zip for a GitHub issue instead.
 - "Already sent": the same report went before (a second press sends nothing).
 
@@ -1626,6 +1632,8 @@ A crash waits in `~/.local/state/moonlight-xr` until you answer the offer, for 7
 | `[display] session_history` | `true`, `false` | `true`. Keeps the last eight streams of each app for the graphs' History. See [Finding out why a game stuttered](#finding-out-why-a-game-stuttered). |
 | `[3d] eye_balance` | -100 to 100 | 0. 3D Eye Balance: how the 3D's shift is shared by the two eyes. 0 shifts each eye by the same amount in opposite directions. +100 puts all of it in the left eye and leaves the right eye's picture as streamed, -100 the other way round, and in between the left eye takes (100 + n) / 2 percent of the total and the right eye (100 - n) / 2. The total difference between the eyes, so the depth you see, is the same at every setting. Useful with a dominant eye. The 3D tab's **Eye balance** row moves it in steps of 10 (greyed with SBS or Top-bottom); the launcher's Settings page has **3D eye balance**, which steps -100, -50, 0, 50, 100. |
 | `[vr] scroll_speed` | 25 to 400 (%) | 100, which is 7.5 notches a second with the thumbstick pushed all the way. The flat window's Settings page has it too. |
+| `[vr] reverse_scroll_mouse`, `reverse_scroll_sticks` | `true`, `false` | `false`. The flat window's **Reverse mouse scrolling** and **Reverse thumbstick scrolling**, in VR and in Flat. A button or stick bound to `wheel:up` or `wheel:down` in `bindings.ini` keeps its direction. |
+| `[vr] swap_mouse_buttons` | `true`, `false` | `false`. The flat window's **Swap left and right mouse buttons**. |
 | `[vr] click_steadiness` | `off`, `normal`, `steady` | `normal`. The Controls tab's Click steadiness row. |
 | `[vr] keyboard_hold_ms` | 200 to 1500 | 500 |
 | `[vr] accent_keys` | `text`, `compose` | `text`. How accented letters and symbols from the Compact keyboard reach the PC. See [Accented letters](#accented-letters). |

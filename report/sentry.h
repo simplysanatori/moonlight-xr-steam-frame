@@ -56,6 +56,7 @@ typedef enum {
     MLXR_SEND_REJECTED,       // any other HTTP answer (400, 401, 403, 413...)
     MLXR_SEND_ALREADY,        // this report was sent before (report.h)
     MLXR_SEND_NO_DSN,         // this build cannot send
+    MLXR_SEND_UNREADABLE,     // Send Saved Reports: nothing went, what was kept can't be read
 } MlxrSendResult;
 typedef struct {
     long http;                // the HTTP status (0 for none)

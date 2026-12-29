@@ -80,7 +80,7 @@ static XrCtx* c;
 static Settings st;
 
 // What reached the PC: the mouse, its buttons now, the keys down now, and whether the ray moved the mouse
-static long mouseX, mouseY, wheel;
+static long mouseX, mouseY, wheel, hwheel;
 static int buttons, keysDown[256], presses, hits;
 static int held(void) {
     int n = 0;
@@ -99,6 +99,7 @@ static void step(void) {
     mouseX += (long)out[IN_MOUSE_DX];
     mouseY += (long)out[IN_MOUSE_DY];
     wheel += (long)out[IN_SCROLL];
+    hwheel += (long)out[IN_HSCROLL];
     hits += out[IN_HIT] != 0.0f;
     buttons = (int)out[IN_BUTTONS];
     for (int i = 0; i < c->bindKeyCount; i++) {
@@ -216,6 +217,36 @@ static void offIsOff(void) {
     CHECK(c->padMode && !c->motion.on);
     shortcut();
     CHECK(!c->padMode && !c->motion.on);
+}
+
+// Native (lane mouse-160): [vr] reverse_scroll_sticks: the pointer's stick scrolls the other way round, both ways, and
+// motion aim's stick, a wheel:up binding, still goes up
+static void reversedScroll(void) {
+    long got[2][2];
+    for (int rev = 0; rev < 2; rev++) {
+        setUp(0);
+        st.reverse_scroll_sticks = rev;
+        xrApplySettings(c, &st);
+        for (int side = 0; side < 2; side++) {
+            rest();
+            wheel = hwheel = 0;
+            if (side) hand[R].x = 1.0f; else hand[R].y = 1.0f;
+            hold(20);
+            got[rev][side] = side ? hwheel : wheel;
+            CHECK((side ? wheel : hwheel) == 0);
+        }
+    }
+    CHECK(got[0][0] >= SCROLL_HIRES_NOTCH && got[1][0] == -got[0][0]);
+    CHECK(got[0][1] >= SCROLL_HIRES_NOTCH && got[1][1] == -got[0][1]);
+    setUp(1);
+    st.reverse_scroll_sticks = 1;
+    xrApplySettings(c, &st);
+    rest();
+    wheel = 0;
+    hand[R].y = 1.0f;
+    hold(20);
+    CHECK(c->motion.live && wheel == SCROLL_HIRES_NOTCH);
+    rest();
 }
 
 static void plays(void) {
@@ -640,6 +671,7 @@ int main(void) {
     s = scene_new();
     c = s->ctx;
     offIsOff();
+    reversedScroll();
     plays();
     stopsForAll();
     waysInAndOut();

@@ -78,6 +78,7 @@ typedef struct {
     int drag;
     int64_t tapUpNs;
     float remX, remY, remScroll, remHScroll;
+    int scrollRev;    // native (lane mouse-160): the caller's setting: two fingers scroll the other way round
 } Trackpad;
 
 void trackpadTouch(Trackpad* t, uint32_t finger, int what, float x, float y, float aspect, int64_t nowNs,

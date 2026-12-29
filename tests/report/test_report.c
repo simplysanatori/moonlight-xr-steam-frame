@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -767,6 +768,18 @@ static void answer_with(int rc, long http, long retry) {
 }
 #endif
 
+#ifdef MLXR_REPORT_TEST_HOOKS
+// A kept report with nothing in it, as old as said: no envelope, or one of 0 bytes
+static void keep_unreadable(const MlxrReportDirs* d, int seconds, int empty) {
+    char p[900];
+    snprintf(p, sizeof p, "%s/outgoing/queue/%032d", d->out_dir, 1);
+    mkdirp(p);
+    if (empty) write_file(p, "envelope", "");
+    struct timespec t[2] = { { time(NULL) + seconds, 0 }, { time(NULL) + seconds, 0 } };
+    CHECK(utimensat(AT_FDCWD, p, t, 0) == 0);
+}
+#endif
+
 static void test_send(void) {
     // the four ways a send fails, from curl's code and the HTTP status
     CHECK(mlxr_send_result(0, 200) == MLXR_SEND_OK);
@@ -891,6 +904,48 @@ static void test_send(void) {
     CHECK(mlxr_report_send(&r, &d, &o) == MLXR_SEND_OK && mlxr_report_queue_count(&d) == 1);
     CHECK(mlxr_report_queue_send(&d, &o, &sent) == MLXR_SEND_OK && sent == 0 && mlxr_report_queue_count(&d) == 0);
     CHECK(!strcmp(o.event_id, r.event_id) && !strncmp(o.ref, r.event_id, 8));
+    // one kept whose envelope can't be read: dropped, nothing asked, and not called sent
+    asked = g_answers;
+    for (int empty = 0; empty < 2; empty++) {
+        keep_unreadable(&d, 0, empty);
+        CHECK(mlxr_report_queue_send(&d, &o, &sent) == MLXR_SEND_UNREADABLE && o.result == MLXR_SEND_UNREADABLE && sent == 0);
+        CHECK(!o.ref[0] && !o.event_id[0] && o.log[0] && g_answers == asked && mlxr_report_queue_count(&d) == 0);
+    }
+    // after one that had gone already: that one is the answer
+    CHECK(mlxr_report_send(&r, &d, &o) == MLXR_SEND_ALREADY);
+    answer_with(7, 0, 0);
+    snprintf(p, sizeof p, "%s/sent.log", d.out_dir);
+    char kept[900];
+    snprintf(kept, sizeof kept, "%s/sent.kept", d.out_dir);
+    CHECK(rename(p, kept) == 0 && mlxr_report_send(&r, &d, &o) == MLXR_SEND_OFFLINE && rename(kept, p) == 0);
+    keep_unreadable(&d, 60, 1);
+    CHECK(mlxr_report_queue_send(&d, &o, &sent) == MLXR_SEND_OK && sent == 0 && !strcmp(o.event_id, r.event_id));
+    // before and after one that goes: that one is the answer
+    for (int after = 0; after < 2; after++) {
+        unlink(p);
+        answer_with(7, 0, 0);
+        CHECK(mlxr_report_send(&r, &d, &o) == MLXR_SEND_OFFLINE);
+        keep_unreadable(&d, after ? 60 : -60, after);
+        answer_with(0, 200, 0);
+        CHECK(mlxr_report_queue_send(&d, &o, &sent) == MLXR_SEND_OK && sent == 1 && !strcmp(o.event_id, r.event_id));
+        CHECK(mlxr_report_queue_count(&d) == 0);
+    }
+    // the disk filled up while it was kept: the part that was written isn't sent as if it were the report
+    unlink(p);
+    answer_with(7, 0, 0);
+    struct rlimit was, full;
+    CHECK(getrlimit(RLIMIT_FSIZE, &was) == 0);
+    full = was;
+    full.rlim_cur = 64;
+    signal(SIGXFSZ, SIG_IGN);
+    CHECK(setrlimit(RLIMIT_FSIZE, &full) == 0);
+    MlxrSendResult cut = mlxr_report_send(&r, &d, &o);
+    CHECK(setrlimit(RLIMIT_FSIZE, &was) == 0);
+    signal(SIGXFSZ, SIG_DFL);
+    CHECK(cut == MLXR_SEND_OFFLINE && !o.saved[0] && mlxr_report_queue_count(&d) == 1);
+    asked = g_answers;
+    answer_with(0, 400, 0);
+    CHECK(mlxr_report_queue_send(&d, &o, &sent) == MLXR_SEND_UNREADABLE && g_answers == asked && mlxr_report_queue_count(&d) == 0);
     mlxr_report_free(&r);
     mlxr_send_test_answer = NULL;
     unsetenv("MLXR_CRASH_DIR");

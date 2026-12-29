@@ -187,7 +187,10 @@ static int queue_add(const MlxrReportDirs* d, const MlxrReport* r, const char* e
     FILE* f = fopen(p, "wb");
     if (!f) return -1;
     int ok = fwrite(env, 1, len, f) == len;
-    if (fclose(f) != 0 || !ok) return -1;
+    if (fclose(f) != 0 || !ok) {   // the disk is full: part of an envelope is no report
+        unlink(p);
+        return -1;
+    }
     snprintf(p, sizeof p, "%s/meta", dir);
     char meta[256];
     snprintf(meta, sizeof meta, "kind=%s\nhash=%s\nversion=%s\n", kind_word(r->kind), r->note_hash, r->version);
@@ -326,6 +329,8 @@ MlxrSendResult mlxr_report_queue_send(const MlxrReportDirs* d, MlxrSendOutcome* 
     queue_dir(d, q, sizeof q);
     MlxrSendResult res = MLXR_SEND_OK;
     char went[40] = "";   // the last one sent
+    char had[40] = "";    // or, with none sent now, the last that had gone already
+    int unread = 0;
     for (int i = 0; i < n; i++) {
         char dir[800], p[900];
         snprintf(dir, sizeof dir, "%s/%s", q, items[i].id);
@@ -340,12 +345,23 @@ MlxrSendResult mlxr_report_queue_send(const MlxrReportDirs* d, MlxrSendOutcome* 
         Sends s;
         char before[40] = "";
         if (sent_scan(d, hash, before, &s)) {   // it went after all
+            snprintf(had, sizeof had, "%s", before);
             fill_ref(out, before);
+            rm_tree(dir);
+            continue;
+        }
+        snprintf(p, sizeof p, "%s/envelope", dir);
+        size_t len = 0;
+        char* env = read_file(p, &len);
+        if (!env || len == 0) {   // nothing of it can be sent, now or after the wait
+            free(env);
+            unread++;
             rm_tree(dir);
             continue;
         }
         int wait = local_wait_minutes(&s);
         if (wait > 0) {
+            free(env);
             snprintf(out->log, sizeof out->log, "our own limit: one send in %d s, %d a day", SEND_GAP_S, SENDS_A_DAY);
             if (went[0]) {   // this press did send: that is its answer, the rest wait for the next one
                 fill_ref(out, went);
@@ -353,13 +369,6 @@ MlxrSendResult mlxr_report_queue_send(const MlxrReportDirs* d, MlxrSendOutcome* 
             }
             out->wait_minutes = wait;
             return out->result = MLXR_SEND_RATE_LIMITED;
-        }
-        snprintf(p, sizeof p, "%s/envelope", dir);
-        size_t len = 0;
-        char* env = read_file(p, &len);
-        if (!env) {
-            rm_tree(dir);
-            continue;
         }
         MlxrSendInfo info;
         res = mlxr_envelope_send(mlxr_sentry_dsn(), version, env, len, &info);
@@ -382,5 +391,10 @@ MlxrSendResult mlxr_report_queue_send(const MlxrReportDirs* d, MlxrSendOutcome* 
         }
     }
     if (went[0] && res == MLXR_SEND_OK) fill_ref(out, went);   // not that of one dropped after it
+    else if (unread && res == MLXR_SEND_OK) {
+        fill_ref(out, had);
+        snprintf(out->log, sizeof out->log, "%d saved report(s) without a readable envelope dropped", unread);
+        if (!had[0]) res = MLXR_SEND_UNREADABLE;
+    }
     return out->result = res;
 }

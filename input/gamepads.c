@@ -298,6 +298,7 @@ static atomic_int gRumbleOff, gDeadzone, gFlip;
 // Native (lane wave2b-padmouse): pad_mouse_chord, pad_mouse_scroll, pad_arbitration
 static atomic_int gPmChord = PAD_MOUSE_CHORD_START_HOLD, gPmScroll = PAD_MOUSE_SCROLL_RIGHT;
 static atomic_int gArbMode = PAD_ARB_POINTER;
+static atomic_int gScrollRev; // native (lane mouse-160): 1 the trackpads scroll the other way round, 2 the sticks
 
 void gamepadsSetRumbleEnabled(int enabled) { atomic_store(&gRumbleOff, !enabled); }
 void gamepadsSetDeadzone(int percent) { atomic_store(&gDeadzone, percent < -20 ? -20 : percent > 20 ? 20 : percent); }
@@ -306,6 +307,9 @@ void gamepadsSetFlipFaceButtons(int flip) { atomic_store(&gFlip, flip != 0); }
 void gamepadsSetPadMouse(int chord, int scroll) {
     atomic_store(&gPmChord, padMouseChordClamp(chord));
     atomic_store(&gPmScroll, padMouseScrollClamp(scroll));
+}
+void gamepadsSetReverseScroll(int trackpads, int sticks) {
+    atomic_store(&gScrollRev, (trackpads ? 1 : 0) | (sticks ? 2 : 0));
 }
 void gamepadsSetArbitration(int mode) { atomic_store(&gArbMode, padArbitrationClamp(mode)); }
 
@@ -617,12 +621,17 @@ static void push(Gamepads* g, GpSlot* s, void (**fire)(void*), void** fireUser, 
     const PadOutPacket* pk = &s->cur;
     if (trackpadOn(g, s) && trackpadIndex(s) == 0)
         trackpadClick(&s->tp, pk->buttonFlags & TOUCHPAD_FLAG, live(g) && s->announced, nowNs(g), &g->pmSink);
+    if (!live(g) && s->pm.waiting && !tick) {
+        PadMouseIn in = { pk->buttonFlags, 0, 0, 0, 0 };
+        padMouseStep(&s->pm, &in, 1, nowNs(g), &g->pmSink); // Y alone, for Flat's keyboard
+    }
     if (!live(g) || !s->announced) return;
     int64_t now = nowNs(g);
     // The Frame's own pad (flat window) is not a physical pad in use: VR's gamepad mode and its arbitration ignore it
     if (!tick && inUse(pk) && !s->info.alone) noteInput(g, s, now);
     PadMouseIn padIn = { pk->buttonFlags, pk->leftStickX, pk->leftStickY, pk->rightStickX, pk->rightStickY };
     padMouseConfigure(&s->pm, atomic_load(&gPmChord), atomic_load(&gPmScroll));
+    s->pm.scrollRev = (atomic_load(&gScrollRev) & 2) != 0;
     int wasMouse = s->pm.on;
     PadMouseOut mo = padMouseStep(&s->pm, &padIn, 1, now, &g->pmSink);
     if (s->pm.on != wasMouse)
@@ -706,6 +715,7 @@ void gpState(Gamepads* g, int id, const PadOutPacket* pk) {
 // wanted or menuHold may have changed (lock held)
 static void applyActive(Gamepads* g) {
     int active = g->wanted && !g->menuHold;
+    int wait = g->wanted && g->menuHold == GP_HOLD_KEYBOARD; // the pads that are mice are again after it
     if (g->active != active) {
         g->active = active;
         if (g->streaming) {
@@ -713,11 +723,13 @@ static void applyActive(Gamepads* g) {
                 GpSlot* s = &g->slot[i];
                 if (!s->used) continue;
                 if (active) {
+                    s->pm.waiting = 0;
                     if (!s->announced) announce(g, s);
-                    else if (!s->latched && memcmp(&s->cur, &s->sent, sizeof(s->cur)) != 0) sendPacket(g, s, &s->cur);
+                    else if (!s->pm.on && !s->latched && memcmp(&s->cur, &s->sent, sizeof(s->cur)) != 0) sendPacket(g, s, &s->cur);
                 } else if (s->announced) {
                     // Focus lost: nothing stays pressed or rumbling on the host
-                    padMouseRelease(&s->pm, &g->pmSink);
+                    if (wait && s->pm.on) padMousePause(&s->pm, s->cur.buttonFlags, &g->pmSink);
+                    else padMouseRelease(&s->pm, &g->pmSink);
                     trackpadRelease(&s->tp, &g->pmSink);
                     if (!s->haveSent || !isRest(&s->sent)) sendRest(g, s);
                     stopRumble(g, s);
@@ -727,6 +739,9 @@ static void applyActive(Gamepads* g) {
             }
         }
     }
+    // Nothing to be a mouse again after: the focus went, or a menu took the keyboard's place
+    for (int i = 0; i < GP_MAX && !active && !wait; i++)
+        if (g->slot[i].used && g->slot[i].pm.waiting) padMouseRelease(&g->slot[i].pm, &g->pmSink);
 }
 
 void gpSetActive(Gamepads* g, int active) {
@@ -738,7 +753,7 @@ void gpSetActive(Gamepads* g, int active) {
 
 void gpSetMenuHold(Gamepads* g, int hold) {
     pthread_mutex_lock(&g->lock);
-    g->menuHold = hold != 0;
+    g->menuHold = hold;
     applyActive(g);
     pthread_mutex_unlock(&g->lock);
 }
@@ -942,6 +957,7 @@ void gpTouchOn(Gamepads* g, int id, int touchpad, int eventType, uint32_t finger
             }
         }
         if (mouse) {
+            s->tp.scrollRev = atomic_load(&gScrollRev) & 1;
             // A Steam Controller's pads are square, a PlayStation pad's about twice as wide as high
             trackpadTouch(&s->tp, finger, trackpadEvent(eventType), x, y, s->info.type == LI_CTYPE_STEAM ? 1.0f : 0.5f,
                           nowNs(g), &g->pmSink);

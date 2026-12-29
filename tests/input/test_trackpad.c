@@ -189,6 +189,35 @@ static void test_scroll(void) {
     CHECK(buttons(""));
 }
 
+// [vr] reverse_scroll_mouse: the same distance the other way, and the pointer as ever
+static void test_scroll_reversed(void) {
+    int up_[2], right[2], x[2];
+    for (int rev = 0; rev < 2; rev++) {
+        reset();
+        t.scrollRev = rev;
+        down(0, 0.3f, 0.3f);
+        down(1, 0.6f, 0.3f);
+        for (int i = 1; i <= 4; i++) {
+            at(20);
+            move(0, 0.3f - 0.05f * (float)i, 0.3f + 0.1f * (float)i);
+            move(1, 0.6f - 0.05f * (float)i, 0.3f + 0.1f * (float)i);
+        }
+        up_[rev] = wheel;
+        right[rev] = hwheel;
+        up(0, 0.1f, 0.7f);
+        up(1, 0.4f, 0.7f);
+        down(0, 0.3f, 0.3f);
+        for (int i = 1; i <= 4; i++) {
+            at(20);
+            move(0, 0.3f + 0.05f * (float)i, 0.3f);
+        }
+        x[rev] = moveX;
+        up(0, 0.5f, 0.3f);
+    }
+    CHECK(up_[0] > 200 && up_[1] == -up_[0] && right[0] > 100 && right[1] == -right[0]);
+    CHECK(x[0] > 0 && x[1] == x[0]);
+}
+
 static void test_drag(void) {
     reset(); // tap, then down again and move
     down(0, 0.5f, 0.5f);
@@ -300,6 +329,7 @@ int main(void) {
     test_taps();
     test_pointer();
     test_scroll();
+    test_scroll_reversed();
     test_drag();
     test_click();
     test_release();

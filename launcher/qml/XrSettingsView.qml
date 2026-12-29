@@ -2605,6 +2605,25 @@ Flickable {
             })
         }
 
+        // Native (lane mouse-160): in VR and in Flat, here alone (PROPOSED text)
+        VrSwitch {
+            key: "vr.reverse_scroll_mouse"
+            title: qsTr("Reverse mouse scrolling")
+            tip: qsTr("Scrolls the other way with a mouse's wheel and with a gamepad's trackpad used as a mouse.")
+        }
+
+        VrSwitch {
+            key: "vr.reverse_scroll_sticks"
+            title: qsTr("Reverse thumbstick scrolling")
+            tip: qsTr("Scrolls the other way with the controllers' thumbsticks and with a gamepad used as a mouse.")
+        }
+
+        VrSwitch {
+            key: "vr.swap_mouse_buttons"
+            title: qsTr("Swap left and right mouse buttons")
+            tip: qsTr("While you stream, a mouse's right button is the left click and its left button is the right click.")
+        }
+
         // ======== Native (lane a11y-tab, a11y-2): Accessibility ========
         // The same rows as the headset's Accessibility tab (cog), for the person setting it up. Nothing here
         // turns on by itself: each row writes its key only when it is pressed or moved. Each row's tip (hover,

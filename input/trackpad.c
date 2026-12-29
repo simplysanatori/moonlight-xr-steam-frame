@@ -63,6 +63,7 @@ static void scroll(Trackpad* t, const PadMouseSink* sink) {
         // What the fingers are on follows them: down scrolls up, left scrolls right
         int v = carry(&t->remScroll, dy * TRACKPAD_WHEEL);
         int h = carry(&t->remHScroll, -dx * TRACKPAD_WHEEL);
+        if (t->scrollRev) v = -v, h = -h;
         if (v && sink && sink->scroll) sink->scroll(sink->user, v);
         if (h && sink && sink->hscroll) sink->hscroll(sink->user, h);
     }

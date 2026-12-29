@@ -747,11 +747,12 @@ static void pmMove(void* u, int dx, int dy) {
 static void pmButton(void* u, int b, int down) { (void)u; if (down) presenceNoteActivity(); stream_button(b, down); }
 static void pmScroll(void* u, int a) { (void)u; presenceNoteActivity(); stream_scroll(a); }
 static void pmHScroll(void* u, int a) { (void)u; presenceNoteActivity(); stream_hscroll(a); }
-// Y in mouse mode: the VR keyboard, toggled by the frame loop on its next frame. Not from Flat: that loop isn't
-// running, and the keyboard came up by itself after the next switch to VR, however long ago Y was pressed
+// Y in mouse mode: the keyboard, toggled by the frame loop on its next frame. Each window's own: the other's loop isn't
+// running, and its keyboard came up by itself after the next switch, however long ago Y was pressed
 static void pmKeyboard(void* u) {
     (void)u;
-    if (!atomic_load(&g_fvFlat)) xr_app_toggle_keyboard();
+    if (atomic_load(&g_fvFlat)) xr_app_flat_toggle_keyboard();
+    else xr_app_toggle_keyboard();
 }
 // The notice rides the toast path, so the Notices setting decides whether it is said
 static void pmMode(void* u, int on) {
@@ -3372,6 +3373,10 @@ int main(int argc, char** argv) {
             gamepadsSetPadMouse(g_settings.pad_mouse_chord, g_settings.pad_mouse_scroll);
             gamepadsSetArbitration(g_settings.pad_arbitration);
             gamepadsSetPadTrackpad(g_settings.pad_trackpad); // native (1.6.0)
+            // Native (lane mouse-160): here too, for a run that starts in Flat and never applies VR's settings
+            evmouse_set_reverse_scroll(g_settings.reverse_scroll_mouse);
+            evmouse_set_swap_buttons(g_settings.swap_mouse_buttons);
+            gamepadsSetReverseScroll(g_settings.reverse_scroll_mouse, g_settings.reverse_scroll_sticks);
         }
         gamepadsStart(padDisconnectHook, NULL);
     }

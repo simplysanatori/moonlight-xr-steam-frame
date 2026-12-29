@@ -1158,6 +1158,20 @@ static void test_gyro_mouse(void) {
     CHECK(s.gyro_mouse == 1 && s.gyro_mouse_speed == 400);
 }
 
+// Native (lane mouse-160)
+static void test_reverse_scroll(void) {
+    Settings s;
+    SettingsLoadInfo info;
+    settings_defaults(&s);
+    CHECK(s.reverse_scroll_mouse == 0 && s.reverse_scroll_sticks == 0 && s.swap_mouse_buttons == 0);
+    settings_from_text(&s, "[vr]\nreverse_scroll_mouse = true\n", &info);
+    CHECK(s.reverse_scroll_mouse == 1 && s.reverse_scroll_sticks == 0 && info.bad == 0 && info.unknown == 0);
+    settings_from_text(&s, "[vr]\nreverse_scroll_sticks = true\n", &info);
+    CHECK(s.reverse_scroll_sticks == 1 && info.bad == 0 && info.unknown == 0 && s.swap_mouse_buttons == 0);
+    settings_from_text(&s, "[vr]\nswap_mouse_buttons = true\n", &info);
+    CHECK(s.swap_mouse_buttons == 1 && info.bad == 0 && info.unknown == 0);
+}
+
 // Native (1.6.0): the mouse's speed
 static void test_pad_trackpad(void) {
     Settings s;
@@ -2944,6 +2958,7 @@ int main(void) {
     test_assist_dwell_style();
     test_mouse_mode_back_as_guide();
     test_mouse_speed();
+    test_reverse_scroll();
     test_pad_trackpad();
     test_pad_tune();
     test_gyro_mouse();
