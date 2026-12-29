@@ -1505,6 +1505,25 @@ static void test_probe(void)
     CHECK(p.c[0].other_host && p.c[0].ok == 0);
     CHECK_EQ_INT(mlxr_net_choose(&p), -1);
 
+    /* the same PC asked without the probe (the PC list, a reconnect with nothing chosen): its serverinfo is an answer
+     * even with another PC's certificate pinned, so the uuid says whose it is */
+    {
+        mlxr_error err = { 0 };
+        mlxr_identity id;
+        mlxr_computer got;
+        CHECK_EQ_INT(mlxr_identity_generate(&id, &err), MLXR_OK);
+        mlxr_server *s = mlxr_server_new(&id, "127.0.0.1", live);
+        mlxr_server_set_https_port(s, fake_host_https_port(h));
+        mlxr_server_set_pinned_cert(s, id.cert_pem, &err);
+        CHECK_EQ_INT(mlxr_server_get_info(s, true, &got, NULL, &err), MLXR_OK);
+        CHECK(!got.via_https && !got.paired);
+        CHECK(mlxr_uuid_other_pc("SOME-OTHER-PC", got.uuid));
+        CHECK(!mlxr_uuid_other_pc("fake-host-uuid-0001", got.uuid));   /* its own, whatever the case */
+        CHECK(!mlxr_uuid_other_pc("", got.uuid) && !mlxr_uuid_other_pc("SOME-OTHER-PC", ""));
+        mlxr_server_free(s);
+        mlxr_identity_free(&id);
+    }
+
     /* the whole select with a fake table: loopback is "home"; the closed port fails fast, the
      * time stays far inside the budget */
     mlxr_netifs t;

@@ -1238,7 +1238,7 @@ static void usbWatchTick(int streaming) {
         MLOG_W("USB cable link lost%s: %s", streaming && g_streamOnUsb ? " while streaming over it" : "", u.reason);
 }
 
-// Tries the stored address, then the extra ones; keeps the server on the first that answers.
+// Tries the stored address, then the extra ones; keeps the server on the first that answers as this PC.
 static mlxr_server* connectHost(Net* n, int i, const char* override) {
     mlxr_host_record* rec = &n->hosts.v[i];
     char cands[8][128];
@@ -1269,7 +1269,15 @@ static mlxr_server* connectHost(Net* n, int i, const char* override) {
         mlxr_server* s = mlxr_server_new(&n->id, cands[c], rec->http_port ? rec->http_port : MLXR_DEFAULT_HTTP_PORT);
         mlxr_server_set_https_port(s, rec->https_port ? rec->https_port : MLXR_DEFAULT_HTTPS_PORT);
         mlxr_server_set_pinned_cert(s, pem, &err);
-        if (mlxr_server_get_info(s, true, &n->comp[i], NULL, &err) == MLXR_OK) {
+        mlxr_computer got;
+        if (mlxr_server_get_info(s, true, &got, NULL, &err) == MLXR_OK) {
+            // The probe's check too: a PC with another certificate still answers, unpaired, over plain HTTP
+            if (mlxr_uuid_other_pc(rec->uuid, got.uuid)) {
+                MLOG_W("host %s: %s answers as another PC (%s)", rec->name, cands[c], got.uuid);
+                mlxr_server_free(s);
+                continue;
+            }
+            n->comp[i] = got;
             MLOG_I("host %s answers at %s: %s, app version %s, codecs 0x%x, %s, current game %d", rec->name,
                    cands[c], n->comp[i].state, n->comp[i].app_version, n->comp[i].server_codec_mode_support,
                    n->comp[i].paired ? "paired" : "NOT paired", n->comp[i].current_game);
