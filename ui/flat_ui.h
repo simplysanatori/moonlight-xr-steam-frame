@@ -73,7 +73,8 @@ int flatui_cursor_shown(int menuOpen, int x, int y, int fx, int fy, int fw, int 
 unsigned flatui_buttons_up(unsigned* held, const int up[4]);
 // Native (lane mouse-160): the window's wheel, notches up positive, in the wheel's 120 a notch. It is the thumbstick of
 // the controller SteamVR's laser comes from (a mouse is read and grabbed by input/evmouse.c and never gets here), so
-// reversed is [vr] reverse_scroll_sticks
+// reversed is [vr] reverse_scroll_sticks. A touchpad the kernel gives as positions isn't a mouse to evmouse: where
+// gamescope scrolls the window with one, it follows the thumbstick's setting too
 int flatui_wheel(int notches, int reversed);
 
 // Whether the window's image (ww x wh) must be cleared before the picture is drawn at (x, y, w, h): none yet (have 0),
