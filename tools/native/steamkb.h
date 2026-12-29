@@ -19,6 +19,9 @@ std::string keysymText(unsigned long keysym, uint32_t (*toUtf32)(uint32_t));
 int keysymKey(unsigned long keysym);
 // Which modifiers an X event's state holds: 1 Shift, 2 Ctrl, 4 Alt, 8 Win, as the client's
 int stateMods(unsigned state);
+// The character of a shortcut's key: small when only Caps Lock made it a capital, or Ctrl+C would reach the PC as
+// Ctrl+Shift+C (flatui_char_key takes a capital for one with Shift)
+char chordChar(char c, unsigned state);
 std::string hexOf(const char* bytes, size_t n);
 
 // Steam opens its keyboard on the app's overlay page and brings the dashboard up for it. A dashboard that comes up

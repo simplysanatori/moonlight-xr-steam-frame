@@ -1043,6 +1043,9 @@ static void testSteamKeyboard() {
               && steamkb::keysymKey(0xFFEB) == 0x5B && steamkb::keysymKey(0xFF08) == 0x08 && steamkb::keysymKey('a') == 0, "keys that type nothing");
     CHECK(steamkb::stateMods(0) == 0 && steamkb::stateMods(1 | 4) == 3 && steamkb::stateMods(8 | 64) == 12 && steamkb::stateMods(2 | 16) == 0,
           "Shift, Ctrl, Alt and Win of an event, and no locks");
+    // X's state: 1 Shift, 2 Caps Lock, 4 Ctrl
+    CHECK(steamkb::chordChar('C', 2 | 4) == 'c' && steamkb::chordChar('C', 1 | 2 | 4) == 'C' && steamkb::chordChar('C', 4) == 'C'
+              && steamkb::chordChar('c', 2 | 4) == 'c' && steamkb::chordChar('!', 2 | 4) == '!', "Ctrl+C with Caps Lock on");
 
     // The dashboard Steam brings up with its keyboard
     steamkb::DashWatch w;

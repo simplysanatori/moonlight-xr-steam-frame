@@ -304,7 +304,7 @@ struct Opening {
             return;
         }
         if (d.code) return;   // a repeat: the PC makes its own
-        d.code = vk ? vk : (unsigned char)t[0];
+        d.code = vk ? vk : (unsigned char)chordChar(t[0], k.state);
         d.isChar = !vk;
         events++;
         say("%s %d 1 %d", d.isChar ? "char" : "key", d.code, mods);
@@ -619,6 +619,10 @@ int keysymKey(unsigned long k) {
 
 int stateMods(unsigned s) {
     return (s & ShiftMask ? 1 : 0) | (s & ControlMask ? 2 : 0) | (s & Mod1Mask ? 4 : 0) | (s & Mod4Mask ? 8 : 0);
+}
+
+char chordChar(char c, unsigned s) {
+    return (s & LockMask) && !(s & ShiftMask) && c >= 'A' && c <= 'Z' ? (char)(c + 32) : c;
 }
 
 int run(const std::vector<std::string>& args) {
