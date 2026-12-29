@@ -1324,7 +1324,7 @@ if [ -n "$SHOTS" ]; then
     ini="$MLXR_CONFIG_DIR/config.ini"
     printf '# Moonlight XR settings\n[display]\n# Display tab: show performance stats [true | false] (default false)\n#stats = false\nglow = true\n\n[3d]\nseparation = 9\nstereo = false\n' > "$ini"
     cp "$ini" "$t/ini.before"
-    MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=statsRow,flipRow,noticesRow,scrollSpeedRow,doffRow,idleRow,controllerModelRow,stereoSourceRow,sbsFullRow,3d.swap_eyes,vr.env_res_auto,idrCapRow,padCardRow,firstRunRow,pathFailoverRow,failoverBurstRow \
+    MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=3d.pair_notice,statsRow,flipRow,noticesRow,scrollSpeedRow,doffRow,idleRow,controllerModelRow,stereoSourceRow,sbsFullRow,3d.swap_eyes,vr.env_res_auto,idrCapRow,padCardRow,firstRunRow,pathFailoverRow,failoverBurstRow \
         MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-clicked.png@3000" "$RUN" >"$t/ui6.out" 2>&1
     grep -q "no clickable" "$t/ui6.out" && fail "click hook: $(grep 'no clickable' "$t/ui6.out")"
     grep -q '^stats = true$' "$ini" && ok "stats overlay row writes [display] stats = true" || { fail "stats not written"; cat "$ini"; }
@@ -1341,6 +1341,8 @@ if [ -n "$SHOTS" ]; then
     # lane depth3d-160: Swap eyes, live once the source is SBS, and Lighter rooms under load
     sed -n '/^\[3d\]/,/^\[/p' "$ini" | grep -q '^swap_eyes = true$' && ok "Swap eyes switch writes [3d] swap_eyes = true" || { fail "swap_eyes not written"; cat "$ini"; }
     sed -n '/^\[vr\]/,/^\[/p' "$ini" | grep -q '^env_res_auto = true$' && ok "Lighter rooms switch writes [vr] env_res_auto = true" || { fail "env_res_auto not written"; cat "$ini"; }
+    # lane detect-160: the SBS 3D notice, live while the source is the depth model
+    sed -n '/^\[3d\]/,/^\[/p' "$ini" | grep -q '^pair_notice = true$' && ok "SBS 3D notice switch writes [3d] pair_notice = true" || { fail "pair_notice not written"; cat "$ini"; }
     # lane wave1-burst: the full-frame request cap steps 500 ms to 1000 ms
     grep -A4 '^\[stream\]' "$ini" | grep -q '^rfi_idr_ms = 1000$' && ok "full-frame request row steps 500 ms to 1000 ms and writes [stream] rfi_idr_ms" || { fail "rfi_idr_ms not written"; cat "$ini"; }
     # lane wave3-cards: the gamepad card's row steps Auto to On, the controls card's switch (on: not shown yet) turns off

@@ -99,6 +99,15 @@ void xrStream3dInForce(const struct Settings* s, int* source, int* stereo);
 // The picture the screen's Size is kept at for a decoded frame of frameW x frameH: one eye's of a full size pair, its
 // 3D on or off (xrDepthPairShape without a session, for the flat window)
 void xrStream3dPictureSize(const struct Settings* s, int frameW, int frameH, int* w, int* h);
+// Native (lane detect-160): [3d] pair_notice, said once a stream when a picture shown as 2D looks like a pair
+// (xr_pairlook.h). On: the setting and the notices are, the 3D is off and neither the settings, a tag, a profile nor
+// the user has a 3D source for this stream (the last three hold with the next look, xrPairLookDue). Nothing is drawn
+// or read for it otherwise.
+int xrPairLookOn(const XrCtx* ctx);
+int xrPairLookDue(const XrCtx* ctx, int64_t now);
+#define PAIR_NOTICE_NS 6000000000LL   // how long it stays up, two lines to read
+// The copy asked for is there, 32x32 RGBA8
+void xrPairLook(XrCtx* ctx, int64_t now, const unsigned char* rgba);
 // Once a frame, before xrDepthFrame: takes a start or an end into the context
 void xrStream3dFrame(XrCtx* ctx, const struct Settings* s);
 // The headset's 3D switch (ctx->stereoLive) into the settings, but for one a tag turned on. 1 when they changed.

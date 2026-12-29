@@ -491,6 +491,12 @@
     /* native (lane aspect-ratio): a 32:9 picture split as an SBS pair */ \
     X(SBS_WIDE, "native_toast_sbs_wide", "32:9 picture shown as SBS 3D") \
     X(SBS_WIDE_MORE, "native_toast_sbs_wide_more", "3D source is SBS. For a 2D picture, set 3D source to Depth model.") \
+    /* native (lane detect-160): a 2D picture that looks like a pair; %s is SBS or Top-bottom */ \
+    X(PAIR_NOTICE, "native_toast_pair", "This picture looks like %s 3D") \
+    X(PAIR_NOTICE_BAR, "native_toast_pair_bar", "To see it in 3D, hold the bar's 3D button and pick %s.") \
+    X(PAIR_NOTICE_TAB, "native_toast_pair_tab", "To see it in 3D, set 3D source to %s on the 3D tab.") \
+    X(PAIR_NOTICE_FULL, "native_toast_pair_full", "To see it in 3D, turn on Full-size SBS on the Settings page.") \
+    X(PAIR_NOTICE_HALF, "native_toast_pair_half", "To see it in 3D, turn off Full-size SBS on the Settings page.") \
     /* native (lane streaming-160): the lower bitrate offer */ \
     X(NATIVE_LOWER_TITLE, "native_lower_title", "Try again at a lower bitrate?") \
     X(NATIVE_LOWER_BODY, "native_lower_body", "%d Mbps, for this stream only") \

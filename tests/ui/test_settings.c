@@ -1676,6 +1676,16 @@ static void test_stats_style(void) {
     CHECK(info.bad == 0 && s.keyboard == 2 && settings_option_cell(&s, &t, COG_OPTION_KEYBOARD) == 2);
     settings_from_text(&s, "[vr]\nkeyboard = piano\n", &info);
     CHECK(info.bad == 1 && s.keyboard == 2);
+    // native (lane detect-160): the SBS 3D notice, off to begin with
+    settings_defaults(&s);
+    CHECK(!s.pair_notice);
+    settings_from_text(&s, "[3d]\npair_notice = true\n", &info);
+    CHECK(info.bad == 0 && info.unknown == 0 && s.pair_notice == 1);
+    text = settings_to_text(&s);
+    settings_defaults(&back);
+    settings_from_text(&back, text, NULL);
+    CHECK(back.pair_notice == 1);
+    free(text);
     // native (lane depth3d-160): Steady depth, Swap eyes and Lighter rooms under load, all off to begin with
     settings_defaults(&s);
     CHECK(!s.steady_depth && !s.swap_eyes && !s.env_res_auto && !s.eye_swap);

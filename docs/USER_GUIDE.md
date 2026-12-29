@@ -259,6 +259,7 @@ When a stream starts, the profile of the app, or else of its PC, is in force for
 | 3D source | Depth model, SBS from the PC, Top-bottom from the PC | Depth model. Press to step through them. See [SBS 3D](#sbs-3d). The headset's 3D tab has the same row. |
 | Full-size SBS | on, off | off. On: the PC's pair has a full picture per eye (3840x1080 for two 1920x1080 eyes). Off: half-size, both eyes squeezed into one 1920x1080 frame. Greyed with the depth model. |
 | Swap eyes | on, off | off. For an SBS or Top-bottom picture with the right eye first. Greyed with the depth model. In `config.ini`: `[3d] swap_eyes`. |
+| SBS 3D notice | on, off | off. Shows a notice, once a stream, when 3D is off and the picture looks like SBS or Top-bottom 3D. See [SBS 3D](#sbs-3d). In `config.ini`: `[3d] pair_notice`. |
 | Depth model | ZipDepth Light, ZipDepth Full, EdgePad, Off (2D only) | ZipDepth Full. All run on the GPU, fp16 where the driver has it: Full and EdgePad at 512x288, Light at 352x192 (about a third less GPU time per depth map, coarser depth edges). EdgePad: see [3D](#3d). Greyed with SBS or Top-bottom. The headset's 3D tab has the three models too. In `config.ini`: `[vr] depth_source`. |
 | 3D depth | 1 to 100 | The depth model's own value. The headset's 3D tab calls it Depth. Greyed with the 3D off, and with SBS or Top-bottom as the 3D source. |
 | 3D convergence | 0 to 100 | 50. Greyed with the 3D off. With SBS or Top-bottom it moves the two halves apart or together. |
@@ -986,6 +987,8 @@ Turn it on:
 
 For example `Trine 5 [HSBS]`. Your own 3D source isn't changed. If the app or its PC has a stream profile set to SBS or Top-bottom, that is used instead of the tag.
 
+**When you forget.** Turn on **SBS 3D notice** on the flat window's Settings page, and a notice says so when the picture looks like SBS or Top-bottom 3D while it's shown as 2D. It comes once a stream and never changes the 3D source itself: hold the bar's 3D button and pick the source. It looks only while 3D is off and the 3D source is the depth model, and not in a stream where a tag, a profile or you already picked the source. The picture has to move for a few seconds first, so a paused film or a still desktop never brings it up. A very dark film or very strong 3D can be missed.
+
 With the 3D switched off, you see the PC's whole picture, both halves, and the pointer lands where you point on the PC's desktop. Use it to get at the desktop or a menu, then switch the 3D back on. The screen keeps its Size.
 
 **Half-size or full-size.** A half-size pair squeezes both eyes into one normal frame, so each eye has half the width (SBS) or half the height (Top-bottom). The headset stretches each half back to 16:9. This is what most 3D films and ReShade use, and it needs no change on the PC. A full-size pair puts two whole pictures side by side, for example 3840x1080 for two 1920x1080 eyes. It is sharper, but the stream is twice as large. Turn on `[3d] sbs_full` (Full-size SBS on the Settings page) for it. The screen still shows a 16:9 picture. A full-size pair has the same shape as a Super Ultrawide (32:9) picture, and only the 3D source says which it is: with SBS and Full-size SBS on, a 32:9 stream is always shown as a pair, and a notice says so when it starts. For a 2D Super Ultrawide picture, set 3D source to Depth.
@@ -1548,6 +1551,7 @@ A crash waits in `~/.local/state/moonlight-xr` until you answer the offer, for 7
 | `[3d] stereo_source` | `depth`, `sbs`, `top-bottom` | `depth`. The 3D tab's 3D source row (Depth model, SBS, Top-bottom). See [SBS 3D](#sbs-3d). |
 | `[3d] sbs_full` | `true`, `false` | `false`. The PC's pair has a full-size picture per eye (3840x1080 side by side, 1920x2160 top-bottom). |
 | `[3d] swap_eyes` | `true`, `false` | `false`. The 3D tab's Swap eyes row, for an SBS or Top-bottom pair with the right eye first. |
+| `[3d] pair_notice` | `true`, `false` | `false`. The SBS 3D notice row on the flat window's Settings page. |
 | `[3d] ipd_aware` | `true`, `false` | `false`. The 3D's strength follows the IPD you set on the headset, and far things are never drawn further apart than your eyes. |
 | `[vr] hand_tracking` | `true`, `false` | `false`. See [Hand tracking](#hand-tracking). |
 | `[vr] gaze` | `true`, `false` | `false`. Needs eye tracking from SteamVR; see [Accessibility](#accessibility). |

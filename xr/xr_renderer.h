@@ -382,6 +382,9 @@ typedef struct XrVkImage {
 
 // Letterbox and pillarbox detection (upstream xr_renderer.h)
 #define AMBI_BAR_PERIOD 30
+// Native (lane detect-160): what the readback was asked for, the letterbox bars, the pair notice or both
+#define AMBI_FOR_BARS 1
+#define AMBI_FOR_PAIR 2
 #define AMBI_BAR_LUMA 0.09f
 #define AMBI_BAR_MAX 10
 #define AMBI_BAR_APPLY 4
@@ -620,6 +623,8 @@ typedef struct XrCtx {
     void* ambiDetectMap;
     int ambiDetectPending;
     uint64_t ambiDetectSerial; // native (lane frames-in-flight): the frame that copied it
+    int ambiDetectFor;         // native (lane detect-160): who asked for it, AMBI_FOR_*
+    int pairNotice;            // and [3d] pair_notice, 0 when the app's own look has a 3D source (xr_depth.c)
     int ambiBarDetect;
     int ambiBarCounter;
     int ambiBarApplied[AMBI_EDGES];

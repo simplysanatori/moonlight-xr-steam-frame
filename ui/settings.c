@@ -349,6 +349,7 @@ static const SettingDesc TABLE[] = {
     DB("3d", "steady_depth", steady_depth, 0, "Moonlight XR's Stabilise depth: small flickers in the depth of still surfaces are smoothed over more depth maps; a clear change in depth goes through at once"),
     DB("3d", "ipd_aware", ipd_aware, 0, "native: 3D that follows your IPD, read from the headset as its dial has it: the depth model's strength is scaled by it (as set at 63 mm), and the furthest things are kept from being further apart on the screen than your eyes are, at its size and zoom, for the depth model and for a PC's pair moved apart by the convergence track; false: the 3D is the same for everyone"),
     DB("3d", "swap_eyes", swap_eyes, 0, "native: the 3D tab's Swap eyes, for an sbs or top-bottom pair with the right eye first (right eye in the left or the top half); the depth model's 3D does not use it"),
+    DB("3d", "pair_notice", pair_notice, 0, "native (lane detect-160): a notice, once a stream, when the picture looks like side by side or top-bottom 3D while the 3D is off and 3D source is the depth model; it never changes the 3D source itself. Not in a stream whose 3D source a tag in the app's name, a settings profile or you have set"),
     // screen
     DI("screen", "distance_cm", screen_distance_cm, 20, 800, 300, "Screen tab: distance in centimetres"),
     DI("screen", "height_cm", screen_height_cm, -200, 200, 0, "Screen tab: height of the centre above eye level, centimetres"),

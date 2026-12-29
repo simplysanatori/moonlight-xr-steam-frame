@@ -25,7 +25,9 @@
 
 #include "check.h"
 #include "m5_gpu.h"
+#include "xr_depth.h"
 #include "xr_native.h"
+#include "xr_pairlook.h"
 
 // ---- Vulkan object counts (the libraries' calls bind to these) --------------------------
 
@@ -538,6 +540,130 @@ static float halfFloat(uint16_t h) {
     int e = (h >> 10) & 31;
     float m = (float)(h & 1023) / 1024.0f;
     return e ? ldexpf(1.0f + m, e - 15) : ldexpf(m, -14);
+}
+
+// ---- the notice that a picture is a pair (lane detect-160) ----------------------------------------------------
+
+// A side by side pair of discs over stripes, moved by pairPhase: each disc a little to one side in the other eye
+static float pairPhase;
+static int pairFlat;
+
+static void sidePair(float u, float v, float out[3]) {
+    int right = u >= 0.5f;
+    float x = pairFlat ? u : right ? u * 2.0f - 1.0f : u * 2.0f, y = v;
+    float eye = pairFlat ? 0.0f : right ? 0.008f : -0.008f;
+    float c = 0.35f + 0.25f * sinf(x * 23.0f + y * 9.0f + pairPhase) * cosf(y * 13.0f - x * 7.0f);
+    for (int i = 0; i < 4; i++) {
+        float dx = x - eye * (float)(i + 1) - 0.2f - 0.2f * (float)i - 0.05f * sinf(pairPhase + (float)i);
+        float dy = (y - 0.3f - 0.4f * (float)(i % 2)) * 0.6f;
+        if (dx * dx + dy * dy < 0.006f) c = 0.2f + 0.25f * (float)((i * 3) % 4);
+    }
+    out[0] = out[1] = out[2] = c;
+}
+
+static M5Video pairPictures[8];
+
+// Seconds of the stream at 10 frames a second, another picture every one of them. How often the copy was asked for.
+static int pairSeconds(XrCtx* c, int seconds) {
+    int asked = 0;
+    for (int f = 0; f < seconds * 10; f++) {
+        backClock += 100000000LL;
+        video = pairPictures[(f / 10) % 8];
+        uint64_t before = c->ambiDetectSerial;
+        m5_frame(&g, c, glowBody, NULL);
+        asked += c->ambiDetectSerial != before;
+    }
+    return asked;
+}
+
+static void pairStart(XrCtx* c, Settings* s, const char* app, int profile) {
+    xrStream3dStart(s, app, profile);
+    xrStream3dFrame(c, s);
+    noticeInit(&c->notices);
+}
+
+static void pairNoticeGroup(void) {
+    int64_t (*keptClock)(void) = xrBacklightClock;
+    M5Video kept = video;
+    XrCtx* c = newCtx();
+    m5_frame(&g, c, NULL, NULL);
+    for (int i = 0; i < 8; i++) {
+        pairPhase = 0.9f * (float)i;
+        m5_video(&g, c, &pairPictures[i], 640, 360, sidePair);
+    }
+    backClock = 1000000000LL;
+    xrBacklightClock = fixedClock;
+    Settings s;
+    settings_defaults(&s);
+    s.stereo = 0;
+    xrDepthConfigure(c, &s);
+    c->ambilightOn = 0;
+    c->frameWidth = 640;
+    c->frameHeight = 360;
+    // Off, as it comes: nothing is drawn or read back
+    pairStart(c, &s, "Desktop", 0);
+    CHECK(pairSeconds(c, 20) == 0 && c->notices.count == 0);
+    // On: a copy every two seconds, said at the fourth, then nothing more
+    s.pair_notice = 1;
+    pairStart(c, &s, "Desktop", 0);
+    int asked = pairSeconds(c, 20);
+    printf("  a pair for 20 s: %d copies, %d notices\n", asked, c->notices.count);
+    CHECK(asked == PAIR_LOOK_AGREE && c->notices.count == 1);
+    CHECK(pairSeconds(c, 120) == 0);
+    // The same stream through a new context (the flat window's turn): not again
+    noticeInit(&c->notices);
+    xrStream3dFrame(c, &s);
+    CHECK(pairSeconds(c, 20) == 0 && c->notices.count == 0);
+    // Not with a tag, a profile, a source picked in the headset, the 3D on, the notices off, or a source in the app's look
+    pairStart(c, &s, "Film [HSBS]", 0);
+    CHECK(pairSeconds(c, 5) == 0);
+    pairStart(c, &s, "Desktop", 1);
+    CHECK(pairSeconds(c, 5) == 0);
+    pairStart(c, &s, "Desktop", 0);
+    CHECK(xrDepthSetSource(c, c->stereoSource) == 0);   // the one it has: a pick all the same
+    CHECK(pairSeconds(c, 5) == 0);
+    pairStart(c, &s, "Desktop", 0);
+    c->stereoLive = 1;
+    CHECK(pairSeconds(c, 5) == 0);
+    c->stereoLive = 0;
+    c->notices.level = NOTICES_OFF;
+    CHECK(pairSeconds(c, 5) == 0);
+    c->notices.level = NOTICES_ALL;
+    s.looks[0].hash = s.look_app = 0x123;
+    s.look_count = 1;
+    xrStream3dFrame(c, &s);
+    CHECK(c->pairNotice == 1);   // a look with no 3D source in it
+    s.looks[0].has = ~0u;
+    xrStream3dFrame(c, &s);
+    CHECK(c->pairNotice == 0 && pairSeconds(c, 5) == 0);
+    s.look_app = 0;
+    s.look_count = 0;
+    xrStream3dFrame(c, &s);
+    // With the glow on it goes by the letterbox detector's copy, one in 30 frames (3 s here), and asks for none
+    c->ambilightOn = 1;
+    c->ambiBarCounter = 0;
+    asked = pairSeconds(c, 13);
+    CHECK(asked == 120 / AMBI_BAR_PERIOD && c->notices.count == 1);
+    c->ambilightOn = 0;
+    CHECK(c->ambiBarApplied[AMBI_EDGE_TOP] == 0 && c->ambiBarApplied[AMBI_EDGE_LEFT] == 0);
+    // A 2D picture: ten looks, then two a minute, and nothing said
+    pairFlat = 1;
+    for (int i = 0; i < 8; i++) {
+        m5_video_free(c, &pairPictures[i]);
+        pairPhase = 0.9f * (float)i;
+        m5_video(&g, c, &pairPictures[i], 640, 360, sidePair);
+    }
+    pairFlat = 0;
+    pairStart(c, &s, "Desktop", 0);
+    asked = pairSeconds(c, 140);
+    printf("  a 2D picture for 140 s: %d copies, %d notices\n", asked, c->notices.count);
+    CHECK(asked >= PAIR_LOOK_FIRST && asked <= PAIR_LOOK_FIRST + 5 && c->notices.count == 0);
+    xrStream3dEnd();
+    for (int i = 0; i < 8; i++) m5_video_free(c, &pairPictures[i]);
+    xrBacklightClock = keptClock;
+    video = kept;
+    xrWorldDestroy(c);
+    free(c);
 }
 
 static void glowGroup(void) {
@@ -2075,6 +2201,7 @@ int main(int argc, char** argv) {
         else skipped++;
     }
     if (all || !strcmp(grp, "glow")) glowGroup();
+    if (all || !strcmp(grp, "pair_notice")) pairNoticeGroup();
     if (all || !strcmp(grp, "room_detail")) roomDetailGroup();
     if (all || !strcmp(grp, "curve")) curveGroup();
     if (all || !strcmp(grp, "edge_fade")) edgeFadeGroup();

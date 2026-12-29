@@ -144,6 +144,7 @@ const VrKey kVrKeys[] = {
     { "3d.steady_depth", 'b', 0, 0, 1, nullptr },   // Native (lane depth3d-160)
     { "3d.swap_eyes", 'b', 0, 0, 1, nullptr },
     { "vr.env_res_auto", 'b', 0, 0, 1, nullptr },
+    { "3d.pair_notice", 'b', 0, 0, 1, nullptr },   // Native (lane detect-160)
 };
 
 // Native (lane laser-mouse, 1.4.0): the keys older versions drop from config.ini, which the VR client keeps in

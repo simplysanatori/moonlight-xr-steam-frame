@@ -1818,6 +1818,15 @@ Flickable {
             onClicked: if (enabled) MlxrPrefs.eyeBalance = settingsPage.nextLimit(settingsPage.eyeBalanceSteps, MlxrPrefs.eyeBalance)
         }
 
+        // Native (lane detect-160): the headset only says so, the 3D source stays as it is
+        VrSwitch {
+            key: "3d.pair_notice"
+            title: qsTr("SBS 3D notice")
+            tip: qsTr("Shows a notice, once a stream, when 3D is off and the picture looks like SBS or Top-bottom 3D.")
+            reason: MlxrPrefs.stereoSource !== "depth" ? qsTr("3D source is the PC's own pair")
+                    : MlxrPrefs.notices === "off" ? qsTr("Notices are off") : ""
+        }
+
         VrChoice {
             key: "display.sharpening"
             title: qsTr("Sharpen")

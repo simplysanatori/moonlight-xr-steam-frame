@@ -140,6 +140,18 @@ int main(void) {
         snprintf(t, sizeof t, MLXR_HOSTAPP_TEXT_DOFF, 3600);
         check_one("en (host app)", t, NULL);
     }
+    // native (lane detect-160): a picture that looks like a pair, each with its second line
+    {
+        static const UiStr SOURCES[] = { UIS_SOURCE_SBS, UIS_SOURCE_TB };
+        static const UiStr MORES[] = { UIS_PAIR_NOTICE_BAR, UIS_PAIR_NOTICE_TAB, UIS_PAIR_NOTICE_FULL, UIS_PAIR_NOTICE_HALF };
+        for (int i = 0; i < 8; i++) {
+            char t[200], more[256];
+            snprintf(t, sizeof t, ui_str(UIS_PAIR_NOTICE), ui_str(SOURCES[i / 4]));
+            snprintf(more, sizeof more, i % 4 < 2 ? ui_str(MORES[i % 4]) : "%s",
+                     i % 4 < 2 ? ui_str(SOURCES[i / 4]) : ui_str(MORES[i % 4]));
+            check_one("en (pair)", t, more);
+        }
+    }
     check_one("en (heat)", HEAT_TEXT_WARN, HEAT_TEXT_WARN_3D_MORE);
     check_one("en (heat)", HEAT_TEXT_WARN, HEAT_TEXT_WARN_FLAT_MORE);
 

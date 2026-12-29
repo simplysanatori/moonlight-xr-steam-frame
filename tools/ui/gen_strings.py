@@ -462,6 +462,12 @@ MAP = [
     # native (lane aspect-ratio): a 32:9 picture split as an SBS pair
     ("native_toast_sbs_wide", NATIVE),
     ("native_toast_sbs_wide_more", NATIVE),
+    # native (lane detect-160): a 2D picture that looks like a pair
+    ("native_toast_pair", NATIVE),
+    ("native_toast_pair_bar", NATIVE),
+    ("native_toast_pair_tab", NATIVE),
+    ("native_toast_pair_full", NATIVE),
+    ("native_toast_pair_half", NATIVE),
     # native (lane streaming-160): the lower bitrate offer
     ("native_lower_title", NATIVE),
     ("native_lower_body", NATIVE),

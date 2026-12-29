@@ -22,6 +22,7 @@
 #include "xr_world.h"
 #include "xr_heat.h"
 #include "xr_stream3d.h"
+#include "xr_pairlook.h"
 
 // ---- the engine -----------------------------------------------------------------
 
@@ -264,6 +265,7 @@ const char* xrDepthModelPath(XrCtx* ctx) {
 static pthread_mutex_t g_stream3dLock = PTHREAD_MUTEX_INITIALIZER;
 static Stream3d g_stream3d;
 static unsigned g_stream3dGen;
+static PairWatch g_pairWatch;   // native (lane detect-160)
 
 static const char* pairName(int source, int full) {
     return source == STEREO_SOURCE_TB ? (full ? "top-bottom, full size" : "top-bottom, half size")
@@ -274,6 +276,8 @@ void xrStream3dStart(const Settings* s, const char* app, int profileSets) {
     pthread_mutex_lock(&g_stream3dLock);
     int was = g_stream3d.tagged;
     int from = stream3dStart(&g_stream3d, app, profileSets);
+    memset(&g_pairWatch, 0, sizeof(g_pairWatch));
+    g_pairWatch.quiet = from != STREAM3D_FROM_SETTINGS;
     // Nothing for the context to take in when there was no tag and is none
     if (was || g_stream3d.tagged) g_stream3dGen++;
     pthread_mutex_unlock(&g_stream3dLock);
@@ -413,7 +417,63 @@ static int sourceInto(XrCtx* ctx, int source) {
     return mode;
 }
 
+// ---- the notice that a picture looks like a pair (native, lane detect-160) ----------------------------
+
+_Static_assert(PAIR_LOOK_GRID == AMBI_SAMPLE_TEX, "the pair is looked for in the letterbox detector's copy");
+
+int xrPairLookOn(const XrCtx* ctx) {
+    return ctx->pairNotice && ctx->stereoMode != DEPTH_MODE_SBS && !ctx->stereoLive
+            && noticeAllowed(ctx->notices.level, TOAST_TEXT);
+}
+
+int xrPairLookDue(const XrCtx* ctx, int64_t now) {
+    if (!xrPairLookOn(ctx)) {
+        return 0;
+    }
+    pthread_mutex_lock(&g_stream3dLock);
+    int due = pairWatchDue(&g_pairWatch, now);
+    pthread_mutex_unlock(&g_stream3dLock);
+    return due;
+}
+
+void xrPairLook(XrCtx* ctx, int64_t now, const unsigned char* rgba) {
+    // Turned off, or 3D on, since it was asked for
+    if (!xrPairLookDue(ctx, now)) {
+        return;
+    }
+    pthread_mutex_lock(&g_stream3dLock);
+    int kind = pairWatchLook(&g_pairWatch, now, rgba);
+    int looks = g_pairWatch.looks;
+    pthread_mutex_unlock(&g_stream3dLock);
+    if (!kind) {
+        return;
+    }
+    const char* name = ui_str(kind == STEREO_SOURCE_TB ? UIS_SOURCE_TB : UIS_SOURCE_SBS);
+    int full = pairLooksFull(kind, ctx->frameWidth, ctx->frameHeight);
+    char text[96], more[192];
+    snprintf(text, sizeof(text), ui_str(UIS_PAIR_NOTICE), name);
+    // Picked in the headset it would show at the wrong size, which only the flat window can change. The bar has a 3D
+    // button only with a depth model; the 3D tab's row is always there.
+    if (full != ctx->sbsFullSet) {
+        snprintf(more, sizeof(more), "%s", ui_str(full ? UIS_PAIR_NOTICE_FULL : UIS_PAIR_NOTICE_HALF));
+    }
+    else {
+        snprintf(more, sizeof(more), ui_str(ctx->stereoButtonReady ? UIS_PAIR_NOTICE_BAR : UIS_PAIR_NOTICE_TAB), name);
+    }
+    LOGEV("3d source: the picture (%dx%d) looks like %s, said after %d looks", ctx->frameWidth, ctx->frameHeight,
+          pairName(kind, full), looks);
+    xrPanelsNoticeLong(ctx, text, more, PAIR_NOTICE_NS);
+}
+
+// Whether the app's own look has a 3D source, which is the user's word on it
+static int lookHasSource(const Settings* s) {
+    const AppLook* l = settings_look_find(s, s->look_app);
+    int value;
+    return l != NULL && settings_look_value(l, "3d.stereo_source", &value);
+}
+
 void xrStream3dFrame(XrCtx* ctx, const Settings* s) {
+    ctx->pairNotice = s->pair_notice && !lookHasSource(s);
     int source = s->stereo_source, full = s->sbs_full, stereo = s->stereo;
     pthread_mutex_lock(&g_stream3dLock);
     int same = ctx->stream3dGen == g_stream3dGen;
@@ -437,6 +497,9 @@ void xrStream3dFrame(XrCtx* ctx, const Settings* s) {
 }
 
 int xrDepthSetSource(XrCtx* ctx, int source) {
+    pthread_mutex_lock(&g_stream3dLock);
+    g_pairWatch.quiet = 1;   // native (lane detect-160): the user has picked, whatever it was
+    pthread_mutex_unlock(&g_stream3dLock);
     if (source < 0 || source >= STEREO_SOURCE_COUNT || source == ctx->stereoSource) {
         return 0;
     }
