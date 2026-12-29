@@ -523,11 +523,16 @@ int gpAdd(Gamepads* g, int id, const GpInfo* info) {
         say(g, 'W', "gamepad: duplicate add for id %d (%s), ignored", id, info->name);
         goto done;
     }
+    GpSlot* own = NULL; // the slot this pad left: it dropped out and its copy stayed
     if (info->serial[0]) {
         for (int i = 0; i < GP_MAX; i++) {
-            const GpSlot* o = &g->slot[i];
+            GpSlot* o = &g->slot[i];
             if (o->used && !strcmp(o->info.serial, info->serial) && o->info.vendor == info->vendor
                 && o->info.product == info->product) {
+                if (o->virtualOnly && !info->mirror) {
+                    own = o;
+                    continue;
+                }
                 say(g, 'I', "gamepad: %s (guid %s, serial %s) is the same pad as #%d (%s), skipped",
                     info->name, info->guid, info->serial, o->number, o->info.name);
                 goto done;
@@ -538,7 +543,7 @@ int gpAdd(Gamepads* g, int id, const GpInfo* info) {
     // whichever SDL lists first (a pad of its own, the Frame's in the flat window, is neither)
     for (int i = 0; i < GP_MAX && !info->alone; i++) {
         GpSlot* o = &g->slot[i];
-        if (!o->used || o->hasMirror || o->info.alone) continue;
+        if (!o->used || o->hasMirror || o->info.alone || (own && o != own)) continue;
         if (info->mirror && !o->virtualOnly) {
             o->src[1] = (GpSource){ id, {0} };
             o->hasMirror = 1;
@@ -555,7 +560,9 @@ int gpAdd(Gamepads* g, int id, const GpInfo* info) {
             o->hasMirror = 1;
             o->virtualOnly = 0;
             if (!o->announced) o->info = *info; // else the host keeps what it was told
-            memcpy(o->info.serial, info->serial, sizeof(o->info.serial));
+            memcpy(o->info.serial, info->serial, sizeof(o->info.serial)); // but the slot knows the pad again by these
+            o->info.vendor = info->vendor;
+            o->info.product = info->product;
             memset(o->sensorHz, 0, sizeof(o->sensorHz)); // the copy has none: the ones asked for start on the pad
             applySensors(g, o);
             merge(o);
@@ -655,8 +662,7 @@ void gpRemove(Gamepads* g, int id) {
             cancelTouches(g, s);
             trackpadRelease(&s->tp, &g->pmSink);
             s->tp.clickDown = 0;
-            // and may be back, when the host doesn't ask for its sensors again. It is no duplicate then
-            s->info.serial[0] = 0;
+            // and may be back (its serial stays, for gpAdd to know it), when the host doesn't ask for its sensors again
             memset(s->sensorHz, 0, sizeof(s->sensorHz));
             memset(s->haveMotion, 0, sizeof(s->haveMotion));
             s->haveBattery = 0;

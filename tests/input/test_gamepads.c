@@ -760,6 +760,47 @@ static void testMirrorReturn(void) {
     gpDestroy(&g);
 }
 
+// Two pads that drop out and come back in the other order: each is its own player again, whichever of a pad and
+// its copy the host was told of first
+static void testMirrorReturnTwo(void) {
+    GpInfo x = dualsense("DualSense", "X"), y = dualsense("DualSense", "Y"), z = dualsense("DualSense", "Z");
+    GpInfo copy = xbox("Steam Virtual Gamepad", "");
+    copy.vendor = 0x28de;
+    copy.product = 0x11ff;
+    copy.mirror = 1;
+    for (int copyFirst = 0; copyFirst < 2; copyFirst++) {
+        Gamepads g;
+        reset(&g);
+        gpStreamStart(&g);
+        gpSetActive(&g, 1);
+        if (copyFirst) {
+            CHECK(gpAdd(&g, 21, &copy) == 0 && gpAdd(&g, 31, &copy) == 1);
+            CHECK(gpAdd(&g, 20, &x) == 0 && gpAdd(&g, 30, &y) == 1);
+        } else {
+            CHECK(gpAdd(&g, 20, &x) == 0 && gpAdd(&g, 21, &copy) == 0);
+            CHECK(gpAdd(&g, 30, &y) == 1 && gpAdd(&g, 31, &copy) == 1);
+            gpMotionState(&g, 1, LI_MOTION_TYPE_GYRO, 250); // the host was told of the copy's caps otherwise: no gyro
+        }
+        gpRemove(&g, 20);
+        gpRemove(&g, 30);
+        sensCount = 0;
+        CHECK(gpAdd(&g, 32, &y) == 1);
+        CHECK(gpAdd(&g, 22, &x) == 0);
+        if (!copyFirst) CHECK(sensCount == 1 && sensLog[0].id == 32 && sensLog[0].hz == 250);
+        int n = eventCount;
+        PadOutPacket pk = pkt(A_FLAG, 0, 0);
+        gpState(&g, 32, &pk);
+        gpState(&g, 31, &pk); // and Steam's echo of it
+        CHECK(eventCount == n + 1 && events[n].number == 1 && events[n].pk.buttonFlags == A_FLAG);
+        CHECK(gpAdd(&g, 33, &y) == -1); // the same pad twice is still one
+        // Another pad that takes the copy of one that is away doesn't keep that one out
+        gpRemove(&g, 22);
+        CHECK(gpAdd(&g, 40, &z) == 0);
+        CHECK(gpAdd(&g, 23, &x) == 2);
+        gpDestroy(&g);
+    }
+}
+
 static void testBatteryTouchLed(void) {
     uint8_t st, pct;
     CHECK(gpBatteryFromPowerLevel(-1, &st, &pct) && st == LI_BATTERY_STATE_UNKNOWN && pct == LI_BATTERY_PERCENTAGE_UNKNOWN);
@@ -1724,6 +1765,7 @@ int main(void) {
     testMotionGating();
     testMotionMirror();
     testMirrorReturn();
+    testMirrorReturnTwo();
     testBatteryTouchLed();
     testPadMouseConstants();
     testPadMouse();
