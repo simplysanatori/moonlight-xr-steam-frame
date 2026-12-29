@@ -250,6 +250,10 @@ QVariantMap cleanMap(const QVariantMap& in)
             out.insert(id, c);
         }
     }
+    const QString start = in.value("startIn").toString();   // native (1.6.0): MlxrProfiles::startIn
+    if (start == "vr" || start == "flat") {
+        out.insert("startIn", start);
+    }
     return out;
 }
 
@@ -319,6 +323,9 @@ QString summaryOf(const QVariantMap& v)
     }
     if (v.value("videoDecoderSelection").toInt() == StreamingPreferences::VDS_FORCE_SOFTWARE) {
         p << QObject::tr("software decoding");
+    }
+    if (v.contains("startIn")) {
+        p << (v.value("startIn") == "flat" ? QObject::tr("starts in Flat") : QObject::tr("starts in VR"));
     }
     return p.join(", ");
 }
@@ -588,7 +595,28 @@ QString MlxrProfiles::updateFromCurrent(const QString& name)
     if (i < 0) {
         return tr("There is no profile called %1.").arg(name);
     }
-    m_profiles[i].values = cleanMap(captureCurrent());
+    QVariantMap now = captureCurrent();
+    now.insert("startIn", m_profiles[i].values.value("startIn"));
+    m_profiles[i].values = cleanMap(now);
+    save();
+    touched();
+    qInfo().noquote() << "MLXR_LAUNCHER_PROFILE: updated" << m_profiles[i].name << "-" << summaryOf(m_profiles[i].values);
+    return QString();
+}
+
+QString MlxrProfiles::startIn(const QString& name) const
+{
+    return value(name, "startIn").toString();
+}
+
+QString MlxrProfiles::setStartIn(const QString& name, const QString& mode)
+{
+    const int i = indexOf(name);
+    if (i < 0) {
+        return tr("There is no profile called %1.").arg(name);
+    }
+    m_profiles[i].values.insert("startIn", mode);
+    m_profiles[i].values = cleanMap(m_profiles[i].values);
     save();
     touched();
     qInfo().noquote() << "MLXR_LAUNCHER_PROFILE: updated" << m_profiles[i].name << "-" << summaryOf(m_profiles[i].values);
@@ -801,6 +829,7 @@ std::shared_ptr<MlxrProfiles::Applied> MlxrProfiles::beginLaunch(const QString& 
     a->profile = m_profiles[pi].name;
     const QString source3d = m_profiles[pi].values.value("stereoSource").toString();
     a->has3dSource = source3d == "sbs" || source3d == "top-bottom";   // on depth, a tag in the app's name counts
+    a->startIn = m_profiles[pi].values.value("startIn").toString();
 
     StreamingPreferences* sp = StreamingPreferences::get();
     MlxrPrefs* mp = MlxrPrefs::get();
@@ -939,6 +968,7 @@ void MlxrProfiles::recoverPending()
 
 // MLXR_LAUNCHER_SELFTEST=profileops:op~op~...   each op is name|field|field, one line of output each
 //   create|N  duplicate|N  rename|A|B  remove|N  update|N  load|N  assign|PC|APP|N  set|property|value  save  dump
+//   startin|N|vr or flat or nothing
 //   backup  restore|FILE  backups
 int MlxrProfiles::selfTestOps(const QString& script)
 {
@@ -965,6 +995,9 @@ int MlxrProfiles::selfTestOps(const QString& script)
         }
         else if (cmd == "load") {
             why = P->loadIntoSettings(f.value(1));
+        }
+        else if (cmd == "startin") {
+            why = P->setStartIn(f.value(1), f.value(2));
         }
         else if (cmd == "assign") {
             why = P->assign(f.value(1), f.value(2), f.value(3));

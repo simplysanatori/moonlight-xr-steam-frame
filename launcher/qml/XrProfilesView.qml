@@ -13,6 +13,7 @@ import ComputerManager 1.0
 import ComputerModel 1.0
 import SdlGamepadKeyNavigation 1.0
 import MlxrBindings 1.0
+import MlxrPrefs 1.0
 import MlxrProfiles 1.0
 
 Flickable {
@@ -187,6 +188,17 @@ Flickable {
     function doUse(name) {
         report(MlxrProfiles.assign(pcName, chosenApp, name), name === "" ? qsTr("%1 uses the Settings page's settings.").arg(scopeLabel)
                                                                            : qsTr("%1 uses %2.").arg(scopeLabel).arg(name))
+    }
+    // Native (1.6.0): where the profile's streams open
+    readonly property var startInValues: ["", "vr", "flat"]
+    readonly property var startInNames: [qsTr("As on the Settings page"), qsTr("VR"), qsTr("Flat")]
+    function startInIndex(name) {
+        return Math.max(0, startInValues.indexOf(MlxrProfiles.startIn(name)))
+    }
+    function doStartIn(name, i) {
+        report(MlxrProfiles.setStartIn(name, startInValues[i]),
+               startInValues[i] === "" ? qsTr("%1 starts streams as the Settings page says.").arg(name)
+                                       : qsTr("%1 starts streams in %2.").arg(name).arg(startInNames[i]))
     }
     function pickPc(i) {
         pcIndex = i
@@ -398,6 +410,8 @@ Flickable {
         actionTarget = name
         var e = [qsTr("Use for %1").arg(scopeLabel), qsTr("Rename..."), qsTr("Duplicate"),
                  qsTr("Update from the settings in force now"), qsTr("Load into the Settings page"), qsTr("Delete...")]
+        var hasStart = MlxrPrefs.flatWindowOn   // off, every stream is in VR
+        if (hasStart) e.splice(5, 0, qsTr("Start streams in: %1").arg(startInNames[startInIndex(name)]))
         listDialog.show(name, e, -1, function(i) {
             var n = profPage.actionTarget
             if (i === 0) profPage.doUse(n)
@@ -405,7 +419,9 @@ Flickable {
             else if (i === 2) profPage.doDuplicate(n)
             else if (i === 3) profPage.doUpdate(n)
             else if (i === 4) profPage.doLoad(n)
-            else if (i === 5) {
+            else if (i === 5 && hasStart)
+                listDialog.show(qsTr("Start streams in"), startInNames, startInIndex(n), function(k) { profPage.doStartIn(n, k) })
+            else {
                 deleteDialog.target = n
                 deleteDialog.open()
             }

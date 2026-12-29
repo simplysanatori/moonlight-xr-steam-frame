@@ -38,10 +38,13 @@ int flatvr_prefs_load(const char* path, MlxrFlatVrPrefs* p);
 // Atomic (a temporary file renamed over it). 0 ok.
 int flatvr_prefs_save(const char* path, const MlxrFlatVrPrefs* p);
 
-// Where this stream opens. once: --start vr|flat for this stream only (-1 none, 0 VR, 1 flat). crashed: the
+// Where this stream opens. once: --start vr|flat for this stream only (-1 none, 0 VR, 1 flat). profile: --start-profile
+// vr|flat, what the stream's profile says (-1 none, 0 VR, 1 flat; native 1.6.0). crashed: the
 // flat-running marker was left by the last run (a Flat run that didn't close properly): VR once. Returns 1 for
 // the flat window; *why says why (static text, for the log).
-int flatvr_resolve_start(const MlxrFlatVrPrefs* p, int once, int crashed, const char** why);
+int flatvr_resolve_start(const MlxrFlatVrPrefs* p, int once, int profile, int crashed, const char** why);
+// Native (1.6.0): 1 when that start is in VR because the flat window was wanted and did not close properly
+int flatvr_crash_start(const MlxrFlatVrPrefs* p, int once, int profile, int crashed);
 
 // The launcher's answer to the Nth "MLXR_MODE to-vr" (--mode-stdin): "MLXR_MODE_OK leave-flat N" (from 1.4.0), or
 // without N from a launcher that doesn't number them (then it answers the latest one, asked). Returns the switch
@@ -75,6 +78,10 @@ void flatvr_run_init(MlxrFlatVrRun* r, int startFlat);
 // rc: the presenter's return (0 quit, 1 failed, 2 XR_APP_SWITCH_FLAT, 3 XR_APP_SWITCH_VR). Updates r for the
 // next run and returns what it is; *notice a notice to show in it.
 MlxrFlatVrNext flatvr_run_ended(MlxrFlatVrRun* r, int rc, MlxrFlatVrNotice* notice);
+
+// Native (1.6.0): Last Used once a presenter has shown (flat): the mode shown. In a stream whose profile chose where it
+// opens (byProfile) it stays as it was until the user switches by hand.
+int flatvr_last_used(int lastFlat, int flat, int byProfile, const MlxrFlatVrRun* r);
 
 // The confirm hold of the flat window (Menu held 3 s asks "Switch to VR?"): fed every frame with whether the
 // button is down and the time; returns 1 once when the hold reaches holdMs, then nothing until it is let go.

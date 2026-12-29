@@ -68,27 +68,72 @@ static void testResolve(void) {
     flatvr_prefs_defaults(&p);
     const char* why = NULL;
     // Last Used, by default; a first run (nothing saved) is VR, as 1.3.4
-    CHECK(flatvr_resolve_start(&p, -1, 0, &why) == 0 && why);
+    CHECK(flatvr_resolve_start(&p, -1, -1, 0, &why) == 0 && why);
     p.lastFlat = 1;
-    CHECK(flatvr_resolve_start(&p, -1, 0, &why) == 1);
+    CHECK(flatvr_resolve_start(&p, -1, -1, 0, &why) == 1);
     // A Flat run that didn't close properly: VR once
-    CHECK(flatvr_resolve_start(&p, -1, 1, &why) == 0);
+    CHECK(flatvr_resolve_start(&p, -1, -1, 1, &why) == 0);
     // Chosen modes win over Last Used; Flat chosen stays Flat even after a crash (the choice is the player's)
     p.start = MLXR_START_VR;
-    CHECK(flatvr_resolve_start(&p, -1, 0, &why) == 0);
+    CHECK(flatvr_resolve_start(&p, -1, -1, 0, &why) == 0);
     p.start = MLXR_START_FLAT;
     p.lastFlat = 0;
-    CHECK(flatvr_resolve_start(&p, -1, 0, &why) == 1);
-    CHECK(flatvr_resolve_start(&p, -1, 1, &why) == 1);
+    CHECK(flatvr_resolve_start(&p, -1, -1, 0, &why) == 1);
+    CHECK(flatvr_resolve_start(&p, -1, -1, 1, &why) == 1);
     // --start for this stream wins over the setting
-    CHECK(flatvr_resolve_start(&p, 0, 0, &why) == 0);
+    CHECK(flatvr_resolve_start(&p, 0, -1, 0, &why) == 0);
     p.start = MLXR_START_VR;
-    CHECK(flatvr_resolve_start(&p, 1, 0, &why) == 1);
+    CHECK(flatvr_resolve_start(&p, 1, -1, 0, &why) == 1);
     // The flat window off: always VR, whatever else says
     p.flatWindow = 0;
     p.start = MLXR_START_FLAT;
     p.lastFlat = 1;
-    CHECK(flatvr_resolve_start(&p, 1, 0, &why) == 0);
+    CHECK(flatvr_resolve_start(&p, 1, -1, 0, &why) == 0);
+}
+
+// Native (1.6.0): the stream's profile says where it opens (--start-profile)
+static void testProfileStart(void) {
+    MlxrFlatVrPrefs p;
+    const char* why = NULL;
+    for (int start = MLXR_START_LAST; start <= MLXR_START_FLAT; start++) {
+        for (int last = 0; last < 2; last++) {
+            flatvr_prefs_defaults(&p);
+            p.start = (MlxrStartMode)start;
+            p.lastFlat = last;
+            // over the setting, whatever it says; under the app menu's Start in VR and Start in Flat
+            CHECK(flatvr_resolve_start(&p, -1, 0, 0, &why) == 0 && flatvr_resolve_start(&p, -1, 1, 0, &why) == 1);
+            CHECK(flatvr_resolve_start(&p, 0, 1, 0, &why) == 0 && flatvr_resolve_start(&p, 1, 0, 0, &why) == 1);
+            CHECK(flatvr_resolve_start(&p, 1, 1, 1, &why) == 1);
+            // after a Flat run that didn't close properly: VR once, and it says so, with a profile on Flat only
+            CHECK(flatvr_resolve_start(&p, -1, 1, 1, &why) == 0 && flatvr_crash_start(&p, -1, 1, 1));
+            CHECK(flatvr_resolve_start(&p, -1, 0, 1, &why) == 0 && !flatvr_crash_start(&p, -1, 0, 1));
+            CHECK(!flatvr_crash_start(&p, -1, 1, 0));
+            // with no profile it's said as it was: Last Used was Flat, and this start is in VR
+            CHECK(flatvr_crash_start(&p, -1, -1, 1) == (last && start != MLXR_START_FLAT));
+            CHECK(flatvr_crash_start(&p, 0, -1, 1) == last && !flatvr_crash_start(&p, 1, -1, 1));
+            p.flatWindow = 0;
+            CHECK(flatvr_resolve_start(&p, -1, 1, 0, &why) == 0);
+        }
+    }
+}
+
+static void testLastUsed(void) {
+    MlxrFlatVrRun r;
+    MlxrFlatVrNotice n;
+    for (int flat = 0; flat < 2; flat++) {
+        flatvr_run_init(&r, flat);
+        // no profile: Last Used is what was shown; a profile's own start leaves it
+        for (int last = 0; last < 2; last++) CHECK(flatvr_last_used(last, flat, 0, &r) == flat && flatvr_last_used(last, flat, 1, &r) == last);
+        // a switch by hand in that stream counts
+        CHECK(flatvr_run_ended(&r, flat ? 3 : 2, &n) == (flat ? MLXR_NEXT_VR : MLXR_NEXT_FLAT));
+        CHECK(flatvr_last_used(flat, !flat, 1, &r) == !flat);
+        // one that could not be made does not: back where the profile put it
+        CHECK(flatvr_run_ended(&r, 1, &n) == (flat ? MLXR_NEXT_FLAT : MLXR_NEXT_VR) && r.fellBack);
+        CHECK(flatvr_last_used(!flat, flat, 1, &r) == !flat && flatvr_last_used(!flat, flat, 0, &r) == flat);
+    }
+    // a profile on Flat whose window cannot open at all
+    flatvr_run_init(&r, 1);
+    CHECK(flatvr_run_ended(&r, 1, &n) == MLXR_NEXT_VR && flatvr_last_used(1, 0, 1, &r) == 1);
 }
 
 static void testRuns(void) {
@@ -157,6 +202,8 @@ int main(void) {
     testPrefs();
     testLeaveAck();
     testResolve();
+    testProfileStart();
+    testLastUsed();
     testRuns();
     testHold();
     return checksDone("ui_flatvr");

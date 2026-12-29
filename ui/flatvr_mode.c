@@ -138,7 +138,7 @@ int flatvr_prefs_save(const char* path, const MlxrFlatVrPrefs* p) {
     return 0;
 }
 
-int flatvr_resolve_start(const MlxrFlatVrPrefs* p, int once, int crashed, const char** why) {
+int flatvr_resolve_start(const MlxrFlatVrPrefs* p, int once, int profile, int crashed, const char** why) {
     const char* w;
     int flat;
     if (!p->flatWindow) {
@@ -148,6 +148,14 @@ int flatvr_resolve_start(const MlxrFlatVrPrefs* p, int once, int crashed, const 
     else if (once == 0 || once == 1) {
         w = once ? "--start flat (this stream)" : "--start vr (this stream)";
         flat = once;
+    }
+    else if (profile == 1 && crashed) {
+        w = "the stream's profile says Flat, but the last Flat run didn't close properly: VR once";
+        flat = 0;
+    }
+    else if (profile == 0 || profile == 1) {
+        w = profile ? "the stream's profile: Flat" : "the stream's profile: VR";
+        flat = profile;
     }
     else if (p->start == MLXR_START_VR) {
         w = "Start Streams In: VR";
@@ -168,6 +176,15 @@ int flatvr_resolve_start(const MlxrFlatVrPrefs* p, int once, int crashed, const 
     }
     if (why) *why = w;
     return flat;
+}
+
+int flatvr_crash_start(const MlxrFlatVrPrefs* p, int once, int profile, int crashed) {
+    if (!crashed || flatvr_resolve_start(p, once, profile, 1, NULL)) return 0;
+    return once < 0 && profile >= 0 ? profile == 1 : p->lastFlat;
+}
+
+int flatvr_last_used(int lastFlat, int flat, int byProfile, const MlxrFlatVrRun* r) {
+    return byProfile && (r->switches == 0 || r->fellBack) ? lastFlat : flat;
 }
 
 int flatvr_leave_ack(const char* line, int asked) {

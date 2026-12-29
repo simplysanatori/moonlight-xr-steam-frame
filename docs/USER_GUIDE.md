@@ -239,7 +239,8 @@ A profile is a saved copy of the stream settings on this page, with a name. It h
 The **Profiles** row (or **Stream settings profile...** in an app's menu) opens the Stream profiles page:
 
 - **Save the settings now in force as a profile** asks for a name and saves the page's settings as they are. Set the Settings page the way you want the profile first. "Default" cannot be a name: it means the Settings page itself.
-- Select a profile for **Use for** (the PC or app chosen below), **Rename...**, **Duplicate**, **Update from the settings in force now**, **Load into the Settings page** (its values become the page's own, saved), or **Delete...**.
+- Select a profile for **Use for** (the PC or app chosen below), **Rename...**, **Duplicate**, **Update from the settings in force now**, **Load into the Settings page** (its values become the page's own, saved), **Start streams in** or **Delete...**.
+- **Start streams in** makes every stream of the profile open in **VR** or in **Flat**. **As on the Settings page** (the default) uses the Settings page's own row. It isn't a copy of that row, so Update and Load leave it alone. It's shown with Flat window on. See [Flat and VR](#flat-and-vr).
 - **PC**, **App** and **Profile for ...** choose which profile a PC uses for every app, or one app uses. **Default (the Settings page's settings)** takes it away. An app's own profile wins over its PC's. The **In use** list shows every PC and app that has one; select a line to change it. Opened from an app's menu, the page starts on that PC and app.
 
 When a stream starts, the profile of the app, or else of its PC, is in force for that stream: the flat window passes its values to the VR client, and writes the headset's settings it holds into `config.ini` for the stream. When the stream ends, the Settings page's own values are back and `config.ini` is as it was; a headset setting you changed in the cog during the stream keeps your change. If the flat window is closed or killed during a stream, `config.ini` is put back the next time it starts. `moonlight-launcher.log` has `MLXR_LAUNCHER_PROFILE: using <name> for <PC> / <app>` for each stream. An app with its own place from **Remember per app** keeps the 3D on or off, the depth and the convergence it had, over its profile's; **Forget** on the Screen tab clears them. With **Look per app** on, only the on or off is kept that way: what you changed in the headset for that app comes first, then its profile, then the Settings page, so a profile's 3D depth isn't used in an app whose depth you set yourself, and the rest of the profile is. A PC and an app are matched by name, case ignored, as the headset matches its per-app bindings. A stream started from the command line (`moonlight-xr-launcher stream PC App`) uses the profile too, over the command line's own options.
@@ -1285,9 +1286,11 @@ The Quick Menu's **Keyboard** is a PC keyboard of its own (above). SteamVR's key
 
 **Start streams in** (the cog's Picture tab, and the flat window's Settings page): **Last used** (where the last stream was), **VR** or **Flat**. **Start in VR** and **Start in Flat** in an app's menu in the flat window open that one stream there, whatever the setting says.
 
+A [stream profile](#stream-profiles) can have its own **Start streams in**, for an app you always want in Flat or in VR. It wins over the setting, and **Start in VR** and **Start in Flat** win over it. Such a stream doesn't change where **Last used** opens the next one, unless you switch between VR and Flat during it.
+
 **Flat window** (same places) off keeps every stream in VR, as before 1.4.0: no Switch to Flat, no Start in VR or Start in Flat.
 
-With **Last used**, if a stream in Flat did not end properly, the next one starts in VR once and says "Started in VR: the last Flat session didn't close properly". When a switch cannot be made, the stream stays where it was and says so ("Couldn't switch to Flat: staying in VR", "Couldn't switch to VR: staying in Flat").
+With **Last used**, or a profile that opens in Flat, if a stream in Flat did not end properly, the next one starts in VR once and says "Started in VR: the last Flat session didn't close properly". When a switch cannot be made, the stream stays where it was and says so ("Couldn't switch to Flat: staying in VR", "Couldn't switch to VR: staying in Flat").
 
 ## Ending a stream
 

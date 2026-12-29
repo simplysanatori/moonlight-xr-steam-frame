@@ -507,6 +507,25 @@ out="$(pplan "gaming-pc:Desktop")"
 expect "profile: none in force" "$out" "SELFTEST: profile: none"
 refute "profile: none, a tag in the app's name counts too" "$out" "MLXR_3D_SOURCE_FROM"
 expect "profile none: the Settings page's settings" "$out" "--mode 2560x1440x90 --bitrate 80000 --fps match --network auto"
+# where a profile's streams open (--start-profile): the profile's alone, under the app menu's Start in VR and Start in Flat
+out="$(pops 'startin|Game|flat~duplicate|Game~startin|Game copy|vr~startin|Nope|vr~update|Game copy~dump~assign|gaming-pc|Desktop|Game')"
+expect "profile start mode: set" "$out" "startin|Game|flat -> ok"
+expect "profile start mode: of a missing one" "$out" "startin|Nope|vr -> There is no profile called Nope."
+expect "profile start mode: shown" "$(echo "$out" | grep '^SELFTEST: profile "Game"')" "starts in Flat"
+expect "profile start mode: the copy has its own, kept by an update" "$(echo "$out" | grep '^SELFTEST: profile "Game copy"')" "starts in VR"
+out="$(pplan "gaming-pc:Desktop")"
+expect "profile start mode: Flat handed to the client" "$out" "--flat-vr --mode-stdin --start-profile flat"
+refute "profile start mode: not as the one-time start" "$out" "--start flat"
+out="$(MLXR_LAUNCHER_TEST_NEXT_START=vr MLXR_LAUNCHER_DRYRUN=1 MLXR_NATIVE_CLIENT= MLXR_LAUNCHER_SELFTEST="plan2:gaming-pc:Desktop" "$RUN" 2>"$t/stderr")"
+expect "profile start mode: Start in VR wins once" "$(echo "$out" | grep 'command 1:')" "--mode-stdin --start vr"
+refute "profile start mode: and alone" "$(echo "$out" | grep 'command 1:')" "--start-profile"
+expect "profile start mode: the profile's again after it" "$(echo "$out" | grep 'command 2:')" "--start-profile flat"
+printf 'flat_window = 0\n' > "$MLXR_CONFIG_DIR/flatvr.ini"
+refute "profile start mode: nothing with the flat window off" "$(pplan "gaming-pc:Desktop")" "--start"
+rm -f "$MLXR_CONFIG_DIR/flatvr.ini"
+out="$(pops 'startin|Game|~dump~remove|Game copy~assign|gaming-pc|Desktop|Default')"
+refute "profile start mode: as the Settings page says again" "$out" "starts in Flat"
+[ ! -e "$MLXR_CONFIG_DIR/flatvr.ini" ] && ok "profile start mode: Start streams in is left alone" || fail "profile start mode: flatvr.ini written"
 # Load into the Settings page: the profile's values become the page's own (saved)
 out="$(pops 'load|Game')"
 grep -q '^width=3840$' "$CONF" && grep -q '^virtual_display=true$' "$CONF" && ok "profiles: Load into the Settings page saves its values" || fail "load did not save"
@@ -529,7 +548,7 @@ mkdir -p "$t/crash"; echo SECRET-CRASH > "$t/crash/backup-test.crash"
 echo SECRET-DSN > "$dir/sentry.dsn"; echo SECRET-TOKEN > "$dir/token"; echo SECRET-LOG > "$dir/moonlight-xr.log"
 setconf SECRET_TOKEN=SECRET-TOKEN
 SECTION=mlxr setconf last_pc=SECRET-LASTPC on_start_pc=SECRET-STARTPC on_start_app=SECRET-STARTAPP
-pops 'set|vr.pad_deadzone_left|99~set|vr.gyro_mouse|trigger~set|3d.steady_depth|true~set|3d.swap_eyes|true~set|vr.env_res_auto|true~create|Kept~assign|gaming-pc||Kept' >/dev/null
+pops 'set|vr.pad_deadzone_left|99~set|vr.gyro_mouse|trigger~set|3d.steady_depth|true~set|3d.swap_eyes|true~set|vr.env_res_auto|true~create|Kept~startin|Kept|flat~assign|gaming-pc||Kept' >/dev/null
 out="$(pops 'backup')"
 expect "backup: made" "$out" "backup -> ok"
 file="$(echo "$out" | sed -n 's/^SELFTEST: backup: //p')"
@@ -552,6 +571,7 @@ expect "backup: a profile's gyro as mouse" "$json" '"vr.gyro_mouse": "trigger"'
 expect "backup: a profile's Steady depth" "$json" '"3d.steady_depth": "true"'
 expect "backup: a profile's Swap eyes" "$json" '"3d.swap_eyes": "true"'
 refute "backup: no Lighter rooms in a profile" "$json" '"vr.env_res_auto"'
+expect "backup: a profile's start mode" "$json" '"startIn": "flat"'
 refute "backup: no part for the apps' looks when there are none" "$json" '"looks"'
 # lane perapp-160: with looks they are a part of their own, held to their form
 printf '\n[screen.look.0000ab12]\npicture_gamma = 80\nstereo_source = sbs\n\n[screen.look.SECRET-APP]\nglow = true\n' >> "$dir/config.ini"
@@ -590,6 +610,7 @@ tamper split-words 'd["config"]["screen.split_two"]="0 1 2 three"'
 tamper split-too-long 'd["config"]["screen.split_two"]="1 "*100'
 tamper out-of-range 'd["settings"]["width"]=100000'
 tamper bad-profile 'd["profiles"][0]["values"]["nonsense"]=1'
+tamper bad-start-mode 'd["profiles"][0]["values"]["startIn"]="sideways"'
 tamper look-name 'd["looks"]={"../x":{"glow":"true"}}'
 tamper look-key 'd["looks"]={"0000ab12":{"x\n[stream]\nhost":"y"}}'
 tamper look-value 'd["looks"]={"0000ab12":{"glow":"true\n[stream]"}}'
@@ -2104,11 +2125,12 @@ PY
     # lane wave4-launcher: the Stream profiles page (PLAN 4.7), opened as an app's menu opens it (PC 0, app Desktop);
     # the page's own functions make a profile and use it for the app
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE="profiles:0:Desktop" MLXR_LAUNCHER_WINDOW=1280x1100 \
-        MLXR_LAUNCHER_INVOKE='doCreate:Couch;doUse:Couch;doCreate:Default' MLXR_LAUNCHER_SCREENSHOT="$SHOTS/profiles.png@3000" "$RUN" >"$t/prof1.out" 2>&1
+        MLXR_LAUNCHER_INVOKE='doCreate:Couch;doUse:Couch;doStartIn:Couch|2;doCreate:Default' MLXR_LAUNCHER_SCREENSHOT="$SHOTS/profiles.png@3000" "$RUN" >"$t/prof1.out" 2>&1
     uiout "$t/prof1.out" "profiles page"
     grep -q "MLXR_LAUNCHER_PAGE: qrc:/gui/XrProfilesView.qml" "$t/prof1.out" && ok "profiles page opened" || fail "no profiles page"
     expect "profiles page: made a profile" "$(cat "$t/prof1.out")" "MLXR_PROFILES_UI: Saved the settings now in force as Couch."
     expect "profiles page: used for the app" "$(cat "$t/prof1.out")" "MLXR_PROFILES_UI: Desktop on gaming-pc uses Couch."
+    expect "profiles page: where its streams open" "$(cat "$t/prof1.out")" "MLXR_PROFILES_UI: Couch starts streams in Flat."
     expect "profiles page: a refused name says why" "$(cat "$t/prof1.out")" "MLXR_PROFILES_UI: error: Default is the settings on the Settings page"
     expect "profiles page: the PC, the app and what it uses" "$(grep 'MLXR_PROFILES_UI: pcs=' "$t/prof1.out")" "pc=gaming-pc app=Desktop apps="
     expect "profiles page: the app list of the PC" "$(grep 'MLXR_PROFILES_UI: pcs=' "$t/prof1.out")" "Assassin's Creed Origins"

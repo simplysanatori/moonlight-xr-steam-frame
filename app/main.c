@@ -235,6 +235,7 @@ static struct {
     // stdin, which then stays open)
     int flatVr, modeStdin;
     int startOnce; // -1 none, 0 VR, 1 flat
+    int startProfile; // native (1.6.0): --start-profile, the stream profile's choice, the same values
     // Native (lane streamtest-160): --stream-test, --stream-test-close ID (its clean-up alone, the launcher's, kept
     // out of the usage text) and the headset's refresh rate, which a run with no headset session cannot ask for
     int streamTest, streamTestClose, headsetHz;
@@ -243,6 +244,7 @@ static struct {
 // Native (lane flatvr-140): VR and the flat window
 static MlxrFlatVrPrefs g_fv;
 static char g_fvPath[1024], g_fvMarker[1024];
+static MlxrFlatVrRun g_fvRun;     // native (1.6.0): the presenter now running, for presenterShownHook
 static int g_fvCapable;           // this run may switch (fixed at start; the VR presenter may turn it off)
 static atomic_int g_fvFlat;       // the presenter now running is the flat window
 static atomic_int g_fvLeaveAsked; // "MLXR_MODE to-vr" lines said so far (the launcher numbers its answers the same)
@@ -2626,10 +2628,11 @@ static void presenterShownHook(void* user, int flat) {
     fvSay(flat ? "flat" : "vr");
     // A crash in the flat window is offered by the flat launcher, one in VR in the headset (focusHook says 1)
     mlxr_crash_note_vr(!flat);
-    if (g_fv.lastFlat != flat) {
-        g_fv.lastFlat = flat;
+    int last = flatvr_last_used(g_fv.lastFlat, flat, g_args.startOnce < 0 && g_args.startProfile >= 0, &g_fvRun);
+    if (g_fv.lastFlat != last) {
+        g_fv.lastFlat = last;
         if (flatvr_prefs_save(g_fvPath, &g_fv) != 0) MLOG_W("flatvr: could not write %s", g_fvPath);
-        else MLOG_I("flatvr: Last Used is now %s", flat ? "Flat" : "VR");
+        else MLOG_I("flatvr: Last Used is now %s", last ? "Flat" : "VR");
     }
     if (flat) {
         FILE* f = fopen(g_fvMarker, "w");
@@ -3007,6 +3010,7 @@ int main(int argc, char** argv) {
     }
     memset(&g_args, 0, sizeof(g_args));
     g_args.startOnce = -1;
+    g_args.startProfile = -1;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--file") && i + 1 < argc) g_args.file = argv[++i];
         else if (!strcmp(argv[i], "--host") && i + 1 < argc) g_args.host = argv[++i];
@@ -3029,6 +3033,14 @@ int main(int argc, char** argv) {
                 return EXIT_USAGE;
             }
             g_args.startOnce = !strcmp(v, "flat");
+        }
+        else if (!strcmp(argv[i], "--start-profile") && i + 1 < argc) {
+            const char* v = argv[++i];
+            if (strcmp(v, "vr") != 0 && strcmp(v, "flat") != 0) {
+                fprintf(stderr, "MLXR_ERROR: --start-profile takes vr or flat\n");
+                return EXIT_USAGE;
+            }
+            g_args.startProfile = !strcmp(v, "flat");
         }
         else if (!strcmp(argv[i], "--spike-vr") && i + 1 < argc) g_args.spikeVr = atof(argv[++i]);
         else if (!strcmp(argv[i], "--spike-resize")) g_args.spikeResize = 1;
@@ -3197,13 +3209,14 @@ int main(int argc, char** argv) {
         if (g_fvCapable) {
             int crashed = access(g_fvMarker, F_OK) == 0;
             const char* why = "";
-            fvStartFlat = flatvr_resolve_start(&g_fv, g_args.startOnce, crashed, &why);
+            fvStartFlat = flatvr_resolve_start(&g_fv, g_args.startOnce, g_args.startProfile, crashed, &why);
             MLOG_I("flatvr: %s (%s; Start Streams In %s, Last Used %s)", fvStartFlat ? "starts in the flat window" : "starts in VR",
                    why, flatvr_start_name(g_fv.start), g_fv.lastFlat ? "Flat" : "VR");
             if (crashed) {
                 unlink(g_fvMarker);
                 // PROPOSED text
-                if (!fvStartFlat && g_fv.lastFlat) xr_app_notice("Started in VR: the last Flat session didn't close properly");
+                if (flatvr_crash_start(&g_fv, g_args.startOnce, g_args.startProfile, crashed))
+                    xr_app_notice("Started in VR: the last Flat session didn't close properly");
             }
         }
         else {
@@ -3351,6 +3364,7 @@ int main(int argc, char** argv) {
     flatvr_run_init(&fvRun, fvStartFlat);
     int rc;
     for (;;) {
+        g_fvRun = fvRun;
         atomic_store(&g_fvFlat, fvRun.flat);
         // Native (lane laser-mouse): the flat window has no free pointer to show: the mouse is the PC's there
         evmouse_pin_hold(fvRun.flat);

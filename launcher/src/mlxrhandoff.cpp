@@ -574,6 +574,10 @@ Plan makePlan(const NvComputer& c, const NvApp& app, const StreamingPreferences&
         if (!s_nextStart.isEmpty() && s_nextStartSet.isValid() && s_nextStartSet.elapsed() < 120000) {
             a << "--start" << s_nextStart;
         }
+        // Native (1.6.0): else where the profile's streams open
+        else if (plan.profile && !plan.profile->startIn.isEmpty()) {
+            a << "--start-profile" << plan.profile->startIn;
+        }
     }
     s_nextStart.clear();
     // Debugging and tests: extra flags for the client, e.g. "--seconds 30"
