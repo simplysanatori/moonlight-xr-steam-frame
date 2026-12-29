@@ -1045,6 +1045,7 @@ typedef struct XrCtx {
     EuroState filterV;
     float pointerMinCutoff;
     float pointerBeta;
+    float pointerBetaPerPx;   // native: what it is for each pixel of the stream's width, read once
     // Native (lane click-hold): the host cursor held for a click, see xr_clickhold.h
     ClickHold clickHold;
     float clickHoldPx;

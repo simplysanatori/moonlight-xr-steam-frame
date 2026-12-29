@@ -124,7 +124,8 @@ void xrCtxDefaults(XrCtx* ctx, int videoWidth, int videoHeight, int fps) {
     ctx->pickerPick = -1;
     // Native: the pointer's smoothing as M2 shipped it, see xr_renderer.h
     ctx->pointerMinCutoff = nativePointerTunable("MLXR_POINTER_MIN_CUTOFF", NATIVE_POINTER_MIN_CUTOFF);
-    ctx->pointerBeta = nativePointerTunable("MLXR_POINTER_BETA", NATIVE_POINTER_BETA_PER_PX) * (float)ctx->videoWidth;
+    ctx->pointerBetaPerPx = nativePointerTunable("MLXR_POINTER_BETA", NATIVE_POINTER_BETA_PER_PX);
+    ctx->pointerBeta = ctx->pointerBetaPerPx * (float)ctx->videoWidth;
     ctx->clickHoldPx = clickHoldPixelsFromEnv();
     clickHoldReset(&ctx->clickHold);
     // Native (lane pointer-clicks)

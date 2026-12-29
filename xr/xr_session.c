@@ -453,7 +453,7 @@ static void videoShape(XrCtx* ctx, Video* vd, int fw, int fh, int pw, int ph, in
     // The picture's shape follows the stream's (native, lane aspect-ratio: the screen keeping its height)
     int changed = xrPictureShape(ctx, fw, fh);
     *reshaped = changed;
-    ctx->pointerBeta = nativePointerTunable("MLXR_POINTER_BETA", NATIVE_POINTER_BETA_PER_PX) * (float)ctx->videoWidth;
+    ctx->pointerBeta = ctx->pointerBetaPerPx * (float)ctx->videoWidth;
     // Native (lane aspect-ratio): a 32:9 stream with the 3D source on full-size SBS shows as one eye of a pair;
     // said once for each new picture, in case it is a Super Ultrawide 2D picture (native, lane picture-160: once
     // it is split, so not with the 3D off)
