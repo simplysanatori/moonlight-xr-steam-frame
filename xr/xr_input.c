@@ -3590,6 +3590,8 @@ static void oneHandFrame(XrCtx* ctx, InputFrame* f) {
         g.moved = f->handMoved[point] || ctx->triggerDown[point] || controllerPressed(ctx, f, point)
                 || stickPushed(f->stick[point]);
         g.press = f->aimValid[other] && ctx->triggerEdge[other] && f->hovers[other] != HOVER_WRISTKEYS;
+        // (last frame's buttons, so the one that lets go still sends where it is)
+        g.hold = ctx->oneHandKeys == 0 && ctx->lastHand == other && ctx->buttonsDown != 0;
     }
     OneHandOut o = oneHandStep(&ctx->oneHand, &g);
     if (o.off + 1 != ctx->oneHandOff) {

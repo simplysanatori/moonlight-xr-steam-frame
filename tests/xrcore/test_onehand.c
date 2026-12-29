@@ -68,6 +68,22 @@ static void rule(void) {
     g.there[0] = 1;
     o = oneHandStep(&s, &g);
     CHECK(o.keys == 0 && o.off == 0);
+    // a button it holds on the PC is let go of before the ray goes back, whatever the pointing one does
+    for (int how = 0; how < 2; how++) {
+        memset(&s, 0, sizeof(s));
+        g = gate(POINT_HAND_RIGHT);
+        g.hold = 1;
+        g.moved = how == 0;
+        g.there[1] = how == 0;
+        o = oneHandStep(&s, &g);
+        CHECK(o.keys == -1 && o.off == 1);
+        g.hold = 0;
+        g.moved = 1;
+        g.there[1] = 1;
+        o = oneHandStep(&s, &g);
+        CHECK(o.keys == 0 && o.off == 0);
+    }
+    g = gate(POINT_HAND_RIGHT);
     // a pull before it has lain there is a key like any other
     g.moved = 0;
     g.press = 1;

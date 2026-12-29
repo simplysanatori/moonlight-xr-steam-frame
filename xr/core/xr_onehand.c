@@ -17,6 +17,10 @@ OneHandOut oneHandStep(OneHand* s, const OneHandGate* g) {
         s->taken = 0;
         return out;
     }
+    if (g->apply && g->hold) {
+        out.off = point;
+        return out;
+    }
     if (!g->there[point]) {
         return out;
     }

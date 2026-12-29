@@ -323,6 +323,42 @@ static void gap(void) {
     CHECK(c->oneHandKeys == L + 1);
 }
 
+// A drag of the left one's is finished before the right one, picked up or back in sight, has the ray again
+static void drag(void) {
+    for (int how = 0; how < 3; how++) {
+        if (how < 2) {
+            take();
+        }
+        else {
+            setUp(POINT_HAND_RIGHT);
+            rest();
+            lost[R] = 1;
+            frames(80);
+        }
+        hand[L].trigger = 1.0f;
+        frames(5);
+        CHECK(buttons == VR_BUTTON_LEFT && c->rayRow.chosen == L);
+        if (how == 1) {
+            lost[R] = 1;
+            frames(80);
+        }
+        lost[R] = 0;
+        for (int i = 0; i < 20; i++) {
+            aim(1);
+            CHECK(buttons == VR_BUTTON_LEFT && c->rayRow.chosen == L && held() == 0);
+        }
+        hand[L].trigger = 0.0f;
+        for (int i = 0; i < 10 && buttons != 0; i++) {
+            aim(1);
+            CHECK(c->rayRow.chosen == L);   // up where it was dragged to
+        }
+        CHECK(buttons == 0);
+        aim(3);
+        CHECK(c->oneHandKeys == L + 1 && c->rayRow.chosen == R);
+        rest();
+    }
+}
+
 static void waysIn(void) {
     setUp(POINT_HAND_RIGHT);
     // the mode switch, the left grip first (a space) or the View first: no key stays down
@@ -365,6 +401,7 @@ int main(void) {
     right();
     putDown();
     gap();
+    drag();
     waysIn();
     scene_free(s);
     return checksDone("m4 onehand");
