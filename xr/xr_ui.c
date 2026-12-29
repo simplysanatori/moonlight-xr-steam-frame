@@ -567,7 +567,7 @@ void setHeadAimOn(XrCtx* ctx, int on, const char* from) {
 
 // Gamepad mode on or off for the rest of the session, from the shortcut on the
 // controllers, the bar or the Controls tab, and the toast says which. Nothing is
-// stored: the next session starts as the pointer again. Going on, the input
+// stored: the next session starts as controllers_start says again. Going on, the input
 // pass puts the panels away, since nothing on the controllers can reach one
 // now. Going off, a trigger still held is taken as already down and kept from
 // the host, so the pointer's first frame does not click wherever the ray
@@ -2089,7 +2089,8 @@ const char* padShortcutName(int shortcut) {
 // Gamepad mode's shortcut and the sticks' dead zone in the whole percent the
 // settings keep for a real pad. Handed down before the first frame. Every
 // session starts as the pointer: the mode is only ever entered from inside
-// one, where the toast says how to get back.
+// one, where the toast says how to get back (controllers_start does it once
+// the picture is up, padStartFrame).
 void xrSetGamepad(XrCtx* ctx, int shortcut, int deadzonePercent) {
     if (ctx == NULL) {
         return;
@@ -2098,8 +2099,8 @@ void xrSetGamepad(XrCtx* ctx, int shortcut, int deadzonePercent) {
     ctx->padShortcut = shortcut == PAD_SHORTCUT_STICKS || shortcut == PAD_SHORTCUT_TRIGGERS_GRIPS
             ? shortcut : PAD_SHORTCUT_MENU_GRIP;
     ctx->padDeadzone = padDeadzoneFromPercent(deadzonePercent);
-    LOGEV("controllers start as the pointer, gamepad mode shortcut %s, stick dead zone %.0f%%",
-          padShortcutName(ctx->padShortcut), ctx->padDeadzone * 100.0f);
+    LOGEV("controllers start as the %s, gamepad mode shortcut %s, stick dead zone %.0f%%",
+          ctx->padStartMode == PAD_START_GAMEPAD ? "gamepad" : "pointer", padShortcutName(ctx->padShortcut), ctx->padDeadzone * 100.0f);
 }
 
 // What the grips are on the pad, a PAD_GRIP_ mode (the pad_grip setting)

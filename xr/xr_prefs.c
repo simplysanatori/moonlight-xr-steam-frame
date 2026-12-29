@@ -416,6 +416,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     xrSetHeadAim(ctx, s->head_aim, s->head_aim_sensitivity, s->head_aim_deadzone);
     // The stick dead zone is the launcher slider's when it was moved, else Moonlight's own
     // default of 7 percent, the preference upstream hands down
+    ctx->padStartMode = s->controllers_start;   // native (lane ft-aim)
     xrSetGamepad(ctx, s->gamepad_toggle, padDeadzonePercentFromLauncher(gamepadsGetDeadzone()));
     xrSetPadGrip(ctx, s->pad_grip);
     // Native (1.6.0): each controller's own tuning

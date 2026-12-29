@@ -2195,6 +2195,16 @@ Flickable {
             suffix: "%"
         }
 
+        // Native (lane ft-aim, PROPOSED text)
+        VrChoice {
+            key: "vr.controllers_start"
+            title: qsTr("Controllers start as")
+            tip: qsTr("What the headset's controllers are when a stream starts, until you use the gamepad mode shortcut.")
+            reason: MlxrPrefs.vr["vr.motion_aim"] === true ? qsTr("Motion aim is on") : ""
+            values: ["pointer", "gamepad"]
+            names: [qsTr("Pointer"), qsTr("Gamepad")]
+        }
+
         // ======== Input settings ========
         PrefCategory { text: qsTr("Input settings"); icon: "input" }
 

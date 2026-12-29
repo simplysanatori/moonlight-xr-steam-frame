@@ -166,6 +166,7 @@ typedef struct Settings {
     int gyro_mouse_speed;  // native (1.6.0): percent (GYRO_MOUSE_SPEED_MIN..MAX)
     int motion_aim;        // native (lane motionaim-160): turning the right controller aims, the buttons are keys
     int motion_aim_speed;  // percent (MOTION_AIM_SPEED_MIN..MAX)
+    int controllers_start; // native (lane ft-aim): PAD_START_POINTER, GAMEPAD, what the controllers are as a stream starts
     int wrist_glance;      // native (lane wristglance-160)
     int keyboard;          // native (lane steamkb-160): what types to the PC: 0 the headset's keyboard, 1 Steam's (xr_steamkb.h KEYBOARD_)
     int point_hand;        // native (lane onehand-160): POINT_HAND_ (xr_onehand.h), which controller points

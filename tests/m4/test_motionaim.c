@@ -378,6 +378,93 @@ static void waysInAndOut(void) {
     play();
 }
 
+// Native (lane ft-aim): [vr] controllers_start = gamepad, through the same way in as the shortcut
+static void newStream(int gamepad, int aim) {
+    rest();
+    setUp(aim);
+    c->streaming = 0;
+    step();
+    c->videoShown = 0;
+    st.controllers_start = gamepad;
+    xrApplySettings(c, &st);
+    memset(&c->notices, 0, sizeof(c->notices));
+    c->streaming = 1;
+    hold(5);
+    CHECK(!c->padMode);   // no picture yet
+}
+
+static void startsAsGamepad(void) {
+    // Off, a stream starts as the pointer
+    newStream(PAD_START_POINTER, 0);
+    c->videoShown = 1;
+    hold(20);
+    CHECK(!c->padMode && c->notices.current.kind != TOAST_GAMEPAD_MODE && !c->padAttached);
+    // A control still held, a panel up or a controller missing: not yet, and the panel stays
+    newStream(PAD_START_GAMEPAD, 0);
+    hand[R].trigger = 1.0f;
+    c->videoShown = 1;
+    hold(5);
+    CHECK(!c->padMode && buttons == VR_BUTTON_LEFT);
+    c->hintOpen = 1;
+    rest();
+    CHECK(!c->padMode && c->hintOpen);
+    c->hintOpen = 0;
+    c->profileKind[L] = PROFILE_NONE;
+    hold(5);
+    CHECK(!c->padMode);
+    c->profileKind[L] = PROFILE_CONTROLLER;
+    step();
+    CHECK(c->padMode && c->padAttached);
+    // Its notice is gamepad mode's own, which says the way back, and the way back works
+    CHECK(c->notices.current.kind == TOAST_GAMEPAD_MODE);
+    shortcut();
+    CHECK(!c->padMode && c->notices.current.kind == TOAST_POINTER_MODE);
+    // Once a stream: neither the picture coming back nor the settings read again bring it back
+    c->videoShown = 0;
+    hold(5);
+    c->videoShown = 1;
+    xrApplySettings(c, &st);
+    hold(20);
+    CHECK(!c->padMode);
+    // The shortcut used before the picture is the user's own word
+    newStream(PAD_START_GAMEPAD, 0);
+    shortcut();
+    CHECK(c->padMode);
+    shortcut();
+    c->videoShown = 1;
+    hold(20);
+    CHECK(!c->padMode);
+    // The next stream starts in it again. The headset's own list between the two has a pointer
+    c->streaming = 0;
+    hold(3);
+    c->streaming = 1;
+    hold(3);
+    CHECK(c->padMode);
+    c->streaming = 0;
+    hold(3);
+    CHECK(!c->padMode);
+    // but gamepad mode the user turned on stays as it is
+    c->padStartMode = PAD_START_POINTER;
+    c->streaming = 1;
+    hold(3);
+    shortcut();
+    CHECK(c->padMode);
+    c->streaming = 0;
+    hold(3);
+    CHECK(c->padMode);
+    // Motion aim has its own start, and its shortcut never ends up in the gamepad
+    newStream(PAD_START_GAMEPAD, 1);
+    c->videoShown = 1;
+    hold(20);
+    CHECK(!c->padMode && c->motion.on && c->motion.live);
+    shortcut();
+    CHECK(!c->padMode && !c->motion.on);
+    hold(20);
+    CHECK(!c->padMode);
+    shortcut();
+    CHECK(!c->padMode && c->motion.on);
+}
+
 int main(void) {
     s = scene_new();
     c = s->ctx;
@@ -385,6 +472,7 @@ int main(void) {
     plays();
     stopsForAll();
     waysInAndOut();
+    startsAsGamepad();
     scene_free(s);
     return checksDone("m4 motionaim");
 }

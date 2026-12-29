@@ -6730,6 +6730,7 @@ static void gyroMouseFrame(XrCtx* ctx, int live);
 // Native (lane motionaim-160): motion aim's part of updatePad and restPad
 static void motionFrame(XrCtx* ctx, int64_t now, float* out);
 static void motionRest(XrCtx* ctx);
+static void padStartFrame(XrCtx* ctx);   // native (lane ft-aim)
 
 // The pad as it goes to Java: at rest unless live, with anything still held
 // from before it was live kept off until let go, and the comings and goings
@@ -6993,6 +6994,7 @@ static void updatePad(XrCtx* ctx, float* out) {
         }
     }
     ctx->padStartOk = startOk;
+    padStartFrame(ctx);
     motionFrame(ctx, now, out);
 
     PadState s;
@@ -8243,6 +8245,22 @@ static int controlsNeutral(XrCtx* ctx) {
         neutral = neutral && gyroMouseNeutral(&ctx->padRead[h]) && gyroMouseNeutral(&ctx->padSeen[h]);
     }
     return neutral;
+}
+
+// Native (lane ft-aim): [vr] controllers_start, after the shortcut has had its say and by the same way. Not
+// before the shortcut back can be pressed, so with both controllers there, nor with a panel up, which gamepad
+// mode would put away unanswered.
+static void padStartFrame(XrCtx* ctx) {
+    int ready = ctx->launcher == LAUNCHER_NONE && ctx->videoShown && ctx->padButtonReady && !panelUp(ctx)
+            && !xrSteamKbUp(ctx) && ctx->grabMode == GRAB_NONE;
+    for (int h = 0; h < HAND_COUNT; h++) {
+        ready = ready && ctx->profileKind[h] == PROFILE_CONTROLLER && !ctx->steam.hand[h].on;
+    }
+    int go = padStartStep(&ctx->padStart, ctx->padStartMode, ctx->motion.on || ctx->motion.setting, ctx->streaming,
+                          ready && controlsNeutral(ctx), ctx->padMode);
+    if (go != 0) {
+        setPadMode(ctx, go > 0, go > 0 ? "the settings" : "the stream's end");
+    }
 }
 
 // Where the right controller aims, or 0 while that is not known or the space has just moved under it

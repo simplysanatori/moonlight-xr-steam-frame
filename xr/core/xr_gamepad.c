@@ -294,6 +294,24 @@ int padToggleStep(PadToggle* t, int menu, int grip, int64_t nowNs, int* startOk)
     return fire;
 }
 
+int padStartStep(PadStart* s, int setting, int motion, int streaming, int ready, int padMode) {
+    s->ours &= padMode != 0;
+    if (!streaming) {
+        int back = s->ours;
+        s->done = s->ours = 0;
+        return back ? -1 : 0;
+    }
+    if (s->done || setting != PAD_START_GAMEPAD || motion || padMode) {
+        s->done = 1;
+        return 0;
+    }
+    if (!ready) {
+        return 0;
+    }
+    s->done = s->ours = 1;
+    return 1;
+}
+
 void padGuideReset(PadGuide* g) {
     g->state = PAD_GUIDE_IDLE;
     g->sinceNs = 0;
