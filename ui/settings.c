@@ -28,6 +28,7 @@
 #include "xr_motionaim.h"
 #include "xr_padgyro.h"
 #include "xr_padmouse.h"
+#include "xr_scroll.h"   // native (lane ft-aim): STICK_MOUSE_SPEED_
 #include "xr_steamctl.h"
 #include "ui_strings.h"
 #include "ui_strings_i18n.inc"   // UI_I18N_LANGS only (the tables are ui_strings.c's)
@@ -314,6 +315,7 @@ static const SettingDesc TABLE[] = {
     DI("vr", "motion_aim_vertical", motion_aim_vertical, MOTION_AIM_VERTICAL_MIN, MOTION_AIM_VERTICAL_MAX, MOTION_AIM_VERTICAL_DEFAULT, "native: percent of motion_aim_speed that up and down has"),
     DI("vr", "motion_aim_accel", motion_aim_accel, 0, MOTION_AIM_ACCEL_MAX, MOTION_AIM_ACCEL_DEFAULT, "native: percent more speed on a fast turn: none up to 30 degrees a second, all of it from 240; not while app:aimfine is held"),
     DI("vr", "motion_aim_deadzone", motion_aim_deadzone, 0, MOTION_AIM_DEADZONE_MAX, MOTION_AIM_DEADZONE_DEFAULT, "native: degrees a second motion aim's turn has to pass before the mouse moves"),
+    DI("vr", "stick_mouse_speed", stick_mouse_speed, STICK_MOUSE_SPEED_MIN, STICK_MOUSE_SPEED_MAX, STICK_MOUSE_SPEED_DEFAULT, "native: pixels a second the PC's mouse moves with a thumbstick bound to stick:mouse all the way over"),
     // debug
     DI("debug", "depth_rate", depth_rate, DEPTH_RATE_MIN, DEPTH_RATE_MAX, DEPTH_RATE_DEFAULT, "seekbar_vr_inference_cadence: the most depth maps made per second (the 3D picture follows the video; fewer saves the CPU)"),
     DI("debug", "depth_threads", depth_threads, DEPTH_THREADS_MIN, DEPTH_THREADS_MAX, DEPTH_THREADS_DEFAULT, "native: the CPU threads the depth model runs on in 3D, 1..4; 2 as Moonlight XR runs it, 3 makes each depth map a few milliseconds sooner (up to about 10) for another core's worth of CPU (the MLXR_DEPTH_THREADS variable overrides it); read when the model starts"),

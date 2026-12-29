@@ -449,6 +449,36 @@ static void zoomActions(void) {
     scene_free(sc);
 }
 
+// Native (lane ft-aim): a stick on stick:mouse, at [vr] stick_mouse_speed pixels a second
+static void stickMouse(void) {
+    Scene* sc = scene_new();
+    XrCtx* c = sc->ctx;
+    writeFile("[pointer]\nleft.stick = stick:mouse\n");
+    CHECK(xrBindLoad(c, g_path) == 0);
+    rest(c);
+    // 1200 before any settings are read, and as they come
+    static Settings st;
+    settings_defaults(&st);
+    CHECK(c->stickMouseSpeed == 1200 && st.stick_mouse_speed == 1200);
+    static const int SPEEDS[] = { 0, 1200, 200, 4000 };
+    for (int i = 0; i < 4; i++) {
+        if (SPEEDS[i] != 0) {
+            st.stick_mouse_speed = SPEEDS[i];
+            xrApplySettings(c, &st);
+        }
+        rest(c);
+        frame(c);
+        c->bindMouseDX = c->bindMouseDY = 0;
+        c->padSeen[HAND_LEFT].stickX = 1.0f;
+        for (int k = 0; k < 90; k++) {
+            frame(c);   // a second
+        }
+        int want = SPEEDS[i] != 0 ? SPEEDS[i] : 1200;
+        CHECK(abs((int)c->bindMouseDX - want) <= 1 && c->bindMouseDY == 0);
+    }
+    scene_free(sc);
+}
+
 int main(void) {
     snprintf(g_dir, sizeof(g_dir), "/tmp/mlxr-bind-XXXXXX");
     if (mkdtemp(g_dir) == NULL) {
@@ -463,6 +493,7 @@ int main(void) {
     gripChord();
     hostAndBringHere();
     zoomActions();
+    stickMouse();
     fileWithErrors();
     unlink(g_path);
     rmdir(g_dir);

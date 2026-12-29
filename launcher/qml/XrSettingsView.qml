@@ -2431,6 +2431,17 @@ Flickable {
             onClicked: MlxrPrefs.scrollSpeed = settingsPage.nextScrollSpeed()
         }
 
+        // Native (lane ft-aim, PROPOSED text)
+        VrSlider {
+            key: "vr.stick_mouse_speed"
+            title: qsTr("Stick mouse speed")
+            tip: qsTr("How fast a thumbstick set to Moves the mouse in Controller bindings moves it.")
+            from: 200
+            to: 4000
+            stepSize: 100
+            suffix: " px/s"
+        }
+
         // Pressing the row steps Off -> Frame -> Gun -> Your own model. Native (1.3.4): in passthrough it is
         // greyed ("off in passthrough") until "Controllers in Passthrough?" is answered I Understand
         PrefRow {

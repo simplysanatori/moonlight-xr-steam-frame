@@ -147,6 +147,7 @@ void xrCtxDefaults(XrCtx* ctx, int videoWidth, int videoHeight, int fps) {
     // with any that is set taken in, until config.ini says otherwise
     ctx->clickSteady = CLICK_STEADY_NORMAL;
     ctx->scrollSpeed = SCROLL_SPEED_DEFAULT;
+    ctx->stickMouseSpeed = STICK_MOUSE_SPEED_DEFAULT;
     pressFixReset(&ctx->pressFix);
     ctx->aimMinCutoff = NATIVE_AIM_MIN_CUTOFF;
     ctx->aimBeta = AIM_BETA;
@@ -417,6 +418,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     // The stick dead zone is the launcher slider's when it was moved, else Moonlight's own
     // default of 7 percent, the preference upstream hands down
     ctx->padStartMode = s->controllers_start;   // native (lane ft-aim)
+    ctx->stickMouseSpeed = s->stick_mouse_speed;
     xrSetGamepad(ctx, s->gamepad_toggle, padDeadzonePercentFromLauncher(gamepadsGetDeadzone()));
     xrSetPadGrip(ctx, s->pad_grip);
     // Native (1.6.0): each controller's own tuning

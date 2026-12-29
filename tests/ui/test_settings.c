@@ -1724,6 +1724,10 @@ static void test_stats_style(void) {
     settings_from_text(&back, text, NULL);
     CHECK(back.motion_aim_hand == 1);
     free(text);
+    // native (lane ft-aim): a stick as the mouse
+    CHECK(s.stick_mouse_speed == 1200);
+    settings_from_text(&s, "[vr]\nstick_mouse_speed = 2500\n", &info);
+    CHECK(info.bad == 0 && info.unknown == 0 && s.stick_mouse_speed == 2500);
     // native (lane ft-aim): its tuning
     settings_defaults(&s);
     CHECK(s.motion_aim_vertical == 100 && s.motion_aim_accel == 0 && s.motion_aim_deadzone == 1);

@@ -5230,8 +5230,7 @@ static void beamToFurniture(XrCtx* ctx, InputFrame* f) {
 // app commands go out on the press and, for keys, the release. docs/dev/
 // bindings.md has the file and what can never be bound.
 
-// stick:mouse, pixels a second at full tilt, and its own small dead zone
-#define BIND_STICK_MOUSE_PX_PER_SEC 1200.0f
+// stick:mouse's own small dead zone
 #define BIND_STICK_MOUSE_DEADZONE 0.15f
 
 #define BIND_SRC_TRIGGER(h) ((h) == HAND_LEFT ? XR_BIND_SRC_LEFT_TRIGGER : XR_BIND_SRC_RIGHT_TRIGGER)
@@ -5556,10 +5555,10 @@ static void bindStickMouse(XrCtx* ctx, const XrBindTable* t, float dt) {
         float x = 0.0f, y = 0.0f;
         bindStickTilt(t, h, &ctx->padSeen[h], XR_BIND_STICK_MOUSE, &x, &y);
         ctx->bindMouseDX += stickWind(&ctx->bindMouseCarry[h][0], x, dt,
-                                      BIND_STICK_MOUSE_PX_PER_SEC, BIND_STICK_MOUSE_DEADZONE);
+                                      (float)ctx->stickMouseSpeed, BIND_STICK_MOUSE_DEADZONE);
         // Up the stick is up the screen, which is negative for the host
         ctx->bindMouseDY -= stickWind(&ctx->bindMouseCarry[h][1], y, dt,
-                                      BIND_STICK_MOUSE_PX_PER_SEC, BIND_STICK_MOUSE_DEADZONE);
+                                      (float)ctx->stickMouseSpeed, BIND_STICK_MOUSE_DEADZONE);
     }
 }
 

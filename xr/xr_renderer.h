@@ -1059,6 +1059,7 @@ typedef struct XrCtx {
     // percent (scroll_speed)
     int clickSteady;
     int scrollSpeed;
+    int stickMouseSpeed;   // native (lane ft-aim): stick_mouse_speed
     int64_t lastHitNs;
     int lastHand;
     // Native (lane av-latency): how far the smoothing holds the cursor behind
