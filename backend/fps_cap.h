@@ -45,12 +45,38 @@ static inline int mlxr_fps_for_request(int requested, int display_hz, int match)
 
 /* Native (1.6.0): the display rate a stream started in the flat window goes by. Nothing reports the headset's rate
  * there, and the 90 for a rate not known held every such stream at 90 fps whatever was picked. known_hz: a rate VR
- * reported or measured earlier in this run, 0 for none. window_hz: what the window's display says, 0 while unknown;
- * "Match headset" goes by it. A rate picked is asked for as it is, up to the ceiling. */
+ * reported or measured earlier in this run, 0 for none. window_hz: what the window's display says, 0 or less while
+ * unknown; "Match headset" goes by it. A rate picked is asked for as it is, up to the ceiling. */
 static inline int mlxr_fps_flat_display(int known_hz, int window_hz, int match)
 {
     if (known_hz >= MLXR_FPS_CAP_FLOOR) return known_hz;
     return match ? window_hz : MLXR_FPS_CAP;
+}
+
+/* Native (1.6.0): a Match headset launch in Flat waits for that window_hz, polled every MLXR_WINDOW_RATE_POLL_MS. The
+ * launch comes before the window is open (on the Frame it opens 2.2 to 2.5 s after the start, the PC is found at 0.1 to
+ * 1.2 s), and the window opens at one rate and can move to another: first its first rate, 5 s at most, then the same
+ * rate for 0.3 s, 1.5 s at most. A rate picked waits for nothing. */
+#define MLXR_WINDOW_RATE_POLL_MS 100
+#define MLXR_WINDOW_RATE_OPEN_POLLS 50
+#define MLXR_WINDOW_RATE_SETTLE_POLLS 15
+#define MLXR_WINDOW_RATE_SAME 3
+
+typedef struct MlxrWindowRate {
+    int hz;      /* the window's rate so far: 0 not said yet, less than 0 it can't say */
+    int same;    /* polls in a row that gave the same rate as the one before */
+    int polls;   /* before the first rate, then since it */
+} MlxrWindowRate;
+
+/* One poll, w zeroed before the first; 1 when the wait is over and w->hz is the answer. */
+static inline int mlxr_window_rate_step(MlxrWindowRate* w, int match, int hz)
+{
+    if (!match) return 1;
+    if (hz == 0 && w->hz == 0) return ++w->polls >= MLXR_WINDOW_RATE_OPEN_POLLS;
+    if (w->hz == 0) w->polls = 0;
+    w->same = hz == w->hz ? w->same + 1 : 0;
+    w->hz = hz;
+    return hz < 0 || w->same >= MLXR_WINDOW_RATE_SAME || ++w->polls >= MLXR_WINDOW_RATE_SETTLE_POLLS;
 }
 
 /* Native (lane rate-match): the fps to ask the host for again once the rate the headset really runs at

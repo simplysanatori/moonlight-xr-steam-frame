@@ -1639,18 +1639,16 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
         }
     }
     // Native (1.6.0): in Flat nothing reports the headset's rate: a rate picked is asked for as it is, and Match headset
-    // takes the window's, once it has kept to one for 0.3 s (it opens at one rate and can move to another)
+    // takes the window's, once it is open and has kept to one (fps_cap.h's mlxr_window_rate_step)
     int fromWindow = 0;
     if (displayHz <= 0 && atomic_load(&g_fvFlat)) {
-        int windowHz = 0;
-        for (int i = 0, same = 0; g_args.fpsMatch && i < 15 && same < 3 && !atomic_load(&g_workerQuit); i++) {
-            struct timespec ts = { 0, 100000000L };
+        MlxrWindowRate wr = { 0 };
+        while (!mlxr_window_rate_step(&wr, g_args.fpsMatch, flatwin_reported_hz()) && atomic_load(&g_fvFlat) &&
+               !atomic_load(&g_workerQuit)) {
+            struct timespec ts = { 0, MLXR_WINDOW_RATE_POLL_MS * 1000000L };
             nanosleep(&ts, NULL);
-            int hz = flatwin_reported_hz();
-            same = hz > 0 && hz == windowHz ? same + 1 : 0;
-            windowHz = hz;
         }
-        displayHz = mlxr_fps_flat_display(displayHz, windowHz, g_args.fpsMatch);
+        displayHz = mlxr_fps_flat_display(displayHz, wr.hz, g_args.fpsMatch);
         fromWindow = 1;
     }
     int fpsCap = mlxr_fps_cap_for_display(displayHz);
@@ -1671,7 +1669,8 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
     if (g_args.fpsMatch) {
         fps = mlxr_fps_for_request(fps, displayHz, 1);
         MLOG_I("frame rate matches the headset: %d fps (display %s)", fps,
-               displayHz <= 0                           ? "rate unknown, 90 until SteamVR reports it"
+               displayHz <= 0 && fromWindow            ? "rate unknown, the flat window gave none"
+               : displayHz <= 0                        ? "rate unknown, 90 until SteamVR reports it"
                : fromWindow                            ? "rate the flat window reports"
                : xrDisplayHzMeasured() || steadyHz > 0 ? "rate measured from the frame timing"
                : fromPace                              ? "rate xrWaitFrame paces at"
