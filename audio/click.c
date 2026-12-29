@@ -14,6 +14,7 @@
 #define RATE 48000
 #define MAX_FRAMES 4800
 #define IDLE_CORK_MS 500
+#define REOPEN_SECONDS 3
 // Native (owner's request): presses that land before the helper wakes are each
 // played, the later ones this far after the one before, so a fast burst reads
 // as that many clicks. A press decays in 7 ms, so they stay apart.
@@ -21,7 +22,8 @@
 #define BURST_MAX_FRAMES ((MLXR_CLICK_BURST_MAX - 1) * BURST_GAP_FRAMES + MAX_FRAMES)
 
 static struct {
-    MlxrPulseOut* out;
+    MlxrPulseOut* out;          // the worker's while it runs
+    char sink[256];             // "": the server's default
     pthread_t thread;
     sem_t sem;
     int running;
@@ -65,6 +67,31 @@ int mlxr_click_synthesize(MlxrClickKind kind, int rate, float* out, int maxFrame
     return n;
 }
 
+static MlxrPulseOut* openStream(char* err, int errLen);
+
+// The sound server went away: a new stream in the dead one's place. Tried at a press, at most every few seconds. 1
+// when there is a new one (corked, as the first).
+static int reopenDead(void) {
+    static time_t next;
+    MlxrPulseOutStats st;
+    mlxr_pulse_out_stats(C.out, &st);
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    if (!st.dead || now.tv_sec < next) {
+        return 0;
+    }
+    next = now.tv_sec + REOPEN_SECONDS;
+    char err[160];
+    MlxrPulseOut* fresh = openStream(err, sizeof err);
+    if (fresh == NULL) {
+        fprintf(stderr, "click sound: %s\n", err);
+        return 0;
+    }
+    mlxr_pulse_out_close(C.out);
+    C.out = fresh;
+    return 1;
+}
+
 static void* worker(void* arg) {
     int corked = 1;
     for (;;) {
@@ -94,6 +121,9 @@ static void* worker(void* arg) {
                 atomic_fetch_add(&C.silenced, count);
                 continue;
             }
+            if (reopenDead()) {
+                corked = 1;
+            }
             if (corked) {
                 mlxr_pulse_out_set_corked(C.out, false);
                 corked = 0;
@@ -122,6 +152,34 @@ void mlxr_click_set_stream_name(const char* name) {
     }
 }
 
+// The click's stream, corked
+static MlxrPulseOut* openStream(char* err, int errLen) {
+    MlxrPulseOutParams p;
+    mlxr_pulse_out_params_default(&p);
+    p.streamName = gStreamName;
+    p.role = "event";
+    p.sink = C.sink[0] != '\0' ? C.sink : NULL;
+    p.tlengthMs = 30;
+    p.minreqMs = 5;
+    // Native (owner's request): the stream waits for 2 ms of a click before it
+    // plays, and stops again when it runs dry. With 0 it kept running dry
+    // between clicks, and the server's read point ran on past where the next
+    // click was written, so that click was dropped, all or its start: on the
+    // desktop's PipeWire only 15 of 191 presses 40 to 150 ms apart were heard,
+    // mostly the first after an idle (the cork starts it afresh). A whole click
+    // is written at once, so it starts no later than before.
+    p.prebufMs = 2;
+    // Native (owner's request): room for a whole burst (4 presses, 90 ms) on
+    // top of the server's 30 ms; one click alone waits no longer than before
+    p.queueCapMs = 160;
+    p.noFadeAfterUnderrun = true;
+    MlxrPulseOut* out = mlxr_pulse_out_open(&p, err, errLen);
+    if (out != NULL) {
+        mlxr_pulse_out_set_corked(out, true);
+    }
+    return out;
+}
+
 int mlxr_click_init(const char* sink, char* err, int errLen) {
     if (C.out != NULL) {
         return 0;
@@ -145,31 +203,12 @@ int mlxr_click_init(const char* sink, char* err, int errLen) {
         }
         C.frames[k] = n;
     }
-    MlxrPulseOutParams p;
-    mlxr_pulse_out_params_default(&p);
-    p.streamName = gStreamName;
-    p.role = "event";
-    p.sink = sink;
-    p.tlengthMs = 30;
-    p.minreqMs = 5;
-    // Native (owner's request): the stream waits for 2 ms of a click before it
-    // plays, and stops again when it runs dry. With 0 it kept running dry
-    // between clicks, and the server's read point ran on past where the next
-    // click was written, so that click was dropped, all or its start: on the
-    // desktop's PipeWire only 15 of 191 presses 40 to 150 ms apart were heard,
-    // mostly the first after an idle (the cork starts it afresh). A whole click
-    // is written at once, so it starts no later than before.
-    p.prebufMs = 2;
-    // Native (owner's request): room for a whole burst (4 presses, 90 ms) on
-    // top of the server's 30 ms; one click alone waits no longer than before
-    p.queueCapMs = 160;
-    p.noFadeAfterUnderrun = true;
-    C.out = mlxr_pulse_out_open(&p, err, errLen);
+    snprintf(C.sink, sizeof C.sink, "%s", sink != NULL ? sink : "");
+    C.out = openStream(err, errLen);
     if (C.out == NULL) {
         mlxr_click_shutdown();
         return -1;
     }
-    mlxr_pulse_out_set_corked(C.out, true);
     sem_init(&C.sem, 0, 0);
     C.running = 1;
     if (pthread_create(&C.thread, NULL, worker, NULL) != 0) {

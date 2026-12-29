@@ -15,12 +15,19 @@
 
 // ---- the shared context ----------------------------------------------------
 
-static struct {
-    pthread_mutex_t lock;
+// One connection and its holders. A failed one is left to those that still
+// hold it, and the next acquire makes a new one.
+typedef struct Connection {
+    struct Connection* next;
     int refs;
     pa_threaded_mainloop* loop;
     pa_context* ctx;
     _Atomic int failed;
+} Connection;
+
+static struct {
+    pthread_mutex_t lock;
+    Connection* all;            // the newest first: the only one that may be alive
 } G = {.lock = PTHREAD_MUTEX_INITIALIZER};
 
 static void fail(char* err, int errLen, const char* msg) {
@@ -32,7 +39,7 @@ static void fail(char* err, int errLen, const char* msg) {
 static void contextState(pa_context* c, void* userdata) {
     pa_context_state_t st = pa_context_get_state(c);
     if (st == PA_CONTEXT_FAILED || st == PA_CONTEXT_TERMINATED) {
-        atomic_store(&G.failed, 1);
+        atomic_store(&((Connection*) userdata)->failed, 1);
     }
 }
 
@@ -49,61 +56,60 @@ static int64_t nowMs64(void) {
     return (int64_t) ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
-int mlxr_pulse_acquire(pa_threaded_mainloop** loop, pa_context** ctx, char* err, int errLen) {
-    pthread_mutex_lock(&G.lock);
-    if (G.refs > 0 && !atomic_load(&G.failed)) {
-        G.refs++;
-        *loop = G.loop;
-        *ctx = G.ctx;
-        pthread_mutex_unlock(&G.lock);
-        return 0;
+static void freeConnection(Connection* c) {
+    if (c->ctx != NULL) {
+        pa_threaded_mainloop_lock(c->loop);
+        pa_context_disconnect(c->ctx);
+        pa_context_unref(c->ctx);
+        pa_threaded_mainloop_unlock(c->loop);
+        pa_threaded_mainloop_stop(c->loop);
     }
-    if (G.refs > 0) {
-        fail(err, errLen, "the PulseAudio connection is down");
-        pthread_mutex_unlock(&G.lock);
-        return -1;
+    if (c->loop != NULL) {
+        pa_threaded_mainloop_free(c->loop);
     }
-    atomic_store(&G.failed, 0);
-    G.loop = pa_threaded_mainloop_new();
-    if (G.loop == NULL) {
+    free(c);
+}
+
+static Connection* newConnection(char* err, int errLen) {
+    Connection* c = (Connection*) calloc(1, sizeof *c);
+    if (c == NULL) {
+        fail(err, errLen, "out of memory");
+        return NULL;
+    }
+    c->loop = pa_threaded_mainloop_new();
+    if (c->loop == NULL) {
         fail(err, errLen, "pa_threaded_mainloop_new failed");
-        pthread_mutex_unlock(&G.lock);
-        return -1;
+        freeConnection(c);
+        return NULL;
     }
     pa_proplist* props = pa_proplist_new();
     pa_proplist_sets(props, PA_PROP_APPLICATION_NAME, "Moonlight XR");
     pa_proplist_sets(props, PA_PROP_APPLICATION_ID, "org.moonlightxr.native");
     pa_proplist_sets(props, PA_PROP_MEDIA_ROLE, "game");
-    G.ctx = pa_context_new_with_proplist(pa_threaded_mainloop_get_api(G.loop), "Moonlight XR",
-                                         props);
+    c->ctx = pa_context_new_with_proplist(pa_threaded_mainloop_get_api(c->loop), "Moonlight XR",
+                                          props);
     pa_proplist_free(props);
-    if (G.ctx == NULL) {
-        pa_threaded_mainloop_free(G.loop);
-        G.loop = NULL;
+    if (c->ctx == NULL) {
         fail(err, errLen, "pa_context_new failed");
-        pthread_mutex_unlock(&G.lock);
-        return -1;
+        freeConnection(c);
+        return NULL;
     }
-    pa_context_set_state_callback(G.ctx, contextState, NULL);
-    if (pa_threaded_mainloop_start(G.loop) != 0) {
-        pa_context_unref(G.ctx);
-        pa_threaded_mainloop_free(G.loop);
-        G.ctx = NULL;
-        G.loop = NULL;
+    pa_context_set_state_callback(c->ctx, contextState, c);
+    if (pa_threaded_mainloop_start(c->loop) != 0) {
         fail(err, errLen, "pa_threaded_mainloop_start failed");
-        pthread_mutex_unlock(&G.lock);
-        return -1;
+        freeConnection(c);
+        return NULL;
     }
-    pa_threaded_mainloop_lock(G.loop);
-    int rc = pa_context_connect(G.ctx, NULL, PA_CONTEXT_NOAUTOSPAWN, NULL);
-    pa_threaded_mainloop_unlock(G.loop);
+    pa_threaded_mainloop_lock(c->loop);
+    int rc = pa_context_connect(c->ctx, NULL, PA_CONTEXT_NOAUTOSPAWN, NULL);
+    pa_threaded_mainloop_unlock(c->loop);
     int ok = 0;
     if (rc == 0) {
         int start = nowMs();
         while (nowMs() - start < 3000) {
-            pa_threaded_mainloop_lock(G.loop);
-            pa_context_state_t st = pa_context_get_state(G.ctx);
-            pa_threaded_mainloop_unlock(G.loop);
+            pa_threaded_mainloop_lock(c->loop);
+            pa_context_state_t st = pa_context_get_state(c->ctx);
+            pa_threaded_mainloop_unlock(c->loop);
             if (st == PA_CONTEXT_READY) {
                 ok = 1;
                 break;
@@ -115,36 +121,43 @@ int mlxr_pulse_acquire(pa_threaded_mainloop** loop, pa_context** ctx, char* err,
         }
     }
     if (!ok) {
-        pa_threaded_mainloop_lock(G.loop);
-        pa_context_disconnect(G.ctx);
-        pa_context_unref(G.ctx);
-        pa_threaded_mainloop_unlock(G.loop);
-        pa_threaded_mainloop_stop(G.loop);
-        pa_threaded_mainloop_free(G.loop);
-        G.ctx = NULL;
-        G.loop = NULL;
         fail(err, errLen, "cannot connect to the PulseAudio server");
-        pthread_mutex_unlock(&G.lock);
-        return -1;
+        freeConnection(c);
+        return NULL;
     }
-    G.refs = 1;
-    *loop = G.loop;
-    *ctx = G.ctx;
+    return c;
+}
+
+int mlxr_pulse_acquire(pa_threaded_mainloop** loop, pa_context** ctx, char* err, int errLen) {
+    pthread_mutex_lock(&G.lock);
+    Connection* c = G.all;
+    if (c == NULL || atomic_load(&c->failed)) {
+        c = newConnection(err, errLen);
+        if (c == NULL) {
+            pthread_mutex_unlock(&G.lock);
+            return -1;
+        }
+        c->next = G.all;
+        G.all = c;
+    }
+    c->refs++;
+    *loop = c->loop;
+    *ctx = c->ctx;
     pthread_mutex_unlock(&G.lock);
     return 0;
 }
 
-void mlxr_pulse_release(void) {
+void mlxr_pulse_release(pa_threaded_mainloop* loop) {
     pthread_mutex_lock(&G.lock);
-    if (G.refs > 0 && --G.refs == 0) {
-        pa_threaded_mainloop_lock(G.loop);
-        pa_context_disconnect(G.ctx);
-        pa_context_unref(G.ctx);
-        pa_threaded_mainloop_unlock(G.loop);
-        pa_threaded_mainloop_stop(G.loop);
-        pa_threaded_mainloop_free(G.loop);
-        G.ctx = NULL;
-        G.loop = NULL;
+    for (Connection** at = &G.all; *at != NULL; at = &(*at)->next) {
+        Connection* c = *at;
+        if (c->loop == loop) {
+            if (--c->refs == 0) {
+                *at = c->next;
+                freeConnection(c);
+            }
+            break;
+        }
     }
     pthread_mutex_unlock(&G.lock);
 }
@@ -422,7 +435,7 @@ void mlxr_pulse_out_close(MlxrPulseOut* po) {
             po->stream = NULL;
         }
         pa_threaded_mainloop_unlock(po->loop);
-        mlxr_pulse_release();
+        mlxr_pulse_release(po->loop);
     }
     mlxr_pcmq_destroy(po->queue);
     free(po->scratch);
