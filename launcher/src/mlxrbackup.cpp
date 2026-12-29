@@ -96,7 +96,8 @@ const Own kOwn[] = {
 };
 
 // config.ini: the keys of MlxrPrefs' table (vrKeyTable()) and these, which have rows of their own.
-// Not here: [stream] host and app, [vr] opentrack_host (a PC's address), [debug], what the headset keeps by itself
+// Not here: [stream] host and app, [vr] opentrack_host (a PC's address), [debug], what the headset keeps by itself,
+// [vr] eye_calibration (made for one person's eyes in one headset)
 // and the [screen.<hash>] sections of single apps (they are keyed by PC and app). Their looks,
 // [screen.look.<hash>], are a part of their own ("looks"), there when there are any.
 const char* const kIniKeys[] = {
@@ -112,7 +113,10 @@ const char* const kIniKeys[] = {
     "vr.env_res_auto", "display.zoom", "display.stats", "screen.height_cm", "screen.azimuth_deg", "screen.tilt_deg",
     "screen.rotate_deg", "3d.separation", "3d.convergence", "3d.stereo", "3d.eye_balance", "3d.stereo_source",
     "3d.sbs_full", "3d.edge_sharpness", "3d.depth_scale", "3d.depth_global", "3d.motion_reset", "3d.steady_depth",
-    "3d.ipd_aware", "ui.language",
+    "3d.ipd_aware", "ui.language", "rooms.room_4_brightness", "rooms.room_4_glow", "rooms.room_4_light",
+    "rooms.room_4_screen", "rooms.room_4_seat", "rooms.room_5_brightness", "rooms.room_5_glow", "rooms.room_5_light",
+    "rooms.room_5_screen", "rooms.room_5_seat", "rooms.room_6_brightness", "rooms.room_6_glow", "rooms.room_6_light",
+    "rooms.room_6_screen", "rooms.room_6_seat", "screen.split_two", "screen.split_three", "screen.split_wide",
 };
 
 QStringList iniIds()
@@ -134,6 +138,14 @@ bool iniValueOk(const QString& v)
 {
     static const QRegularExpression re("\\A[A-Za-z0-9_.:#+-]{0,64}\\z");
     return re.match(v).hasMatch();
+}
+
+// The same for one key: where the split screens are is a line of numbers (xr/core/xr_split.h splitFormat and
+// splitFormatAuto, SPLIT_TEXT_MAX)
+bool iniValueOk(const QString& id, const QString& v)
+{
+    static const QRegularExpression split("\\A(auto)?[0-9 ;-]*\\z");
+    return id.startsWith("screen.split_") ? v.size() < 200 && split.match(v).hasMatch() : iniValueOk(v);
 }
 
 // Native (lane perapp-160): the apps' own looks, "hash" -> { key: value }. Which keys a look has is the VR client's
@@ -384,7 +396,7 @@ QString compose(QJsonObject* out)
         else {
             continue;
         }
-        if (iniValueOk(v)) {
+        if (iniValueOk(id, v)) {
             config.insert(id, v);
         }
     }
@@ -449,7 +461,7 @@ QString check(const QJsonObject& o)
     const QStringList ids = iniIds();
     const QJsonObject config = o.value("config").toObject();
     for (auto it = config.constBegin(); it != config.constEnd(); ++it) {
-        if (!ids.contains(it.key()) || !it.value().isString() || !iniValueOk(it.value().toString())) {
+        if (!ids.contains(it.key()) || !it.value().isString() || !iniValueOk(it.key(), it.value().toString())) {
             return bad;
         }
     }

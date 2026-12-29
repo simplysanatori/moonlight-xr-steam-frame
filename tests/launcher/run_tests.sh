@@ -520,9 +520,10 @@ networkPath_now="$(grep '^networkPath=' "$CONF")"
 
 # --- 3d2. Back up and Restore (launcher/src/mlxrbackup.cpp): one file in ~/Documents made from allow lists, checked
 # before anything is written, all or nothing
+split='-700 1200 -2400 0 0 0 900;700 1200 -2400 0 0 0 900'
 docs="$HOME/Documents"; dir="$MLXR_CONFIG_DIR"; rm -rf "$docs"
 cp "$CONF" "$t/conf.keep"; cp "$ini" "$t/ini.keep"; rm -f "$dir/bindings.ini" "$dir/flatvr.ini" "$dir/config.keep.ini"
-printf '[stream]\nhost = SECRET-HOST\napp = SECRET-APP\n\n[vr]\nopentrack_host = SECRET-ADDRESS\neye_calibration = SECRET-EYES\nnotices = important\n\n[debug]\nfile_log = verbose\n\n[screen]\ndistance_cm = 280\n' > "$dir/config.ini"
+printf '[stream]\nhost = SECRET-HOST\napp = SECRET-APP\n\n[vr]\nopentrack_host = SECRET-ADDRESS\neye_calibration = SECRET-EYES\nnotices = important\n\n[debug]\nfile_log = verbose\n\n[screen]\ndistance_cm = 280\nsplit = two\nsplit_two = %s\nsplit_three = auto -286 0 0 65\n\n[rooms]\nroom_4_brightness = 20\nroom_5_glow = true\nroom_6_seat = 2\n' "$split" > "$dir/config.ini"
 printf '[pointer]\nright.x = key:a\n' > "$dir/bindings.ini"
 mkdir -p "$t/crash"; echo SECRET-CRASH > "$t/crash/backup-test.crash"
 echo SECRET-DSN > "$dir/sentry.dsn"; echo SECRET-TOKEN > "$dir/token"; echo SECRET-LOG > "$dir/moonlight-xr.log"
@@ -539,6 +540,10 @@ for bad in SECRET certificate 'PRIVATE KEY' 'BEGIN CERT' gaming-pc 6E1F0C2A 198.
 done
 expect "backup: the launcher's settings" "$json" '"width": 2560'
 expect "backup: config.ini's keys" "$json" '"screen.distance_cm": "280"'
+expect "backup: a room's settings" "$json" '"rooms.room_4_brightness": "20"'
+expect "backup: every room's" "$json" '"rooms.room_6_seat": "2"'
+expect "backup: where the split screens are" "$json" '"screen.split_two": "'"$split"'"'
+expect "backup: also while none was moved" "$json" '"screen.split_three": "auto -286 0 0 65"'
 expect "backup: bindings.ini" "$json" 'right.x = key:a'
 expect "backup: the profiles" "$json" '"name": "Kept"'
 expect "backup: a profile's gamepad tuning, held to its range" "$json" '"vr.pad_deadzone_left": "30"'
@@ -580,6 +585,9 @@ tamper unknown-setting 'd["settings"]["certificate"]="x"'
 tamper unknown-key 'd["config"]["stream.host"]="x"'
 tamper unknown-part 'd["files"]={"../x":"y"}'
 tamper two-lines 'd["config"]["vr.notices"]="all\n[stream]\nhost = x"'
+tamper split-two-lines 'd["config"]["screen.split_two"]="0 1 2\n[stream]"'
+tamper split-words 'd["config"]["screen.split_two"]="0 1 2 three"'
+tamper split-too-long 'd["config"]["screen.split_two"]="1 "*100'
 tamper out-of-range 'd["settings"]["width"]=100000'
 tamper bad-profile 'd["profiles"][0]["values"]["nonsense"]=1'
 tamper look-name 'd["looks"]={"../x":{"glow":"true"}}'
@@ -605,6 +613,12 @@ grep -q '^width=2560$' "$CONF" && grep -q 'right.x = key:a' "$dir/bindings.ini" 
 [ "$(sed -n '/^\[screen.look.0000ab12\]$/,/^$/p' "$dir/config.ini" | grep -c '^picture_gamma = 80$\|^stereo_source = sbs$')" = 2 ] \
     && ! grep -q 'ffff0001' "$dir/config.ini" && ok "restore: the apps' looks are the backup's" || { fail "restore: looks"; cat "$dir/config.ini"; }
 refute "restore: a key the backup does not have is at its default again" "$(cat "$dir/config.ini")" "show_ray"
+expect "restore: where the split screens are" "$(cat "$dir/config.ini")" "split_two = $split"
+[ "$(sed -n '/^\[rooms\]$/,/^$/p' "$dir/config.ini" | grep -c '^room_4_brightness = 20$\|^room_5_glow = true$\|^room_6_seat = 2$')" = 3 ] \
+    && ok "restore: the rooms' settings" || { fail "restore: rooms"; cat "$dir/config.ini"; }
+if [ -n "${MLXR_SETTINGS_DUMP:-}" ] && [ -x "$MLXR_SETTINGS_DUMP" ]; then
+    expect "VR client reads the restored split" "$("$MLXR_SETTINGS_DUMP" "$dir/config.ini")" "screen.split_two = $split"
+fi
 grep -q '^opentrack_host = SECRET-ADDRESS$' "$dir/config.ini" && grep -q 'SECRET-LASTPC' "$CONF" && grep -q '^certificate=' "$CONF" \
     && ok "restore: what a backup does not hold is left alone" || fail "restore: touched what it does not hold"
 # a backup made where no app had a look and nothing was bound: neither is left after its restore
