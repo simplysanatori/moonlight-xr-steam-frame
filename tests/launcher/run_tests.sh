@@ -548,7 +548,7 @@ mkdir -p "$t/crash"; echo SECRET-CRASH > "$t/crash/backup-test.crash"
 echo SECRET-DSN > "$dir/sentry.dsn"; echo SECRET-TOKEN > "$dir/token"; echo SECRET-LOG > "$dir/moonlight-xr.log"
 setconf SECRET_TOKEN=SECRET-TOKEN
 SECTION=mlxr setconf last_pc=SECRET-LASTPC on_start_pc=SECRET-STARTPC on_start_app=SECRET-STARTAPP
-pops 'set|vr.pad_deadzone_left|99~set|vr.gyro_mouse|trigger~set|3d.steady_depth|true~set|3d.swap_eyes|true~set|vr.env_res_auto|true~create|Kept~startin|Kept|flat~assign|gaming-pc||Kept' >/dev/null
+pops 'set|vr.pad_deadzone_left|99~set|vr.gyro_mouse|trigger~set|3d.steady_depth|true~set|3d.swap_eyes|true~set|vr.env_res_auto|true~set|stream.reconnect_longer|true~set|stream.reconnect_wake|true~create|Kept~startin|Kept|flat~assign|gaming-pc||Kept' >/dev/null
 out="$(pops 'backup')"
 expect "backup: made" "$out" "backup -> ok"
 file="$(echo "$out" | sed -n 's/^SELFTEST: backup: //p')"
@@ -571,6 +571,8 @@ expect "backup: a profile's gyro as mouse" "$json" '"vr.gyro_mouse": "trigger"'
 expect "backup: a profile's Steady depth" "$json" '"3d.steady_depth": "true"'
 expect "backup: a profile's Swap eyes" "$json" '"3d.swap_eyes": "true"'
 refute "backup: no Lighter rooms in a profile" "$json" '"vr.env_res_auto"'
+expect "backup: a profile's Reconnect for longer" "$json" '"stream.reconnect_longer": "true"'
+expect "backup: a profile's Wake the PC while reconnecting" "$json" '"stream.reconnect_wake": "true"'
 expect "backup: a profile's start mode" "$json" '"startIn": "flat"'
 refute "backup: no part for the apps' looks when there are none" "$json" '"looks"'
 # lane perapp-160: with looks they are a part of their own, held to their form
@@ -2444,6 +2446,16 @@ PY
         MLXR_CONFIG_DIR="$hdini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
             MLXR_LAUNCHER_INVOKE='logRow:screen.split' MLXR_LAUNCHER_SCREENSHOT="$t/sp.png@2500" "$RUN" >"$t/sp.out" 2>&1
         expect "Split screen, 3D source $source, depth model $model" "$(grep MLXR_SETTINGS_ROW "$t/sp.out" | sed 's/$/|/')" "screen.split $want|"
+    done
+    # Reconnect for longer writes its key, and Wake the PC while reconnecting is greyed without it
+    printf '[vr]\nnotices = off\n' > "$hdini/config.ini"
+    for want in 'enabled=false reason=Reconnect for longer is off' 'enabled=true reason='; do
+        MLXR_CONFIG_DIR="$hdini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
+            MLXR_LAUNCHER_INVOKE='logRow:stream.reconnect_wake' MLXR_LAUNCHER_SCREENSHOT="$t/rc.png@2500" "$RUN" >"$t/rc.out" 2>&1
+        expect "Wake the PC while reconnecting: $want" "$(grep MLXR_SETTINGS_ROW "$t/rc.out" | sed 's/$/|/')" "stream.reconnect_wake $want|"
+        MLXR_CONFIG_DIR="$hdini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
+            MLXR_LAUNCHER_CLICK=stream.reconnect_longer MLXR_LAUNCHER_INVOKE='saveAll' MLXR_LAUNCHER_SCREENSHOT="$t/rc.png@3000" "$RUN" >"$t/rc.out" 2>&1
+        [ "${want#enabled=true}" != "$want" ] || expect "Reconnect for longer: a click writes true" "$(cat "$hdini/config.ini")" "reconnect_longer = true"
     done
     # read back: the switch starts off now, a click turns it on again
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=vr.pointer_sleep \
