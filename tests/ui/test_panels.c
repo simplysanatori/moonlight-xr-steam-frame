@@ -93,11 +93,11 @@ static void access_on_text(const UiTextTraceEvent* e, void* user) {
     access_ntexts++;
 }
 
-static int access_drawn(const UiView* v, const char* text) {
+static int drawn_on(UiPanelId panel, const UiView* v, const char* text) {
     Guarded g;
     access_ntexts = 0;
     ui_text_set_trace(access_on_text, NULL);
-    draw(UI_PANEL_COG, v, 1.0f, &g);
+    draw(panel, v, 1.0f, &g);
     ui_text_set_trace(NULL, NULL);
     CHECK(guard_ok(&g));
     free(g.base);
@@ -117,6 +117,8 @@ static int access_drawn(const UiView* v, const char* text) {
     }
     return 0;
 }
+
+static int access_drawn(const UiView* v, const char* text) { return drawn_on(UI_PANEL_COG, v, text); }
 
 static const UiHit* access_hit(int kind, int a, int b) {
     for (int i = 0; i < hits.count; i++) {
@@ -1875,6 +1877,25 @@ static void test_host_macro_pages(void) {
     }
 }
 
+// What Enter does with an empty field: sends the text, or names a macro, on the Japanese keyboard too
+static void test_compose_prompt(void) {
+    Settings s;
+    settings_defaults(&s);
+    for (int kana = 0; kana < 2; kana++) {
+        UiView v;
+        ui_view_init(&v, &s);
+        v.kana.on = kana;
+        for (int what = 1; what <= 2; what++) {
+            v.kb_compose = what;
+            v.kb_compose_text[0] = 0;
+            CHECK(drawn_on(UI_PANEL_KEYBOARD, &v, ui_str(UIS_HOST_COMPOSE_PROMPT)) == (what == 1));
+            CHECK(drawn_on(UI_PANEL_KEYBOARD, &v, ui_str(UIS_HOST_EDIT_NAME)) == (what == 2));
+            snprintf(v.kb_compose_text, sizeof v.kb_compose_text, "my name");
+            CHECK(drawn_on(UI_PANEL_KEYBOARD, &v, "my name"));
+        }
+    }
+}
+
 // Native (1.4.0): the flat window's overlays (ui/panel_flat.c) inside their buffers at every window size they get:
 // the Quick Menu's card at its layout's sizes, the keyboard as wide as a window, the stats box with long lines
 static void test_flat_overlays(void) {
@@ -2051,6 +2072,7 @@ int main(void) {
     test_host_sheet();
     test_host_macro_pages();
     test_host_pc_page();
+    test_compose_prompt();
     test_all_panels_scales();
     test_cog_rows_present();
     test_cog_hits_agree_with_xr_layout();
