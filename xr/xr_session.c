@@ -903,6 +903,21 @@ static int curveEnsureRoomOff(XrCtx* ctx, XrCurve* cv, int w, int h, VkFormat fm
     return 1;
 }
 
+// Every frame drawn, after the curved picture's part: with no room in the picture (it is drawn in the eyes' own pass, or
+// the picture is a quad: no curve, the 3D off) the targets go after a while
+static void curveIdleRoomOff(XrCtx* ctx, XrCurve* cv) {
+    if (!cv->roomOff[0].image || cv->roomOffUse == ctx->gpuSerial) return;
+    int64_t t = nowNs();
+    if (cv->roomOffIdleNs == 0) {
+        cv->roomOffIdleNs = t;
+    }
+    else if (t - cv->roomOffIdleNs >= PREPASS_IDLE_NS && ctx->gpuDone >= cv->roomOffUse) {
+        LOGI("offscreen room targets freed, unused for %lld s", (long long)(PREPASS_IDLE_NS / 1000000000LL));
+        curveFreeRoomOff(ctx, cv);
+        cv->roomOffIdleNs = 0;
+    }
+}
+
 static int curveRoomOffSize(const XrCtx* ctx, const XrCurve* cv, int* outW, int* outH) {
     if (ctx->envResTier == ENV_RES_ULTRA || cv->eyeW <= 0 || cv->eyeH <= 0) return 0;
     int num = 1, den = 2; // standard: half resolution (1712x1712 on 3408x3408)
@@ -1379,18 +1394,6 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
             }
             roomOffDrawn = 1;
             cv->roomOffUse = ctx->gpuSerial;
-            cv->roomOffIdleNs = 0;
-        }
-    }
-    if (!roomOffDrawn && cv->roomOff[0].image) {
-        // No room in the picture (or drawn in the eyes' own pass): the targets go after a while
-        int64_t t = nowNs();
-        if (cv->roomOffIdleNs == 0) {
-            cv->roomOffIdleNs = t;
-        }
-        else if (t - cv->roomOffIdleNs >= PREPASS_IDLE_NS && ctx->gpuDone >= cv->roomOffUse) {
-            LOGI("offscreen room targets freed, unused for %lld s", (long long)(PREPASS_IDLE_NS / 1000000000LL));
-            curveFreeRoomOff(ctx, cv);
             cv->roomOffIdleNs = 0;
         }
     }
@@ -4176,6 +4179,7 @@ int xr_app_run(const XrAppConfig* cfg) {
             curveAcquired = drew == 1;
             curveKept = drew == 2;
         }
+        if (fs.shouldRender && cmd) curveIdleRoomOff(ctx, &curve);
         // The flat glow's quad: its swapchain gets the newest glow
         if (fs.shouldRender && cmd) {
             xrWorldFlatGlow(ctx, curvedNow && ctx->launcher == LAUNCHER_NONE);
