@@ -1133,7 +1133,7 @@ static void flatSetMenu(FlatUi* u, int page, int sel, const char* why) {
     int was = u->menu.page;
     // While it is open the controller and the keys drive the menu, not the PC (as Artemis's dialog takes it)
     if (page && !was) {
-        gamepadsSetActive(0);
+        gamepadsSetMenuHold(1);
         flatKeysRelease(u);
     }
     if (was == FLATUI_KEYBOARD && page != FLATUI_KEYBOARD) flatKbLetGo(u);
@@ -1141,7 +1141,7 @@ static void flatSetMenu(FlatUi* u, int page, int sel, const char* why) {
         u->picDrag = -1;
         if (u->picSaveAtMs) flatPicSave(u, "(the Picture page left)");
     }
-    if (!page && was && atomic_load(&g_streaming)) gamepadsSetActive(1);
+    if (!page && was) gamepadsSetMenuHold(0);
     flatui_menu_set_page(&u->menu, page, sel, gamepadsSdlButtons());
     u->hover = -1;
     if (page == FLATUI_KEYBOARD) {

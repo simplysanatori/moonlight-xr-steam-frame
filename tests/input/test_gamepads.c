@@ -406,6 +406,51 @@ static void testGating(void) {
     gpDestroy(&g);
 }
 
+// Native (1.6.0): the flat window's menu or keyboard is up and has the pads: nothing the app says meanwhile gives them
+// back to the PC (it says active again on each pointer event over the picture, and when a stream comes back)
+static void testMenuHold(void) {
+    Gamepads g;
+    reset(&g);
+    GpInfo a = xbox("A", "");
+    gpAdd(&g, 1, &a);
+    gpStreamStart(&g);
+    gpSetActive(&g, 1);
+    PadOutPacket p = pkt(X_FLAG, 0, 500);
+    gpState(&g, 1, &p);
+    eventCount = 0;
+    gpSetMenuHold(&g, 1); // the page opens: at rest on the PC, once
+    CHECK(eventCount == 1 && events[0].kind == 2 && events[0].pk.buttonFlags == 0 && events[0].pk.leftStickX == 0);
+    gpSetActive(&g, 1); // the pointer moves over the picture
+    p = pkt(A_FLAG, 0, 0);
+    gpState(&g, 1, &p); // A picks a key
+    gpSetActive(&g, 1);
+    gpSetMenuHold(&g, 1); // from the keyboard to the menu
+    CHECK(eventCount == 1);
+    gpSetMenuHold(&g, 0); // closed: the state it holds goes, once, with no second arrival
+    CHECK(eventCount == 2 && events[1].kind == 2 && events[1].pk.buttonFlags == A_FLAG);
+    gpSetActive(&g, 1);
+    CHECK(eventCount == 2);
+    // A stream that came back behind the open page: the PC hears of the pad as the page closes
+    gpSetMenuHold(&g, 1);
+    gpStreamStop(&g);
+    eventCount = 0;
+    gpStreamStart(&g);
+    gpSetActive(&g, 1);
+    CHECK(eventCount == 0);
+    gpSetMenuHold(&g, 0);
+    CHECK(eventCount == 2 && events[0].kind == 1 && events[1].pk.buttonFlags == A_FLAG);
+    // The page closing does not make the pads live while the app wants them off (the link down)
+    gpSetMenuHold(&g, 1);
+    gpSetActive(&g, 0);
+    eventCount = 0;
+    gpSetMenuHold(&g, 0);
+    CHECK(eventCount == 0);
+    p = pkt(B_FLAG, 0, 0);
+    gpState(&g, 1, &p);
+    CHECK(eventCount == 0);
+    gpDestroy(&g);
+}
+
 static void testGatingLate(void) {
     Gamepads g;
     reset(&g);
@@ -859,7 +904,7 @@ static void* worker(void* arg) {
         switch (w->which) {
         case 0: { PadOutPacket p = pkt(i & 1 ? A_FLAG : B_FLAG, i & 255, i); gpState(w->g, 1, &p); break; }
         case 1: gpRumble(w->g, 0, (unsigned short)i, 0); gpRumbleTriggers(w->g, 1, 1, 2); break;
-        case 2: gpSetActive(w->g, i & 1); break;
+        case 2: gpSetActive(w->g, i & 1); gpSetMenuHold(w->g, i >> 1 & 1); break;
         case 3: gpClaimFramePad(w->g); gpAnnouncedMask(w->g); gpReleaseFramePad(w->g); break;
         case 5:
             gpMotionState(w->g, 0, (unsigned char)(1 + (i & 1)), (unsigned short)(i & 1 ? 250 : 0));
@@ -1652,6 +1697,7 @@ int main(void) {
     testDedup();
     testMirror();
     testGating();
+    testMenuHold();
     testGatingLate();
     testChord();
     testRumble();

@@ -693,9 +693,9 @@ void gpState(Gamepads* g, int id, const PadOutPacket* pk) {
 
 // ---- the app's side -------------------------------------------------------
 
-void gpSetActive(Gamepads* g, int active) {
-    active = active != 0;
-    pthread_mutex_lock(&g->lock);
+// wanted or menuHold may have changed (lock held)
+static void applyActive(Gamepads* g) {
+    int active = g->wanted && !g->menuHold;
     if (g->active != active) {
         g->active = active;
         if (g->streaming) {
@@ -717,6 +717,19 @@ void gpSetActive(Gamepads* g, int active) {
             }
         }
     }
+}
+
+void gpSetActive(Gamepads* g, int active) {
+    pthread_mutex_lock(&g->lock);
+    g->wanted = active != 0;
+    applyActive(g);
+    pthread_mutex_unlock(&g->lock);
+}
+
+void gpSetMenuHold(Gamepads* g, int hold) {
+    pthread_mutex_lock(&g->lock);
+    g->menuHold = hold != 0;
+    applyActive(g);
     pthread_mutex_unlock(&g->lock);
 }
 
@@ -1138,6 +1151,10 @@ void gamepadsSetDisconnectHook(void (*fn)(void*), void* user) {
 
 void gamepadsSetActive(int active) {
     if (gGlobal.ready) gpSetActive(&gGlobal, active);
+}
+
+void gamepadsSetMenuHold(int hold) {
+    if (gGlobal.ready) gpSetMenuHold(&gGlobal, hold);
 }
 
 void gamepadsStreamStart(void) {
