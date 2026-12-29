@@ -328,8 +328,8 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | Grips in gamepad mode (Gamepad) | Bumpers (LB, RB), Nothing, Stick clicks (LS, RS) | Bumpers | `[vr] pad_grip` |
 | Rumble on the headset controllers (Gamepad) | Stronger motor in both hands, Low motor left, high motor right | Stronger motor in both hands. Greyed with Enable rumble off. | `[vr] rumble_mix` |
 | Rumble strength on the headset controllers (Gamepad) | 0 to 100 % | 100 %. Greyed with Enable rumble off. | `[vr] rumble_intensity` |
-| Controllers start as (Gamepad) | Pointer, Gamepad | Pointer. See [Switching between the modes](#switching-between-the-modes). Greyed with Motion aim on. | `[vr] controllers_start` (`pointer`, `gamepad`) |
 | Left rumble strength, Right rumble strength (Gamepad) | 0 to 100 % | 100 %. On top of the row above. Greyed with Enable rumble off. | `[vr] pad_rumble_left`, `pad_rumble_right` |
+| Controllers start as (Gamepad) | Pointer, Gamepad | Pointer. See [Switching between the modes](#switching-between-the-modes). Greyed with Motion aim on. | `[vr] controllers_start` (`pointer`, `gamepad`) |
 | Keyboard (Input) | Moonlight XR, Steam, Full Keyboard | Moonlight XR. The keyboard for typing to the PC; see [Steam's keyboard](#steams-keyboard) and [Full Keyboard](#full-keyboard). Full Keyboard can only be picked once it's installed. Greyed with the head or eyes pointing. | `[vr] keyboard` (`moonlight`, `steam`, `full_keyboard`) |
 | Wrist glance (Input) | Off, On | Off. See [Wrist glance](#wrist-glance). | `[vr] wrist_glance` |
 | Moonlight XR keyboard size (Input) | Compact, Full (tenkeyless) | Compact. You can type with both controllers at once on either. | `[vr] keyboard_layout` |
@@ -871,7 +871,7 @@ Only the shortcut you chose works; the other two do nothing. Choose it with **Ga
 
 The headset shows "Gamepad mode" or "Pointer mode". In gamepad mode the menus close.
 
-With **Controllers start as** on Gamepad, on the flat window's Settings page (`controllers_start` in `config.ini`), every stream starts in gamepad mode. A [stream profile](#stream-profiles) has its own, so it can be one game. It switches when the picture is up, both controllers are on, every button is let go and no menu is open. The notice says how to get back to the pointer. With **Motion aim** on, the stream starts in motion aim instead.
+With **Controllers start as** on Gamepad, on the flat window's Settings page (`controllers_start` in `config.ini`), every stream starts in gamepad mode. A [stream profile](#stream-profiles) has its own, so it can be one game. It switches when the picture is up, both controllers are on, every button is let go and no menu is open. The notice says how to get back to the pointer. With **Motion aim** on this does nothing: the headset starts in motion aim, and the shortcut switches between that and the pointer.
 
 ## Moving and sizing the screen
 

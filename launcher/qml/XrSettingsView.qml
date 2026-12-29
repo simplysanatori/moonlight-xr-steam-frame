@@ -2435,7 +2435,7 @@ Flickable {
         VrSlider {
             key: "vr.stick_mouse_speed"
             title: qsTr("Stick mouse speed")
-            tip: qsTr("How fast a thumbstick set to Moves the mouse in Controller bindings moves it.")
+            tip: qsTr("How fast the PC's mouse goes with a thumbstick set to \"Moves the mouse\" in Controller bindings.")
             from: 200
             to: 4000
             stepSize: 100
