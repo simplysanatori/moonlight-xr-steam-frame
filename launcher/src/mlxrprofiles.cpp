@@ -1,7 +1,6 @@
 // Moonlight XR Native launcher (lane wave4-launcher): see mlxrprofiles.h. GPLv3.
 #include "mlxrprofiles.h"
 #include "mlxrbackup.h"
-#include "mlxrhandoff.h"
 #include "mlxrprefs.h"
 
 #include "settings/streamingpreferences.h"
@@ -15,7 +14,6 @@
 #include <QSaveFile>
 #include <QSettings>
 #include <QTextStream>
-#include <QTimer>
 
 #include <cstdio>
 #include <unistd.h>
@@ -362,9 +360,6 @@ MlxrProfiles::MlxrProfiles(QObject* parent) : QObject(parent)
 {
     load();
     recoverPending();
-    if (!qEnvironmentVariableIsSet("MLXR_LAUNCHER_DRYRUN")) {   // as MlxrPrefs' own write at the start
-        QTimer::singleShot(0, this, []() { MlxrHandoff::steamVrRateBack(true); });
-    }
 }
 
 void MlxrProfiles::load()

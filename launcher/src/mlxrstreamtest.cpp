@@ -38,7 +38,7 @@ int MlxrStreamTest::headsetRate(int fps, bool match, bool customRate)
     if (picked > 0) {
         return picked;
     }
-    const int hz = MlxrHandoff::steamVrRateNow();
+    const int hz = MlxrHandoff::steamVrOwnRate();
     return hz >= 60 ? qMin(hz, MlxrHandoff::kMaxHeadsetFps) : 0;
 }
 

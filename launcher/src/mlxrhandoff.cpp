@@ -183,8 +183,9 @@ static bool steamVrRateCall(int hz, const QString& from, QString* vrcmd, QString
 static int s_rateWritten = 0;
 static QPointer<QProcess> s_rateWriter;   // the one in the background
 
-// A profile's rate is SteamVR's only for its stream: "<what goes back> <the profile's>" of this app is kept here in the
-// settings meanwhile. Any later write of the rate settles it.
+// After a profile's stream SteamVR keeps the profile's rate, so the same profile again needs no change right before the VR
+// session. "<the app's own> <the profile's>" is kept here in the settings until a stream without a rate of its own needs the
+// app's own one. Any later write of the rate settles it.
 static QString rateBackKey()
 {
     return "mlxr/rate_back_" + qEnvironmentVariable("SteamAppId").trimmed();
@@ -230,7 +231,8 @@ bool setSteamVrRefreshRate(int hz)
     return true;
 }
 
-int steamVrRateNow()
+// 0 when the app has none in steamvr.vrsettings, -1 when the file cannot be read
+static int steamVrRateNow()
 {
     QString path = qEnvironmentVariable("MLXR_VRSETTINGS");
     if (path.isEmpty()) {
@@ -248,41 +250,39 @@ int steamVrRateNow()
                               .value("preferredRefreshRate").toDouble()));
 }
 
-static void setProfileRate(int hz, int page)
+int steamVrOwnRate()
 {
     const QStringList kept = QSettings().value(rateBackKey()).toString().split(' ');
     const int now = steamVrRateNow();
-    // The page's own; else what SteamVR has, which is still an older profile's when that stream's launcher was killed;
-    // with none there, the 90 packaging/install.sh gives the app
-    const int back = page > 0 ? page : now < 0 ? 0 : now == 0 ? 90 : now == kept.value(1).toInt() ? kept.value(0).toInt() : now;
+    return now > 0 && now == kept.value(1).toInt() ? kept.value(0).toInt() : now;
+}
+
+static void setProfileRate(int hz, int page)
+{
+    // The page's own; else what SteamVR has for the app, or with none there the 90 packaging/install.sh gives it
+    const int own = steamVrOwnRate();
+    const int back = page > 0 ? page : own < 0 ? 0 : own == 0 ? 90 : own;
     if (setSteamVrRefreshRate(hz) && back > 0 && back != hz) {
         QSettings s;
         s.setValue(rateBackKey(), QString("%1 %2").arg(back).arg(hz));
-        s.sync();   // a killed launcher's next start needs it
+        s.sync();   // also for the next launcher, when this one is killed
     }
 }
 
-static int s_streams = 0;
-
-void steamVrRateBack(bool launcherStart)
+// Before a stream that leaves SteamVR's rate alone: the app's own, if a profile's is still there
+static void steamVrRateBack()
 {
-    const QStringList kept = QSettings().value(rateBackKey()).toString().split(' ');
-    const int back = kept.value(0).toInt();
-    // a stream in this one's place still runs, or the page's own rate is being written at the launcher's start
-    if (back <= 0 || s_streams > 0 || (launcherStart && s_rateWritten > 0)) {
+    const int back = QSettings().value(rateBackKey()).toString().section(' ', 0, 0).toInt();
+    if (back <= 0) {
         return;
     }
-    const int now = steamVrRateNow();
-    if (now > 0 && now != back && now != kept.value(1).toInt()) {
-        qInfo().noquote() << QString("SteamVR refresh rate: %1 Hz was picked there during a profile's stream, left as it is").arg(now);
+    const int own = steamVrOwnRate();
+    if (own > 0 && own != back) {
+        qInfo().noquote() << QString("SteamVR refresh rate: %1 Hz was picked there since a profile's stream, left as it is").arg(own);
         QSettings().remove(rateBackKey());
+        return;
     }
-    else if (launcherStart) {
-        setSteamVrRefreshRateEarly(back, "launcher start, after a profile's stream");
-    }
-    else {
-        setSteamVrRefreshRate(back);
-    }
+    setSteamVrRefreshRate(back);
 }
 
 void setSteamVrRefreshRateEarly(int hz, const QString& why)
@@ -1710,6 +1710,8 @@ static void clipboardAfterStream(const uint8_t* key)
     qInfo().noquote() << line;
 }
 
+static int s_streams = 0;
+
 bool streamRunning()
 {
     return s_streams > 0;
@@ -1718,7 +1720,6 @@ bool streamRunning()
 Result run(const Plan& plan, const std::function<void()>& onStarted, const std::function<void()>& onStreaming)
 {
     MlxrStreamTest::get()->finishNow();   // lane streamtest-160
-    const struct RateBack { ~RateBack() { steamVrRateBack(false); } } rateBack;   // after the stream is counted out
     const struct Running { Running() { s_streams++; } ~Running() { s_streams--; } } running;
     Result r;
     cancelFlatRequests("a stream starts");
@@ -1731,6 +1732,9 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
         else {
             setSteamVrRefreshRate(plan.steamVrRefreshRate);
         }
+    }
+    else {
+        steamVrRateBack();
     }
     // Lane clipseal: this stream's clipboard key, in this process's memory only, wiped when run() returns
     struct ClipKey {

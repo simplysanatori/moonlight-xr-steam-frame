@@ -963,7 +963,9 @@ cp "$ini" "$t/ini.cog"; printf '[vr]\nmotion_aim = false\n' > "$ini"
 out="$(MLXR_LAUNCHER_TEST_AFTER=1 MLXR_NATIVE_CLIENT="$t/cog-client.sh" selftest "gaming-pc:Desktop")"
 expect "a setting changed in the headset is the pages' after the stream" "$(echo "$out" | grep 'SELFTEST: after:')" " vr.motion_aim=true"
 cp "$t/ini.cog" "$ini"
-# a profile's display rate is SteamVR's for its stream only. This vrcmd writes the file it is read from, as SteamVR does.
+# a profile's display rate stays in SteamVR after its stream (the same profile again then changes nothing right before the
+# VR session) and goes before the next stream without a rate of its own. This vrcmd writes the file it is read from, as
+# SteamVR does.
 cat >"$t/vrcmd-file" <<'VRCMD'
 #!/bin/bash
 echo "$*" >> "$FAKE_VRCMD_LOG"
@@ -982,32 +984,39 @@ rstream() { MLXR_NATIVE_CLIENT="${1:-$fake}" rated selftest "gaming-pc:Desktop" 
 cp "$CONF" "$t/conf.rate"
 setconf fps=90 mdns=false; SECTION=mlxr setconf match_headset_fps=true custom_refresh_rate=
 pops 'set|fps|120~set|matchHeadsetFps|false~create|Fast~assign|gaming-pc||Fast' >/dev/null
+profile() { pops "assign|gaming-pc||$1" >/dev/null; }   # the PC's; none: the Settings page is on Match headset
+noted() { sed -n "s/^rate_back_$APPID=//p" "$CONF"; }
 vrs 144; rstream
-expect "a profile's rate: set for its stream, then SteamVR's own again" "[$(rates)]" "[120 144 ]"
-grep -q '^rate_back_' "$CONF" && fail "a profile's rate: still noted after it went back" || ok "a profile's rate: nothing is left to put back"
-vrs 120; rstream
-expect "a profile's rate: the same as SteamVR's, nothing to put back" "[$(rates)]" "[120 ]"
-vrs 144; rstream "$t/pick-client.sh"
-expect "a profile's rate: one picked in SteamVR during the stream stays" "[$(rates)]" "[120 ]"
-expect "a profile's rate: and that is logged" "$(cat "$t/stderr")" "72 Hz was picked there during a profile's stream"
-SECTION=mlxr setconf match_headset_fps=false
-vrs 90; rstream
-expect "a profile's rate: the page's own fixed one is back after it" "[$(rates)]" "[120 90 ]"
-SECTION=mlxr setconf match_headset_fps=true
-vrs 144; rstream "$t/kill-client.sh"
-grep -q "^rate_back_$APPID=144 120\$" "$CONF" && ok "a profile's rate: a killed launcher has noted what goes back" || fail "a profile's rate: $(grep rate_back "$CONF")"
-rstream   # the start puts it back, then the stream has the profile's
-expect "a profile's rate: the next stream after that" "[$(rates)]" "120 144 ]"
-grep -q ':144}' "$t/vrs" && ok "a profile's rate: SteamVR has its own again" || fail "a profile's rate: SteamVR is left with $(cat "$t/vrs")"
-if [ -n "$SHOTS" ]; then
-    vrs 144; rstream "$t/kill-client.sh"
-    MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_SCREENSHOT="$t/rate.png@2500" rated "$RUN" >"$t/rate.out" 2>&1
-    expect "a profile's rate: the next start puts it back" "[$(rates)]" "[144 ]"
-    grep -q '^rate_back_' "$CONF" && fail "a profile's rate: noted after the start" || ok "a profile's rate: and once only"
-fi
-pops 'remove|Fast' >/dev/null
-vrs 144; rstream
+expect "a profile's rate: set for its stream" "[$(rates)]" "[120 ]"
+expect "a profile's rate: what SteamVR had is noted" "[$(noted)]" "[144 120]"
+cp "$t/vrs" "$t/vrs.first"; rstream
+expect "a profile's rate: the same profile again changes nothing in SteamVR" "$(cat "$t/vrs.first") [$(rates)]" ":120}} [120 ]"
+expect "a profile's rate: and what goes back is still SteamVR's own" "[$(noted)]" "[144 120]"
+profile ""
+printf '#!/bin/bash\necho "$*" >> "$FAKE_VRCMD_LOG"; exit 1\n' > "$t/vrcmd-broken"; chmod +x "$t/vrcmd-broken"
+: > "$FAKE_VRCMD_LOG"
+SteamAppId=$APPID MLXR_VRCMD="$t/vrcmd-broken" MLXR_VRSETTINGS="$t/vrs" MLXR_NATIVE_CLIENT="$fake" selftest "gaming-pc:Desktop" >"$t/stdout"
+expect "a profile's rate: one that could not go back stays noted" "[$(rates)][$(noted)]" "[144 ][144 120]"
+printf '#!/bin/bash\ncat "$MLXR_VRSETTINGS" > "$MLXR_VRSETTINGS.seen"\n' > "$t/see-client.sh"; chmod +x "$t/see-client.sh"
+rstream "$t/see-client.sh"
+expect "a profile's rate: the next stream without one has SteamVR's own from its start" "$(cat "$t/vrs.seen") [$(rates)]" ":144}} [144 ]"
+expect "a profile's rate: then nothing is noted" "[$(noted)]" "[]"
+rstream
 expect "no profile and Match headset: SteamVR's rate is left alone" "[$(rates)]" "[]"
+profile Fast
+vrs 120; rstream
+expect "a profile's rate: the same as SteamVR's, nothing to put back" "[$(rates)][$(noted)]" "[120 ][]"
+vrs 144; rstream "$t/pick-client.sh"; profile ""; rstream
+expect "a profile's rate: one picked in SteamVR since then stays" "[$(rates)][$(noted)]" "[][]"
+expect "a profile's rate: and that is logged" "$(cat "$t/stderr")" "72 Hz was picked there since a profile's stream"
+profile Fast
+SECTION=mlxr setconf match_headset_fps=false
+vrs 90; rstream; profile ""; rstream
+expect "a profile's rate: the page's own fixed one is back for the next stream" "[$(rates)][$(noted)]" "[90 ][]"
+SECTION=mlxr setconf match_headset_fps=true
+profile Fast; vrs 144; rstream "$t/kill-client.sh"; profile ""; rstream
+expect "a profile's rate: a killed launcher has noted it too" "[$(rates)][$(noted)]" "[144 ][]"
+pops 'remove|Fast' >/dev/null
 cp "$t/conf.rate" "$CONF"; cp "$t/ini.cog" "$ini"; rm -f "$MLXR_CRASH_DIR"/launcher-*
 # --- 4a. lane flatvr-140: VR and the flat window. The client is told it may switch (--flat-vr --mode-stdin), its
 # MLXR_MODE lines are read line by line, the flat window is docked in the theater (mlxr-frame-tools screen) and,
@@ -1178,6 +1187,10 @@ out="$(SteamAppId=4242 MLXR_VRSETTINGS="$t/vrsettings" stest gaming-pc)"
 expect "stream test: the client gets the PC, the size and the headset's rate" "$(cat "$ST_LOG")" "--stream-test --host $HOSTID --mode 2560x1440x120 --headset-rate 120"
 [ "$(wc -l < "$ST_LOG")" = 1 ] && ok "stream test: one run, nothing to close after it" || fail "stream test: $(cat "$ST_LOG")"
 expect "stream test: done" "$out" "state=done percent=100"
+SECTION=mlxr setconf rate_back_4242='144 120'
+out="$(SteamAppId=4242 MLXR_VRSETTINGS="$t/vrsettings" stest gaming-pc)"
+expect "stream test: a profile's rate left in SteamVR is not the headset's" "$(cat "$ST_LOG")" "--headset-rate 144"
+sed -i '/^rate_back_4242=/d' "$CONF"
 expect "stream test: one try picked twice is shown once" "$out" "result: Lowest Latency · Balanced | 1920x1080, 90 Hz, HEVC, 40 Mbps | "
 expect "stream test: what was not proven is said" "$out" "result: Best Picture | 2560x1440, 120 Hz, AV1, 150 Mbps | Not proven: the PC only sent 61 fps and 2.5 Mbps."
 expect "stream test: nothing is changed without Apply" "$out" "after: width=2560 height=1440 fps=120 bitrateKbps=80000"
