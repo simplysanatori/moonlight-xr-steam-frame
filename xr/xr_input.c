@@ -5684,9 +5684,16 @@ static void bindPointerStep(XrCtx* ctx, const InputFrame* f, float* out) {
             || f->hover == HOVER_CORNER || f->hover == HOVER_KBBAR
             || (f->hover == HOVER_WRISTKEYS && ctx->pcKeysPosition == PC_KEYS_FLOAT)
             || (f->hover == HOVER_COGPANEL && f->hand >= 0)) {   // native (lane ft-aim)
+        // Native (lane ft-aim): a grip down on the settings is theirs until it is let go, however the carry ends
+        // (they were closed, a recentre), or its key would go down as they go
+        int cogHand = ctx->grabMode == GRAB_COGMOVE ? ctx->grabHand
+                : ctx->grabMode == GRAB_NONE && f->hover == HOVER_COGPANEL ? f->hand : -1;
         // Native (lane onehand-160): the other controller's grip is its own, wherever the pointing one is
         for (int h = 0; h < HAND_COUNT; h++) {
-            if (h != keys) {
+            if (h != keys && h == cogHand) {
+                ctx->bindRun.ignore |= down & XR_BIND_BIT(BIND_SRC_GRIP(h));
+            }
+            else if (h != keys) {
                 down &= ~XR_BIND_BIT(BIND_SRC_GRIP(h));
             }
         }

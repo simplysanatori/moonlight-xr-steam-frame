@@ -1154,6 +1154,62 @@ static const XrCompositionLayerQuad* cogQuad(Scene* s) {
     return NULL;
 }
 
+// The right grip bound to a key: how often the key went down on the PC since it was asked last
+static int gripKeys(XrCtx* c) {
+    int n = 0;
+    for (int i = 0; i < c->bindKeyCount; i++) {
+        n += c->bindKeys[i].vk == 'R' && c->bindKeys[i].down;
+    }
+    c->bindKeyCount = 0;
+    return n;
+}
+
+// However a carry ends, the grip still down is not the PC's; the next press of it is
+static void settingsGripBound(Scene* s) {
+    XrCtx* c = s->ctx;
+    for (int end = 0; end < 5; end++) {
+        setUp(s, 3.6f, 3.0f, 0.0f);
+        steps(s, 3);
+        c->bindRunTable[XR_BIND_MODE_POINTER].single[XR_BIND_SRC_RIGHT_GRIP] =
+                (XrBindAction){ .kind = XR_BIND_ACT_KEY, .code = 'R' };
+        openCog(c);
+        hand[1].pose = aimAt(RIGHT, cogPoint(c, 0.5f, 0.5f));
+        steps(s, 20);
+        gripKeys(c);
+        grip(1);
+        steps(s, 5);
+        CHECK(c->grabMode == GRAB_COGMOVE);
+        hand[1].pose = aimAt(RIGHT, (Vec3){ -3.0f, 0.5f, -0.5f });
+        steps(s, 10);
+        switch (end) {
+            case 0: c->cogOpen = 0; break;                                      // a binding, or the button
+            case 1: c->cogOpen = 0; c->grabMode = GRAB_NONE; break;             // the lower bitrate offer
+            case 2: recentreScreen(c); break;                                   // back over its button, off the ray
+            case 3: headLocked = 1; break;
+            case 4: hand[1].live = 0; steps(s, 200); hand[1].live = 1; break;   // tracking lost
+        }
+        steps(s, 10);
+        CHECK(c->grabMode == GRAB_NONE);
+        hand[1].pose = aimAt(RIGHT, (Vec3){ 3.0f, 2.5f, -0.5f });
+        steps(s, 30);
+        CHECK(gripKeys(c) == 0);
+        grip(0);
+        steps(s, 5);
+        CHECK(gripKeys(c) == 0);
+        c->cogOpen = 0;
+        steps(s, 3);
+        grip(1);
+        steps(s, 3);
+        CHECK(gripKeys(c) == 1);
+        grip(0);
+        headLocked = 0;
+        steps(s, 5);
+        gripKeys(c);
+    }
+    c->bindReady = 0;   // the defaults again
+    steps(s, 3);
+}
+
 static void settingsCarried(Scene* s) {
     XrCtx* c = s->ctx;
     const float track = COG_TRACK_L + 0.5f * (COG_TRACK_R - COG_TRACK_L);
@@ -1368,6 +1424,7 @@ int main(void) {
     roomPick(s);
     sliderPanelGone(s);
     settingsCarried(s);
+    settingsGripBound(s);
     scene_free(s);
     return checksDone("m4 grabpath");
 }
