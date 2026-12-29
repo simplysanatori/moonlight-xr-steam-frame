@@ -176,13 +176,47 @@ int main(void) {
     // --host/--app: straight to the app, and back to its list after
     launcher_init(&l);
     hosts(&l);
-    launcher_autostart(&l, 0, 105);
+    l.state = LAUNCH_STARTING; // as main sets it before the worker looks for the PC
+    CHECK(launcher_autostart(&l, 0, 105));
     CHECK(l.state == LAUNCH_STARTING && take(&l, LCMD_LAUNCH, &c) && c.appId == 105);
     launcher_stream_started(&l);
     launcher_exit(&l);
     CHECK(take(&l, LCMD_STOP, &c) && c.quitHost);
     launcher_stream_ended(&l, 0);
     CHECK(l.state == LAUNCH_APPS && l.pc == 0);
+
+    // Native (1.6.0): Disconnect or Exit while the PC is still being looked for: no launch goes in behind the stop
+    // (it started the app all the same, and an --exit-to-caller run then quit it on the PC)
+    for (int quit = 0; quit < 2; quit++) {
+        launcher_init(&l);
+        hosts(&l);
+        l.state = LAUNCH_STARTING;
+        l.ncmd = 0;
+        if (quit) launcher_exit(&l);
+        else launcher_disconnect_bar(&l);
+        CHECK(!launcher_autostart(&l, 0, 105));
+        CHECK(l.state == LAUNCH_STOPPING && l.ncmd == 1);
+        CHECK(launcher_take_cmd(&l, &c) && c.kind == LCMD_STOP && c.quitHost == quit);
+        CHECK(!launcher_take_cmd(&l, &c));
+    }
+
+    // Native (1.6.0): the same once the app is known, before the PC is asked for it: Exit quits it on the PC where it was
+    // running already, Disconnect leaves it, and neither touches another app
+    for (int quit = 0; quit < 2; quit++) {
+        launcher_init(&l);
+        hosts(&l);
+        l.state = LAUNCH_STARTING;
+        l.ncmd = 0;
+        CHECK(launcher_autostart(&l, 0, 105) && take(&l, LCMD_LAUNCH, &c));
+        if (quit) launcher_exit(&l);
+        else launcher_disconnect_bar(&l);
+        CHECK(launcher_take_cmd(&l, &c) && c.kind == LCMD_STOP);
+        CHECK(launcher_stop_quits_unstarted(&c, 0, 105, 105) == quit);
+        CHECK(!launcher_stop_quits_unstarted(&c, 0, 105, 0));    // it wasn't running
+        CHECK(!launcher_stop_quits_unstarted(&c, 0, 105, 101));  // another app is
+        CHECK(!launcher_stop_quits_unstarted(&c, 0, 0, 0));      // no start was given up: the stream's own stop
+        CHECK(!launcher_stop_quits_unstarted(&c, 1, 105, 105));  // on another PC
+    }
 
     // Offline with a MAC: Wake-on-LAN
     launcher_init(&l);

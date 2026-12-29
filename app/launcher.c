@@ -69,15 +69,15 @@ void launcher_apps(Launcher* l, int pc, const LaunchApp* apps, int n, int ok) {
     if (l->appPage * UI_LIST_ROWS >= l->appCount) l->appPage = 0;
 }
 
-void launcher_autostart(Launcher* l, int pc, int appId) {
-    if (pc < 0 || pc >= l->pcCount) return;
+int launcher_autostart(Launcher* l, int pc, int appId) {
+    if (pc < 0 || pc >= l->pcCount || l->state != LAUNCH_STARTING) return 0;
     l->pc = pc;
     l->appPage = 0;
     l->appsLoading = 1;
     l->startingApp = appId;
-    l->state = LAUNCH_STARTING;
     int other = l->pcs[pc].currentGame != 0 && l->pcs[pc].currentGame != appId;
     push(l, LCMD_LAUNCH, pc, appId, other, 0);
+    return 1;
 }
 
 void launcher_stream_started(Launcher* l) {
@@ -291,6 +291,10 @@ void launcher_view(Launcher* l, LaunchView* v) {
         v->loading = l->appsLoading || l->state != LAUNCH_APPS;
         v->failed = l->appsFailed;
     }
+}
+
+int launcher_stop_quits_unstarted(const LaunchCmd* stop, int pc, int appId, int running) {
+    return stop->kind == LCMD_STOP && stop->quitHost && appId > 0 && stop->pc == pc && running == appId;
 }
 
 int launcher_wants_fresh_process(int appliedOff, int wantOff, int exitToCaller, int fileMode) {

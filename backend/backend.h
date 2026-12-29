@@ -315,6 +315,8 @@ void mlxr_hosts_free(mlxr_hosts *h);
 /* Match by address (also extra_addresses), uuid or name (case-insensitive). */
 mlxr_host_record *mlxr_hosts_find(mlxr_hosts *h, const char *key);
 mlxr_host_record *mlxr_hosts_find_uuid(mlxr_hosts *h, const char *uuid);
+/* An address answered with another PC's uuid (a cable or a router's new lease leads elsewhere). An empty one is taken. */
+bool mlxr_uuid_other_pc(const char *known, const char *answered);
 /* Insert or replace by uuid; returns the stored record. */
 mlxr_host_record *mlxr_hosts_upsert(mlxr_hosts *h, const mlxr_host_record *rec);
 /* Read a host's pinned cert (malloc'd PEM) / write it (sets rec->cert_path). */

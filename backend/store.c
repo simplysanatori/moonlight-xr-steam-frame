@@ -154,6 +154,11 @@ mlxr_host_record *mlxr_hosts_find_uuid(mlxr_hosts *h, const char *uuid)
     return NULL;
 }
 
+bool mlxr_uuid_other_pc(const char *known, const char *answered)
+{
+    return known && *known && answered && *answered && strcasecmp(known, answered) != 0;
+}
+
 mlxr_host_record *mlxr_hosts_upsert(mlxr_hosts *h, const mlxr_host_record *rec)
 {
     mlxr_host_record *r = mlxr_hosts_find_uuid(h, rec->uuid);

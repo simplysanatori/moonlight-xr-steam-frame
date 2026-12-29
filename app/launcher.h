@@ -81,8 +81,9 @@ void launcher_init_file(Launcher* l);
 void launcher_hosts(Launcher* l, const LaunchPc* pcs, int n);
 void launcher_pc_status(Launcher* l, int pc, int online, int paired, int currentGame);
 void launcher_apps(Launcher* l, int pc, const LaunchApp* apps, int n, int ok);
-// --host/--app: launch this as soon as the hosts are known (by the worker)
-void launcher_autostart(Launcher* l, int pc, int appId);
+// --host/--app: launch this as soon as the hosts are known (by the worker). 0, and nothing changed, when the start
+// was given up meanwhile (Disconnect or Exit: no longer LAUNCH_STARTING)
+int launcher_autostart(Launcher* l, int pc, int appId);
 void launcher_stream_started(Launcher* l);
 void launcher_stream_failed(Launcher* l, const char* why);
 // The stream went down: stopped by the exit, or ended by the host
@@ -123,6 +124,11 @@ typedef struct {
 } LaunchView;
 void launcher_view(Launcher* l, LaunchView* v);
 const char* launcher_state_name(LaunchState s);
+
+// Native (1.6.0): the stop of a start given up before the PC was asked for its app (pc, appId; 0 for no such start).
+// No stream is up to end, but Exit and Quit App still quit that app where the PC was running it already (running: the
+// app the PC runs, 0 none). Never another one.
+int launcher_stop_quits_unstarted(const LaunchCmd* stop, int pc, int appId, int running);
 
 // ---- Native (1.3.4): a stream in a fresh client process ----
 // Foveated rendering is Valve's fdm_injection layer, which is read once, when the OpenXR instance is made. A

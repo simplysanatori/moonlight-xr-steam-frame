@@ -1141,7 +1141,7 @@ static void flatSetMenu(FlatUi* u, int page, int sel, const char* why) {
     int was = u->menu.page;
     // While it is open the controller and the keys drive the menu, not the PC (as Artemis's dialog takes it)
     if (page && !was) {
-        gamepadsSetActive(0);
+        gamepadsSetMenuHold(1);
         flatKeysRelease(u);
     }
     if (was == FLATUI_KEYBOARD && page != FLATUI_KEYBOARD) flatKbLetGo(u);
@@ -1149,7 +1149,7 @@ static void flatSetMenu(FlatUi* u, int page, int sel, const char* why) {
         u->picDrag = -1;
         if (u->picSaveAtMs) flatPicSave(u, "(the Picture page left)");
     }
-    if (!page && was && atomic_load(&g_streaming)) gamepadsSetActive(1);
+    if (!page && was) gamepadsSetMenuHold(0);
     flatui_menu_set_page(&u->menu, page, sel, gamepadsSdlButtons());
     u->hover = -1;
     if (page == FLATUI_KEYBOARD) {
@@ -1837,6 +1837,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
     u.hostSeen = ~0u;
     u.refreshHz = 60;
     kbfInit(&u.kb);
+    if (cfg->settings) xrLanguageStart(cfg->settings);   // before the menu is drawn, and before the overlays' worker
     if (flatKbMap(&u) == KB_MAP_KOREAN && !kbfHangulFont()) {   // a flat start never ran VR's settings, which do this
         char msg[640];
         ui_kb_hangul_start(msg, sizeof(msg));

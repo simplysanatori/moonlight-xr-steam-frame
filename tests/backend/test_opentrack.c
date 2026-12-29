@@ -3,7 +3,9 @@
  * host given, a name is resolved off the caller's thread, no target sends nothing, and the send never
  * blocks. GPLv3. */
 #include <arpa/inet.h>
+#include <netdb.h>
 #include <poll.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -11,6 +13,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "backend.h"
 #include "check.h"
 #include "opentrack.h"
 
@@ -39,6 +42,48 @@ static long nowMs(void)
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return t.tv_sec * 1000L + t.tv_nsec / 1000000L;
+}
+
+/* A lookup that finds the name only from the failsLeft + 1st time on */
+static atomic_int failsLeft, lookups, saidUnresolved;
+
+static int lookup(const char *host, const char *port, const struct addrinfo *hints, struct addrinfo **ai)
+{
+    (void)host;
+    atomic_fetch_add(&lookups, 1);
+    if (atomic_fetch_sub(&failsLeft, 1) > 0) return EAI_AGAIN;
+    return getaddrinfo("127.0.0.1", port, hints, ai);
+}
+
+static void countLog(int level, const char *msg, void *user)
+{
+    (void)level, (void)user;
+    if (strstr(msg, "could not be resolved")) atomic_fetch_add(&saidUnresolved, 1);
+}
+
+/* A name that is not found at first (no DNS or mDNS answer yet) is looked up again, logged once, and then used */
+static void testNameFoundLater(int fd, int port, const uint8_t *pkt, size_t len)
+{
+    uint8_t got[64];
+    mlxr_set_log(countLog, NULL);
+    mlxr_opentrack_test_lookup(lookup, 40);
+    atomic_store(&failsLeft, 3);
+    long t0 = nowMs();
+    int sent = 0, refused = 0;
+    while (!sent && nowMs() - t0 < 5000) {
+        int r = mlxr_opentrack_send("gaming-pc.local", port, pkt, len);
+        sent = r == 1;
+        refused |= r < 0;
+        if (!sent) usleep(5000);
+    }
+    CHECK(sent && refused);
+    CHECK_EQ_INT(atomic_load(&lookups), 4);
+    CHECK_EQ_INT(atomic_load(&saidUnresolved), 1);
+    CHECK(nowMs() - t0 >= 40 + 80 + 160);   /* the wait grows */
+    CHECK_EQ_INT(receive(fd, got, sizeof got, 1000), 48);
+    mlxr_opentrack_close();
+    mlxr_opentrack_test_lookup(NULL, 0);
+    mlxr_set_log(NULL, NULL);
 }
 
 int main(void)
@@ -112,6 +157,7 @@ int main(void)
     CHECK_EQ_INT(mlxr_opentrack_send("127.0.0.1", port2, pkt, sizeof pkt), 1);
     CHECK_EQ_INT(receive(fd2, got, sizeof got, 1000), 48);
     mlxr_opentrack_close();
+    testNameFoundLater(fd, port, pkt, sizeof pkt);
     close(fd);
     close(fd2);
     TEST_DONE();

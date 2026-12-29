@@ -204,6 +204,45 @@ static void test_status_and_pair_fixtures(void)
     free(s);
 }
 
+/* The fps a Match headset stream started in Flat asks for when the window says these rates, one a poll (the last one
+ * again and again); *polls is how many polls the launch waited */
+static int flat_match_fps(const int *hz, int n, int *polls)
+{
+    MlxrWindowRate w = { 0 };
+    int i = 0;
+    while (!mlxr_window_rate_step(&w, 1, hz[i < n ? i : n - 1]) && i < 1000) i++;
+    *polls = i;
+    return mlxr_fps_for_request(120, mlxr_fps_flat_display(0, w.hz, 1), 1);
+}
+
+static void test_window_rate(void)
+{
+    int polls = 0, hz[40] = { 0 };
+    /* the usual start on the Frame: the PC found first, the window open 2.2 s later, at 90 and then at 144 */
+    hz[22] = 90;
+    hz[23] = 144;
+    CHECK_EQ_INT(flat_match_fps(hz, 24, &polls), 144);
+    CHECK_EQ_INT(polls, 26);
+    hz[22] = 120;
+    CHECK_EQ_INT(flat_match_fps(hz, 23, &polls), 120);
+    /* open already (a reconnect): 0.3 s */
+    CHECK_EQ_INT(flat_match_fps((int[]){ 144 }, 1, &polls), 144);
+    CHECK_EQ_INT(polls, 3);
+    /* a window that never opens: 90 after 5 s; one that can't say: 90 at once */
+    CHECK_EQ_INT(flat_match_fps((int[]){ 0 }, 1, &polls), 90);
+    CHECK_EQ_INT(polls, MLXR_WINDOW_RATE_OPEN_POLLS - 1);
+    CHECK_EQ_INT(flat_match_fps((int[]){ -1 }, 1, &polls), 90);
+    CHECK_EQ_INT(polls, 0);
+    /* a rate that keeps moving: the last one, 1.5 s after the first */
+    for (int i = 0; i < 40; i++) hz[i] = i % 2 ? 90 : 120;
+    flat_match_fps(hz, 40, &polls);
+    CHECK_EQ_INT(polls, MLXR_WINDOW_RATE_SETTLE_POLLS - 1);
+    /* a rate picked: no wait, whatever the window says */
+    MlxrWindowRate w = { 0 };
+    CHECK_EQ_INT(mlxr_window_rate_step(&w, 0, 0), 1);
+    CHECK_EQ_INT(mlxr_fps_for_request(120, mlxr_fps_flat_display(0, w.hz, 0), 0), 120);
+}
+
 /* The host is never told about more than the headset shows: the rate SteamVR reports for the
  * display (72, 90, 120 or 144), 144 at most, 90 while it is not known.
  * Native (lane refresh): the ceiling was 90. */
@@ -386,6 +425,7 @@ static void test_launch_query(void)
     CHECK_EQ_INT(mlxr_launch_query(1, &p, q, 20), MLXR_E_ARG);   /* truncation is an error */
 
     test_fps_cap();
+    test_window_rate();
 
     /* Native (lane artemis-settings): Apollo's virtual display, scale factor, custom refresh rate */
     p.is_gfe = false;
@@ -490,8 +530,21 @@ static void test_hostfeat(void)
     CHECK(mlxr_hostfeat_http_text(500) == NULL);
 }
 
+/* whose answer an address gave: the saved PC's, or another one's (with fake hosts in test_netpath.c too) */
+static void test_uuid_other_pc(void)
+{
+    const char *saved = "6E1F0C2A-3B4D-4E5F-8A9B-0C1D2E3F4A5B";
+    CHECK(mlxr_uuid_other_pc(saved, "0A7B6C5D-3B4D-4E5F-8A9B-0C1D2E3F4A5B"));
+    CHECK(!mlxr_uuid_other_pc(saved, saved));
+    CHECK(!mlxr_uuid_other_pc(saved, "6e1f0c2a-3b4d-4e5f-8a9b-0c1d2e3f4a5b"));   /* its own, whatever the case */
+    /* no uuid on one side says nothing: taken as the saved PC */
+    CHECK(!mlxr_uuid_other_pc("", saved) && !mlxr_uuid_other_pc(NULL, saved));
+    CHECK(!mlxr_uuid_other_pc(saved, "") && !mlxr_uuid_other_pc(saved, NULL));
+}
+
 int main(void)
 {
+    test_uuid_other_pc();
     test_hostfeat();
     test_xml();
     test_serverinfo();

@@ -1007,7 +1007,7 @@ static void *probe_thread(void *arg)
                             sizeof hu, err, sizeof err);
         if (r == -2) break;
         c->sent++;
-        if (r == 0 && p->uuid[0] && hu[0] && strcasecmp(hu, p->uuid) != 0) {
+        if (r == 0 && mlxr_uuid_other_pc(p->uuid, hu)) {
             c->other_host = true;
             snprintf(err, sizeof err, "answers as another PC (%s)", hu);
             r = -1;

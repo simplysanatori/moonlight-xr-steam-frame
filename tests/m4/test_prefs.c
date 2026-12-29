@@ -10,6 +10,7 @@
 #include "gamepads.h"
 #include "rumble.h"
 #include "../../video/vk_import.h"
+#include "../../xr/xr_stream_prefs.h"
 
 static float frand(float lo, float hi) { return lo + (hi - lo) * (float)rand() / (float)RAND_MAX; }
 
@@ -1415,7 +1416,24 @@ static void bitrate300(void) {
     CHECK(xrStreamBitrate(&s, MLXR_ABR_WIFI, 900000, 2560, 1440, 90, NULL, 0) == 500000);
 }
 
+// Native (1.6.0): the [stream] values the session and the failover read reach them from the settings alone: a stream
+// started in Flat never makes the VR context xrApplySettings fills
+static void streamPrefsWithoutVr(void) {
+    CHECK(xrStreamPrefsRfiIdrMs() == MLXR_RFI_IDR_MS_DEFAULT && !xrStreamPrefsFailover());
+    Settings s;
+    settings_defaults(&s);
+    s.failover = 1;
+    s.failover_burst_ms = 1500;
+    s.rfi_idr_ms = 250;
+    xrStreamPrefsFromSettings(&s);
+    CHECK(xrStreamPrefsFailover() == 1 && xrStreamPrefsFailoverBurstMs() == 1500 && xrStreamPrefsRfiIdrMs() == 250);
+    settings_defaults(&s);
+    xrStreamPrefsFromSettings(&s);
+    CHECK(!xrStreamPrefsFailover());
+}
+
 int main(void) {
+    streamPrefsWithoutVr(); // first: before any xrApplySettings
     pathBitrates();
     bitrate300();
     pointerSmoothing();

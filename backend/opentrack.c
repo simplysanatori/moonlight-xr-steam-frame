@@ -10,11 +10,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "internal.h"
 
 #define OT_HOST_MAX 256
+/* The wait before a name that wasn't found is looked up again: this, doubled after each failure up to the most */
+#define OT_RETRY_FIRST_MS 5000
+#define OT_RETRY_MAX_MS 60000
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static char g_streamHost[OT_HOST_MAX];
@@ -27,6 +31,18 @@ static int g_resolved;      /* 1 resolved, 0 not yet, -1 failed */
 static unsigned g_generation;
 static int g_fd = -1;
 static int g_saidError;
+static int g_saidLookup;    /* this target's failed lookup was logged */
+static int g_retryMs;       /* the wait after the next failure, 0 the first */
+static int64_t g_retryAt;   /* g_resolved -1: when to look the name up again */
+static int (*g_lookup)(const char *, const char *, const struct addrinfo *, struct addrinfo **) = getaddrinfo;
+static int g_firstRetryMs = OT_RETRY_FIRST_MS;
+
+static int64_t nowMs(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
 
 void mlxr_opentrack_set_stream_host(const char *addr)
 {
@@ -43,13 +59,24 @@ static void closeSocket(void)
     g_fd = -1;
 }
 
+/* Under the lock: no address for the target now. A name can fail for a passing reason (no DNS or mDNS answer yet). */
+static void lookupFailed(void)
+{
+    int wait = g_retryMs > 0 ? g_retryMs : g_firstRetryMs;
+    g_retryMs = wait * 2 < OT_RETRY_MAX_MS ? wait * 2 : OT_RETRY_MAX_MS;
+    g_retryAt = nowMs() + wait;
+    g_resolved = -1;
+    if (!g_saidLookup)
+        mlxr_log(0, "opentrack: %s could not be resolved, still trying; no head pose is sent", g_wantHost);
+    g_saidLookup = 1;
+}
+
 /* Under the lock: the result of resolving the target for this generation */
 static void takeResult(unsigned generation, const struct addrinfo *ai, int ok)
 {
     if (generation != g_generation) return; /* the target changed meanwhile */
     if (!ok || !ai || ai->ai_addrlen > sizeof g_addr) {
-        g_resolved = -1;
-        mlxr_log(0, "opentrack: %s could not be resolved; no head pose is sent", g_wantHost);
+        lookupFailed();
         return;
     }
     memcpy(&g_addr, ai->ai_addr, ai->ai_addrlen);
@@ -65,6 +92,7 @@ typedef struct {
     char host[OT_HOST_MAX];
     char port[8];
     unsigned generation;
+    int (*lookup)(const char *, const char *, const struct addrinfo *, struct addrinfo **);
 } Resolve;
 
 static void *resolveThread(void *arg)
@@ -72,7 +100,7 @@ static void *resolveThread(void *arg)
     Resolve *r = arg;
     struct addrinfo hints = { .ai_family = AF_UNSPEC, .ai_socktype = SOCK_DGRAM, .ai_flags = AI_NUMERICSERV };
     struct addrinfo *ai = NULL;
-    int rc = getaddrinfo(r->host, r->port, &hints, &ai);
+    int rc = r->lookup(r->host, r->port, &hints, &ai);
     pthread_mutex_lock(&g_lock);
     takeResult(r->generation, ai, rc == 0);
     pthread_mutex_unlock(&g_lock);
@@ -81,7 +109,7 @@ static void *resolveThread(void *arg)
     return NULL;
 }
 
-/* Under the lock: a new target. An address is taken at once; a name goes to a thread. */
+/* Under the lock: a new target, or the same one again. An address is taken at once; a name goes to a thread. */
 static void startResolve(const char *host, int port)
 {
     snprintf(g_wantHost, sizeof g_wantHost, "%s", host);
@@ -105,16 +133,17 @@ static void startResolve(const char *host, int port)
     pthread_attr_t attr;
     if (!r || pthread_attr_init(&attr) != 0) {
         free(r);
-        g_resolved = -1;
+        lookupFailed();
         return;
     }
     snprintf(r->host, sizeof r->host, "%s", host);
     snprintf(r->port, sizeof r->port, "%s", portText);
     r->generation = g_generation;
+    r->lookup = g_lookup;
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
     if (pthread_create(&th, &attr, resolveThread, r) != 0) {
         free(r);
-        g_resolved = -1;
+        lookupFailed();
     }
     pthread_attr_destroy(&attr);
 }
@@ -137,7 +166,12 @@ int mlxr_opentrack_send(const char *host, int port, const uint8_t *pkt, size_t l
         pthread_mutex_unlock(&g_lock);
         return 0;
     }
-    if (port != g_wantPort || strcmp(want, g_wantHost) != 0) startResolve(want, port);
+    if (port != g_wantPort || strcmp(want, g_wantHost) != 0) {
+        g_saidLookup = 0;
+        g_retryMs = 0;
+        startResolve(want, port);
+    }
+    else if (g_resolved < 0 && nowMs() >= g_retryAt) startResolve(want, port);
     if (g_resolved < 0) {
         pthread_mutex_unlock(&g_lock);
         return -1;
@@ -174,6 +208,15 @@ void mlxr_opentrack_close(void)
     g_wantPort = -1;
     g_resolved = 0;
     g_generation++;
+    pthread_mutex_unlock(&g_lock);
+}
+
+void mlxr_opentrack_test_lookup(int (*lookup)(const char *host, const char *port, const struct addrinfo *hints,
+                                              struct addrinfo **ai), int first_retry_ms)
+{
+    pthread_mutex_lock(&g_lock);
+    g_lookup = lookup ? lookup : getaddrinfo;
+    g_firstRetryMs = first_retry_ms > 0 ? first_retry_ms : OT_RETRY_FIRST_MS;
     pthread_mutex_unlock(&g_lock);
 }
 

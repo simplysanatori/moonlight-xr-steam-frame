@@ -32,6 +32,11 @@ void xrStreamPrefsSetFailover(int on, int burstMs) {
 int xrStreamPrefsFailover(void) { return atomic_load(&g_failover); }
 int xrStreamPrefsFailoverBurstMs(void) { return atomic_load(&g_failoverBurstMs); }
 
+void xrStreamPrefsFromSettings(const Settings* s) {
+    xrStreamPrefsSetRfiIdrMs(s->rfi_idr_ms); // Native (lane wave1-burst): read at the next stream start
+    xrStreamPrefsSetFailover(s->failover, s->failover_burst_ms); // Native (lane wave1-failover): read every second
+}
+
 // ---- what nativeInit set ---------------------------------------------------
 
 void xrCtxDefaults(XrCtx* ctx, int videoWidth, int videoHeight, int fps) {
@@ -310,9 +315,9 @@ int xrEnvironmentSetting(int cell) {
 }
 
 // Native (lane wave6-i18n): the headset UI's language ([ui] language, PLAN 6.1). Read once, at
-// the first xrApplySettings of the process (the session's start), so every panel is drawn in one
-// language; a change in config.ini or the launcher takes effect at the next start.
-static void applyLanguageOnce(const Settings* s) {
+// the first xrApplySettings of the process (the session's start) or the flat window's start, so every
+// panel is drawn in one language; a change in config.ini or the launcher takes effect at the next start.
+void xrLanguageStart(const Settings* s) {
     static int done;
     if (done) {
         return;
@@ -339,7 +344,7 @@ static void applyLanguageOnce(const Settings* s) {
 }
 
 void xrApplySettings(XrCtx* ctx, const Settings* s) {
-    applyLanguageOnce(s);
+    xrLanguageStart(s);
     ctx->overlayVisible = s->stats;
     ctx->statsStyle = s->stats_style >= STATS_STYLE_FULL && s->stats_style <= STATS_STYLE_GRAPHS ? s->stats_style : STATS_STYLE_FULL;
     // Native (lane stats-view)
@@ -450,8 +455,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     gamepadsSetArbitration(s->pad_arbitration);
     gamepadsSetPadTrackpad(s->pad_trackpad); // native (1.6.0)
     xrPadBridgeSetRumble(s->rumble_mix, s->rumble_intensity);
-    xrStreamPrefsSetRfiIdrMs(s->rfi_idr_ms); // Native (lane wave1-burst): read at the next stream start
-    xrStreamPrefsSetFailover(s->failover, s->failover_burst_ms); // Native (lane wave1-failover): read every second
+    xrStreamPrefsFromSettings(s);
     int picture[PICTURE_VALUES];
     for (int row = 0; row < PICTURE_VALUES; row++) {
         picture[row] = settings_picture_value(s, row);

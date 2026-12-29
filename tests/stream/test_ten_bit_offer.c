@@ -1,6 +1,7 @@
 // Moonlight XR Native (lane hdr10): when a stream asks for 10-bit and which formats it then offers. No device. GPLv3.
 #include <stdio.h>
 
+#include "../../app/ten_bit_start.h"
 #include "session.h"
 
 #include <Limelight.h>
@@ -16,7 +17,49 @@ static int fails;
         }                                                               \
     } while (0)
 
+// The app's launch (app/ten_bit_start.h) with a GPU whose device is made only while the launch waits for it, as in a
+// stream started in Flat
+static int gpuWaits, gpuMade, gpuGood, gpuFailed;
+static bool gpuWait(int timeoutMs, const atomic_int* stop) {
+    gpuWaits++;
+    if (stop && atomic_load(stop)) return false;
+    return gpuMade = timeoutMs >= 3000;
+}
+static bool gpuReady(void) { return gpuMade && gpuGood; }
+static bool gpuHasFailed(void) { return gpuFailed != 0; }
+
+static int streamCan = 1;   // the PC lists 10-bit and the codec isn't held to H.264
+static int launch(int tenBit, int hdr, const char* env, int sw, int madeBefore, int good, int failed, int quit) {
+    static const TenBitGpu gpu = { gpuWait, gpuReady, gpuHasFailed };
+    atomic_int stop = quit;
+    gpuWaits = 0;
+    gpuMade = madeBefore;
+    gpuGood = good;
+    gpuFailed = failed;
+    return tenBitAtLaunch(&gpu, tenBit, hdr, env, sw, streamCan, &stop);
+}
+
+static void testLaunch(void) {
+    CHECK(launch(1, 0, NULL, 0, 0, 1, 0, 0) == 1 && gpuWaits == 1, "10-bit in Flat waits for the device");
+    CHECK(launch(0, 1, NULL, 0, 0, 1, 0, 0) == 2 && gpuWaits == 1, "HDR in Flat waits for the device");
+    CHECK(launch(0, 0, "1", 0, 0, 1, 0, 0) == 1 && gpuWaits == 1, "env 1 waits");
+    CHECK(launch(1, 0, NULL, 0, 1, 1, 0, 0) == 1, "the device made already");
+    CHECK(launch(1, 0, NULL, 0, 0, 0, 0, 0) == 0, "a device without 10-bit");
+    CHECK(launch(1, 0, NULL, 0, 0, 1, 0, 1) == 0, "the app quitting");
+    // and no wait at all where the answer is no whatever the device says
+    CHECK(launch(0, 0, NULL, 0, 0, 1, 0, 0) == 0 && gpuWaits == 0, "10-bit off");
+    CHECK(launch(1, 1, "0", 0, 0, 1, 0, 0) == 0 && gpuWaits == 0, "env 0");
+    CHECK(launch(1, 1, NULL, 1, 0, 1, 0, 0) == 0 && gpuWaits == 0, "software decoding");
+    CHECK(launch(1, 1, NULL, 0, 0, 1, 1, 0) == 0 && gpuWaits == 0, "failed earlier");
+    // nor where the stream couldn't be 10-bit anyway
+    streamCan = 0;
+    CHECK(launch(1, 1, NULL, 0, 0, 1, 0, 0) == 0 && gpuWaits == 0, "a PC without 10-bit, or H.264");
+    CHECK(launch(0, 0, "2", 0, 0, 1, 0, 0) == 0 && gpuWaits == 0, "env 2 with a PC without 10-bit");
+    streamCan = 1;
+}
+
 int main(void) {
+    testLaunch();
     // settings (ten_bit, hdr), env, sw decode, GPU ready, failed
     CHECK(stream_ten_bit_mode(0, 0, NULL, 0, 1, 0) == 0, "off by default");
     CHECK(stream_ten_bit_mode(1, 0, NULL, 0, 1, 0) == 1, "10-bit");

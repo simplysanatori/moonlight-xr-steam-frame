@@ -406,6 +406,84 @@ static void testGating(void) {
     gpDestroy(&g);
 }
 
+// Native (1.6.0): the flat window's menu or keyboard is up and has the pads: nothing the app says meanwhile gives them
+// back to the PC (it says active again on each pointer event over the picture, and when a stream comes back)
+static void testMenuHold(void) {
+    Gamepads g;
+    reset(&g);
+    GpInfo a = xbox("A", "");
+    gpAdd(&g, 1, &a);
+    gpStreamStart(&g);
+    gpSetActive(&g, 1);
+    PadOutPacket p = pkt(X_FLAG, 0, 500);
+    gpState(&g, 1, &p);
+    eventCount = 0;
+    gpSetMenuHold(&g, 1); // the page opens: at rest on the PC, once
+    CHECK(eventCount == 1 && events[0].kind == 2 && events[0].pk.buttonFlags == 0 && events[0].pk.leftStickX == 0);
+    gpSetActive(&g, 1); // the pointer moves over the picture
+    p = pkt(A_FLAG, 0, 0);
+    gpState(&g, 1, &p); // A picks a key
+    gpSetActive(&g, 1);
+    gpSetMenuHold(&g, 1); // from the keyboard to the menu
+    CHECK(eventCount == 1);
+    gpSetMenuHold(&g, 0); // closed: the state it holds goes, once, with no second arrival
+    CHECK(eventCount == 2 && events[1].kind == 2 && events[1].pk.buttonFlags == A_FLAG);
+    gpSetActive(&g, 1);
+    CHECK(eventCount == 2);
+    // A stream that came back behind the open page: the PC hears of the pad as the page closes
+    gpSetMenuHold(&g, 1);
+    gpStreamStop(&g);
+    eventCount = 0;
+    gpStreamStart(&g);
+    gpSetActive(&g, 1);
+    CHECK(eventCount == 0);
+    gpSetMenuHold(&g, 0);
+    CHECK(eventCount == 2 && events[0].kind == 1 && events[1].pk.buttonFlags == A_FLAG);
+    // The page closing does not make the pads live while the app wants them off (the link down)
+    gpSetMenuHold(&g, 1);
+    gpSetActive(&g, 0);
+    eventCount = 0;
+    gpSetMenuHold(&g, 0);
+    CHECK(eventCount == 0);
+    p = pkt(B_FLAG, 0, 0);
+    gpState(&g, 1, &p);
+    CHECK(eventCount == 0);
+    gpDestroy(&g);
+}
+
+// Native (1.6.0): a planned reconnect (a restart at VR's rate, a network switch), in teardownForRetry's order: the
+// stream begins before its input stream takes packets, and an arrival refused there is never sent again. Inactive from
+// the stop until the connection is up, the pad arrives once and is heard.
+static int linkUp, heardArrivals;
+static int linkArrival(void* user, uint8_t n, uint16_t mask, uint8_t type, uint32_t buttons, uint16_t caps) {
+    (void)user, (void)n, (void)mask, (void)type, (void)buttons, (void)caps;
+    if (!linkUp) return -2; // as LiSendControllerArrivalEvent before LiStartConnection has made the input stream
+    heardArrivals++;
+    return 0;
+}
+
+static void testPlannedReconnect(void) {
+    Gamepads g;
+    PadOutSink sink = { linkArrival, recState, NULL };
+    GpHaptics h = { hapRumble, hapTriggers, hapSensor, hapLed, NULL };
+    gpInit(&g, &sink, &h, NULL, NULL);
+    GpInfo a = xbox("A", "");
+    gpAdd(&g, 1, &a);
+    gpStreamStart(&g);
+    linkUp = 1;
+    heardArrivals = 0;
+    gpSetActive(&g, 1);
+    CHECK(heardArrivals == 1);
+    gpStreamStop(&g);
+    linkUp = 0;
+    gpSetActive(&g, 0);
+    gpStreamStart(&g);
+    linkUp = 1;
+    gpSetActive(&g, 1);
+    CHECK(heardArrivals == 2);
+    gpDestroy(&g);
+}
+
 static void testGatingLate(void) {
     Gamepads g;
     reset(&g);
@@ -937,7 +1015,7 @@ static void* worker(void* arg) {
         switch (w->which) {
         case 0: { PadOutPacket p = pkt(i & 1 ? A_FLAG : B_FLAG, i & 255, i); gpState(w->g, 1, &p); break; }
         case 1: gpRumble(w->g, 0, (unsigned short)i, 0); gpRumbleTriggers(w->g, 1, 1, 2); break;
-        case 2: gpSetActive(w->g, i & 1); break;
+        case 2: gpSetActive(w->g, i & 1); gpSetMenuHold(w->g, i >> 1 & 1); break;
         case 3: gpClaimFramePad(w->g); gpAnnouncedMask(w->g); gpReleaseFramePad(w->g); break;
         case 5:
             gpMotionState(w->g, 0, (unsigned char)(1 + (i & 1)), (unsigned short)(i & 1 ? 250 : 0));
@@ -1757,6 +1835,8 @@ int main(void) {
     testDedup();
     testMirror();
     testGating();
+    testMenuHold();
+    testPlannedReconnect();
     testGatingLate();
     testChord();
     testRumble();

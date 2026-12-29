@@ -101,6 +101,7 @@
 #include "../xr/xr_stream_prefs.h"
 #include "flat_spike.h"
 #include "stream_test_run.h"
+#include "ten_bit_start.h"
 #include "../ui/flatvr_mode.h"
 #include "../ui/flat_ui.h"
 #include "launcher.h"
@@ -736,8 +737,12 @@ static void pmMove(void* u, int dx, int dy) {
 static void pmButton(void* u, int b, int down) { (void)u; if (down) presenceNoteActivity(); stream_button(b, down); }
 static void pmScroll(void* u, int a) { (void)u; presenceNoteActivity(); stream_scroll(a); }
 static void pmHScroll(void* u, int a) { (void)u; presenceNoteActivity(); stream_hscroll(a); }
-// Y in mouse mode: the VR keyboard, toggled by the frame loop on its next frame
-static void pmKeyboard(void* u) { (void)u; xr_app_toggle_keyboard(); }
+// Y in mouse mode: the VR keyboard, toggled by the frame loop on its next frame. Not from Flat: that loop isn't
+// running, and the keyboard came up by itself after the next switch to VR, however long ago Y was pressed
+static void pmKeyboard(void* u) {
+    (void)u;
+    if (!atomic_load(&g_fvFlat)) xr_app_toggle_keyboard();
+}
 // The notice rides the toast path, so the Notices setting decides whether it is said
 static void pmMode(void* u, int on) {
     (void)u;
@@ -1233,7 +1238,7 @@ static void usbWatchTick(int streaming) {
         MLOG_W("USB cable link lost%s: %s", streaming && g_streamOnUsb ? " while streaming over it" : "", u.reason);
 }
 
-// Tries the stored address, then the extra ones; keeps the server on the first that answers.
+// Tries the stored address, then the extra ones; keeps the server on the first that answers as this PC.
 static mlxr_server* connectHost(Net* n, int i, const char* override) {
     mlxr_host_record* rec = &n->hosts.v[i];
     char cands[8][128];
@@ -1264,7 +1269,15 @@ static mlxr_server* connectHost(Net* n, int i, const char* override) {
         mlxr_server* s = mlxr_server_new(&n->id, cands[c], rec->http_port ? rec->http_port : MLXR_DEFAULT_HTTP_PORT);
         mlxr_server_set_https_port(s, rec->https_port ? rec->https_port : MLXR_DEFAULT_HTTPS_PORT);
         mlxr_server_set_pinned_cert(s, pem, &err);
-        if (mlxr_server_get_info(s, true, &n->comp[i], NULL, &err) == MLXR_OK) {
+        mlxr_computer got;
+        if (mlxr_server_get_info(s, true, &got, NULL, &err) == MLXR_OK) {
+            // The probe's check too: a PC with another certificate still answers, unpaired, over plain HTTP
+            if (mlxr_uuid_other_pc(rec->uuid, got.uuid)) {
+                MLOG_W("host %s: %s answers as another PC (%s)", rec->name, cands[c], got.uuid);
+                mlxr_server_free(s);
+                continue;
+            }
+            n->comp[i] = got;
             MLOG_I("host %s answers at %s: %s, app version %s, codecs 0x%x, %s, current game %d", rec->name,
                    cands[c], n->comp[i].state, n->comp[i].app_version, n->comp[i].server_codec_mode_support,
                    n->comp[i].paired ? "paired" : "NOT paired", n->comp[i].current_game);
@@ -1542,6 +1555,15 @@ static const char* vrRateAppName(int appId) {
     return name;
 }
 
+// Disconnect or Exit before the PC is asked for the app: its stop is queued. Or the app is quitting
+static int startCancelled(void) {
+    pthread_mutex_lock(&g_lock);
+    int gone = g_launch.state != LAUNCH_STARTING || atomic_load(&g_workerQuit);
+    pthread_mutex_unlock(&g_lock);
+    if (gone) MLOG_I("the start was cancelled before the app was asked for: not starting it");
+    return gone;
+}
+
 // reconnect: the same app again after a drop (stream/reconnect.h): the host's running session is resumed
 // and never launched anew, the net toast stays quiet, and a refusal sets g_rcFatal
 static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect) {
@@ -1575,11 +1597,6 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
         setLastError("The app is no longer running on the host");
         g_rcFatal = 1;
         return -1;
-    }
-    if (quitFirst && comp->current_game != 0 && comp->current_game != appId) {
-        MLOG_I("ending app %d on %s before starting %d", comp->current_game, n->hosts.v[pc].name, appId);
-        mlxr_server_quit_app(s, &err);
-        mlxr_server_get_info(s, true, comp, NULL, &err);
     }
     mlxr_launch_params lp;
     mlxr_launch_params_init_ll(&lp);
@@ -1638,18 +1655,16 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
         }
     }
     // Native (1.6.0): in Flat nothing reports the headset's rate: a rate picked is asked for as it is, and Match headset
-    // takes the window's, once it has kept to one for 0.3 s (it opens at one rate and can move to another)
+    // takes the window's, once it is open and has kept to one (fps_cap.h's mlxr_window_rate_step)
     int fromWindow = 0;
     if (displayHz <= 0 && atomic_load(&g_fvFlat)) {
-        int windowHz = 0;
-        for (int i = 0, same = 0; g_args.fpsMatch && i < 15 && same < 3 && !atomic_load(&g_workerQuit); i++) {
-            struct timespec ts = { 0, 100000000L };
+        MlxrWindowRate wr = { 0 };
+        while (!mlxr_window_rate_step(&wr, g_args.fpsMatch, flatwin_reported_hz()) && atomic_load(&g_fvFlat) &&
+               !atomic_load(&g_workerQuit)) {
+            struct timespec ts = { 0, MLXR_WINDOW_RATE_POLL_MS * 1000000L };
             nanosleep(&ts, NULL);
-            int hz = flatwin_reported_hz();
-            same = hz > 0 && hz == windowHz ? same + 1 : 0;
-            windowHz = hz;
         }
-        displayHz = mlxr_fps_flat_display(displayHz, windowHz, g_args.fpsMatch);
+        displayHz = mlxr_fps_flat_display(displayHz, wr.hz, g_args.fpsMatch);
         fromWindow = 1;
     }
     int fpsCap = mlxr_fps_cap_for_display(displayHz);
@@ -1670,7 +1685,8 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
     if (g_args.fpsMatch) {
         fps = mlxr_fps_for_request(fps, displayHz, 1);
         MLOG_I("frame rate matches the headset: %d fps (display %s)", fps,
-               displayHz <= 0                           ? "rate unknown, 90 until SteamVR reports it"
+               displayHz <= 0 && fromWindow            ? "rate unknown, the flat window gave none"
+               : displayHz <= 0                        ? "rate unknown, 90 until SteamVR reports it"
                : fromWindow                            ? "rate the flat window reports"
                : xrDisplayHzMeasured() || steadyHz > 0 ? "rate measured from the frame timing"
                : fromPace                              ? "rate xrWaitFrame paces at"
@@ -1701,16 +1717,25 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
     // Native (lane hdr10): 10-bit asked for (the settings or MLXR_TEN_BIT, the GPU's check passed, hardware decoding,
     // no 10-bit failure this run); HDR also asks the PC to turn its display's HDR on (hdrMode), only when the PC can
     // send 10-bit and the codec is not forced to H.264
-    int tenBitMode = stream_ten_bit_mode(g_settings.ten_bit, g_settings.hdr, getenv("MLXR_TEN_BIT"), g_args.swDecode,
-                                         mlxr_vkimp_ten_bit_ready(), mlxr_vkimp_ten_bit_has_failed());
+    static const TenBitGpu tenBitGpu = { mlxr_vkimp_ten_bit_wait, mlxr_vkimp_ten_bit_ready, mlxr_vkimp_ten_bit_has_failed };
     int pcHas10 = (comp->server_codec_mode_support & SCM_MASK_10BIT) != 0;
-    lp.hdr = tenBitMode == 2 && pcHas10 && !(g_args.h264Only || g_settings.codec == 3);
+    int can10 = pcHas10 && !(g_args.h264Only || g_settings.codec == 3);
+    int tenBitMode = tenBitAtLaunch(&tenBitGpu, g_settings.ten_bit, g_settings.hdr, getenv("MLXR_TEN_BIT"),
+                                    g_args.swDecode, can10, &g_workerQuit);
+    lp.hdr = tenBitMode == 2 && can10;
     if (g_settings.ten_bit || g_settings.hdr || getenv("MLXR_TEN_BIT"))
         MLOG_I("stream: 10-bit %s (settings %d/%d, GPU %s%s, %s decoding, the PC %s 10-bit)%s",
                tenBitMode ? "asked for" : "not asked for", g_settings.ten_bit, g_settings.hdr,
                mlxr_vkimp_ten_bit_ready() ? "ready" : "not ready",
                mlxr_vkimp_ten_bit_has_failed() ? ", failed earlier this run" : "", g_args.swDecode ? "software" : "hardware",
                pcHas10 ? "lists" : "does not list", lp.hdr ? "; HDR asked for (hdrMode=1)" : "");
+    if (!reconnect && startCancelled()) return 1; // while the waits above ran
+    if (quitFirst && comp->current_game != 0 && comp->current_game != appId) {
+        MLOG_I("ending app %d on %s before starting %d", comp->current_game, n->hosts.v[pc].name, appId);
+        mlxr_server_quit_app(s, &err);
+        mlxr_server_get_info(s, true, comp, NULL, &err);
+        if (startCancelled()) return 1; // the PC can take seconds to end it
+    }
     free(n->rtsp);
     n->rtsp = NULL;
     if (mlxr_server_launch_or_resume(s, comp, appId, &lp, &n->rtsp, &err) != MLXR_OK) {
@@ -1870,6 +1895,15 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
     return 0;
 }
 
+// Leaving ends the session on the host too (Moonlight's "Quit session"),
+// so the game or desktop stream does not keep running there
+static void quitHostApp(Net* n, int pc) {
+    mlxr_error qerr = { 0 };
+    mlxr_status qs = mlxr_server_quit_app(n->srv[pc], &qerr);
+    if (qs == MLXR_OK) MLOG_I("host session ended on %s", n->hosts.v[pc].name);
+    else MLOG_W("could not end the host session: %s (%s)", mlxr_status_name(qs), qerr.msg);
+}
+
 // The stream down: input let go, the decoder closed after the renderer let go
 // of its frames, and the host's session ended when asked
 static void stopStream(Net* n, int quitHost) {
@@ -1917,14 +1951,7 @@ static void stopStream(Net* n, int quitHost) {
     mlxr_hotspot_end(&g_hotspotGuard);
     atomic_store(&g_linkDown, 0);
     int pc = n->streamPc;
-    if (quitHost && pc >= 0 && n->srv[pc]) {
-        // Leaving ends the session on the host too (Moonlight's "Quit session"),
-        // so the game or desktop stream does not keep running there
-        mlxr_error qerr = { 0 };
-        mlxr_status qs = mlxr_server_quit_app(n->srv[pc], &qerr);
-        if (qs == MLXR_OK) MLOG_I("host session ended on %s", n->hosts.v[pc].name);
-        else MLOG_W("could not end the host session: %s (%s)", mlxr_status_name(qs), qerr.msg);
-    }
+    if (quitHost && pc >= 0 && n->srv[pc]) quitHostApp(n, pc);
 }
 
 // ---- Native (lane wave3-session): auto-reconnect (stream/reconnect.h) ----
@@ -1950,6 +1977,7 @@ static void teardownForRetry(Net* n, mlxr_hostapp_why why) {
         mlxr_nethist_record_stream(n->dir, n->address[n->streamPc], nf.framesReceived, nf.framesLost, nf.jitterMs,
                                    nf.rttMs, 0);
     stream_stop();
+    updateKeyboard(); // not connected now: the gamepads are off, so the next connection announces them once it is up
     mlxr_wifi_ps_end(&g_psGuard);
     // Keep the hotspot off across a drop/rate reconnect so the radio does not flap; restore on failover
     if (why == MLXR_HOSTAPP_WHY_FAILOVER) mlxr_hotspot_end(&g_hotspotGuard);
@@ -2231,9 +2259,13 @@ static int autostart(Net* n) {
     }
     mlxr_server* s = NULL;
     for (int attempt = 0; !s && attempt < (g_args.wake ? 12 : 1) && !atomic_load(&g_workerQuit); attempt++) {
-        if (attempt) sleep(5);
+        if (attempt) {
+            sleep(5);
+            if (startCancelled()) return 0;
+        }
         s = connectChosen(n, pc, override);
     }
+    if (startCancelled()) return 0;
     if (!s) {
         MLOG_E("host %s is unreachable (is the PC on? try --wake)", n->hosts.v[pc].name);
         pthread_mutex_lock(&g_lock);
@@ -2244,30 +2276,32 @@ static int autostart(Net* n) {
     }
     LaunchApp apps[LAUNCH_MAX_APPS];
     int na = fetchApps(n, pc, apps, LAUNCH_MAX_APPS);
+    if (startCancelled()) return 0;
     const char* want = g_args.app ? g_args.app : "Desktop";
     char* end = NULL;
     long asNum = strtol(want, &end, 10);
     int appId = -1;
     for (int i = 0; i < na && appId < 0; i++)
         if ((end && !*end && apps[i].id == asNum) || !strcasecmp(apps[i].name, want)) appId = apps[i].id;
+    int started = 0;
     pthread_mutex_lock(&g_lock);
     launcher_pc_status(&g_launch, pc, UI_PC_ONLINE, 1, n->comp[pc].current_game);
     g_launch.pc = pc;
     launcher_apps(&g_launch, pc, apps, na < 0 ? 0 : na, na >= 0);
     if (appId >= 0) {
         MLOG_I("app \"%s\" id %d", want, appId);
-        launcher_autostart(&g_launch, pc, appId);
+        started = launcher_autostart(&g_launch, pc, appId);
     }
     else {
         MLOG_E("no app \"%s\" on %s", want, n->hosts.v[pc].name);
-        g_launch.state = LAUNCH_APPS;
+        if (g_launch.state == LAUNCH_STARTING) g_launch.state = LAUNCH_APPS;
     }
     pthread_mutex_unlock(&g_lock);
     if (appId < 0 && g_args.exitToCaller) {
         if (na < 0) endForCaller(EXIT_FAILED, "Could not get the app list of %s", n->hosts.v[pc].name);
         else endForCaller(EXIT_NO_APP, "%s has no app \"%s\"", n->hosts.v[pc].name, want);
     }
-    return appId >= 0;
+    return started;
 }
 
 static void* worker(void* arg) {
@@ -2291,6 +2325,7 @@ static void* worker(void* arg) {
         }
     }
     int64_t lastRefresh = 0, lastUsbScan = 0;
+    int unstartedPc = -1, unstartedApp = 0; // the start given up before its app was asked for, until its stop is taken
     while (!atomic_load(&g_workerQuit)) {
         LaunchCmd c;
         memset(&c, 0, sizeof(c));
@@ -2357,9 +2392,13 @@ static void* worker(void* arg) {
             atomic_store(&g_vrRateAsk, 0);
             g_underSaid = 0;
             g_endedSay = 0;
-            int ok = n->haveId && launchStream(n, c.pc, c.appId, c.quitFirst, 0) == 0;
+            int res = n->haveId ? launchStream(n, c.pc, c.appId, c.quitFirst, 0) : -1;
+            int ok = res == 0;
+            unstartedPc = c.pc;
+            unstartedApp = res > 0 ? c.appId : 0;
             if (ok) hostAppStart(n, c.pc, c.appId); // native (1.3.4)
             else xrStreamIdentityEnd();   // native (lane perapp-160): back in the list, whose look is the general one
+            if (res > 0) break;           // cancelled: the queued stop does the rest
             if (ok) {
                 // A stream begun by the user: the idle clock starts now
                 pthread_mutex_lock(&g_presLock);
@@ -2388,6 +2427,10 @@ static void* worker(void* arg) {
                 g_hostLook.atMs = monoMs();
             }
             stopStream(n, c.quitHost);
+            if (unstartedApp > 0 && n->srv[unstartedPc]
+                && launcher_stop_quits_unstarted(&c, unstartedPc, unstartedApp, n->comp[unstartedPc].current_game))
+                quitHostApp(n, unstartedPc);
+            unstartedApp = 0;
             pthread_mutex_lock(&g_lock);
             launcher_stream_ended(&g_launch, 0);
             pthread_mutex_unlock(&g_lock);
@@ -3033,7 +3076,7 @@ int main(int argc, char** argv) {
     settings_defaults(&g_settings);
     SettingsLoadInfo info = { 0 };
     int lr = settings_load(&g_settings, NULL, &info);
-    xrStreamPrefsSetRfiIdrMs(g_settings.rfi_idr_ms); // Native (lane wave1-burst): the stream session reads it at its start
+    xrStreamPrefsFromSettings(&g_settings); // before any stream: one that stays in Flat has no other call of it
     // Native (lane streamtest-160): before the crash marker (a killed test is no crash to offer a report for) and
     // before any thread, since it forks
     if (g_args.streamTest || g_args.streamTestClose) return streamTest();
