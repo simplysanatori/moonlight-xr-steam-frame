@@ -19,7 +19,8 @@
 // KIND: problem, feature or crash. Options: --part vr|launcher, --note-file FILE (/dev/stdin works),
 // --names a:b, --settings-file FILE, --previewed (send only), --event-id ID, --area AREA, --during WHEN,
 // --perf-file FILE. Send prints result=ok|offline|timeout|rate-limited|rejected|already|no-dsn, ref=,
-// wait_minutes= and saved=, and exits 0, 3, 4, 5, 6, 7 or 8 for them.
+// wait_minutes= and saved=, and exits 0, 3, 4, 5, 6, 7 or 8 for them. queue-send prints the same, and can also
+// print unreadable, with exit 9.
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <errno.h>

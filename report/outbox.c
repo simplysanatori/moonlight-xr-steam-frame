@@ -187,7 +187,10 @@ static int queue_add(const MlxrReportDirs* d, const MlxrReport* r, const char* e
     FILE* f = fopen(p, "wb");
     if (!f) return -1;
     int ok = fwrite(env, 1, len, f) == len;
-    if (fclose(f) != 0 || !ok) return -1;
+    if (fclose(f) != 0 || !ok) {   // the disk is full: part of an envelope is no report
+        unlink(p);
+        return -1;
+    }
     snprintf(p, sizeof p, "%s/meta", dir);
     char meta[256];
     snprintf(meta, sizeof meta, "kind=%s\nhash=%s\nversion=%s\n", kind_word(r->kind), r->note_hash, r->version);
@@ -350,7 +353,8 @@ MlxrSendResult mlxr_report_queue_send(const MlxrReportDirs* d, MlxrSendOutcome* 
         snprintf(p, sizeof p, "%s/envelope", dir);
         size_t len = 0;
         char* env = read_file(p, &len);
-        if (!env) {   // nothing of it can be sent, now or after the wait
+        if (!env || len == 0) {   // nothing of it can be sent, now or after the wait
+            free(env);
             unread++;
             rm_tree(dir);
             continue;
