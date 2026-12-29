@@ -68,10 +68,11 @@ static int fakePoseActive(XrCtx* ctx, XrAction action, int hand) {
 }
 
 static float g_pinch;   // the right hand's, in the 3D button's part alone
-static float g_trigger; // and its trigger, in the sheets' part alone
+static float g_trigger; // and a controller's trigger, in the sheets' part alone
+static int g_triggerHand = HAND_RIGHT;
 static float fakeFloat(XrCtx* ctx, XrAction action, int hand) {
-    if (hand == HAND_RIGHT && action != XR_NULL_HANDLE && action == ctx->triggerAction) {
-        return g_trigger;
+    if (action != XR_NULL_HANDLE && action == ctx->triggerAction) {
+        return hand == g_triggerHand ? g_trigger : 0.0f;
     }
     return hand == HAND_RIGHT && action != XR_NULL_HANDLE && action == ctx->handPinchAction ? g_pinch : 0.0f;
 }
@@ -1322,6 +1323,22 @@ static void sheetPresses(Scene* s) {
         CHECK(!c->kofiOpen && g_ticks == 1);
     }
     setenv("PATH", path, 1);
+    // on the picture, either trigger let go of is no longer touched: the cursor waits for nothing after it
+    for (int h = 0; h < HAND_COUNT; h++) {
+        c->profileKind[h] = PROFILE_CONTROLLER;
+        g_triggerHand = h;
+        g_head = (Vec3){ 0.05f, 0.02f, -1.0f };
+        wholeFrames(c, 40);
+        CHECK(c->hoverKind == HOVER_SCREEN && !c->pressFix.prevTouching && !c->clickHold.prevTouching);
+        g_trigger = 1.0f;
+        wholeFrames(c, 4);
+        CHECK(c->pressFix.prevTouching && c->clickHold.prevTouching);
+        g_trigger = 0.0f;
+        wholeFrames(c, 4);
+        CHECK(!c->pressFix.prevTouching && !c->clickHold.prevTouching);
+        c->profileKind[h] = PROFILE_NONE;
+    }
+    g_triggerHand = HAND_RIGHT;
     c->triggerAction = XR_NULL_HANDLE;
     c->profileKind[HAND_RIGHT] = PROFILE_NONE;
     g_head = (Vec3){ 0.0f, 0.0f, -1.0f };

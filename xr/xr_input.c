@@ -2653,7 +2653,8 @@ static int keysHover(XrCtx* ctx, InputFrame* f, int h) {
 static void hoverSource(XrCtx* ctx, InputFrame* f, int h) {
     // Native (lane deck-160): the PC Keys sheet on the wrist, in front of everything, and the other
     // controller's ray alone
-    if (ctx->pcKeysPosition == PC_KEYS_WRIST && ctx->profileKind[h] == PROFILE_CONTROLLER && keysHover(ctx, f, h)) {
+    if (ctx->pcKeysPosition == PC_KEYS_WRIST && h < HAND_COUNT && ctx->profileKind[h] == PROFILE_CONTROLLER
+            && keysHover(ctx, f, h)) {
         return;
     }
     // The keyboard is not modal, but it does own the ground it covers: it
@@ -6012,6 +6013,11 @@ static void mouseDot(XrCtx* ctx, const InputFrame* f) {
     }
 }
 
+// Down, or on the way there. The head, the eyes and the mouse have no travel of their own
+static int triggerTouched(const XrCtx* ctx, int h) {
+    return ctx->triggerDown[h] || (h < HAND_COUNT && ctx->triggerValue[h] > CLICK_TOUCH_VALUE);
+}
+
 // Smooths the hit point, hands it to Java and ends the ray on it
 static void sendPointer(XrCtx* ctx, InputFrame* f, int hit) {
     if (!hit) {
@@ -6069,7 +6075,7 @@ static void sendPointer(XrCtx* ctx, InputFrame* f, int hit) {
     // dot follows the held point.
     {
         int h = f->hand;
-        int touching = ctx->triggerDown[h] || ctx->triggerValue[h] > CLICK_TOUCH_VALUE
+        int touching = triggerTouched(ctx, h)
                 // Native (lane onehand-160): with keys on the other controller, by what they do
                 || (!ctx->padMode && (ctx->oneHandKeys != 0
                         ? (ctx->bindMouse & (VR_BUTTON_RIGHT | VR_BUTTON_MIDDLE)) != 0
@@ -6107,7 +6113,7 @@ static void sendPointer(XrCtx* ctx, InputFrame* f, int hit) {
         // (MLXR_DOUBLE_CLICK_MS, 500, press to press), so a second click
         // lands on it with no motion sent in between; leaving the circle
         // ends the wait at once
-        pressFixStep(&ctx->pressFix, ctx->triggerDown[h] || ctx->triggerValue[h] > CLICK_TOUCH_VALUE,
+        pressFixStep(&ctx->pressFix, triggerTouched(ctx, h),
                      pointerButtonsWanted(ctx) != 0, u, v, ctx->videoWidth, ctx->videoHeight,
                      pressCfg, f->now, &u, &v);
     }
