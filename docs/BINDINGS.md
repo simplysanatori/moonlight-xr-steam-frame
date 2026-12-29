@@ -39,4 +39,4 @@ Everything else stays as it is: the triggers click, A and d-pad down right click
 - The pointer/gamepad switch (left View with the left grip, or the shortcut you chose).
 - The disconnect chord in gamepad mode (View, Menu and both bumpers).
 - The right Menu button held with the right grip in pointer mode: it turns the head or eye pointer off and the controllers point again ([Accessibility](USER_GUIDE.md#accessibility)). While Menu is down it waits to see whether the grip joins it, so whatever Menu is bound to happens as you let go (or once Menu has been held alone for half a second).
-- The grips grabbing the screen's handles, the keyboard's bar and the stats window while the ray is on them.
+- The grips grabbing the screen's handles, the keyboard's bar, the stats window and the [passthrough window](USER_GUIDE.md#passthrough-window) while the ray is on them.

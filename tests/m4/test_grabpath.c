@@ -1232,6 +1232,63 @@ static void passWindowRecentred(Scene* s) {
     headIs(c, ahead);
 }
 
+// n frames of the right controller aimed at the picture as it is held, or lying still where it was
+static void rightOnPicture(Scene* s, int n, int moving) {
+    for (int i = 0; i < n; i++) {
+        if (moving) aimed(1, picturePoint(s->ctx, 0.5f, 0.5f), i);
+        step(s);
+    }
+}
+
+// Two controllers: the one whose ray is on the picture points, put down or in use, and the other one's grip takes the
+// window all the same
+static void passWindowOtherHand(Scene* s) {
+    XrCtx* c = s->ctx;
+    const Vec3 up = { -0.6f, 2.0f, -0.6f };
+    controllerClockReset(&c->aimClock[1]);
+    for (int inUse = 0; inUse < 2; inUse++) {
+        windowUp(s);
+        hand[1].pose = aimAt(RIGHT, picturePoint(c, 0.5f, 0.5f));
+        rightOnPicture(s, 100, inUse);
+        hand[0].pose = aimAt(LEFT, posOf(c->passWin.pose));
+        rightOnPicture(s, 20, inUse);
+        CHECK(c->hoverKind == HOVER_SCREEN && c->beamHand == 1);   // resting on it takes nothing
+        CHECK(c->aimClock[1].awake == inUse);
+        hand[0].grip = 1.0f;
+        rightOnPicture(s, 10, inUse);
+        CHECK(c->grabMode == GRAB_PASSMOVE && c->grabHand == 0 && c->hoverKind == HOVER_PASSWIN && c->beamHand == 0);
+        Vec3 to = { -0.4f, -0.75f, -0.7f };
+        hand[0].pose = aimAt(LEFT, to);
+        rightOnPicture(s, 60, inUse);
+        CHECK(c->grabMode == GRAB_PASSMOVE && degOff(vecSub(posOf(c->passWin.pose), LEFT), vecSub(to, LEFT)) < 1.0f);
+        CHECK(out[IN_BUTTONS] == 0.0f);
+        hand[0].grip = 0.0f;
+        rightOnPicture(s, 100, 1);   // and moved again, the right one has the pointer back
+        CHECK(c->grabMode == GRAB_NONE && c->hoverKind == HOVER_SCREEN && c->beamHand == 1);
+    }
+    // A grip already held as its ray comes over the window is not one on it
+    hand[0].pose = aimAt(LEFT, up);
+    rightOnPicture(s, 5, 1);
+    hand[0].grip = 1.0f;
+    rightOnPicture(s, 5, 1);
+    hand[0].pose = aimAt(LEFT, posOf(c->passWin.pose));
+    for (int i = 0; i < 20; i++) {
+        rightOnPicture(s, 1, 1);
+        CHECK(c->grabMode == GRAB_NONE && c->hoverKind == HOVER_SCREEN && c->beamHand == 1);
+    }
+    hand[0].grip = 0.0f;
+    rightOnPicture(s, 5, 1);
+    // And a drag on the picture is not taken away
+    trigger(1);
+    rightOnPicture(s, 5, 0);
+    hand[0].grip = 1.0f;
+    rightOnPicture(s, 5, 0);
+    CHECK(c->grabMode == GRAB_NONE && out[IN_BUTTONS] == (float)VR_BUTTON_LEFT);
+    trigger(0);
+    hand[0].grip = 0.0f;
+    rightOnPicture(s, 5, 1);
+}
+
 static void passthroughWindow(Scene* s) {
     XrCtx* c = s->ctx;
     Settings* st = &s->settings;
@@ -1372,6 +1429,7 @@ static void passthroughWindow(Scene* s) {
     xrPassWinSet(c, 1);
     CHECK(memcmp(&kept, &c->passWin, sizeof(kept)) == 0 && !xrPassWinSave(c, st));
     passWindowRecentred(s);
+    passWindowOtherHand(s);
     xrPassWinSet(c, 0);
     c->headPoseValid = 0;
     c->alphaBlendSupported = 0;

@@ -3757,6 +3757,13 @@ static void pickPointingSource(XrCtx* ctx, InputFrame* f) {
         }
         // (Not while something is carried: that is the other hand's, and nothing is pressed in it)
         in->edge[h] = ctx->triggerEdge[h] && ctx->grabMode == GRAB_NONE;
+        // Native (lane pass-160): but its grip going down on the window, which takes it, does (applyGrab reads the
+        // grips after this), and it keeps the pointer while it carries it
+        if (h < HAND_COUNT && f->hovers[h] == HOVER_PASSWIN && panel == HOVER_NONE) {
+            int takes = ctx->grabMode == GRAB_NONE && f->grab[h] > PRESS_ON && !ctx->grabDown[h];
+            if (takes || (ctx->grabMode == GRAB_PASSMOVE && ctx->grabHand == h)) in->hover[h] = PICK_ON;
+            in->edge[h] |= takes;
+        }
         // Native (lane deck-160): the ray on the PC Keys sheet on the wrist has the pointer, as on a panel,
         // but for what another hand holds. (Its press is not an edge to anything else: wristKeysClaim.)
         int presser = keysPresser(ctx);

@@ -54,7 +54,7 @@ Written `left.trigger`, `right.a_touch` and so on. `left.stick` and `right.stick
 | --- | --- |
 | The pointer/gamepad switch shortcuts: `left.view+left.grip`, `left.stick_click+right.stick_click`, `left.trigger+right.trigger+left.grip+right.grip` | A chord equal to any of the three is refused in every mode, whichever one `gamepad_toggle` picks, so changing that setting never turns a binding into a clash. Their controls stay bindable one by one: the shortcut logic in `xr_gamepad` runs first and holds its parts back |
 | The disconnect chord of gamepad mode, `left.view+right.menu+left.bumper+right.bumper` (Start, Back, LB, RB) | A chord that holds all four is refused. In gamepad mode `xrBindHeld` sends the four held together as Start, Back, LB and RB whatever they are bound to, and a chord made only of those controls (Guide by default) gives way while another of them, or anything bound to LB or RB, is down, as `padGuideStep` does |
-| Grip grab over our UI | In pointer mode a chord with a grip in it is refused (half of it would grab). The grips' own bindings only apply off our UI: the caller takes them out of the controls it hands in while the ray is on the move pill, a corner, the keyboard's bar or the stats window |
+| Grip grab over our UI | In pointer mode a chord with a grip in it is refused (half of it would grab). The grips' own bindings only apply off our UI: the caller takes them out of the controls it hands in while the ray is on the move pill, a corner, the keyboard's bar, the stats window or the passthrough window |
 
 ### Errors
 
