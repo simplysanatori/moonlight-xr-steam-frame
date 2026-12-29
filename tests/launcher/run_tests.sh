@@ -607,6 +607,16 @@ grep -q '^width=2560$' "$CONF" && grep -q 'right.x = key:a' "$dir/bindings.ini" 
 refute "restore: a key the backup does not have is at its default again" "$(cat "$dir/config.ini")" "show_ray"
 grep -q '^opentrack_host = SECRET-ADDRESS$' "$dir/config.ini" && grep -q 'SECRET-LASTPC' "$CONF" && grep -q '^certificate=' "$CONF" \
     && ok "restore: what a backup does not hold is left alone" || fail "restore: touched what it does not hold"
+# a backup made where no app had a look and nothing was bound: neither is left after its restore
+rm -f "$docs"/*.json "$dir/bindings.ini"; printf '[vr]\nnotices = important\n' > "$dir/config.ini"
+file="$(pops 'backup' | sed -n 's/^SELFTEST: backup: //p')"
+refute "backup: no part for the bindings when there are none" "$(cat "$docs/$file")" '"bindings"'
+printf '[vr]\nnotices = off\n\n[screen.look.ffff0001]\nglow = true\n' > "$dir/config.ini"
+printf '[pointer]\nright.x = key:b\n' > "$dir/bindings.ini"
+expect "restore: a backup with no looks and no bindings" "$(pops "restore|$file")" "-> ok"
+expect "restore: its settings" "$(cat "$dir/config.ini")" "notices = important"
+refute "restore: the apps' looks are gone" "$(cat "$dir/config.ini")" "ffff0001"
+refute "restore: the bindings are the default ones again" "$(cat "$dir/bindings.ini" 2>/dev/null)" "right.x = key:b"
 pops 'remove|Kept' >/dev/null
 cp "$t/conf.keep" "$CONF"; cp "$t/ini.keep" "$ini"; rm -rf "$docs"; rm -f "$dir/bindings.ini" "$dir/sentry.dsn" "$dir/token" "$dir/moonlight-xr.log" "$t/crash/backup-test.crash"
 

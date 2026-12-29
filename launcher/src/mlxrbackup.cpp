@@ -522,10 +522,11 @@ bool apply(const QJsonObject& o)
         }
     }
 
-    if (o.contains("looks") && !putLooks(ini, o.value("looks").toObject())) {
+    // a backup without looks or bindings was made where there were none
+    if (!putLooks(ini, o.value("looks").toObject())) {
         return false;
     }
-    if (o.contains("bindings") && !writeRaw(dir + "/bindings.ini", o.value("bindings").toString().toUtf8())) {
+    if (!putRaw({ dir + "/bindings.ini", o.contains("bindings"), o.value("bindings").toString().toUtf8() })) {
         return false;
     }
     const QJsonObject flat = o.value("flatvr").toObject();
@@ -659,7 +660,8 @@ QString MlxrBackup::restore(const QString& name, QString* copy)
 
     StreamingPreferences::get()->reload();
     MlxrPrefs::get()->reloadAll();
-    if (QFile::exists(dir + "/bindings.ini")) {   // reload() would write the default file where there is none
+    // reload() writes the default file where there is none, so not where there never was one
+    if (files[2].existed || QFile::exists(dir + "/bindings.ini")) {
         MlxrBindings::get()->reload();
     }
     qInfo().noquote() << "MLXR_LAUNCHER_BACKUP:" << (ok ? "restored" : "could not restore") << name;
