@@ -422,17 +422,23 @@ int main(void) {
         CHECK(c->hostRun.seq.count == 1 && c->hostRun.seq.step[0].kind == XR_HOST_STEP_TAP
               && c->hostRun.seq.step[0].vk == SYMBOL[i].vk && c->hostRun.seq.step[0].mods == (KBF_LCTRL | KBF_LSHIFT));
     }
-    // On another map the PC's layout has the symbol elsewhere: nothing is typed, and the combo waits
-    s->settings.keyboard_keymap = KB_MAP_AZERTY;
-    xrApplySettings(c, &s->settings);
-    openKeyboard(s);
-    xrHostRunInit(&c->hostRun);
-    xrHostChordStart(&c->hostChord);
-    c->hostChord.mods = KBF_LCTRL;
-    c->kbState = KB_STATE_SYMBOLS;
-    fresh(out);
-    CHECK(xrKeyboardPress(c, out, compactKey(c, KB_STATE_SYMBOLS, '+'), 0, now) == 1);
-    CHECK(out[IN_KEY] < 0.0f && c->hostChord.active && c->hostChord.mods == KBF_LCTRL && !xrHostRunBusy(&c->hostRun));
+    // On another map the PC's layout has the symbol elsewhere: nothing is typed, and the combo waits. With Japanese
+    // the keys are QWERTY's then, and the PC can be on any layout
+    static const int OTHER[] = { KB_MAP_JAPANESE, KB_MAP_AZERTY };
+    for (size_t i = 0; i < sizeof(OTHER) / sizeof(OTHER[0]); i++) {
+        s->settings.keyboard_keymap = OTHER[i];
+        xrApplySettings(c, &s->settings);
+        openKeyboard(s);
+        xrHostRunInit(&c->hostRun);
+        xrHostChordStart(&c->hostChord);
+        c->hostChord.mods = KBF_LCTRL;
+        xrKeyboardSync(c, NULL);
+        CHECK(!xrKeyboardKana(c));
+        c->kbState = KB_STATE_SYMBOLS;
+        fresh(out);
+        CHECK(xrKeyboardPress(c, out, compactKey(c, KB_STATE_SYMBOLS, '+'), 0, now) == 1);
+        CHECK(out[IN_KEY] < 0.0f && c->hostChord.active && c->hostChord.mods == KBF_LCTRL && !xrHostRunBusy(&c->hostRun));
+    }
     // The keys that change the sheet and Hide are still the keyboard's
     CHECK(xrKeyboardPress(c, out, compactKey(c, KB_STATE_SYMBOLS, KB_CODE_FN), 0, now) == 0 && c->hostChord.active);
     CHECK(xrKeyboardPress(c, out, compactKey(c, KB_STATE_SYMBOLS, KB_CODE_HIDE), 0, now) == 0 && !c->hostChord.active);

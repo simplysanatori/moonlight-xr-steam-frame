@@ -173,8 +173,9 @@ static int chordPress(XrCtx* ctx, int code) {
     int r = xrHostChordKey(&ctx->hostChord, code, &vk, &mods);
     if (r == XR_CHORD_IGNORE && code > 0) {
         // A symbol: Shift and a key on the US layout. Where the PC's has it is not known on the other
-        // maps, and typed it would reach the PC while the combo waits
-        int us = xrKeyboardMap(ctx) == KB_MAP_QWERTY ? xrHostShiftedVk(code) : 0;
+        // maps, nor on Japanese (which shows QWERTY's keys here), and typed it would reach the PC while
+        // the combo waits
+        int us = xrKeyboardMap(ctx) == KB_MAP_QWERTY && ctx->kbMap != KB_MAP_JAPANESE ? xrHostShiftedVk(code) : 0;
         if (us == 0) {
             return 1;
         }
