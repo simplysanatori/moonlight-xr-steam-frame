@@ -37,6 +37,8 @@ _Static_assert(SDL_CONTROLLER_BUTTON_DPAD_LEFT == FLATUI_BTN_LEFT && SDL_CONTROL
 #define FLAT_TOAST_MS 4000
 enum { FLAT_R_TOAST = 0, FLAT_R_MENU, FLAT_R_KB, FLAT_R_STATS, FLAT_REGIONS };
 #define FLAT_DIM 0.35f          // the picture under the Quick Menu
+#define FLAT_FIRST_PRESENTS 30  // drawn on every refresh whatever changed, past the one that makes the window opaque: after
+                                // VR it is mapped already, so no event of its own asks for another
 #define FLAT_SPANS 160          // copies a region may take (a rounded card's corners left out)
 #define FLAT_KB_RECTS 4         // the keyboard's parts drawn again at a time (more: all of it)
 
@@ -2349,7 +2351,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
         // next one
         FlatUiDrawn next;
         flatDrawnOf(&u, have, &mv, &fit, dim, &pic, &next);
-        int must = hwNew || swNew || landed || forceRedraw || w.stale || frames < 2 || !faded || !shown;
+        int must = hwNew || swNew || landed || forceRedraw || w.stale || frames < FLAT_FIRST_PRESENTS || !shown;
         u.presents++; // the Stats box's: the refreshes the window kept up with
         if (!flatui_draw_due(&drawn, &next, must, now - drawnAt)) {
             kept++;
