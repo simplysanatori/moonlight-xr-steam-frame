@@ -2470,6 +2470,7 @@ typedef struct Host {
     float distance, quadWidth, curvature; // the preference's placement
     char statsText[1536]; // Native: was 512, which cut the last lines off once the app, perf and depth lines grew
     int64_t statsNs;
+    uint64_t statsFrames, statsVideo;   // the run's frames and pictures then
     char clockText[32];
     time_t clockAt;       // the second clockText was written in (0: not yet)
     // Native (lane wave3-hud): the headset battery (read every 30 s), the stream's figures a second at a time
@@ -3230,7 +3231,6 @@ static void updateTexts(Host* h, int64_t now, uint64_t frames, uint64_t videoFra
     if (!ctx->overlayVisible || now - h->statsNs < 1000000000LL) {
         return;
     }
-    static uint64_t lastFrames, lastVideo;
     double secs = h->statsNs > 0 ? (now - h->statsNs) / 1e9 : 1.0;
     h->statsNs = now;
     metricsEnsure(h);
@@ -3256,8 +3256,8 @@ static void updateTexts(Host* h, int64_t now, uint64_t frames, uint64_t videoFra
                 snprintf(h->statsText + used, sizeof(h->statsText) - used, "\n%s", heat);
             }
         }
-        lastFrames = frames;
-        lastVideo = videoFrames;
+        h->statsFrames = frames;
+        h->statsVideo = videoFrames;
         return;
     }
     char app[768] = "";
@@ -3271,10 +3271,10 @@ static void updateTexts(Host* h, int64_t now, uint64_t frames, uint64_t videoFra
     int picW, picH;
     xrPictureFull(ctx, &picW, &picH);   // the PC's picture, before the crop
     int n = snprintf(h->statsText, sizeof(h->statsText), "Display %.0f Hz, %.0f fps\n%s%sVideo %dx%d, %.0f fps%s%s\n",
-                     xrGetDisplayRate(ctx), (frames - lastFrames) / secs, heat, heat[0] ? "\n" : "",
-                     picW, picH, (videoFrames - lastVideo) / secs, video[0] ? ", " : "", video);
-    lastFrames = frames;
-    lastVideo = videoFrames;
+                     xrGetDisplayRate(ctx), (frames - h->statsFrames) / secs, heat, heat[0] ? "\n" : "",
+                     picW, picH, (videoFrames - h->statsVideo) / secs, video[0] ? ", " : "", video);
+    h->statsFrames = frames;
+    h->statsVideo = videoFrames;
     // The app's line, one clause a line
     for (const char* p = app; *p && n < (int)sizeof(h->statsText) - 2; p++) {
         if (p[0] == ';' && p[1] == ' ') {
