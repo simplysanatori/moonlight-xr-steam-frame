@@ -344,6 +344,9 @@ int xrCellForEnvironment(int env);
 int xrEnvironmentSetting(int cell);
 
 // ---- settings <-> context (xr_prefs.c) ---------------------------------------
+// The headset UI's language ([ui] language) and the keyboard map's letters, once per process: the first call decides.
+// xrApplySettings calls it; the flat window does too, since a stream that starts there hasn't run that yet
+void xrLanguageStart(const Settings* s);
 // The context's state as config.ini holds it (the Settings the panels draw
 // from). Only fields the context owns are written; the rest are left.
 void xrSettingsFromCtx(XrCtx* ctx, Settings* s);

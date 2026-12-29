@@ -1781,6 +1781,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
     u.hostSeen = ~0u;
     u.refreshHz = 60;
     kbfInit(&u.kb);
+    if (cfg->settings) xrLanguageStart(cfg->settings);   // before the menu is drawn, and before the overlays' worker
     if (flatKbMap(&u) == KB_MAP_KOREAN && !kbfHangulFont()) {   // a flat start never ran VR's settings, which do this
         char msg[640];
         ui_kb_hangul_start(msg, sizeof(msg));
