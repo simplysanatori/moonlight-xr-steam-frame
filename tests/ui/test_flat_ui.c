@@ -78,6 +78,19 @@ static void testCursor(void) {
     CHECK(flatui_cursor_shown(0, -1, -1, 0, 138, 1920, 804) == 1);     // not over the window yet
 }
 
+static void testButtonsUp(void) {
+    // Left and right went down over the picture, the Quick Menu opened, left comes up on the card: the PC's up, once
+    unsigned held = 1u << 1 | 1u << 3;
+    int up[4] = { 0, 1, 0, 0 };
+    CHECK(flatui_buttons_up(&held, up) == 1u << 1 && held == 1u << 3);
+    CHECK(flatui_buttons_up(&held, up) == 0 && held == 1u << 3);
+    // The menu's own click (never the PC's), and nothing up
+    int all[4] = { 1, 1, 1, 1 }, none[4] = { 0 };
+    CHECK(flatui_buttons_up(&held, none) == 0);
+    CHECK(flatui_buttons_up(&held, all) == 1u << 3 && held == 0);
+    CHECK(flatui_buttons_up(&held, all) == 0);
+}
+
 static void testPace(void) {
     const int64_t P90 = 1000000000LL / 90;
     CHECK(flatui_pace_next(0, 5000, 90) == 5000);                   // the first frame: at once
@@ -967,6 +980,7 @@ int main(void) {
     testText();
     testPhysicalKeyboardGuard();
     testCursor();
+    testButtonsUp();
     testPace();
     testMenuChord();
     testMenuNavigation();

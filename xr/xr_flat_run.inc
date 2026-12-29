@@ -1962,6 +1962,11 @@ int xr_flat_run(const XrAppConfig* cfg) {
         int switched = 0;
         // The click assist is for the PC's mouse only: the keyboard and the Quick Menu forget it
         if ((kbPointer || listOpen) && u.clickAssist && (u.click.presses || u.click.pinned)) flatclick_reset(&u.click);
+        if (kbPointer || listOpen) { // a button the PC got down still gets its up
+            unsigned ups = flatui_buttons_up(&u.pcButtons, we.buttonUp);
+            for (int bn = 1; bn <= 3; bn++)
+                if ((ups & (1u << bn)) && cfg->hooks.button) cfg->hooks.button(cfg->hooks.user, bn, 0);
+        }
         if (kbPointer) {
             // Native (1.4.0): the keyboard: the key under the pointer has the focus, a click presses it (down with
             // the button, up with its release, wherever that is)
@@ -1979,11 +1984,6 @@ int xr_flat_run(const XrAppConfig* cfg) {
                 u.kbMouseHeld = 0;
                 flatKbRelease(&u, nowNs());
             }
-            for (int bn = 1; bn <= 3; bn++) // a button the PC got down still gets its up
-                if (we.buttonUp[bn] && (u.pcButtons & (1u << bn)) && cfg->hooks.button) {
-                    u.pcButtons &= ~(1u << bn);
-                    cfg->hooks.button(cfg->hooks.user, bn, 0);
-                }
         }
         else if (listOpen) {
             // The mouse on the card: the row under it lit, a click chooses it; a click off the card closes it

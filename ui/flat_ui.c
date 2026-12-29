@@ -264,6 +264,14 @@ int flatui_cursor_shown(int menuOpen, int x, int y, int fx, int fy, int fw, int 
     return !over;
 }
 
+unsigned flatui_buttons_up(unsigned* held, const int up[4]) {
+    unsigned out = 0;
+    for (int b = 1; b <= 3; b++)
+        if (up[b]) out |= *held & (1u << b);
+    *held &= ~out;
+    return out;
+}
+
 int64_t flatui_pace_next(int64_t last, int64_t now, int hz) {
     if (hz <= 0) hz = 60;
     int64_t period = 1000000000LL / hz;

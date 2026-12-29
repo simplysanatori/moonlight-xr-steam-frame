@@ -64,6 +64,9 @@ int flatui_key_plan(FlatUiKeys* k, int vk, int down, int mods, FlatUiKeyOut out[
 // (fx, fy, fw, fh), where the PC draws its own, unless the Quick Menu is open; over the letterbox bars and the menu it
 // shows
 int flatui_cursor_shown(int menuOpen, int x, int y, int fx, int fy, int fw, int fh);
+// The buttons the PC has down (*held, bit 1 << button for 1..3) that came up over the menu or the keyboard, which take
+// the pointer: the PC gets these ups all the same. Returns them, and takes them out of *held.
+unsigned flatui_buttons_up(unsigned* held, const int up[4]);
 
 // ---- pacing ---------------------------------------------------------------------------------------------------
 // The flat loop draws once per refresh of the window's display (gamescope's WSI overrides FIFO, so a present doesn't
