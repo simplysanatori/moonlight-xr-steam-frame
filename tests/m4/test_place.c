@@ -1351,6 +1351,128 @@ static void lookFromTheStart(void) {
     scene_free(sc);
 }
 
+// Native (lane detect-160): [screen] shape: whatever the PC sends, the screen, its layer, a crop's part, the pointer,
+// a pair's halves and the flat window all have the shape asked for, and going back gives the screen there was
+static void pictureShape(void) {
+    static const char* const NAMES[] = { "auto", "4:3", "16:10", "16:9", "21:9", "32:9" };
+    static const double WANT[] = { 0.0, 4.0 / 3.0, 1.6, 16.0 / 9.0, 64.0 / 27.0, 32.0 / 9.0 };
+    static const struct { int fw, fh, mode, source, full; } SENT[] = {
+        { 1920, 1080, DEPTH_MODE_OFF, STEREO_SOURCE_DEPTH, 0 }, { 1280, 1024, DEPTH_MODE_OFF, STEREO_SOURCE_DEPTH, 0 },
+        { 1920, 1080, DEPTH_MODE_SBS, STEREO_SOURCE_SBS, 0 }, { 3840, 1080, DEPTH_MODE_SBS, STEREO_SOURCE_SBS, 1 },
+        { 1920, 2160, DEPTH_MODE_SBS, STEREO_SOURCE_TB, 1 },
+    };
+    const SettingDesc* d = settings_find("screen.shape");
+    CHECK(d != NULL && d->nnames == PICTURE_SHAPE_COUNT);
+    for (int i = 0; i < 5; i++) {
+        Scene* s = scene_new();
+        XrCtx* c = s->ctx;
+        Settings* st = &s->settings;
+        int fw = SENT[i].fw, fh = SENT[i].fh;
+        c->stereoMode = SENT[i].mode;
+        st->stereo_source = c->stereoSource = SENT[i].source;
+        st->sbs_full = c->sbsFull = SENT[i].full;
+        CHECK(st->screen_shape == PICTURE_SHAPE_SENT && c->pictureShape == 0);
+        c->stereoLive = 1;
+        xrPictureShape(c, fw, fh);
+        c->screenWidth = 2.0f * xrScreenWidthScale(c);
+        int sentW = c->videoWidth, sentH = c->videoHeight;
+        for (int k = PICTURE_SHAPE_COUNT; k-- > 0;) {
+            st->screen_shape = k;
+            xrLayoutFrame(c, st, 1000000000LL + k);
+            CHECK(c->pictureShape == k);
+            double want = k ? WANT[k] : (double)sentW / sentH;
+            for (int live = 0; live < 2; live++) {
+                c->stereoLive = live;
+                c->drawnEyes = live && c->stereoMode == DEPTH_MODE_SBS ? 2 : 1;
+                xrPictureShape(c, fw, fh);
+                CHECK(!xrPictureShapeStale(c, fw, fh));
+                // A full pair with its 3D off is both halves, each in the shape
+                int two = SENT[i].full && !live;
+                double shown = !two ? want : SENT[i].source == STEREO_SOURCE_TB ? want / 2.0 : want * 2.0;
+                CHECK_NEAR((double)c->videoWidth / c->videoHeight / shown, 1.0, 0.021);
+                CHECK_NEAR(c->screenWidth / xrScreenHeight(c), (double)c->videoWidth / c->videoHeight, 1e-3);
+                scene_frame(s, NULL);
+                const XrCompositionLayerQuad* q = pictureQuad(s);
+                CHECK((q != NULL) == !xrPictureProjected(c));   // a pair's 3D is in the projection layer
+                if (q != NULL) {
+                    XrRect2Di at = q->subImage.imageRect;
+                    CHECK(at.extent.width == c->videoWidth && at.extent.height == c->videoHeight);
+                    CHECK_NEAR(q->size.width / q->size.height, (double)at.extent.width / at.extent.height, 1e-3);
+                }
+                // the far corner of the screen is the far corner of the PC's picture, or of the left (top) eye's half
+                float u = 1.0f, v = 1.0f;
+                xrDepthPointerUv(c, &u, &v);
+                int half = c->drawnEyes == 2;
+                CHECK_NEAR(u, half && SENT[i].source == STEREO_SOURCE_SBS ? 0.5 : 1.0, 1e-6);
+                CHECK_NEAR(v, half && SENT[i].source == STEREO_SOURCE_TB ? 0.5 : 1.0, 1e-6);
+                // the saved Size is at one eye's shape, 3D on or off, which is what the launch takes it at
+                int bw, bh, sw, sh;
+                xrPictureBase(c, &bw, &bh);
+                xrStream3dPictureSize(st, fw, fh, &sw, &sh);
+                CHECK(bw == sw && bh == sh);
+                CHECK_NEAR((double)bw / bh / want, 1.0, 0.021);
+            }
+            // The flat window has the whole frame, stretched as much
+            int ew, eh, ww, wh;
+            xrStream3dPictureSize(st, fw, fh, &ew, &eh);
+            xrStream3dWholeSize(st, fw, fh, &ww, &wh);
+            int across = SENT[i].full && SENT[i].source == STEREO_SOURCE_SBS ? 2 : 1;
+            CHECK_NEAR((double)ww / ew, across, 1e-2);
+            CHECK_NEAR((double)wh / eh, SENT[i].full && across == 1 ? 2 : 1, 1e-2);
+            // A crop is of the stretched picture: half its width is half the shape
+            st->screen_crop_left = st->screen_crop_right = 25;
+            xrLayoutFrame(c, st, 1500000000LL + k);
+            xrPictureShape(c, fw, fh);
+            CHECK_NEAR((double)c->videoWidth / c->videoHeight / want, 0.5, 0.012);
+            st->screen_crop_left = st->screen_crop_right = 0;
+            xrLayoutFrame(c, st, 1600000000LL + k);
+            xrPictureShape(c, fw, fh);
+            // and in config.ini as its name
+            char* text = settings_to_text(st);
+            char line[32];
+            snprintf(line, sizeof(line), "shape = %s\n", NAMES[k]);
+            CHECK(text != NULL && strstr(text, line) != NULL);
+            free(text);
+        }
+        // As sent again, with the height it had all along
+        c->stereoLive = 1;
+        xrPictureShape(c, fw, fh);
+        CHECK(c->videoWidth == sentW && c->videoHeight == sentH);
+        CHECK_NEAR(xrScreenHeight(c), 2.0 * 9.0 / 16.0, 2e-3);
+        scene_free(s);
+    }
+    // The Size and the shape survive a save and the next launch
+    Scene* s = scene_new();
+    s->settings.screen_shape = PICTURE_SHAPE_4_3;
+    xrLayoutFrame(s->ctx, &s->settings, 1000000000LL);
+    xrPictureShape(s->ctx, 1920, 1080);
+    int bw, bh;
+    xrPictureBase(s->ctx, &bw, &bh);
+    s->ctx->screenWidth = xrScreenWidthFor(s->ctx, SCREEN_SLOT_SHOWN, 2.4f);
+    Settings first = s->settings;
+    settings_screen_picture(&first, bw, bh);
+    xrSettingsFromCtx(s->ctx, &first);
+    char* text = settings_to_text(&first);
+    Settings next;
+    settings_defaults(&next);
+    CHECK(text != NULL);
+    settings_from_text(&next, text ? text : "", NULL);
+    int w, h;
+    pictureShownSize(next.screen_shape, next.stereo_source, next.sbs_full, 0, 1920, 1080, &w, &h);
+    settings_screen_picture(&next, w, h);
+    CHECK(next.screen_shape == PICTURE_SHAPE_4_3 && next.screen_width_cm == 240 && next.screen_width_cm == first.screen_width_cm);
+    free(text);
+    Scene* again = scene_new();
+    again->settings = next;
+    again->ctx->frameWidth = 1920;
+    again->ctx->frameHeight = 1080;
+    xrApplySettings(again->ctx, &again->settings);
+    CHECK_NEAR(again->ctx->screenWidth, 2.4 * 0.75, 6e-3);
+    CHECK_NEAR(xrScreenHeight(again->ctx), 2.4 * 9.0 / 16.0, 6e-3);
+    scene_free(again);
+    scene_free(s);
+}
+
 // Native (lane looks-160): [screen] corner_radius, the same way, and with it the corner the ray is on where nothing
 // of the picture is left (the bracket and the held ray: test_split.c, rounded)
 static void corners(void) {
@@ -1394,6 +1516,7 @@ int main(void) {
     rowsAreCells();
     pairSwitch();
     crop();
+    pictureShape();
     edgeFade();
     aspectKeepsHeight();
     wideHeldAt8m();

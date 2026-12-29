@@ -233,6 +233,27 @@ void sbsPictureSize(int source, int full, int frameW, int frameH, int* w, int* h
     }
 }
 
+void pictureShownSize(int shape, int source, int full, int whole, int frameW, int frameH, int* w, int* h) {
+    int eyeW = frameW, eyeH = frameH;
+    if (source != STEREO_SOURCE_DEPTH) sbsPictureSize(source, full, frameW, frameH, &eyeW, &eyeH);
+    *w = whole ? frameW : eyeW;
+    *h = whole ? frameH : eyeH;
+    // 21:9 screens are 64:27 or a little wider (3440x1440, 3840x1600)
+    static const double SHAPES[PICTURE_SHAPE_COUNT] = { 0.0, 4.0 / 3.0, 16.0 / 10.0, 16.0 / 9.0, 64.0 / 27.0, 32.0 / 9.0 };
+    if (shape <= PICTURE_SHAPE_SENT || shape >= PICTURE_SHAPE_COUNT || eyeW <= 0 || eyeH <= 0) {
+        return;
+    }
+    double k = SHAPES[shape] * eyeH / eyeW;
+    if (fabs(k - 1.0) < 0.02) {
+        return;   // in that shape already, as such sizes are rounded
+    }
+    double across = k > 1.0 ? k : 1.0, down = k > 1.0 ? 1.0 : 1.0 / k;
+    double held = fmin(1.0, sqrt(2.0 / (across * down)));
+    held = fmin(held, fmax(1.0, (double)PICTURE_SHAPE_WIDEST / frameW) / across);
+    *w = (int)lround(*w * across * held);
+    *h = (int)lround(*h * down * held);
+}
+
 void sbsPointerUv(int source, float* u, float* v) {
     if (source == STEREO_SOURCE_TB) {
         *v *= 0.5f;

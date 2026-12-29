@@ -351,6 +351,7 @@ void xrPictureEdgesFrom(XrCtx* ctx, const Settings* s) {
     ctx->cropPct[1] = s->screen_crop_right;
     ctx->cropPct[2] = s->screen_crop_top;
     ctx->cropPct[3] = s->screen_crop_bottom;
+    ctx->pictureShape = s->screen_shape;
 }
 
 int xrPictureShapeStale(XrCtx* ctx, int fw, int fh) {

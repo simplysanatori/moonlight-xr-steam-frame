@@ -314,9 +314,17 @@ void xrStream3dPictureSize(const Settings* s, int frameW, int frameH, int* w, in
     pthread_mutex_lock(&g_stream3dLock);
     stream3dInForce(&g_stream3d, &source, &full, &stereo);
     pthread_mutex_unlock(&g_stream3dLock);
-    *w = frameW;
-    *h = frameH;
-    if (source != STEREO_SOURCE_DEPTH) sbsPictureSize(source, full, frameW, frameH, w, h);
+    pictureShownSize(s->screen_shape, source, full, 0, frameW, frameH, w, h);
+}
+
+void xrStream3dWholeSize(const Settings* s, int frameW, int frameH, int* w, int* h) {
+    int source = s->stereo_source, full = s->sbs_full, stereo = s->stereo;
+    if (s->screen_shape) {
+        pthread_mutex_lock(&g_stream3dLock);
+        stream3dInForce(&g_stream3d, &source, &full, &stereo);
+        pthread_mutex_unlock(&g_stream3dLock);
+    }
+    pictureShownSize(s->screen_shape, source, full, 1, frameW, frameH, w, h);
 }
 
 int xrStream3dStoreStereo(XrCtx* ctx, Settings* s) {
@@ -609,24 +617,25 @@ void xrDepthPointerUv(XrCtx* ctx, float* u, float* v) {
     sbsPointerUv(pairShownSource(ctx->stereoMode, ctx->stereoSource, ctx->drawnEyes), u, v);
 }
 
+// The source a frame is a pair of, STEREO_SOURCE_DEPTH for none
+static int pairSource(const XrCtx* ctx) {
+    return ctx->stereoMode == DEPTH_MODE_SBS ? ctx->stereoSource : STEREO_SOURCE_DEPTH;
+}
+
 void xrDepthPictureSize(XrCtx* ctx, int frameW, int frameH, int* w, int* h) {
     // Native (lane picture-160): with the 3D off a pair is the PC's whole picture, as sent
-    if (pairShownSource(ctx->stereoMode, ctx->stereoSource, ctx->stereoLive ? 2 : 1) == STEREO_SOURCE_DEPTH) {
-        *w = frameW;
-        *h = frameH;
-        return;
-    }
     // A full size pair: one eye's half is the picture (3840x1080 shows as a
     // 1920x1080 screen); a half size one is stretched back to the frame's shape
-    sbsPictureSize(ctx->stereoSource, ctx->sbsFull, frameW, frameH, w, h);
+    int whole = pairShownSource(ctx->stereoMode, ctx->stereoSource, ctx->stereoLive ? 2 : 1) == STEREO_SOURCE_DEPTH;
+    pictureShownSize(ctx->pictureShape, pairSource(ctx), ctx->sbsFull, whole, frameW, frameH, w, h);
 }
 
 void xrDepthPairShape(XrCtx* ctx, int frameW, int frameH, int* w, int* h) {
-    *w = frameW;
-    *h = frameH;
-    if (ctx->stereoMode == DEPTH_MODE_SBS) {
-        sbsPictureSize(ctx->stereoSource, ctx->sbsFull, frameW, frameH, w, h);
-    }
+    pictureShownSize(ctx->pictureShape, pairSource(ctx), ctx->sbsFull, 0, frameW, frameH, w, h);
+}
+
+void xrDepthWholeSize(XrCtx* ctx, int frameW, int frameH, int* w, int* h) {
+    pictureShownSize(ctx->pictureShape, pairSource(ctx), ctx->sbsFull, 1, frameW, frameH, w, h);
 }
 
 int xrDepthChainWidth(XrCtx* ctx, int pictureWidth) {

@@ -1461,6 +1461,23 @@ static void resolution(void) {
     xrSplitPlace(s->ctx, 0, &at);
     float covers = fitShown((Vec3){ 0, 0, 0 }, &at, 24.0f, 24.0f);
     CHECK_NEAR(two, sqrtf(1920.0f * 1080.0f) / covers, 0.02);
+    // Native (lane detect-160): a 32:9 desktop sent squeezed into 16:9, in its own shape again: each half is 16:9, and
+    // the two are the frame's halves
+    Scene* squeezed = wide(1920, 1080);
+    squeezed->settings.screen_shape = PICTURE_SHAPE_32_9;
+    frame(squeezed);
+    xrPictureShape(squeezed->ctx, 1920, 1080);
+    split(squeezed, SPLIT_TWO);
+    CHECK(squeezed->ctx->split.live == SPLIT_TWO);
+    for (int i = 0; i < 2; i++) {
+        xrSplitPlace(squeezed->ctx, i, &at);
+        CHECK_NEAR(at.width / at.height, 16.0 / 9.0, 1e-3);
+        const XrCompositionLayerQuad* q[8];
+        CHECK(videos(squeezed, q) == 2);
+        CHECK(q[i]->subImage.imageRect.extent.width == 1920 && q[i]->subImage.imageRect.extent.height == 1080);
+        CHECK(q[i]->subImage.imageRect.offset.x == 0 || q[i]->subImage.imageRect.offset.x == 1920);
+    }
+    scene_free(squeezed);
     // No picture yet
     s->ctx->frameWidth = 0;
     fitOn(s, 0, 0, 0.0f, line);

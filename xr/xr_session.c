@@ -417,8 +417,10 @@ static int videoSwapchain(XrCtx* ctx, Video* vd, int fw, int fh, int* reshaped) 
     xrDepthPairShape(ctx, fw, fh, &ew, &eh);
     int w = xrChainWhole(ctx) ? ew : xrDepthChainWidth(ctx, ew), h = eh;
     if (ctx->stereoMode == DEPTH_MODE_SBS) {
-        w = w > fw ? w : fw;
-        h = h > fh ? h : fh;
+        int ww, wh;
+        xrDepthWholeSize(ctx, fw, fh, &ww, &wh);
+        w = w > ww ? w : ww;
+        h = h > wh ? h : wh;
     }
     vd->frameW = fw;
     vd->frameH = fh;
@@ -3272,6 +3274,10 @@ static void updateTexts(Host* h, int64_t now, uint64_t frames, uint64_t videoFra
     if (h->hudPrev.valid) mlxr_stats_video_words(&h->hudPrev, ", ", video, sizeof(video));
     int picW, picH;
     xrPictureFull(ctx, &picW, &picH);   // the PC's picture, before the crop
+    if (ctx->pictureShape && ctx->frameWidth > 0) {   // native (lane detect-160): and as it was sent
+        picW = ctx->frameWidth;
+        picH = ctx->frameHeight;
+    }
     int n = snprintf(h->statsText, sizeof(h->statsText), "Display %.0f Hz, %.0f fps\n%s%sVideo %dx%d, %.0f fps%s%s\n",
                      xrGetDisplayRate(ctx), (frames - h->statsFrames) / secs, heat, heat[0] ? "\n" : "",
                      picW, picH, (videoFrames - h->statsVideo) / secs, video[0] ? ", " : "", video);

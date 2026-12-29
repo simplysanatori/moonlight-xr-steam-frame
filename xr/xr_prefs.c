@@ -487,7 +487,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     // Native (lane picture-160): a pair's or a crop's shape before any width is taken from the file, so a Size is not held at
     // the double wide frame's
     xrPictureEdgesFrom(ctx, s);
-    if (ctx->stereoMode == DEPTH_MODE_SBS || ctx->cropPct[0] || ctx->cropPct[1] || ctx->cropPct[2] || ctx->cropPct[3]) {
+    if (ctx->stereoMode == DEPTH_MODE_SBS || ctx->pictureShape || ctx->cropPct[0] || ctx->cropPct[1] || ctx->cropPct[2] || ctx->cropPct[3]) {
         xrPictureShape(ctx, ctx->frameWidth > 0 ? ctx->frameWidth : ctx->videoWidth,
                        ctx->frameHeight > 0 ? ctx->frameHeight : ctx->videoHeight);
     }

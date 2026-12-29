@@ -64,6 +64,9 @@ const SettingsResolution SETTINGS_RESOLUTION_PRESETS[] = { RES_PRESETS(RES_ENTRY
 _Static_assert(sizeof(SETTINGS_RESOLUTIONS) / sizeof(SETTINGS_RESOLUTIONS[0]) == RES_PRESET_COUNT + 1, "one name per preset, then custom");
 // Native (lane screens-160): [screen] split, xr_split.h SPLIT_*
 static const char* const SPLIT_NAMES[] = { "off", "two", "three", "wide-centre" };
+// Native (lane detect-160): [screen] shape, xr_layout.h PICTURE_SHAPE_*
+static const char* const SHAPE_NAMES[] = { "auto", "4:3", "16:10", "16:9", "21:9", "32:9" };
+_Static_assert(sizeof(SHAPE_NAMES) / sizeof(SHAPE_NAMES[0]) == PICTURE_SHAPE_COUNT, "shape names follow PICTURE_SHAPE_");
 // [stream] aspect: SETTINGS_ASPECT_*
 static const char* const ASPECT_NAMES[] = { "4:3", "16:9", "16:10", "21:9", "32:9" };
 _Static_assert(sizeof(ASPECT_NAMES) / sizeof(ASPECT_NAMES[0]) == SETTINGS_ASPECT_COUNT, "aspect names follow SETTINGS_ASPECT_");
@@ -380,6 +383,7 @@ static const SettingDesc TABLE[] = {
     DI("screen", "crop_bottom", screen_crop_bottom, 0, 25, 0, "native: the same off the bottom edge, percent"),
     DI("screen", "edge_fade", screen_edge_fade, 0, 100, 0, "native (lane picture-160): the picture's edges fade into what is behind it, percent: at 100 the fades of two sides meet in the middle of the short side"),
     DI("screen", "corner_radius", screen_corner_radius, 0, 25, 0, "native (lane looks-160): the picture's corners rounded off, the radius in percent of its short side; with Split screen, of each screen's"),
+    DE("screen", "shape", screen_shape, SHAPE_NAMES, PICTURE_SHAPE_SENT, "native (lane detect-160): the shape the picture is stretched to, for a PC that sends it squeezed (an old 4:3 game over a whole 16:9 frame); auto leaves it as sent. With a PC's 3D pair it is one eye's. The crop comes after"),
     DE("screen", "split", screen_split, SPLIT_NAMES, 0, "native (lane screens-160): Picture tab Split screen: a wide picture shown as separate screens, each moved and sized on its own: two halves, three thirds, or wide-centre, the middle half with a quarter on each side. The crop comes first. For 2D in the void or in passthrough: with the 3D on, in a room, with Head locked on or Follow, or zoomed in, the single screen shows, and the split comes back after"),
     DS("screen", "split_two", split_two, "", "native: where the two screens are, left to right, ';' between them: x y z in millimetres from the seat, yaw tilt rotate in tenths of a degree, height in millimetres, and for a curved screen its curve in percent and its radius in millimetres; or auto while none has been moved: the heading in tenths of a degree, then each screen's curve in percent (empty: flat, side by side round the seat). A line that does not read whole is ignored"),
     DS("screen", "split_three", split_three, "", "native: the same for three"),
@@ -706,6 +710,7 @@ static const char* const LOOK_KEYS[] = {
     "vr.picture_brightness", "vr.picture_contrast", "vr.picture_gamma", "vr.picture_saturation",
     "display.glow", "display.glow_level", "display.glow_spread",
     "screen.crop_left", "screen.crop_right", "screen.crop_top", "screen.crop_bottom", "screen.edge_fade", "screen.corner_radius",
+    "screen.shape",
     "vr.environment", "vr.passthrough",   // the picker sets both
     "rooms.room_4_seat", "rooms.room_5_seat", "rooms.room_6_seat",
     "rooms.room_4_glow", "rooms.room_5_glow", "rooms.room_6_glow",   // the Glow row in a room

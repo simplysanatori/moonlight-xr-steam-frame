@@ -507,6 +507,7 @@ typedef struct XrCtx {
     // The crop: percent off the left, right, top and bottom, and where that leaves the picture: videoWidth x
     // videoHeight of a picWidth x picHeight one, from cropX, cropY (picWidth 0 with no crop)
     int cropPct[4];
+    int pictureShape;   // native (lane detect-160): and [screen] shape, PICTURE_SHAPE_*, before the crop
     int picWidth, picHeight, cropX, cropY;
     // How far in from each edge the picture fades out, a share of its short side (0 none), and whether the image the
     // flat picture's quad shows was drawn with one

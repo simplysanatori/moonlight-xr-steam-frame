@@ -2941,6 +2941,15 @@ Flickable {
             suffix: "%"
         }
 
+        // Native (lane detect-160)
+        VrChoice {
+            key: "screen.shape"
+            title: qsTr("Picture shape")
+            tip: qsTr("Stretches the picture to this shape, for a game or PC that sends it squeezed.")
+            values: ["auto", "4:3", "16:10", "16:9", "21:9", "32:9"]
+            names: [qsTr("As sent"), "4:3", "16:10", "16:9", "21:9", "32:9"]
+        }
+
         // Native (lane wave4b-zoom, PLAN 4b.6): the zoom a stream starts at; pressing the row steps it
         PrefRow {
             objectName: "zoomRow"

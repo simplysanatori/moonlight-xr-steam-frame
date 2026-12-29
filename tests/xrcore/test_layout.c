@@ -1651,6 +1651,48 @@ static void testTheSbsPair(void) {
     CHECK(w == 1 && h == 1);
     sbsPictureSize(STEREO_SOURCE_TB, 1, 1, 1, &w, &h);
     CHECK(w == 1 && h == 1);
+    // Native (lane detect-160): [screen] shape. As sent it is sbsPictureSize's, and a pair shown whole its frame
+    static const struct { int source, full; } PAIR[] = {
+        { STEREO_SOURCE_DEPTH, 0 }, { STEREO_SOURCE_SBS, 0 }, { STEREO_SOURCE_SBS, 1 }, { STEREO_SOURCE_TB, 0 }, { STEREO_SOURCE_TB, 1 },
+    };
+    static const int FRAMES[][2] = { { 1920, 1080 }, { 1280, 1024 }, { 3840, 2160 }, { 3840, 1080 }, { 5120, 1440 }, { 1920, 2160 }, { 640, 480 } };
+    static const double WANT[] = { 0.0, 4.0 / 3.0, 1.6, 16.0 / 9.0, 64.0 / 27.0, 32.0 / 9.0 };
+    for (int p = 0; p < 5; p++) {
+        for (int f = 0; f < 7; f++) {
+            int fw = FRAMES[f][0], fh = FRAMES[f][1], ew = fw, eh = fh, ww, wh;
+            if (PAIR[p].source != STEREO_SOURCE_DEPTH) sbsPictureSize(PAIR[p].source, PAIR[p].full, fw, fh, &ew, &eh);
+            for (int k = -1; k <= PICTURE_SHAPE_COUNT; k++) {
+                pictureShownSize(k, PAIR[p].source, PAIR[p].full, 0, fw, fh, &w, &h);
+                pictureShownSize(k, PAIR[p].source, PAIR[p].full, 1, fw, fh, &ww, &wh);
+                if (k <= PICTURE_SHAPE_SENT || k >= PICTURE_SHAPE_COUNT) {
+                    CHECK(w == ew && h == eh && ww == fw && wh == fh);
+                    continue;
+                }
+                CHECK(fabs((double)w / h / WANT[k] - 1.0) < 0.021);   // the shape asked for
+                CHECK(fabs((double)ww / w - (double)fw / ew) < 0.01 && fabs((double)wh / h - (double)fh / eh) < 0.01);
+                CHECK((double)ww * wh < 2.01 * fw * fh);
+                CHECK(ww <= (fw > PICTURE_SHAPE_WIDEST ? fw : PICTURE_SHAPE_WIDEST) + 1);
+                CHECK(w >= ew || h >= eh);
+            }
+        }
+    }
+    // The side that has to grow does, and a size of that shape already stays as it is
+    pictureShownSize(PICTURE_SHAPE_4_3, STEREO_SOURCE_DEPTH, 0, 0, 1920, 1080, &w, &h);
+    CHECK(w == 1920 && h == 1440);
+    pictureShownSize(PICTURE_SHAPE_16_9, STEREO_SOURCE_DEPTH, 0, 0, 1600, 1200, &w, &h);
+    CHECK(w == 2133 && h == 1200);
+    pictureShownSize(PICTURE_SHAPE_32_9, STEREO_SOURCE_DEPTH, 0, 0, 2560, 1440, &w, &h);
+    CHECK(w == 5120 && h == 1440);
+    pictureShownSize(PICTURE_SHAPE_32_9, STEREO_SOURCE_DEPTH, 0, 0, 3840, 2160, &w, &h);
+    CHECK(w == 5120 && h == 1440);
+    pictureShownSize(PICTURE_SHAPE_21_9, STEREO_SOURCE_DEPTH, 0, 0, 3440, 1440, &w, &h);
+    CHECK(w == 3440 && h == 1440);
+    pictureShownSize(PICTURE_SHAPE_21_9, STEREO_SOURCE_DEPTH, 0, 0, 3840, 1600, &w, &h);
+    CHECK(w == 3840 && h == 1600);
+    pictureShownSize(PICTURE_SHAPE_16_9, STEREO_SOURCE_SBS, 1, 0, 3840, 1080, &w, &h);
+    CHECK(w == 1920 && h == 1080);
+    pictureShownSize(PICTURE_SHAPE_16_9, STEREO_SOURCE_DEPTH, 0, 0, 0, 0, &w, &h);
+    CHECK(w == 0 && h == 0);
 
     // The pointer lands on the left (top) eye's half, the other axis whole
     float u = 0.5f, v = 0.4f;

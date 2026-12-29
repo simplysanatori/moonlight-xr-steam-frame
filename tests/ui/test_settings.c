@@ -1686,6 +1686,19 @@ static void test_stats_style(void) {
     settings_from_text(&back, text, NULL);
     CHECK(back.pair_notice == 1);
     free(text);
+    // and Picture shape: as sent, one it knows by its name, and one it does not left as sent
+    settings_defaults(&s);
+    CHECK(s.screen_shape == PICTURE_SHAPE_SENT);
+    settings_from_text(&s, "[screen]\nshape = 16:10\n", &info);
+    CHECK(info.bad == 0 && info.unknown == 0 && s.screen_shape == PICTURE_SHAPE_16_10);
+    text = settings_to_text(&s);
+    settings_defaults(&back);
+    settings_from_text(&back, text, NULL);
+    CHECK(back.screen_shape == PICTURE_SHAPE_16_10);
+    free(text);
+    settings_defaults(&s);
+    settings_from_text(&s, "[screen]\nshape = 5:4\n", &info);
+    CHECK(info.bad == 1 && s.screen_shape == PICTURE_SHAPE_SENT);
     // native (lane depth3d-160): Steady depth, Swap eyes and Lighter rooms under load, all off to begin with
     settings_defaults(&s);
     CHECK(!s.steady_depth && !s.swap_eyes && !s.env_res_auto && !s.eye_swap);
@@ -1922,6 +1935,7 @@ static void test_looks(void) {
     s.passthrough = 0;
     s.stereo_source = STEREO_SOURCE_TB;
     s.swap_eyes = 1;   // native (lane depth3d-160)
+    s.screen_shape = PICTURE_SHAPE_21_9;   // native (lane detect-160)
     s.depth_source = DEPTH_SOURCE_LIGHT;
     s.separation = 13;
     s.edge_sharpness = 50;   // not a look's: everywhere
@@ -1935,6 +1949,7 @@ static void test_looks(void) {
     if (at) {
         CHECK(strstr(at, "\npicture_gamma = 80\n") && strstr(at, "\nstereo_source = top-bottom\n") && strstr(at, "\nseparation = 13\n"));
         CHECK(strstr(at, "\ndepth_source = zipdepth-light\n") && !strstr(at, "\nglow = "));
+        CHECK(strstr(at, "\nshape = 21:9\n") != NULL);
     }
     Settings back;
     SettingsLoadInfo info;
@@ -1944,6 +1959,7 @@ static void test_looks(void) {
     CHECK(back.picture_gamma == 120 && back.environment == was.environment && back.stereo_source == was.stereo_source);
     CHECK(back.depth_source == was.depth_source && back.separation == was.separation && back.edge_sharpness == 50);
     CHECK(back.look_count == 1 && memcmp(&back.looks[0], &s.looks[0], sizeof(AppLook)) == 0);
+    CHECK(back.screen_shape == PICTURE_SHAPE_SENT);
     CHECK(settings_layout_find(&back, 0xa1) == NULL);   // no layout for having a look
     // a start with it: the app's own, and written again nothing has moved
     CHECK(settings_look_begin(&back, 0xa1) == 1 && back.picture_gamma == 80 && back.stereo_source == STEREO_SOURCE_TB);

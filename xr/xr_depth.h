@@ -99,6 +99,8 @@ void xrStream3dInForce(const struct Settings* s, int* source, int* stereo);
 // The picture the screen's Size is kept at for a decoded frame of frameW x frameH: one eye's of a full size pair, its
 // 3D on or off (xrDepthPairShape without a session, for the flat window)
 void xrStream3dPictureSize(const struct Settings* s, int frameW, int frameH, int* w, int* h);
+// Native (lane detect-160): and the size the flat window shows it at, a pair with both its halves
+void xrStream3dWholeSize(const struct Settings* s, int frameW, int frameH, int* w, int* h);
 // Native (lane detect-160): [3d] pair_notice, said once a stream when a picture shown as 2D looks like a pair
 // (xr_pairlook.h). On: the setting and the notices are, the 3D is off and neither the settings, a tag, a profile nor
 // the user has a 3D source for this stream (the last three hold with the next look, xrPairLookDue). Nothing is drawn
@@ -137,6 +139,8 @@ void xrDepthPictureSize(XrCtx* ctx, int frameW, int frameH, int* w, int* h);
 // The same with the 3D on, whether it is or not: the shape the screen's saved Size is kept for, so the 3D's
 // switch never changes config.ini
 void xrDepthPairShape(XrCtx* ctx, int frameW, int frameH, int* w, int* h);
+// Native (lane detect-160): and with it off: a pair's two halves, else the same
+void xrDepthWholeSize(XrCtx* ctx, int frameW, int frameH, int* w, int* h);
 // How far the convergence track moves the left eye's half sideways, as a
 // fraction of its width (the right eye's the other way): 0 at 0.5, up to
 // SBS_SHIFT_MAX at either end, positive (behind the screen) above 0.5

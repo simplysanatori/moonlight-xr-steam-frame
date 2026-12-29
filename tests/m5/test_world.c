@@ -2051,6 +2051,56 @@ static void splitBody(XrCtx* ctx, VkCommandBuffer cmd, void* user) {
     }
 }
 
+// Native (lane detect-160): [screen] shape: the whole frame, no part of it cut, drawn at the size the shape comes to,
+// and the glow round it in that shape
+static void shapeGroup(void) {
+    static const float WANT[] = { 16.0f / 9.0f, 4.0f / 3.0f, 1.6f, 16.0f / 9.0f, 64.0f / 27.0f, 32.0f / 9.0f };
+    XrCtx* c = newCtx();
+    m5_frame(&g, c, NULL, NULL);
+    m5_video(&g, c, &video, 1920, 1080, splitCode);
+    c->ambilightOn = 1;
+    c->ambiIntensity = 1.0f;
+    for (int k = 0; k < PICTURE_SHAPE_COUNT; k++) {
+        c->pictureShape = k;
+        CHECK(xrPictureShape(c, 1920, 1080) || k == PICTURE_SHAPE_SENT || k == PICTURE_SHAPE_16_9);
+        int w = c->videoWidth, h = c->videoHeight;
+        CHECK_NEAR((float)w / (float)h, WANT[k], 2e-3);
+        WarpShot pic;
+        memset(&pic, 0, sizeof(pic));
+        pic.w = w;
+        pic.h = h;
+        m5_image(&g, c, &pic.target, w, h, VK_FORMAT_R8G8B8A8_UNORM,
+                 VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+        VkCommandBuffer cmd = m5_begin(&g);
+        c->frameCmd = cmd;
+        warpBody(c, cmd, &pic);
+        c->frameCmd = VK_NULL_HANDLE;
+        m5_submit(&g, cmd, NULL, 0);
+        uint8_t* px = malloc((size_t)w * h * 4);
+        m5_readback(&g, pic.target.img.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, w, h, px);
+        int worst = 0;
+        for (int y = 0; y <= 8; y++) {
+            for (int x = 0; x <= 8; x++) {
+                int at[2] = { x * (w - 1) / 8, y * (h - 1) / 8 };
+                const uint8_t* p = &px[((size_t)at[1] * w + at[0]) * 4];
+                int du = abs(p[0] - (int)(255.0f * (at[0] + 0.5f) / w)), dv = abs(p[1] - (int)(255.0f * (at[1] + 0.5f) / h));
+                if (du > worst) worst = du;
+                if (dv > worst) worst = dv;
+            }
+        }
+        CHECK(worst <= 6);
+        free(px);
+        for (int i = 0; i < 4; i++) m5_frame(&g, c, glowBody, NULL);
+        CHECK_NEAR(c->glowDrawnShape.aspect * WANT[k], 1.0, 2e-3);
+        printf("  shape %d: a 1920x1080 frame at %dx%d, off by %d at most, the glow's screen %.3f\n", k, w, h, worst,
+               (double)c->glowDrawnShape.aspect);
+        m5_image_free(c, &pic.target);
+    }
+    m5_video_free(c, &video);
+    xrWorldDestroy(c);
+    free(c);
+}
+
 static void splitGroup(void) {
     enum { W = 1920, H = 804, EYE = 640 };
     XrCtx* c = newCtx();
@@ -2207,6 +2257,7 @@ int main(int argc, char** argv) {
     if (all || !strcmp(grp, "edge_fade")) edgeFadeGroup();
     if (all || !strcmp(grp, "supersample")) supersampleGroup();
     if (all || !strcmp(grp, "split")) splitGroup();
+    if (all || !strcmp(grp, "shape")) shapeGroup();
     if (all || !strcmp(grp, "frame_models")) frameModelsGroup();
     if (all || !strcmp(grp, "model_kind")) modelKindGroup();
     if (all || !strcmp(grp, "eye_images")) {
