@@ -41,7 +41,7 @@ static void test_defaults(void) {
     CHECK(strcmp(SETTINGS_RESOLUTIONS[s.resolution], "2560x1440") == 0);
     CHECK(settings_fps_value(&s) == 90);
     CHECK(geti(&s, "bitrate_kbps") == 0);
-    CHECK(geti(&s, "codec") == 0 && geti(&s, "audio_config") == 0);
+    CHECK(geti(&s, "codec") == 0);
     CHECK(geti(&s, "virtual_surround") == 0);
     CHECK(geti(&s, "network_path") == 0);   // auto
     // VR Settings table of the fork README
@@ -153,7 +153,7 @@ static const char* const README_KEYS[] = {
     // elsewhere
     "virtual_surround", "network_path",
     // stream
-    "host", "app", "resolution", "fps", "bitrate_kbps", "codec", "audio_config", "frame_pacing",
+    "host", "app", "resolution", "fps", "bitrate_kbps", "codec",
     // the panel: Screen, Display, 3D, Room
     "distance_cm", "height_cm", "tilt_deg", "rotate_deg", "curve", "width_cm", "azimuth_deg",
     "head_locked", "sharpening", "supersampling", "stats", "stats_style", "glow", "glow_level", "screen_light", "cpu_all_cores",
@@ -351,8 +351,8 @@ static void test_clamping(void) {
     // enum by name or by index, bool spellings
     Settings e;
     settings_defaults(&e);
-    settings_from_text(&e, "[stream]\ncodec = HEVC\naudio_config = 2\nresolution = 1920x1080\nvirtual_surround = Yes\n", NULL);
-    CHECK(e.codec == 2 && e.audio_config == 2 && strcmp(SETTINGS_RESOLUTIONS[e.resolution], "1920x1080") == 0);
+    settings_from_text(&e, "[stream]\ncodec = HEVC\nresolution = 1920x1080\nvirtual_surround = Yes\n", NULL);
+    CHECK(e.codec == 2 && strcmp(SETTINGS_RESOLUTIONS[e.resolution], "1920x1080") == 0);
     CHECK(e.virtual_surround == 1);
 }
 
@@ -584,7 +584,7 @@ static void test_bitrate_ceiling(void) {
 static void test_removed_keys(void) {
     // Native (lane wave6-i18n): language is back as [ui] language (the headset UI's); the old
     // [stream] one still reads as unknown
-    static const char* const GONE[] = { "auto_desktop", "check_updates", "vr_mode", "doff_grace" };
+    static const char* const GONE[] = { "auto_desktop", "check_updates", "vr_mode", "doff_grace", "audio_config", "frame_pacing" };
     for (size_t i = 0; i < sizeof GONE / sizeof GONE[0]; i++) {
         CHECK(settings_find(GONE[i]) == NULL);
     }
@@ -593,9 +593,9 @@ static void test_removed_keys(void) {
     SettingsLoadInfo info;
     settings_defaults(&s);
     settings_from_text(&s,
-        "[stream]\nauto_desktop = true\ncheck_updates = false\nlanguage = fr\nfps = 72\n"
+        "[stream]\nauto_desktop = true\ncheck_updates = false\nlanguage = fr\nfps = 72\naudio_config = 5.1\nframe_pacing = smoothness\n"
         "[vr]\nvr_mode = false\ndoff_grace = false\nshow_ray = false\n", &info);
-    CHECK(info.unknown == 5 && info.bad == 0);
+    CHECK(info.unknown == 7 && info.bad == 0);
     CHECK(info.applied == 2 && settings_fps_value(&s) == 72 && s.show_ray == 0);
     char* text = settings_to_text(&s);
     CHECK(text != NULL);
