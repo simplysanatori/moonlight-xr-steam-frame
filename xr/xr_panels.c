@@ -919,6 +919,8 @@ typedef struct {
     int accessRow;
     int accessCal, eyecalStep;
     int cpuAll;         // native (1.4.0): Use all CPU cores hidden
+    int stereoSource;   // native (1.6.0): in force, which a tag in the app's name can have set over the setting
+    int reportQueued, reportBadge;
 } CogKey;
 _Static_assert(sizeof(CogKey) <= KEY_MAX, "the cog's key is compared whole");
 
@@ -946,6 +948,9 @@ static void updateCog(XrCtx* ctx, XrPanels* p, const UiView* base) {
     k.accessCal = v.access_cal;
     k.eyecalStep = v.eyecal_step;
     k.cpuAll = v.cpu_all_already;
+    k.stereoSource = v.stereo_source;
+    k.reportQueued = v.report_queued;
+    k.reportBadge = v.report_badge;
     if (!keyChanged(p, UI_PANEL_COG, &k, sizeof(k))) {
         return;
     }

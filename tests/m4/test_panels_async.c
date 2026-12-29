@@ -100,6 +100,41 @@ static void sameState(Scene* a, Scene* b, int step) {
     if (sa != NULL && sb != NULL) CHECK(memcmp(sa, sb, sizeof(Settings)) == 0);
 }
 
+// What the settings panel shows and no setting holds is drawn again when it changes, with nothing pointed at
+static void cogRedraws(void) {
+    Scene* s = scene_new();
+    XrCtx* c = s->ctx;
+    c->cogOpen = 1;
+    c->panelFades[FADE_COG].level = 1.0f;
+    c->cogTab = COG_TAB_3D;
+    c->stereoSource = STEREO_SOURCE_SBS;   // a tag in the app's name, over the setting
+    scene_frame(s, NULL);
+    CHECK(xrPanelsLastView(c)->stereo_source == STEREO_SOURCE_SBS);
+    c->stereoSource = STEREO_SOURCE_DEPTH;
+    scene_frame(s, NULL);
+    CHECK(xrPanelsLastView(c)->stereo_source == STEREO_SOURCE_DEPTH);
+    c->cogTab = COG_TAB_ABOUT;
+    c->reportCanSend = 1;
+    c->reportQueued = 2;
+    c->reportBadge = 1;
+    scene_frame(s, NULL);
+    CHECK(xrPanelsLastView(c)->report_queued == 2 && xrPanelsLastView(c)->report_badge == 1);
+    c->reportQueued = 1;
+    scene_frame(s, NULL);
+    CHECK(xrPanelsLastView(c)->report_queued == 1);
+    c->reportBadge = 0;
+    scene_frame(s, NULL);
+    CHECK(xrPanelsLastView(c)->report_badge == 0);
+    // and not when nothing did
+    int drawings = 0;
+    double ms = 0.0;
+    xrPanelsStats(c, &drawings, &ms);
+    scene_frame(s, NULL);
+    xrPanelsStats(c, &drawings, &ms);
+    CHECK(drawings == 0);
+    scene_free(s);
+}
+
 static double nowMs(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -107,6 +142,7 @@ static double nowMs(void) {
 }
 
 int main(void) {
+    cogRedraws();
     Scene* a = scene_new();
     Scene* b = scene_new();
     CHECK(xrPanelsSetAsync(b->ctx));
