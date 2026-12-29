@@ -126,6 +126,10 @@ static int doGrab(int fd, int on) {
 }
 
 static void setGrab(Dev* dv, int on) {
+    if (!on && dv->grabbed == -1) { // a pause: one more try after it
+        dv->grabbed = 0;
+        return;
+    }
     if (on == (dv->grabbed == 1)) return;
     if (doGrab(dv->fd, on) == 0) {
         dv->grabbed = on;
