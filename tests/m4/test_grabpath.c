@@ -225,13 +225,14 @@ static void look(Scene* s) {
     }
 }
 
+static int headLocked;
 static void step(Scene* s) {
     XrCtx* c = s->ctx;
     nowT += FRAME_NS;
     c->predictedDisplayTime = (XrTime)nowT;
     float distance, quadWidth, curvature;
     xrDefaultPlacement(&distance, &quadWidth, &curvature);
-    xrUpdateInput(c, distance, quadWidth, curvature, 0, 1, 0, 0, out);
+    xrUpdateInput(c, distance, quadWidth, curvature, headLocked, 1, 0, 0, out);
     scene_frame(s, NULL);
     look(s);
 }
@@ -1013,6 +1014,59 @@ static void lettingGo(Scene* s) {
     c->cogOpen = c->exitConfirmOpen = 0;
 }
 
+// ---- a press on one of the bar's buttons ----
+// It is the button's until it is let go: nothing bound to the trigger goes out for it, and slid onto the
+// picture it is no click there. The next pull is.
+static void barButtons(Scene* s) {
+    static const int SLOT[5] = { BAR_SLOT_ENV, BAR_SLOT_COG, BAR_SLOT_RAY, BAR_SLOT_AIM, BAR_SLOT_PAD };
+    static const int HOVER[5] = { HOVER_ENVBUTTON, HOVER_COGBUTTON, HOVER_RAYBUTTON, HOVER_AIMBUTTON, HOVER_PADBUTTON };
+    static XrBindErrors errs;
+    XrCtx* c = s->ctx;
+    for (int bound = 0; bound < 2; bound++) {
+        CHECK(xrBindParse(&c->bindSet, bound ? "[pointer]\nright.trigger = key:space\n" : "", &errs) == 0);
+        c->bindLoaded = 1;
+        c->bindReady = 0;
+        for (int i = 0; i < 5; i++) {
+            setUp(s, 3.6f, 3.0f, 0.0f);
+            c->rayButtonReady = c->aimButtonReady = c->padButtonReady = 1;
+            headLocked = SLOT[i] == BAR_SLOT_AIM;   // the only time it is there
+            steps(s, 3);
+            hand[1].pose = aimAt(RIGHT, slotPoint(c, SLOT[i]));
+            steps(s, 40);
+            CHECK(c->hoverKind == HOVER[i]);
+            c->bindKeyCount = 0;
+            trigger(1);
+            for (int k = 0; k < 5; k++) {
+                step(s);
+                CHECK(c->bindKeyCount == 0 && out[IN_BUTTONS] == 0.0f);
+            }
+            CHECK(i != 0 || c->pickerOpen);
+            CHECK(i != 1 || c->cogOpen);
+            CHECK(i != 2 || c->rayFlipped);
+            CHECK(i != 3 || c->headAimFlipped);
+            CHECK(i != 4 || c->padMode);
+            // put away with the trigger still down, as a button of the other hand can
+            c->pickerOpen = c->cogOpen = c->rayFlipped = c->headAimFlipped = 0;
+            setPadMode(c, 0, "the test");
+            hand[1].pose = aimAt(RIGHT, picturePoint(c, 0.5f, 0.5f));
+            for (int k = 0; k < 60; k++) {
+                step(s);
+                CHECK(c->bindKeyCount == 0 && out[IN_BUTTONS] == 0.0f);
+            }
+            trigger(0);
+            steps(s, 5);
+            trigger(1);
+            steps(s, 5);
+            CHECK(c->hoverKind == HOVER_SCREEN);
+            CHECK(bound ? c->bindKeyCount == 1 && c->bindKeys[0].down : out[IN_BUTTONS] == (float)VR_BUTTON_LEFT);
+            trigger(0);
+            steps(s, 5);
+        }
+    }
+    xrBindSetInit(&c->bindSet);
+    c->bindReady = c->bindKeyCount = headLocked = 0;
+}
+
 int main(void) {
     setenv("XR_LOADER_DEBUG", "none", 1);
     Scene* s = scene_new();
@@ -1023,6 +1077,7 @@ int main(void) {
     stereoButton(s);
     beams(s);
     lettingGo(s);
+    barButtons(s);
     scene_free(s);
     return checksDone("m4 grabpath");
 }

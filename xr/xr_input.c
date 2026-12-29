@@ -4805,11 +4805,13 @@ static void updateFurniture(XrCtx* ctx, InputFrame* f) {
         ctx->envButtonHot = 1;
         if (ctx->triggerEdge[f->hand]) {
             ctx->pickerOpen = 1;
+            swallowTrigger(ctx, f->hand);
         }
     }
     else if (f->hover == HOVER_COGBUTTON) {
         ctx->cogButtonHot = 1;
         if (ctx->triggerEdge[f->hand]) {
+            swallowTrigger(ctx, f->hand);
             ctx->cogOpen = !ctx->cogOpen;
             if (ctx->cogOpen) {
                 // Opens on the tab it was last left on (cogTab is kept, and
@@ -4868,6 +4870,7 @@ static void updateFurniture(XrCtx* ctx, InputFrame* f) {
         if (ctx->triggerEdge[f->hand]) {
             // The beam going or coming back under the hand is the feedback
             setRayOn(ctx, !raySwitchOn(ctx->raySetting, ctx->rayFlipped), "the bar button");
+            swallowTrigger(ctx, f->hand);
         }
     }
     else if (f->hover == HOVER_AIMBUTTON) {
@@ -4878,6 +4881,7 @@ static void updateFurniture(XrCtx* ctx, InputFrame* f) {
             // Nothing shows it until the head turns, by which time the game
             // has turned with it
             noticePush(&ctx->notices, on ? TOAST_HEAD_AIM_ON : TOAST_HEAD_AIM_OFF, 0);
+            swallowTrigger(ctx, f->hand);
         }
     }
     else if (f->hover == HOVER_PADBUTTON) {
@@ -4887,6 +4891,7 @@ static void updateFurniture(XrCtx* ctx, InputFrame* f) {
             // press held back from the pad; the way out is the hands, the eyes
             // or the switch on the controllers. Says which with a toast.
             setPadMode(ctx, !ctx->padMode, "the bar button");
+            swallowTrigger(ctx, f->hand);
         }
     }
     else if (f->hover == HOVER_HOSTBUTTON) {
