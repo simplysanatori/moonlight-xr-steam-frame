@@ -54,6 +54,7 @@ static struct {
     SDL_JoystickID keptId;
     unsigned keptMask;
     int scPads;              // native (lane steam-controller): Steam Controllers open (sc_pad.h)
+    int openPads;            // controllers this thread has open, those included
 } g;
 
 static pthread_mutex_t g_hookLock = PTHREAD_MUTEX_INITIALIZER;
@@ -386,6 +387,7 @@ static void deviceAdded(int index) {
         SDL_GameControllerClose(c);
         return;
     }
+    g.openPads++;
     if (framePad) {
         if (g.nFramePads < (int)(sizeof(g.framePads) / sizeof(g.framePads[0]))) g.framePads[g.nFramePads++] = id;
     }
@@ -409,7 +411,9 @@ static void deviceRemoved(SDL_JoystickID id) {
     gpRemove(gamepadsGlobal(), id);
     sensorForget(id);
     SDL_GameController* c = SDL_GameControllerFromInstanceID(id);
-    if (c) SDL_GameControllerClose(c);
+    if (!c) return;
+    SDL_GameControllerClose(c);
+    if (g.openPads > 0) g.openPads--;
 }
 
 static int containsFrame(const char* name) {
@@ -554,16 +558,17 @@ static void* run(void* arg) {
         // taken off the queue (SDL_JOYAXISMOTION .. 0x6FF)
         int windowPumps = atomic_load(&g.windowPumps);
         atomic_store(&g.pumpAck, windowPumps);
+        int waitMs = gpWaitMs(g.openPads, ticking, windowPumps, g.scPads);
         int got;
-        if (windowPumps) {
-            got = SDL_PeepEvents(&ev, 1, SDL_GETEVENT, SDL_JOYAXISMOTION, 0x6FF) > 0;
+        if (windowPumps || g.openPads <= 0) {
+            got = windowPumps ? SDL_PeepEvents(&ev, 1, SDL_GETEVENT, SDL_JOYAXISMOTION, 0x6FF) > 0 : SDL_PollEvent(&ev);
             if (!got) {
-                struct timespec ts = { 0, (ticking ? PADMOUSE_TICK_MS : 4) * 1000000L };
+                struct timespec ts = { 0, waitMs * 1000000L };
                 nanosleep(&ts, NULL);
             }
         }
         else {
-            got = SDL_WaitEventTimeout(&ev, ticking ? PADMOUSE_TICK_MS : g.scPads ? 20 : 250);
+            got = SDL_WaitEventTimeout(&ev, waitMs);
         }
         while (got) {
             flatPadLog(&ev); // Native (1.4.0, Dev build): in Flat only

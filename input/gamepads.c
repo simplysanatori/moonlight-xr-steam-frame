@@ -1011,6 +1011,12 @@ int gpWantsTick(Gamepads* g) {
     return want;
 }
 
+int gpWaitMs(int open, int ticking, int windowPumps, int steamControllers) {
+    if (ticking) return PADMOUSE_TICK_MS;
+    if (open <= 0) return GP_NO_PAD_MS;
+    return windowPumps ? 4 : steamControllers ? 20 : 250;
+}
+
 void gpTick(Gamepads* g) {
     void (*fire)(void*) = NULL;
     void* fireUser = NULL;

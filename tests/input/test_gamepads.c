@@ -1701,8 +1701,16 @@ static void test_trackpad(void) {
     gpDestroy(&g);
 }
 
+// The pad thread's wait: the ones with a pad open as they always were
+static void testWait(void) {
+    CHECK(gpWaitMs(1, 0, 0, 0) == 250 && gpWaitMs(2, 0, 0, 1) == 20 && gpWaitMs(1, 0, 1, 1) == 4);
+    CHECK(gpWaitMs(1, 1, 0, 0) == PADMOUSE_TICK_MS && gpWaitMs(1, 1, 1, 1) == PADMOUSE_TICK_MS);
+    CHECK(gpWaitMs(0, 0, 0, 0) == GP_NO_PAD_MS && gpWaitMs(0, 0, 1, 0) == GP_NO_PAD_MS);
+}
+
 int main(void) {
     testStickOptions();
+    testWait();
     testArrivalAndState();
     testNumbersAndMask();
     testDedup();

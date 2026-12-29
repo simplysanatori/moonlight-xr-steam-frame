@@ -295,6 +295,10 @@ void gpSetPadMouseSink(Gamepads* g, const PadMouseSink* sink);
 int gpWantsTick(Gamepads* g);
 // Steps the mouse emulation of every pad on the host with its last state
 void gpTick(Gamepads* g);
+// How long the source's thread may wait for an event, in ms. SDL's own wait looks at every joystick it lists once a
+// millisecond, open or not: with no pad open it is to sleep in between instead (gamepads_sdl.c)
+#define GP_NO_PAD_MS 50
+int gpWaitMs(int open, int ticking, int windowPumps, int steamControllers);
 // 1 when pad number n (a physical pad's controller number) is a mouse now
 int gpIsPadMouse(Gamepads* g, int number);
 
