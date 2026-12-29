@@ -2399,6 +2399,14 @@ PY
         printf '[vr]\nnotices = off\n' > "$hdini/config.ini"; rm -f "$hdini/config.keep.ini"
         expect "an older save: HDR brightness Auto" "$("$MLXR_SETTINGS_DUMP" "$hdini/config.ini")" "stream.hdr_white = 0"
     fi
+    # Split screen is greyed for 3D that shows, not for a depth model that is off
+    for c in 'off|depth|enabled=true reason=' 'zipdepth|depth|enabled=false reason=3D is on' 'off|sbs|enabled=false reason=3D is on'; do
+        IFS='|' read -r model source want <<< "$c"
+        printf '[vr]\ndepth_source = %s\n\n[3d]\nstereo = true\nstereo_source = %s\n' "$model" "$source" > "$hdini/config.ini"
+        MLXR_CONFIG_DIR="$hdini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
+            MLXR_LAUNCHER_INVOKE='logRow:screen.split' MLXR_LAUNCHER_SCREENSHOT="$t/sp.png@2500" "$RUN" >"$t/sp.out" 2>&1
+        expect "Split screen, 3D source $source, depth model $model" "$(grep MLXR_SETTINGS_ROW "$t/sp.out" | sed 's/$/|/')" "screen.split $want|"
+    done
     # read back: the switch starts off now, a click turns it on again
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=vr.pointer_sleep \
         MLXR_LAUNCHER_INVOKE='vrPick:headLockRow|1;vrPick:vr.depth_source|3;saveAll;setSearch:steadiness' MLXR_LAUNCHER_SCREENSHOT="$t/vrk2.png@3000" "$RUN" >"$t/vrk2.out" 2>&1
