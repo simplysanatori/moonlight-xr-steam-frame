@@ -1173,6 +1173,30 @@ static void sheetStays(void) {
     scene_free(s);
 }
 
+// Beside screens nobody has moved it is as large next to the one that starts out selected as it is next to one screen,
+// also where the sides of Wide centre are smaller than its middle, which is a picture wider than 32:9
+static void sheetSize(void) {
+    static const int SIZES[4][2] = { { 3440, 1440 }, { 5120, 1440 }, { 5760, 1080 }, { 7680, 1080 } };
+    for (int i = 0; i < 4; i++) {
+        Scene* s = wide(SIZES[i][0], SIZES[i][1]);
+        XrCtx* c = s->ctx;
+        c->pcKeysPosition = PC_KEYS_FLOAT;
+        c->keysFloat = c->hostReady = 1;
+        keysFloatPlace(c);
+        float part = c->keysW / xrScreenFrameWidth(c);
+        for (int mode = SPLIT_TWO; mode < SPLIT_MODES; mode++) {
+            split(s, mode);
+            float shown = xrScreenFrameWidth(c);
+            for (int k = 0; k < splitCount(mode); k++) {
+                xrSplitSelect(c, k);
+                keysFloatPlace(c);
+                CHECK(fabsf(c->keysW / shown - part) < 1e-4f);
+            }
+        }
+        scene_free(s);
+    }
+}
+
 // ---- the layer budget, and the beam's place in the list ----
 
 static int slotAt(const Scene* s, int slot) {
@@ -1352,6 +1376,7 @@ int main(void) {
     recentred();
     heldRecentred();
     sheetStays();
+    sheetSize();
     budget();
     const char* dir = getenv("MLXR_SPLIT_PNG");
     if (dir != NULL) pictures(dir);

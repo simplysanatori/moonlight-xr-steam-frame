@@ -127,13 +127,17 @@ static float wrapped(float a) {
     return atan2f(sinf(a), cosf(a));
 }
 
-// What the sheet stands beside and is sized by: the picture, or the last of the split's screens, which is the
-// picture's right end, whichever one is selected
+// What the sheet stands beside: the picture, or the last of the split's screens, which is the picture's right end. It
+// is sized by the widest of them. Neither goes by which one is selected.
 static SplitPlace besideScreen(XrCtx* ctx) {
     SplitPlace at = { furniturePose(ctx), furnitureWidth(ctx), 0.0f, furnitureCurved(ctx) ? ctx->screenRadius : 0.0f };
     if (ctx->split.live) {
-        xrSplitPlace(ctx, splitCount(ctx->split.live) - 1, &at);
-        at.width = fmaxf(at.width, at.height * 16.0f / 9.0f);
+        float widest = 0.0f;
+        for (int i = 0; i < splitCount(ctx->split.live); i++) {
+            xrSplitPlace(ctx, i, &at);
+            widest = fmaxf(widest, fmaxf(at.width, at.height * 16.0f / 9.0f));
+        }
+        at.width = widest;
     }
     return at;
 }
