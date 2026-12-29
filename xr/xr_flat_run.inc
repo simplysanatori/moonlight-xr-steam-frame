@@ -1155,6 +1155,14 @@ static void flatSetMenu(FlatUi* u, int page, int sel, const char* why) {
           page == FLATUI_QUICK && !was ? " opened" : "", why);
 }
 
+// The real widths a save writes are at the picture shown now, as VR shows it: one eye's of a full size pair
+static void flatPictureNow(const FlatUi* u, Settings* s) {
+    if (u->picW <= 0 || u->picH <= 0) return;
+    int w, h;
+    xrStream3dPictureSize(s, u->picW, u->picH, &w, &h);
+    settings_screen_picture_now(s, w, h);
+}
+
 // The Stats row's choice: the headset's setting, in config.ini at once
 static void flatStatsStep(FlatUi* u, int dir) {
     Settings* s = u->cfg ? u->cfg->settings : NULL;
@@ -1162,7 +1170,7 @@ static void flatStatsStep(FlatUi* u, int dir) {
     int c = flatui_stats_step(flatui_stats_choice(s->stats, s->stats_style), dir);
     flatui_stats_set(c, &s->stats, &s->stats_style);
     // as the headset's own save: the real widths written are at the picture shown now
-    if (u->picW > 0 && u->picH > 0) settings_screen_picture_now(s, u->picW, u->picH);
+    flatPictureNow(u, s);
     settings_look_keep(s);   // native (lane perapp-160): with a look in force the change is the app's
     int r = settings_save(s, u->cfg->settingsPath);
     LOGEV("flat: stats %s from the Quick Menu (config.ini %s)", c == 0 ? "off" : c == 1 ? "full" : c == 2 ? "compact" : "minimal",
@@ -1180,7 +1188,7 @@ static void flatPicSave(FlatUi* u, const char* why) {
     Settings* s = u->cfg ? u->cfg->settings : NULL;
     u->picSaveAtMs = 0;
     if (!s) return;
-    if (u->picW > 0 && u->picH > 0) settings_screen_picture_now(s, u->picW, u->picH);
+    flatPictureNow(u, s);
     settings_look_keep(s);   // native (lane perapp-160): with a look in force the change is the app's
     int r = settings_save(s, u->cfg->settingsPath);
     LOGEV("flat: picture settings %s (config.ini %s): brightness %d, contrast %d, gamma %d, saturation %d, sharpen %d, "

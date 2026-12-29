@@ -1162,6 +1162,9 @@ static void testTag(void) {
     tagFrame(ctx, &s);
     was = s;
     CHECK(ctx->stereoMode == DEPTH_MODE_MODEL && !ctx->stereoLive);
+    int fw = 0, fh = 0;
+    xrStream3dPictureSize(&s, 3840, 1080, &fw, &fh);
+    CHECK(fw == 3840 && fh == 1080);   // no pair, a 32:9 picture
 
     // Each tag, and nothing of it in the settings
     static const struct { const char* app; int source, full; } TAGGED[] = {
@@ -1174,6 +1177,11 @@ static void testTag(void) {
         CHECK(ctx->stereoMode == DEPTH_MODE_SBS && ctx->stereoLive == 1 && ctx->stereoButtonReady);
         CHECK(ctx->stereoSource == TAGGED[i].source && ctx->sbsFull == TAGGED[i].full);
         CHECK(settings_equal(&s, &was));
+        // the flat window's picture is VR's, the setting still on depth
+        int vw = 0, vh = 0;
+        xrDepthPairShape(ctx, 3840, 2160, &vw, &vh);
+        xrStream3dPictureSize(&s, 3840, 2160, &fw, &fh);
+        CHECK(fw == vw && fh == vh && (fw == 3840 && fh == 2160) == !TAGGED[i].full);
     }
     // A stream with no tag straight after, and the end of a tagged one: the settings' 3D
     tagStart(&s, "Desktop", 0);
@@ -1190,6 +1198,13 @@ static void testTag(void) {
     CHECK(!xrStream3dStoreStereo(ctx, &s));
     tagFrame(ctx, &s);
     CHECK(ctx->stereoMode == DEPTH_MODE_MODEL && !ctx->stereoLive && settings_equal(&s, &was));
+    // The settings' own pair with no tag: one eye's, the 3D off as well
+    Settings pair = s;
+    pair.stereo_source = STEREO_SOURCE_SBS;
+    pair.sbs_full = 1;
+    pair.stereo = 0;
+    xrStream3dPictureSize(&pair, 3840, 1080, &fw, &fh);
+    CHECK(fw == 1920 && fh == 1080);
     // The app's settings profile has a 3D source: the tag is not read
     tagStart(&s, "Game [SBS]", 1);
     tagFrame(ctx, &s);
