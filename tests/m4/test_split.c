@@ -1116,6 +1116,63 @@ static void heldRecentred(void) {
     }
 }
 
+// ---- the PC Keys sheet left open beside it ----
+
+// It goes by where the screens are, not by the one the ray last picked: the right one further out and larger, each
+// one selected in turn with the head moved a little, and the sheet stands where it stood at the size it had
+static void sheetStays(void) {
+    Scene* s = wide(3440, 1440);
+    XrCtx* c = s->ctx;
+    split(s, SPLIT_THREE);
+    c->pcKeysPosition = PC_KEYS_FLOAT;
+    c->keysFloat = c->hostReady = 1;
+    c->hostDrawnWrist = 0;
+    SplitPlace right;
+    xrSplitPlace(c, 2, &right);
+    XrPosef was = { { 0, 0, 0, 1 }, { 0, 0, 0 } };
+    float wasW = 0.0f;
+    for (int k = 0; k < 40; k++) {
+        xrSplitSelect(c, 2);
+        c->screenPose = right.pose;
+        c->screenPose.position.x *= 1.3f;
+        c->screenPose.position.y = 0.1f;
+        c->screenPose.position.z *= 1.3f;
+        c->screenWidth = right.width * (1.2f + 0.0137f * (float)k);
+        c->poseDirty = 1;
+        frame(s);
+        xrSplitSelect(c, 1);
+        for (int moved = 0; moved < 2; moved++) {
+            c->keysMoved = moved;
+            c->keysMovedPose = c->keysPose;
+            c->keysScale = 1.3f;
+            c->headPos = (XrVector3f){ 0.0f, 0.0f, 0.0f };
+            keysFloatPlace(c);
+            XrPosef pose = c->keysPose;
+            float width = c->keysW;
+            CHECK(moved || k == 0 || width > wasW + 1e-3f);   // it follows a screen that is made larger
+            if (!moved) {
+                was = pose;
+                wasW = width;
+            }
+            for (int i = 0; i < 6; i++) {
+                xrSplitSelect(c, (i * 2) % 3);
+                c->headPos.x = 0.02f * (float)(i + 1);
+                keysFloatPlace(c);
+                CHECK(memcmp(&c->keysPose, &pose, sizeof(pose)) == 0 && fabsf(c->keysW - width) < 1e-5f);
+            }
+        }
+        c->keysMoved = 0;
+    }
+    // and one that is moved, selected or not
+    c->headPos = (XrVector3f){ 0.0f, 0.0f, 0.0f };
+    xrSplitSelect(c, 2);
+    c->screenPose.position.y += 0.3f;
+    xrSplitSelect(c, 0);
+    keysFloatPlace(c);
+    CHECK(c->keysPose.position.y > was.position.y + 0.1f);
+    scene_free(s);
+}
+
 // ---- the layer budget, and the beam's place in the list ----
 
 static int slotAt(const Scene* s, int slot) {
@@ -1294,6 +1351,7 @@ int main(void) {
     kept();
     recentred();
     heldRecentred();
+    sheetStays();
     budget();
     const char* dir = getenv("MLXR_SPLIT_PNG");
     if (dir != NULL) pictures(dir);
