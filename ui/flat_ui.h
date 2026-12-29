@@ -255,6 +255,8 @@ int flatui_kb_key_at(const FlatUiKbLayout* l, int map, int x, int y);
 int flatui_kb_move(int map, int from, int dx, int dy);
 // Where the D-pad starts: Q's key
 int flatui_kb_first(int map);
+// The key the focus is on as this map has it: `key` itself, or Q's where the map has no such key
+int flatui_kb_focus(int map, int key);
 // The Hide key (the Full keyboard's layout key)
 int flatui_kb_is_hide(int key);
 

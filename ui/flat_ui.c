@@ -825,6 +825,13 @@ int flatui_kb_first(int map) {
     return k >= 0 ? k : 0;
 }
 
+int flatui_kb_focus(int map, int key) {
+    if (key < 0 || key >= kbfKeyCountFor(map)) return flatui_kb_first(map);
+    float r[4];
+    kbfKeyRectFor(map, key, r);
+    return r[2] > r[0] ? key : flatui_kb_first(map);
+}
+
 int flatui_kb_is_hide(int key) {
     const KbfKey* k = kbfKey(key);
     return k && k->kind == KBF_LAYOUT;

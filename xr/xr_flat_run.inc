@@ -1145,7 +1145,7 @@ static void flatSetMenu(FlatUi* u, int page, int sel, const char* why) {
     flatui_menu_set_page(&u->menu, page, sel, gamepadsSdlButtons());
     u->hover = -1;
     if (page == FLATUI_KEYBOARD) {
-        if (u->kbFocus < 0 || u->kbFocus >= kbfKeyCountFor(flatKbMap(u))) u->kbFocus = flatui_kb_first(flatKbMap(u));
+        u->kbFocus = flatui_kb_focus(flatKbMap(u), u->kbFocus);
         u->r[FLAT_R_KB].dirty = 1;
     }
     flatMenuPlace(u);
@@ -1242,6 +1242,7 @@ static int flatChoose(FlatUi* u, const XrAppConfig* cfg, int row, XrUiEvents* ev
             // The keyboard types into a field of its own (and SteamVR's keyboard too); Enter sends it
             flatSetMenu(u, FLATUI_KEYBOARD, 0, "(Send to PC: waiting for text)");
             xrHostComposeStart(&u->compose);
+            u->kbFocus = flatui_kb_focus(flatKbMap(u), u->kbFocus); // Korean is QWERTY now, with no Hangul key
             flatKbMods(u);
         }
         else {

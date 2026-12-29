@@ -535,6 +535,13 @@ static void testKeyboardLayout(void) {
     int esc = keyOf(0, 0x1B);
     CHECK(flatui_kb_move(0, esc, -1, 0) == esc && flatui_kb_move(0, esc, 0, -1) == esc);
     CHECK(flatui_kb_move(0, q, 0, 0) == q && flatui_kb_move(0, -1, 1, 0) == -1);
+    // The focus kept over a change of the map ("Send to PC" on Korean is QWERTY): not on a key the map hasn't
+    CHECK(flatui_kb_focus(KB_MAP_KOREAN, KBF_HANGUL_KEY) == KBF_HANGUL_KEY);
+    int from = flatui_kb_focus(KB_MAP_QWERTY, KBF_HANGUL_KEY);
+    CHECK(from == q && flatui_kb_move(KB_MAP_QWERTY, from, 1, 0) == w);
+    CHECK(flatui_kb_move(KB_MAP_QWERTY, KBF_HANGUL_KEY, 1, 0) == KBF_HANGUL_KEY);   // what it was stuck on
+    CHECK(flatui_kb_focus(KB_MAP_KOREAN, KBF_ISO_KEY) == q && flatui_kb_focus(KB_MAP_AZERTY, KBF_ISO_KEY) == KBF_ISO_KEY);
+    CHECK(flatui_kb_focus(0, -1) == q && flatui_kb_focus(0, esc) == esc);
     // Every key is reached from Q by the D-pad (no key the pad can't get to)
     for (int map = 0; map < KB_MAP_COUNT; map++) {
         int n = kbfKeyCountFor(map), seen[KBF_KEY_COUNT_MAX] = { 0 }, queue[KBF_KEY_COUNT_MAX], qh = 0, qt = 0;
