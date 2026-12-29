@@ -32,6 +32,11 @@ void xrStreamPrefsSetFailover(int on, int burstMs) {
 int xrStreamPrefsFailover(void) { return atomic_load(&g_failover); }
 int xrStreamPrefsFailoverBurstMs(void) { return atomic_load(&g_failoverBurstMs); }
 
+void xrStreamPrefsFromSettings(const Settings* s) {
+    xrStreamPrefsSetRfiIdrMs(s->rfi_idr_ms); // Native (lane wave1-burst): read at the next stream start
+    xrStreamPrefsSetFailover(s->failover, s->failover_burst_ms); // Native (lane wave1-failover): read every second
+}
+
 // ---- what nativeInit set ---------------------------------------------------
 
 void xrCtxDefaults(XrCtx* ctx, int videoWidth, int videoHeight, int fps) {
@@ -449,8 +454,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     gamepadsSetArbitration(s->pad_arbitration);
     gamepadsSetPadTrackpad(s->pad_trackpad); // native (1.6.0)
     xrPadBridgeSetRumble(s->rumble_mix, s->rumble_intensity);
-    xrStreamPrefsSetRfiIdrMs(s->rfi_idr_ms); // Native (lane wave1-burst): read at the next stream start
-    xrStreamPrefsSetFailover(s->failover, s->failover_burst_ms); // Native (lane wave1-failover): read every second
+    xrStreamPrefsFromSettings(s);
     int picture[PICTURE_VALUES];
     for (int row = 0; row < PICTURE_VALUES; row++) {
         picture[row] = settings_picture_value(s, row);

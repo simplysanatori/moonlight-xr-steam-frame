@@ -1,6 +1,6 @@
 // Moonlight XR Native (lane wave1-burst): config.ini's [stream] values the stream session
-// (stream/session.c) reads when a stream starts. xrApplySettings (xr_prefs.c) sets them from the
-// settings; until it has, the defaults hold. GPLv3.
+// (stream/session.c) reads when a stream starts. main sets them from config.ini before any stream (a stream
+// that stays in Flat never runs xrApplySettings), and xrApplySettings (xr_prefs.c) again in VR. GPLv3.
 #pragma once
 
 #define MLXR_RFI_IDR_MS_DEFAULT 500 // ui/settings.c's default for [stream] rfi_idr_ms
@@ -14,3 +14,7 @@ int xrStreamPrefsRfiIdrMs(void);
 void xrStreamPrefsSetFailover(int on, int burstMs);
 int xrStreamPrefsFailover(void);
 int xrStreamPrefsFailoverBurstMs(void);
+
+/** All of them from the settings. */
+struct Settings;
+void xrStreamPrefsFromSettings(const struct Settings* s);

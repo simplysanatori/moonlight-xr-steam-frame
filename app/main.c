@@ -3034,7 +3034,7 @@ int main(int argc, char** argv) {
     settings_defaults(&g_settings);
     SettingsLoadInfo info = { 0 };
     int lr = settings_load(&g_settings, NULL, &info);
-    xrStreamPrefsSetRfiIdrMs(g_settings.rfi_idr_ms); // Native (lane wave1-burst): the stream session reads it at its start
+    xrStreamPrefsFromSettings(&g_settings); // before any stream: one that stays in Flat has no other call of it
     // Native (lane streamtest-160): before the crash marker (a killed test is no crash to offer a report for) and
     // before any thread, since it forks
     if (g_args.streamTest || g_args.streamTestClose) return streamTest();
