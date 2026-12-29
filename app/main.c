@@ -2016,7 +2016,7 @@ static void teardownForRetry(Net* n, mlxr_hostapp_why why) {
 static void rcScheduled(void* user, int attempt, int max, int code) {
     (void)user;
     int64_t in = g_rc.dueMs - monoMs();
-    MLOG_W("reconnect: connection lost (code %d), try %d of %d in %.1f s", code, attempt, max, in > 0 ? (double)in / 1000.0 : 0.0);
+    MLOG_W("reconnect: connection lost (code %d), try %d of %d in %d s", code, attempt, max, (int)((in + 500) / 1000));
     snprintf(g_rcSaid, sizeof(g_rcSaid), ui_str(UIS_NATIVE_RECONNECTING), attempt, max);
     g_rcSaidMs = monoMs();
     xr_app_notice(g_rcSaid); // a text notice: the toast's Notices level decides (All and Important say it)
