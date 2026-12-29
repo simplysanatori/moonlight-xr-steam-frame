@@ -10,6 +10,10 @@
 //   governor  xr_rate's governor on the 3D: the depth rate halves before the
 //             display steps, the display never goes under 72 Hz, and the
 //             target reaches the engine
+//   load      Lighter rooms under load (displayFrameEnded): judged with no
+//             rate asked for (Match headset), with SteamVR having refused it or
+//             left the display elsewhere, without the extension; not out of
+//             focus, nor with a request still on its way
 //   settings  the 3D tab's rows through config.ini and back: depth_source
 //             (zipdepth, off, a missing model), the
 //             remembered switch, presets, the depth and convergence tracks,
@@ -506,6 +510,85 @@ static void testGovernor(void) {
     CHECK(ctx->depthGov.failedTarget == 0 && ctx->depthGov.target == ctx->depthGov.cap);
     ctx->refreshRateSupported = 0;
     ctx->sessionState = stateWas;
+    m6_ctx_free(ctx);
+}
+
+// ---- load -----------------------------------------------------------------------------------
+
+// The end of a frame that fills a window of frames at gpuMs
+static void loadWindow(XrCtx* ctx, float gpuMs) {
+    for (int i = 0; i < RATE_MIN_GPU_SAMPLES; i++) rateBudgetGpu(&ctx->rateBudget, (int64_t)(gpuMs * 1e6));
+    ctx->rateBudget.startNs = nowNs() - RATE_WINDOW_NS;
+    displayFrameEnded(ctx);
+}
+
+// From a room drawn whole or reduced, with nothing measured yet
+static void loadFrom(XrCtx* ctx, int reduced) {
+    ctx->roomReduced = reduced;
+    ctx->roomPressure = 0;
+    rateBudgetStart(&ctx->rateBudget, nowNs(), 0);
+}
+
+static void testLoad(void) {
+    XrCtx* ctx = newCtx(0, 0);
+    ctx->roomAuto = 1;
+    // Match headset: no rate is asked for, and the display's own is what counts
+    ctx->refreshRateSupported = 1;
+    ctx->rateAsked = 0.0f;
+    ctx->displayRate = 144.0f;
+    loadFrom(ctx, 0);
+    loadWindow(ctx, 8.0f);
+    CHECK(ctx->roomReduced == 0);
+    loadWindow(ctx, 8.0f);
+    CHECK(ctx->roomReduced == 1);
+    for (int i = 0; i < 4; i++) {
+        CHECK(ctx->roomReduced == 1);
+        loadWindow(ctx, 6.0f);
+    }
+    CHECK(ctx->roomReduced == 0);
+    // Out of focus nothing is judged
+    ctx->sessionState = XR_SESSION_STATE_VISIBLE;
+    loadFrom(ctx, 0);
+    for (int i = 0; i < 4; i++) loadWindow(ctx, 8.0f);
+    CHECK(ctx->roomReduced == 0);
+    ctx->sessionState = XR_SESSION_STATE_FOCUSED;
+    // The 3D switched: the budget starts again, and no rate is asked for (there is no entry point here)
+    loadFrom(ctx, 0);
+    ctx->rateWarpOn = 1;
+    loadWindow(ctx, 8.0f);
+    CHECK(ctx->rateWarpOn == 0 && ctx->rateAsked == 0.0f && ctx->rateBudget.settle == RATE_SETTLE_WINDOWS);
+    // SteamVR refused the rate and reports a stale 90 on a display that measured 144
+    ctx->displayRate = 90.0f;
+    ctx->displayRateMeasured = 144.0f;
+    loadFrom(ctx, 0);
+    for (int i = 0; i < 2; i++) loadWindow(ctx, 9.0f);
+    CHECK(ctx->roomReduced == 1);
+    // and with 90 all there is, 9 ms fits
+    ctx->displayRateMeasured = 0.0f;
+    loadFrom(ctx, 0);
+    for (int i = 0; i < 2; i++) loadWindow(ctx, 9.0f);
+    CHECK(ctx->roomReduced == 0);
+    // Asked for 144 and the asking over, with the display left on 90: judged there
+    ctx->rateAsked = 144.0f;
+    ctx->rateConfirmed = 1;
+    ctx->rateMovedNs = 0;
+    loadFrom(ctx, 1);
+    for (int i = 0; i < 4; i++) loadWindow(ctx, 9.0f);
+    CHECK(ctx->roomReduced == 0);
+    // but not while the display may still go there
+    ctx->rateMovedNs = nowNs();
+    loadFrom(ctx, 1);
+    for (int i = 0; i < 4; i++) loadWindow(ctx, 9.0f);
+    CHECK(ctx->roomReduced == 1);
+    ctx->rateMovedNs = 0;
+    // No refresh rate extension: the frame loop's period
+    ctx->refreshRateSupported = 0;
+    ctx->rateAsked = 0.0f;
+    ctx->displayRate = 0.0f;
+    ctx->displayPeriodNs = 6944444;
+    loadFrom(ctx, 0);
+    for (int i = 0; i < 2; i++) loadWindow(ctx, 8.0f);
+    CHECK(ctx->roomReduced == 1);
     m6_ctx_free(ctx);
 }
 
@@ -1716,6 +1799,7 @@ int main(int argc, char** argv) {
     int all = strcmp(group, "all") == 0;
     if (all || !strcmp(group, "pipeline")) testPipeline();
     if (all || !strcmp(group, "governor")) testGovernor();
+    if (all || !strcmp(group, "load")) testLoad();
     if (all || !strcmp(group, "settings")) testSettings();
     if (all || !strcmp(group, "states")) testStates();
     if (all || !strcmp(group, "eyebalance")) testEyeBalance();
