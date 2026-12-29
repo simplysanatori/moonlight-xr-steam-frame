@@ -75,6 +75,17 @@ static void test_scrubber(void) {
     free(texts[1]);
     mlxr_masker_free(m);
 
+    // a network named like a word of ours: the headset's adapter ID is masked all the same. And a network's name goes
+    // wherever it stands, inside a longer one that isn't in the list too
+    m = mlxr_masker_new("");
+    mlxr_masker_add_ssid(m, "frame");
+    mlxr_masker_add_ssid(m, "MyNet");
+    char* w[1] = { strdup("adapter frame_1A2B3C4D, Wi-Fi (frame, 5 GHz)\nsaw MyNet-5G and MyNet_guest and OldMyNet2\n") };
+    CHECK(mlxr_mask_files(m, w, 1) == 0);
+    CHECK(!HAS(w[0], "1A2B3C4D") && HAS(w[0], "_<id>") && HAS(w[0], "Wi-Fi (<ssid>, 5 GHz)") && !HAS(w[0], "MyNet"));
+    free(w[0]);
+    mlxr_masker_free(m);
+
     // a name learned from one line ("host <name> answers") is masked on every other line too
     m = mlxr_masker_new("");
     char* l[1] = { strdup("host quiet-box answers\napp list of quiet-box: 3 apps\n") };
