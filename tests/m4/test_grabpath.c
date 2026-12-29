@@ -1097,6 +1097,41 @@ static void roomPick(Scene* s) {
     c->pointerOn = 1;
 }
 
+// ---- the cog closed under a slider ----
+// By the other hand's Menu, say. The value is written, and the panel opened again with the trigger still
+// down does not take the slider up again
+static void sliderPanelGone(Scene* s) {
+    XrCtx* c = s->ctx;
+    setUp(s, 3.6f, 3.0f, 0.0f);
+    c->cogOpen = 1;
+    c->cogTab = COG_TAB_PICTURE;
+    c->cogPose = cogPanelPose(c, &c->cogW, &c->cogH);
+    Vec3 at[2];
+    for (int i = 0; i < 2; i++) {
+        float u = COG_TRACK_L + (i ? 0.7f : 0.3f) * (COG_TRACK_R - COG_TRACK_L), v = cogRowV(COG_TAB_PICTURE, 0);
+        Vec3 r = quatRotate(c->cogPose.orientation, (Vec3){ (u - 0.5f) * c->cogW, (0.5f - v) * c->cogH, 0.0f });
+        at[i] = (Vec3){ c->cogPose.position.x + r.x, c->cogPose.position.y + r.y, c->cogPose.position.z + r.z };
+    }
+    hand[1].pose = aimAt(RIGHT, at[0]);
+    steps(s, 40);
+    int before = c->pictureUnits[0];
+    trigger(1);
+    steps(s, 5);
+    int set = c->pictureUnits[0];
+    CHECK(c->cogDragSlider == 0 && set != before && out[IN_SETTING] < 0.0f);
+    c->cogOpen = 0;
+    step(s);
+    CHECK(c->cogDragSlider == -1 && (int)out[IN_SETTING] == SETTING_PICTURE_BRIGHTNESS && (int)out[IN_SETTING_VALUE] == set);
+    c->cogOpen = 1;
+    hand[1].pose = aimAt(RIGHT, at[1]);
+    steps(s, 30);
+    CHECK(c->cogDragSlider == -1 && c->pictureUnits[0] == set);
+    trigger(0);
+    steps(s, 5);
+    c->cogOpen = 0;
+    c->pictureUnits[0] = before;
+}
+
 int main(void) {
     setenv("XR_LOADER_DEBUG", "none", 1);
     Scene* s = scene_new();
@@ -1109,6 +1144,7 @@ int main(void) {
     lettingGo(s);
     barButtons(s);
     roomPick(s);
+    sliderPanelGone(s);
     scene_free(s);
     return checksDone("m4 grabpath");
 }

@@ -7793,6 +7793,10 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
     if (xrEyeCalUp(ctx) && !ctx->cogOpen) {
         xrEyeCalCancel(ctx, "the panel closed");
     }
+    // A slider's drag ends with the panel too (a button closed it): its value is written as the slot is free
+    if (ctx->cogDragSlider >= 0 && !ctx->cogOpen && out[IN_SETTING] < 0.0f) {
+        cogDragEnded(ctx, out);
+    }
     // Native (lane sentry-reports): a crash report from the last run, offered on the sheet once nothing else
     // is up; the keyboard stays down, since the note is optional for it
     if (ctx->reportOffer && !ctx->pickerOpen && !ctx->cogOpen && !ctx->exitConfirmOpen && !ctx->reportOpen
