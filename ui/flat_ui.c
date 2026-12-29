@@ -276,6 +276,10 @@ int flatui_clear_due(int have, int ww, int wh, int x, int y, int w, int h) {
     return !have || x > 0 || y > 0 || x + w < ww || y + h < wh;
 }
 
+int flatui_draw_due(const FlatUiDrawn* last, const FlatUiDrawn* now, int must, int64_t sinceMs) {
+    return must || sinceMs < 0 || sinceMs >= FLATUI_KEEP_MS || memcmp(last, now, sizeof(*now)) != 0;
+}
+
 int64_t flatui_pace_next(int64_t last, int64_t now, int hz) {
     if (hz <= 0) hz = 60;
     int64_t period = 1000000000LL / hz;

@@ -245,6 +245,29 @@ typedef struct FlatUiPicture {
 } FlatUiPicture;
 void flatui_picture_of(const struct Settings* s, FlatUiPicture* out);
 
+// ---- what the window shows ------------------------------------------------------------------------------------
+// All that goes into the window's image but the picture's and the overlays' own pixels. Compared as bytes: zeroed
+// (memset) before it is filled.
+#define FLATUI_BOXES 4
+#define FLATUI_KEEP_MS 1000
+typedef struct FlatUiDrawn {
+    uint64_t planes[3];                  // the picture's images
+    int picture;                         // 0 none, else its kind + 1
+    int videoW, videoH, texW, texH;
+    unsigned colour;
+    float hdr[4];                        // the scene's peak, white, black level, saturation
+    int x, y, w, h;                      // the picture in the window
+    float dim;                           // under the Quick Menu's card
+    FlatUiPicture look;
+    struct {
+        int shown, blend, x, y, w, h;
+    } box[FLATUI_BOXES];                 // the overlays
+} FlatUiDrawn;
+// Whether this refresh is drawn and presented; if not the window keeps its last image. `must`: a new picture, an
+// overlay's new drawing, or anything of the window's own. Else when `now` isn't what the last present had (`last`), and
+// FLATUI_KEEP_MS after it (sinceMs) all the same.
+int flatui_draw_due(const FlatUiDrawn* last, const FlatUiDrawn* now, int must, int64_t sinceMs);
+
 // ---- the keyboard -------------------------------------------------------------------------------------------------
 // The headset's Full keyboard (xr/core/xr_kbfull.h: its keys, its key maps, its modifier rules) over the lower part
 // of the flat window, the picture above it as it was. Its layout key is Hide here. Keys are the Full keyboard's

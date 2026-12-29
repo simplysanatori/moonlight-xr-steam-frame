@@ -100,6 +100,36 @@ static void testClear(void) {
     CHECK(flatui_clear_due(0, 1920, 804, 0, 0, 1920, 804));        // no picture yet
 }
 
+static void testDrawDue(void) {
+    FlatUiDrawn last, now;
+    memset(&last, 0, sizeof(last));
+    last.planes[0] = 0x1234;
+    last.picture = 2;
+    last.w = 1920;
+    last.h = 1080;
+    last.dim = 1.0f;
+    memcpy(&now, &last, sizeof(now));
+    CHECK(!flatui_draw_due(&last, &now, 0, 0));
+    CHECK(!flatui_draw_due(&last, &now, 0, FLATUI_KEEP_MS - 1));
+    CHECK(flatui_draw_due(&last, &now, 1, 0));                    // a new picture, an overlay's drawing, the window
+    CHECK(flatui_draw_due(&last, &now, 0, FLATUI_KEEP_MS));       // once a second whatever happens
+    CHECK(flatui_draw_due(&last, &now, 0, -1));
+    // Anything of what is shown: every byte counts
+    int missed = 0;
+    for (size_t i = 0; i < sizeof(now); i++) {
+        ((unsigned char*)&now)[i] ^= 1;
+        if (!flatui_draw_due(&last, &now, 0, 0)) missed++;
+        ((unsigned char*)&now)[i] ^= 1;
+    }
+    CHECK(missed == 0 && !flatui_draw_due(&last, &now, 0, 0));
+    now.box[3].shown = 1;                                         // the toast comes
+    CHECK(flatui_draw_due(&last, &now, 0, 0));
+    memcpy(&last, &now, sizeof(last));
+    CHECK(!flatui_draw_due(&last, &now, 0, 0));
+    now.box[3].shown = 0;                                         // and goes, with no drawing of its own
+    CHECK(flatui_draw_due(&last, &now, 0, 0));
+}
+
 static void testPace(void) {
     const int64_t P90 = 1000000000LL / 90;
     CHECK(flatui_pace_next(0, 5000, 90) == 5000);                   // the first frame: at once
@@ -991,6 +1021,7 @@ int main(void) {
     testCursor();
     testButtonsUp();
     testClear();
+    testDrawDue();
     testPace();
     testMenuChord();
     testMenuNavigation();
