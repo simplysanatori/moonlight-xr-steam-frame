@@ -34,6 +34,7 @@
 #include <cmath>
 #include <csignal>
 #include <cstdarg>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -363,7 +364,8 @@ struct Opening {
 
     // own: off the queue this route's text comes on
     void event(const vr::VREvent_t& ev, bool own, const char* queue) {
-        const vr::VREvent_Keyboard_t& k = ev.data.keyboard;
+        vr::VREvent_Keyboard_t k;   // a copy: VREvent_t is packed to 4 bytes on Linux, its 64 bit members are not aligned
+        std::memcpy(&k, (const char*)&ev + offsetof(vr::VREvent_t, data), sizeof k);
         const char* name = nullptr;
         switch (ev.eventType) {
             case vr::VREvent_KeyboardCharInput: {
