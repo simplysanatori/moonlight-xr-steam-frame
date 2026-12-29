@@ -1178,6 +1178,11 @@ static void trimIdle(XrDepth* d, int live, int64_t now) {
     }
 }
 
+// By the engine's own word: d->state only follows it in enginePoll
+static int modelLoading(XrDepth* d) {
+    return d != NULL && d->engine != NULL && d->ops->state(d->engine) == MLXR_DEPTH_LOADING;
+}
+
 void xrDepthFrame(XrCtx* ctx) {
     // What is in force this frame (upstream nativeEndFrame): the panel's
     // separation over the preference, and the debug knob over both
@@ -1189,7 +1194,8 @@ void xrDepthFrame(XrCtx* ctx) {
     if (ctx->ipdAware) {
         ipdFrame(ctx);
     }
-    if (ctx->depthModelNext > 0) {
+    // Not while a model loads: stopping it there holds the frame loop until the load is done
+    if (ctx->depthModelNext > 0 && !modelLoading(ctx->depth)) {
         changeModel(ctx);
     }
     if (ctx->stereoMode == DEPTH_MODE_OFF || ctx->vk == NULL) {
@@ -1238,7 +1244,8 @@ void xrDepthFrame(XrCtx* ctx) {
     if (d->state == DEPTH_IDLE && ctx->stereoLive && !ctx->depthFailed) {
         engineStart(ctx, d);
     }
-    if (d->state == MLXR_DEPTH_LOADING) {
+    // (one on its way out for another isn't taken in, nor its failure said)
+    if (d->state == MLXR_DEPTH_LOADING && ctx->depthModelNext == 0) {
         enginePoll(ctx, d);
     }
     if (d->state == MLXR_DEPTH_READY && d->engine != NULL && d->ops->state(d->engine) == MLXR_DEPTH_FAILED) {

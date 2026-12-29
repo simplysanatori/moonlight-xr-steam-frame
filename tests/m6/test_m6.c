@@ -70,6 +70,7 @@ struct MlxrDepthEngine {
     pthread_mutex_t lock;
     int loadPolls;      // state() calls before READY
     int fail;           // goes FAILED instead
+    int failLate;       // the same, once the load is over
     int polls;
     int rate;
     DepthGate gate;
@@ -94,7 +95,7 @@ static MlxrDepthModelSpec fakeSpecs[MLXR_DEPTH_MODEL_COUNT] = {
     { MLXR_DEPTH_EDGEPAD_512x288, "edgepad", "fake EdgePad", "edgepad_512x288.ncnn.param", "edgepad_512x288.ncnn.bin",
       FAKE_W, FAKE_H, 6 },
 };
-static int fakeStarts, fakeStops, fakeFailNext, fakeNullNext, fakeLoadPolls = 3;
+static int fakeStarts, fakeStops, fakeFailNext, fakeFailLate, fakeNullNext, fakeLoadPolls = 3;
 static MlxrDepthEngine* fakeLive;
 // What the video frame with this id was painted with (red level)
 static int (*expectRed)(uint64_t frameId);
@@ -113,6 +114,8 @@ static MlxrDepthEngine* fStart(const MlxrDepthConfig* cfg) {
     e->loadPolls = fakeLoadPolls;
     e->fail = fakeFailNext;
     fakeFailNext = 0;
+    e->failLate = fakeFailLate;
+    fakeFailLate = 0;
     e->rate = cfg->perSecond;
     e->params = cfg->params;
     e->threads = cfg->threads;
@@ -130,7 +133,8 @@ static int fStop(MlxrDepthEngine* e) {
 }
 static MlxrDepthState fState(MlxrDepthEngine* e) {
     if (e->fail) return MLXR_DEPTH_FAILED;
-    return e->polls++ >= e->loadPolls ? MLXR_DEPTH_READY : MLXR_DEPTH_LOADING;
+    if (e->polls++ < e->loadPolls) return MLXR_DEPTH_LOADING;
+    return e->failLate ? MLXR_DEPTH_FAILED : MLXR_DEPTH_READY;
 }
 static MlxrDepthState fWait(MlxrDepthEngine* e, int ms, char* err, size_t len) {
     (void)ms;
@@ -1730,6 +1734,7 @@ static void testModelRow(void) {
     CHECK((int)out[IN_SETTING] == SETTING_DEPTH_SOURCE && (int)out[IN_SETTING_VALUE] == DEPTH_SOURCE_FULL);
     frames(ctx, 1, &fid, 0);
     CHECK(ctx->depthModel == MLXR_DEPTH_ZIPDEPTH_512x288 && fakeStops == stops + 2 && fakeStarts == starts + 2);
+    waitReady(ctx, &fid);
     // EdgePad: the same, and stored under its own name
     clearOut(out);
     cogApplyCell(ctx, COG_TAB_3D, COG_ROW3D_MODEL, COG_MODEL_EDGEPAD, out);
@@ -1742,6 +1747,24 @@ static void testModelRow(void) {
     frames(ctx, 1, &fid, 0);
     CHECK(ctx->depthModel == MLXR_DEPTH_EDGEPAD_512x288 && fakeStops == stops + 3 && fakeStarts == starts + 3);
     CHECK(xrDepthModelSource(ctx) == DEPTH_SOURCE_EDGEPAD);
+    // Another one picked while that loads: it waits for the load, which a stop would hold the frame loop for
+    // (polled once a frame, the first time as it started)
+    CHECK(xrDepthChangeModel(ctx, DEPTH_SOURCE_LIGHT) == 1);
+    for (int i = 1; i < fakeLoadPolls; i++) {
+        frames(ctx, 1, &fid, 0);
+        CHECK(fakeStops == stops + 3 && ctx->depthModelNext > 0 && xrDepthModelSource(ctx) == DEPTH_SOURCE_LIGHT);
+    }
+    fakeFailLate = 1;
+    frames(ctx, 1, &fid, 0);
+    CHECK(ctx->depthModel == MLXR_DEPTH_ZIPDEPTH_352x192 && fakeStops == stops + 4 && fakeStarts == starts + 4);
+    // and when that load fails, the one picked still starts
+    CHECK(xrDepthChangeModel(ctx, DEPTH_SOURCE_EDGEPAD) == 1);
+    frames(ctx, fakeLoadPolls, &fid, 0);
+    CHECK(ctx->depthModel == MLXR_DEPTH_EDGEPAD_512x288 && fakeStops == stops + 5 && fakeStarts == starts + 5);
+    CHECK(ctx->depthFailed == 0 && ctx->stereoMode == DEPTH_MODE_MODEL);
+    waitReady(ctx, &fid);
+    xrDepthGetInfo(ctx, &info);
+    CHECK(info.engineState == MLXR_DEPTH_READY);
     // only the row's models are stored from it
     CHECK(xrStoreSetting(ctx, &file, SETTING_DEPTH_SOURCE, DEPTH_SOURCE_FULL) == 1 && file.depth_source == DEPTH_SOURCE_FULL);
     CHECK(xrStoreSetting(ctx, &file, SETTING_DEPTH_SOURCE, 1) == 0 && file.depth_source == DEPTH_SOURCE_FULL);
