@@ -744,6 +744,7 @@ static int restart_capture_same(mlxr_vdec *d)
 }
 
 // Drain finished (LAST buffer or EPIPE) after a mid-stream SOURCE_CHANGE.
+// Never OK: there is no picture in it (AGAIN once CAPTURE runs again).
 static int on_drained(mlxr_vdec *d)
 {
 	d->change_pending = false;
@@ -755,7 +756,8 @@ static int on_drained(mlxr_vdec *d)
 	if (format_matches(d, &f, vw, vh)) {
 		if (d->cfg.verbose)
 			vlog("SOURCE_CHANGE with unchanged format %ux%u: restarting CAPTURE", vw, vh);
-		return restart_capture_same(d);
+		r = restart_capture_same(d);
+		return r ? r : MLXR_VDEC_AGAIN;
 	}
 	if (d->cfg.verbose)
 		vlog("SOURCE_CHANGE: %ux%u -> %ux%u (coded %ux%u), owner must apply", d->vis_w,

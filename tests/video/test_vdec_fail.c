@@ -33,6 +33,7 @@ static struct {
 	int queued;            // CAPTURE buffers with the driver
 	int pictures;          // pictures to hand out
 	int last;              // the LAST marker is due (an empty buffer)
+	int drained;           // LAST was handed out: EPIPE until STREAMOFF
 	int fd;
 } K;
 
@@ -117,7 +118,7 @@ int __wrap_ioctl(int fd, unsigned long req, ...)
 				return refuse(ENOMEM);
 			K.streaming = req == VIDIOC_STREAMON;
 			if (!K.streaming)
-				K.queued = 0;
+				K.queued = K.drained = 0;
 		}
 		return 0;
 	case VIDIOC_DQEVENT:
@@ -128,6 +129,8 @@ int __wrap_ioctl(int fd, unsigned long req, ...)
 		return 0;
 	case VIDIOC_DQBUF: {
 		struct v4l2_buffer *b = arg;
+		if (b->type == CAP && K.drained)
+			return refuse(EPIPE);
 		if (b->type != CAP || !K.streaming || !(K.pictures || K.last))
 			return refuse(EAGAIN);
 		b->index = K.pictures ? 0 : 1;
@@ -136,6 +139,7 @@ int __wrap_ioctl(int fd, unsigned long req, ...)
 			K.pictures--;
 		} else {
 			K.last = 0;
+			K.drained = 1;
 			b->flags = V4L2_BUF_FLAG_LAST;
 		}
 		return 0;
@@ -205,23 +209,29 @@ int main(void)
 		CHECK(r == MLXR_VDEC_E_FATAL && again == MLXR_VDEC_E_FATAL);
 		mlxr_vdec_close(d);
 	}
-	// The same size again: CAPTURE is restarted with the buffers it has
+	// The same size again: CAPTURE is restarted with the buffers it has. No picture comes with it, after the empty LAST
+	// buffer (way 0) or with that one already out (1)
 	static const unsigned long kRestart[] = { 0, VIDIOC_STREAMON, VIDIOC_QBUF };
-	for (int fail = 0; fail < 3; fail++) {
+	for (int k = 0; k < 6; k++) {
+		int fail = k / 2, way = k % 2;
 		mlxr_vdec *d = start();
 		K.events = 1;
 		K.pictures = 1;
 		CHECK(mlxr_vdec_receive(d, &f, 0) == MLXR_VDEC_OK && mlxr_vdec_release(d, &f) == MLXR_VDEC_OK);
 		K.events = 1;
-		K.last = 1;
+		if (way)
+			K.drained = 1;
+		else
+			K.last = 1;
 		K.fail = kRestart[fail];
 		int r = mlxr_vdec_receive(d, &f, 0);
 		K.pictures = 1;
+		memset(&f, 0xAA, sizeof(f));
 		int again = mlxr_vdec_receive(d, &f, 0);
-		CHECK(fail ? r == MLXR_VDEC_E_FATAL && again == MLXR_VDEC_E_FATAL
-			   : r == MLXR_VDEC_AGAIN || r == MLXR_VDEC_OK);
-		if (!fail && r == MLXR_VDEC_AGAIN)
-			CHECK(again == MLXR_VDEC_OK);
+		if (fail)
+			CHECK(r == MLXR_VDEC_E_FATAL && again == MLXR_VDEC_E_FATAL);
+		else
+			CHECK(r == MLXR_VDEC_AGAIN && again == MLXR_VDEC_OK && f.width == 1920 && f.index == 0);
 		mlxr_vdec_close(d);
 	}
 	// And a set up that goes well after it
