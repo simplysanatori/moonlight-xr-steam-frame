@@ -735,14 +735,12 @@ static int restart_capture_same(mlxr_vdec *d)
 	for (uint32_t i = 0; i < d->n_cap; i++)
 		if (d->cap[i].state == CAP_DRIVER)
 			d->cap[i].state = CAP_FREE;
-	if ((r = stream_capture(d, true))) {
-		d->capture_failed = true;
-		return r;
-	}
-	for (uint32_t i = 0; i < d->n_cap; i++)
-		if (d->cap[i].state == CAP_FREE && (r = queue_capture(d, i)))
-			return r;
-	return MLXR_VDEC_OK;
+	r = stream_capture(d, true);
+	for (uint32_t i = 0; i < d->n_cap && r == MLXR_VDEC_OK; i++)
+		if (d->cap[i].state == CAP_FREE)
+			r = queue_capture(d, i);
+	d->capture_failed = r != MLXR_VDEC_OK;
+	return r;
 }
 
 // Drain finished (LAST buffer or EPIPE) after a mid-stream SOURCE_CHANGE.

@@ -206,14 +206,15 @@ int main(void)
 		mlxr_vdec_close(d);
 	}
 	// The same size again: CAPTURE is restarted with the buffers it has
-	for (int fail = 0; fail < 2; fail++) {
+	static const unsigned long kRestart[] = { 0, VIDIOC_STREAMON, VIDIOC_QBUF };
+	for (int fail = 0; fail < 3; fail++) {
 		mlxr_vdec *d = start();
 		K.events = 1;
 		K.pictures = 1;
 		CHECK(mlxr_vdec_receive(d, &f, 0) == MLXR_VDEC_OK && mlxr_vdec_release(d, &f) == MLXR_VDEC_OK);
 		K.events = 1;
 		K.last = 1;
-		K.fail = fail ? VIDIOC_STREAMON : 0;
+		K.fail = kRestart[fail];
 		int r = mlxr_vdec_receive(d, &f, 0);
 		K.pictures = 1;
 		int again = mlxr_vdec_receive(d, &f, 0);
