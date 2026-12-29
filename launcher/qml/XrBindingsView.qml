@@ -924,7 +924,7 @@ Flickable {
                   ? qsTr("Gamepad mode: the two controllers act as one Xbox pad on the PC.")
                   : bindPage.mode === 3
                   ? qsTr("Other controller: with Pointing controller on Right or Left, what the one that doesn't point does.")
-                  : qsTr("Motion aim: the right controller's turn moves the PC's mouse and the buttons press keys.")
+                  : qsTr("Motion aim: a controller's turn moves the PC's mouse and the buttons press keys.")
         }
 
         GridLayout {

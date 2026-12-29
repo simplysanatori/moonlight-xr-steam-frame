@@ -44,6 +44,18 @@ typedef struct {
     float carryY;
 } GyroMouse;
 
+// Native (lane ft-aim): how a turn becomes motion, for motion aim. GYRO_MOUSE_TUNE_DEFAULT is the gyro
+// mouse's own. The acceleration's curve is Moonlight XR's (xr_motion.c).
+typedef struct {
+    int vertical; // percent of the speed that up and down has
+    int accel;    // percent more speed at GYRO_MOUSE_ACCEL_FULL and over, none at _FROM and under
+    int deadzone; // degrees a second, for GYRO_MOUSE_DEADZONE
+} GyroMouseTune;
+
+#define GYRO_MOUSE_TUNE_DEFAULT ((GyroMouseTune){ 100, 0, (int)GYRO_MOUSE_DEADZONE })
+#define GYRO_MOUSE_ACCEL_FROM_DEG_S 30.0f
+#define GYRO_MOUSE_ACCEL_FULL_DEG_S 240.0f
+
 int gyroMouseClamp(int mode);
 int gyroMouseSpeedClamp(int percent);
 void gyroMouseReset(GyroMouse* g);
@@ -60,5 +72,8 @@ int gyroMouseNeutral(const PadHand* hand);
 // come back right and down positive.
 void gyroMouseStep(GyroMouse* g, int mode, int speedPercent, int neutral, int tracked, float yaw, float pitch,
                    float leftTrigger, int open, int64_t timeNs, int* outDx, int* outDy);
+void gyroMouseStepTuned(GyroMouse* g, const GyroMouseTune* tune, int mode, int speedPercent, int neutral,
+                        int tracked, float yaw, float pitch, float leftTrigger, int open, int64_t timeNs,
+                        int* outDx, int* outDy);
 
 #endif

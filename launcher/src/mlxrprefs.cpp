@@ -132,6 +132,12 @@ const VrKey kVrKeys[] = {
     { "vr.keyboard", 'e', 0, 0, 2, "moonlight|steam|full_keyboard" },   // Native (lane steamkb-160)
     { "vr.wrist_glance", 'b', 0, 0, 1, nullptr },   // Native (lane wristglance-160)
     { "vr.point_hand", 'e', 0, 0, 2, "either|right|left" },   // Native (lane onehand-160)
+    { "vr.controllers_start", 'e', 0, 0, 1, "pointer|gamepad" },   // Native (lane ft-aim)
+    { "vr.motion_aim_hand", 'e', 0, 0, 1, "right|left" },
+    { "vr.motion_aim_vertical", 'i', 100, 10, 200, nullptr },
+    { "vr.motion_aim_accel", 'i', 0, 0, 200, nullptr },
+    { "vr.motion_aim_deadzone", 'i', 1, 0, 10, nullptr },
+    { "vr.stick_mouse_speed", 'i', 1200, 200, 4000, nullptr },
     { "screen.crop_left", 'i', 0, 0, 25, nullptr },
     { "screen.crop_right", 'i', 0, 0, 25, nullptr },
     { "screen.crop_top", 'i', 0, 0, 25, nullptr },
@@ -922,6 +928,11 @@ QVector<MlxrPrefs::IniEntry> MlxrPrefs::profileIniEntries() const
         { "vr", "motion_aim", m_vr.value("vr.motion_aim") },
         { "vr", "motion_aim_speed", m_vr.value("vr.motion_aim_speed") },
         { "vr", "point_hand", m_vr.value("vr.point_hand") },
+        { "vr", "controllers_start", m_vr.value("vr.controllers_start") },
+        { "vr", "motion_aim_vertical", m_vr.value("vr.motion_aim_vertical") },
+        { "vr", "motion_aim_accel", m_vr.value("vr.motion_aim_accel") },
+        { "vr", "motion_aim_deadzone", m_vr.value("vr.motion_aim_deadzone") },
+        { "vr", "stick_mouse_speed", m_vr.value("vr.stick_mouse_speed") },
         { "stream", "lower_bitrate_offer", m_vr.value("stream.lower_bitrate_offer") },
         { "stream", "reconnect_longer", m_vr.value("stream.reconnect_longer") },
         { "stream", "reconnect_wake", m_vr.value("stream.reconnect_wake") },

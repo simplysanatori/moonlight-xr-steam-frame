@@ -1,6 +1,7 @@
 // Moonlight XR Native launcher (lane wave2-bind-editor): see mlxrbindings.h. GPLv3.
 #include "mlxrbindings.h"
 #include "mlxrhandoff.h"
+#include "mlxrprefs.h"
 
 #include <QAbstractItemModel>
 #include <QDebug>
@@ -422,6 +423,12 @@ QVariantMap MlxrBindings::normalizeSources(const QString& text) const
     return m;
 }
 
+// Native (lane ft-aim): whether motion aim's defaults are the left controller's
+static int aimLeft()
+{
+    return MlxrPrefs::get()->vr().value("vr.motion_aim_hand").toString() == "left";
+}
+
 QVariantMap MlxrBindings::binding(const QString& app, int mode, const QString& expr) const
 {
     QVariantMap m;
@@ -455,11 +462,11 @@ QVariantMap MlxrBindings::binding(const QString& app, int mode, const QString& e
     };
     XrBindTable t;
     const QByteArray appBytes = app.toUtf8();
-    xrBindResolve(&d->set, mode, app.isEmpty() ? nullptr : appBytes.constData(), &t);
+    xrBindResolveAim(&d->set, mode, app.isEmpty() ? nullptr : appBytes.constData(), aimLeft(), &t);
     int from = 0;
     const XrBindAction a = lookup(t, &from);
     XrBindTable dt;
-    xrBindResolve(nullptr, mode, nullptr, &dt);
+    xrBindResolveAim(nullptr, mode, nullptr, aimLeft(), &dt);
     int dfrom = 0;
     const XrBindAction da = lookup(dt, &dfrom);
     m["ok"] = true;
@@ -475,7 +482,7 @@ QVariantList MlxrBindings::chords(const QString& app, int mode) const
     QVariantList out;
     XrBindTable t;
     const QByteArray appBytes = app.toUtf8();
-    xrBindResolve(&d->set, mode, app.isEmpty() ? nullptr : appBytes.constData(), &t);
+    xrBindResolveAim(&d->set, mode, app.isEmpty() ? nullptr : appBytes.constData(), aimLeft(), &t);
     QList<quint64> seen;
     for (int i = 0; i < t.chordCount; i++) {
         QVariantMap m;
@@ -698,6 +705,7 @@ QString MlxrBindings::resetAll(const QString& app)
 //   set|<app or ->|<pointer|gamepad|motion|onehand>|<control or chord>|<action>
 //   reset|<app or ->|<pointer|gamepad|motion|onehand>|<control or chord>
 //   resetall|<app or ->
+//   get|<app or ->|<pointer|gamepad|motion|onehand>|<control or chord>   what the page shows for it, nothing changed
 void MlxrBindings::runOps(const QString& script)
 {
     for (const QString& op : script.split('~', Qt::SkipEmptyParts)) {
@@ -715,6 +723,11 @@ void MlxrBindings::runOps(const QString& script)
         }
         else if (f[0] == "resetall") {
             r = resetAll(app);
+        }
+        else if (f[0] == "get" && f.size() >= 4) {   // Native (lane ft-aim)
+            const QVariantMap b = binding(app, mode, f[3]);
+            qInfo().noquote() << "MLXR_BINDINGS_GET:" << f[3] << "=" << b["action"].toString() << "default"
+                              << b["defaultAction"].toString();
         }
         else {
             r = QStringLiteral("unknown op");

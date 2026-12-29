@@ -244,6 +244,7 @@ static inline float nativePointerTunable(const char* env, float def) {
 #define GRAB_STATSMOVE 4
 #define GRAB_KEYSMOVE 5   // native (lane pckeys-160): the floating PC Keys sheet, by a grip anywhere on it
 #define GRAB_PASSMOVE 6   // native (lane pass-160): the passthrough window, the same way
+#define GRAB_COGMOVE 7    // native (lane ft-aim): the settings panel, the same way
 
 // Widened along with the grid so a cell stays about the size it was at three
 // columns: five of them now
@@ -1075,6 +1076,7 @@ typedef struct XrCtx {
     // percent (scroll_speed)
     int clickSteady;
     int scrollSpeed;
+    int stickMouseSpeed;   // native (lane ft-aim): stick_mouse_speed
     int64_t lastHitNs;
     int lastHand;
     // Native (lane av-latency): how far the smoothing holds the cursor behind
@@ -1293,6 +1295,8 @@ typedef struct XrCtx {
     // Gamepad mode (M3: the pad's state is worked out as upstream does, but
     // nothing sends it to the host yet)
     int padMode;
+    int padStartMode;   // native (lane ft-aim): [vr] controllers_start (PAD_START_)
+    PadStart padStart;
     int headsetOff;   // native: XR_EXT_user_presence says nobody wears it, so nothing is read
     float padDeadzone;
     PadTune padTune;   // native (1.6.0): each hand's own
@@ -1620,6 +1624,16 @@ typedef struct XrCtx {
     int cogHoverStep;
     XrPosef cogPose;
     float cogW, cogH;
+    // Native (lane ft-aim): where a grip left the panel (cogMoved), which it opens at until a recentre:
+    // cogScale times cogHomeW wide, the width it had when first taken, and cogHead whether that is in the
+    // head's frame (head locked)
+    int cogMoved;
+    XrPosef cogMovedPose;
+    float cogScale;
+    float cogHomeW;
+    int cogHead;
+    int cogWasMoved;      // cogMoved and cogScale as the hold found them
+    float cogWasScale;
 
     int kbButtonReady;
     int kbOpen;

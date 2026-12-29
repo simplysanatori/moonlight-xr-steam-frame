@@ -304,6 +304,7 @@ typedef struct {
 
 typedef struct {
     int mode;
+    int aimLeft; // native (lane ft-aim): xrBindResolveAim's, whose defaults these are
     // Each control's own action, and where it came from (XR_BIND_FROM_)
     XrBindAction single[XR_BIND_SRC_COUNT];
     int from[XR_BIND_SRC_COUNT];
@@ -317,6 +318,10 @@ typedef struct {
 // the name matched case blind against Settings.app). s NULL is the defaults
 // alone, app NULL or empty no app.
 void xrBindResolve(const XrBindSet* s, int mode, const char* app, XrBindTable* out);
+// Native (lane ft-aim): the same for motion aim with the left controller aiming ([vr] motion_aim_hand). Its
+// defaults change sides, the d-pad's directions with the face buttons in the same places, while View and Menu
+// stay where they are and a line of the file is for the control it names. No other mode has an aimLeft.
+void xrBindResolveAim(const XrBindSet* s, int mode, const char* app, int aimLeft, XrBindTable* out);
 
 // Native (lane onehand-160): pointer mode's table while one controller points: pointer's for that hand's
 // controls and onehand's for the other's, keysLeft saying which that is. onehand is xrBindResolve's for

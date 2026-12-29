@@ -1110,6 +1110,33 @@ static void testTheTuning(void) {
           && wild.rumble[1] == 100);
 }
 
+// Native (lane ft-aim): [vr] controllers_start, once for each stream whichever session of the headset it is in
+static void testTheStart(void) {
+    const int gamepad = PAD_START_GAMEPAD;
+    PadStart s = { 0, 0 };
+    CHECK(padStartStep(&s, gamepad, 0, 0, 1, 0) == 0);     // no stream
+    CHECK(padStartStep(&s, gamepad, 0, 100, 0, 0) == 0);   // not ready
+    CHECK(padStartStep(&s, gamepad, 0, 100, 1, 0) == 1);
+    CHECK(padStartStep(&s, gamepad, 0, 100, 1, 1) == 0);
+    CHECK(padStartStep(&s, gamepad, 0, 100, 1, 0) == 0);   // the shortcut's pointer stays
+    // To Flat and back in the same stream it stays too, though the new session's first frame knows no stream
+    PadStart back = { padStartKept(&s, 0), 0 };
+    CHECK(padStartStep(&back, gamepad, 0, 0, 1, 0) == 0);
+    CHECK(padStartStep(&back, gamepad, 0, 100, 1, 0) == 0);
+    // Another stream started meanwhile is another start
+    back = (PadStart){ padStartKept(&s, 0), 0 };
+    CHECK(padStartStep(&back, gamepad, 0, 200, 1, 0) == 1);
+    // Gamepad mode as Flat came is gamepad mode again, and the pointer where that is the choice
+    back = (PadStart){ padStartKept(&back, 1), 0 };
+    CHECK(padStartStep(&back, gamepad, 0, 200, 1, 0) == 1);
+    CHECK(padStartStep(&back, gamepad, 0, 0, 1, 1) == -1);   // the stream's end
+    back = (PadStart){ padStartKept(&s, 1), 0 };
+    CHECK(padStartStep(&back, PAD_START_POINTER, 0, 100, 1, 0) == 0);
+    // Motion aim's stream has none, nor once motion aim is off
+    s = (PadStart){ 0, 0 };
+    CHECK(padStartStep(&s, gamepad, 1, 300, 1, 0) == 0 && padStartStep(&s, gamepad, 0, 300, 1, 0) == 0);
+}
+
 int main(void) {
     testTheTuningLeftAlone();
     testTheTuning();
@@ -1138,5 +1165,6 @@ int main(void) {
     testTheRumbleLevels();
     testTheRumblePulses();
     testTheRumbleOffThePad();
+    testTheStart();
     return checksDone("xr_gamepad");
 }

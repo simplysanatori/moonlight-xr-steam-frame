@@ -28,6 +28,7 @@
 #include "xr_motionaim.h"
 #include "xr_padgyro.h"
 #include "xr_padmouse.h"
+#include "xr_scroll.h"   // native (lane ft-aim): STICK_MOUSE_SPEED_
 #include "xr_steamctl.h"
 #include "ui_strings.h"
 #include "ui_strings_i18n.inc"   // UI_I18N_LANGS only (the tables are ui_strings.c's)
@@ -79,6 +80,10 @@ static const char* const CODEC_NAMES[] = { "auto", "av1", "hevc", "h264" };
 static const char* const NETWORK_NAMES[] = { "auto", "home", "adapter", "usb" };
 static const char* const FAILOVER_NAMES[] = { "off", "on" };
 static const char* const TOGGLE_NAMES[] = { "menu_grip", "sticks", "triggers_grips" };
+static const char* const AIMHAND_NAMES[] = { "right", "left" };   // native (lane ft-aim)
+_Static_assert(sizeof(AIMHAND_NAMES) / sizeof(AIMHAND_NAMES[0]) == MOTION_AIM_HAND_COUNT, "motion_aim_hand names follow MOTION_AIM_HAND_");
+static const char* const PADSTART_NAMES[] = { "pointer", "gamepad" };   // native (lane ft-aim)
+_Static_assert(sizeof(PADSTART_NAMES) / sizeof(PADSTART_NAMES[0]) == PAD_START_COUNT, "controllers_start names follow PAD_START_");
 static const char* const RUMBLEMIX_NAMES[] = { "both", "split" };
 static const char* const PADGRIP_NAMES[] = { "bumpers", "none", "stick_clicks" };
 static const char* const PADCURVE_NAMES[] = { "linear", "precise", "fast" };
@@ -304,7 +309,7 @@ static const SettingDesc TABLE[] = {
     DE("vr", "pc_keys_position", pc_keys_position, PC_KEYS_POS_NAMES, 0, "native: Controls tab PC Keys position: panel (the sheet the bar opens), wrist (on a controller too, up while that wrist faces you, pressed with the other controller's ray) or floating (the bar's button leaves it open beside the picture; a grip moves it)"),
     DE("vr", "pc_keys_wrist", pc_keys_wrist, PC_KEYS_WRIST_NAMES, 0, "native: with pc_keys_position = wrist, which wrist: left or right"),
     // Native (lane motionaim-160)
-    DB("vr", "motion_aim", motion_aim, 0, "native: Controls tab Motion aim: turning the right controller moves the PC's mouse and the buttons press keys (bindings.ini [motion]). A session starts in it, and the gamepad mode shortcut goes between it and the pointer"),
+    DB("vr", "motion_aim", motion_aim, 0, "native: Controls tab Motion aim: turning the right controller (or the left, motion_aim_hand) moves the PC's mouse and the buttons press keys (bindings.ini [motion]). A session starts in it, and the gamepad mode shortcut goes between it and the pointer"),
     DI("vr", "motion_aim_speed", motion_aim_speed, MOTION_AIM_SPEED_MIN, MOTION_AIM_SPEED_MAX, MOTION_AIM_SPEED_DEFAULT, "native: percent, how far motion_aim moves the mouse (100 is 10 pixels a degree)"),
     DE("vr", "keyboard", keyboard, KEYBOARD_NAMES, 0, "native: Controls tab Keyboard: what the keyboard button opens for typing to the PC, moonlight (this app's), steam (Steam's) or full_keyboard (the Full Keyboard app, when it is installed). The last two need SteamVR and a controller to point with; this app's is used otherwise"),   // native (lane steamkb-160)
     DB("vr", "wrist_glance", wrist_glance, 0, "native: Controls tab Wrist glance: the time, the headset battery and how long this stream has been played, on a wrist whose palm side faces you (a controller's or, with hand_tracking, a bare hand's)"),   // native (lane wristglance-160)
@@ -312,6 +317,13 @@ static const SettingDesc TABLE[] = {
     // Native (lane pass-160)
     DB("vr", "passthrough_window", passthrough_window, 0, "native: Room tab Passthrough window: an opening onto the real world in the void or a room, low in front of you until it is moved, so a keyboard on the desk can be seen. Not in the passthrough environment, which is all real world already"),
     DS("vr", "passthrough_window_place", passthrough_window_place, "", "native: where that window was left: x y z in millimetres from the seat, yaw tilt rotate in tenths of a degree, width in millimetres, 200 to 3000 (empty: low in front of you). A line that does not read whole is ignored"),
+    // Native (lane ft-aim)
+    DE("vr", "controllers_start", controllers_start, PADSTART_NAMES, PAD_START_POINTER, "native: what the controllers are once a stream is up: pointer or gamepad (gamepad mode, as the gamepad_toggle shortcut turns it on). With motion_aim on this does nothing: a session starts in motion aim"),
+    DE("vr", "motion_aim_hand", motion_aim_hand, AIMHAND_NAMES, MOTION_AIM_HAND_RIGHT, "native: the controller motion aim aims with, right or left. With left, [motion]'s defaults change sides (not View, Menu or a line of your own in bindings.ini)"),
+    DI("vr", "motion_aim_vertical", motion_aim_vertical, MOTION_AIM_VERTICAL_MIN, MOTION_AIM_VERTICAL_MAX, MOTION_AIM_VERTICAL_DEFAULT, "native: percent of motion_aim_speed that up and down has"),
+    DI("vr", "motion_aim_accel", motion_aim_accel, 0, MOTION_AIM_ACCEL_MAX, MOTION_AIM_ACCEL_DEFAULT, "native: percent more speed on a fast turn: none up to 30 degrees a second, all of it from 240; not while app:aimfine is held"),
+    DI("vr", "motion_aim_deadzone", motion_aim_deadzone, 0, MOTION_AIM_DEADZONE_MAX, MOTION_AIM_DEADZONE_DEFAULT, "native: degrees a second motion aim's turn has to pass before the mouse moves"),
+    DI("vr", "stick_mouse_speed", stick_mouse_speed, STICK_MOUSE_SPEED_MIN, STICK_MOUSE_SPEED_MAX, STICK_MOUSE_SPEED_DEFAULT, "native: pixels a second the PC's mouse moves with a thumbstick bound to stick:mouse all the way over"),
     // debug
     DI("debug", "depth_rate", depth_rate, DEPTH_RATE_MIN, DEPTH_RATE_MAX, DEPTH_RATE_DEFAULT, "seekbar_vr_inference_cadence: the most depth maps made per second (the 3D picture follows the video; fewer saves the CPU)"),
     DI("debug", "depth_threads", depth_threads, DEPTH_THREADS_MIN, DEPTH_THREADS_MAX, DEPTH_THREADS_DEFAULT, "native: the CPU threads the depth model runs on in 3D, 1..4; 2 as Moonlight XR runs it, 3 makes each depth map a few milliseconds sooner (up to about 10) for another core's worth of CPU (the MLXR_DEPTH_THREADS variable overrides it); read when the model starts"),
@@ -1871,7 +1883,7 @@ int settings_picture_value(const Settings* s, int row) {
 
 void session_from_settings(const Settings* s, SessionToggles* t) {
     t->head_aim = s->head_aim;
-    t->pad_mode = 0;               // every session starts with the controllers as the pointer
+    t->pad_mode = 0;               // every session starts with the controllers as the pointer (controllers_start: once its picture is up)
     t->ray = s->show_ray;
     t->stereo_on = s->depth_source != 1 && s->stereo;   // "off" (index 1) streams flat; native: the switch is remembered
 }

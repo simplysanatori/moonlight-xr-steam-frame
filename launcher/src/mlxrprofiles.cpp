@@ -124,6 +124,8 @@ const char* const kProfileVrIds[] = {
     "stream.reconnect_longer", "stream.reconnect_wake",
     "vr.motion_aim", "vr.motion_aim_speed", "3d.steady_depth", "3d.swap_eyes", "vr.point_hand",
     "screen.shape",
+    "vr.controllers_start", "vr.motion_aim_vertical", "vr.motion_aim_accel", "vr.motion_aim_deadzone",   // Native (lane ft-aim)
+    "vr.stick_mouse_speed",
 };
 
 // A saved or typed value of one of those as the VR client reads it; false when it is not one it takes

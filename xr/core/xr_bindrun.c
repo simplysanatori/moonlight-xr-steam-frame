@@ -222,7 +222,7 @@ int xrBindSummary(const XrBindTable* t, char* out, size_t cap) {
         out[0] = '\0';
     }
     XrBindTable d;
-    xrBindResolve(NULL, t->mode, NULL, &d);
+    xrBindResolveAim(NULL, t->mode, NULL, t->aimLeft, &d);
     for (int i = 0; i < XR_BIND_SRC_COUNT; i++) {
         if (!xrBindActionEqual(&t->single[i], &d.single[i])) {
             sayBinding(&l, XR_BIND_BIT(i), &t->single[i]);

@@ -2218,6 +2218,16 @@ Flickable {
             suffix: "%"
         }
 
+        // Native (lane ft-aim, PROPOSED text)
+        VrChoice {
+            key: "vr.controllers_start"
+            title: qsTr("Controllers start as")
+            tip: qsTr("What the headset's controllers are when a stream starts, until you use the gamepad mode shortcut.")
+            reason: MlxrPrefs.vr["vr.motion_aim"] === true ? qsTr("Motion aim is on") : ""
+            values: ["pointer", "gamepad"]
+            names: [qsTr("Pointer"), qsTr("Gamepad")]
+        }
+
         // ======== Input settings ========
         PrefCategory { text: qsTr("Input settings"); icon: "input" }
 
@@ -2331,7 +2341,7 @@ Flickable {
         VrSwitch {
             key: "vr.motion_aim"
             title: qsTr("Motion aim")
-            tip: qsTr("Turning the right controller moves the PC's mouse, and the buttons press keys, for shooters.")
+            tip: qsTr("Turning a controller moves the PC's mouse, and the buttons press keys, for shooters.")
         }
 
         VrSlider {
@@ -2343,6 +2353,49 @@ Flickable {
             to: 400
             stepSize: 10
             suffix: "%"
+        }
+
+        // Native (lane ft-aim, PROPOSED text)
+        VrChoice {
+            key: "vr.motion_aim_hand"
+            title: qsTr("Motion aim controller")
+            tip: qsTr("Which controller aims: with Left, the buttons change sides except View, Menu and any you've changed.")
+            reason: MlxrPrefs.vr["vr.motion_aim"] === true ? "" : qsTr("Motion aim is off")
+            values: ["right", "left"]
+            names: [qsTr("Right"), qsTr("Left")]
+        }
+
+        VrSlider {
+            key: "vr.motion_aim_vertical"
+            title: qsTr("Motion aim vertical speed")
+            tip: qsTr("How far the mouse moves up and down, as a share of left and right.")
+            reason: MlxrPrefs.vr["vr.motion_aim"] === true ? "" : qsTr("Motion aim is off")
+            from: 10
+            to: 200
+            stepSize: 10
+            suffix: "%"
+        }
+
+        VrSlider {
+            key: "vr.motion_aim_accel"
+            title: qsTr("Motion aim acceleration")
+            tip: qsTr("How much further the mouse goes when you turn the controller fast.")
+            reason: MlxrPrefs.vr["vr.motion_aim"] === true ? "" : qsTr("Motion aim is off")
+            from: 0
+            to: 200
+            stepSize: 10
+            suffix: "%"
+        }
+
+        VrSlider {
+            key: "vr.motion_aim_deadzone"
+            title: qsTr("Motion aim dead zone")
+            tip: qsTr("A turn slower than this doesn't move the mouse, so a hand held still doesn't drift.")
+            reason: MlxrPrefs.vr["vr.motion_aim"] === true ? "" : qsTr("Motion aim is off")
+            from: 0
+            to: 10
+            stepSize: 1
+            suffix: " °/s"
         }
 
         // Native (lane onehand-160): the headset's Pointing controller row, Controls tab (PROPOSED text)
@@ -2399,6 +2452,17 @@ Flickable {
             valueText: MlxrPrefs.scrollSpeed + "%"
             summary: qsTr("How fast a controller's thumbstick scrolls in pointer mode. Tilt it sideways to scroll sideways.")
             onClicked: MlxrPrefs.scrollSpeed = settingsPage.nextScrollSpeed()
+        }
+
+        // Native (lane ft-aim, PROPOSED text)
+        VrSlider {
+            key: "vr.stick_mouse_speed"
+            title: qsTr("Stick mouse speed")
+            tip: qsTr("How fast the PC's mouse goes with a thumbstick set to \"Moves the mouse\" in Controller bindings.")
+            from: 200
+            to: 4000
+            stepSize: 100
+            suffix: " px/s"
         }
 
         // Pressing the row steps Off -> Frame -> Gun -> Your own model. Native (1.3.4): in passthrough it is

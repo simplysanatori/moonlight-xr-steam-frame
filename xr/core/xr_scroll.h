@@ -35,6 +35,11 @@ void scrollAccStep(ScrollAcc* a, float x, float y, float dt, float notchesPerSec
 
 // The setting held to SCROLL_SPEED_MIN..MAX
 int scrollSpeedClamp(int percent);
+
+// Native (lane ft-aim): [vr] stick_mouse_speed, pixels a second at full tilt for a stick bound to stick:mouse
+#define STICK_MOUSE_SPEED_MIN 200
+#define STICK_MOUSE_SPEED_MAX 4000
+#define STICK_MOUSE_SPEED_DEFAULT 1200
 // Notches a second at full tilt for the setting, baseNotchesPerSec at 100
 float scrollNotchesPerSec(int percent, float baseNotchesPerSec);
 

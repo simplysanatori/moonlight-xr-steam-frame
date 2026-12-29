@@ -1736,6 +1736,42 @@ static void test_stats_style(void) {
     settings_from_text(&back, text, NULL);
     CHECK(settings_equal(&back, &s));
     free(text);
+    // native (lane ft-aim): what the controllers start a stream as
+    settings_defaults(&s);
+    CHECK(s.controllers_start == 0);
+    settings_from_text(&s, "[vr]\ncontrollers_start = gamepad\n", &info);
+    CHECK(info.bad == 0 && info.unknown == 0 && s.controllers_start == 1);
+    text = settings_to_text(&s);
+    settings_defaults(&back);
+    settings_from_text(&back, text, NULL);
+    CHECK(back.controllers_start == 1 && strstr(text, "\ncontrollers_start = gamepad\n") != NULL);
+    free(text);
+    settings_from_text(&s, "[vr]\ncontrollers_start = motion\n", &info);
+    CHECK(info.bad == 1 && s.controllers_start == 1);
+    // native (lane ft-aim): the controller motion aim aims with
+    settings_defaults(&s);
+    CHECK(s.motion_aim_hand == 0);
+    settings_from_text(&s, "[vr]\nmotion_aim_hand = left\n", &info);
+    CHECK(info.bad == 0 && info.unknown == 0 && s.motion_aim_hand == 1);
+    text = settings_to_text(&s);
+    settings_defaults(&back);
+    settings_from_text(&back, text, NULL);
+    CHECK(back.motion_aim_hand == 1);
+    free(text);
+    // native (lane ft-aim): a stick as the mouse
+    CHECK(s.stick_mouse_speed == 1200);
+    settings_from_text(&s, "[vr]\nstick_mouse_speed = 2500\n", &info);
+    CHECK(info.bad == 0 && info.unknown == 0 && s.stick_mouse_speed == 2500);
+    // native (lane ft-aim): its tuning
+    settings_defaults(&s);
+    CHECK(s.motion_aim_vertical == 100 && s.motion_aim_accel == 0 && s.motion_aim_deadzone == 1);
+    settings_from_text(&s, "[vr]\nmotion_aim_vertical = 60\nmotion_aim_accel = 150\nmotion_aim_deadzone = 0\n", &info);
+    CHECK(info.bad == 0 && info.unknown == 0);
+    text = settings_to_text(&s);
+    settings_defaults(&back);
+    settings_from_text(&back, text, NULL);
+    CHECK(back.motion_aim_vertical == 60 && back.motion_aim_accel == 150 && back.motion_aim_deadzone == 0);
+    free(text);
 }
 
 // The Head locked row's third cell, the leash, the per app switch and the

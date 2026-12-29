@@ -549,7 +549,7 @@ mkdir -p "$t/crash"; echo SECRET-CRASH > "$t/crash/backup-test.crash"
 echo SECRET-DSN > "$dir/sentry.dsn"; echo SECRET-TOKEN > "$dir/token"; echo SECRET-LOG > "$dir/moonlight-xr.log"
 setconf SECRET_TOKEN=SECRET-TOKEN
 SECTION=mlxr setconf last_pc=SECRET-LASTPC on_start_pc=SECRET-STARTPC on_start_app=SECRET-STARTAPP
-pops 'set|vr.pad_deadzone_left|99~set|vr.gyro_mouse|trigger~set|3d.steady_depth|true~set|3d.swap_eyes|true~set|vr.env_res_auto|true~set|stream.reconnect_longer|true~set|stream.reconnect_wake|true~create|Kept~startin|Kept|flat~assign|gaming-pc||Kept' >/dev/null
+pops 'set|vr.pad_deadzone_left|99~set|vr.gyro_mouse|trigger~set|3d.steady_depth|true~set|3d.swap_eyes|true~set|vr.env_res_auto|true~set|stream.reconnect_longer|true~set|stream.reconnect_wake|true~set|vr.controllers_start|gamepad~set|vr.motion_aim_vertical|5~set|vr.motion_aim_accel|50~set|vr.motion_aim_deadzone|0~set|vr.stick_mouse_speed|99999~set|vr.motion_aim_hand|left~create|Kept~startin|Kept|flat~assign|gaming-pc||Kept' >/dev/null
 out="$(pops 'backup')"
 expect "backup: made" "$out" "backup -> ok"
 file="$(echo "$out" | sed -n 's/^SELFTEST: backup: //p')"
@@ -577,6 +577,13 @@ refute "backup: no Lighter rooms in a profile" "$json" '"vr.env_res_auto"'
 expect "backup: a profile's Reconnect for longer" "$json" '"stream.reconnect_longer": "true"'
 expect "backup: a profile's Wake the PC while reconnecting" "$json" '"stream.reconnect_wake": "true"'
 expect "backup: a profile's start mode" "$json" '"startIn": "flat"'
+# lane ft-aim
+expect "backup: a profile's Controllers start as" "$json" '"vr.controllers_start": "gamepad"'
+expect "backup: a profile's motion aim vertical speed, held to its range" "$json" '"vr.motion_aim_vertical": "10"'
+expect "backup: a profile's motion aim acceleration" "$json" '"vr.motion_aim_accel": "50"'
+expect "backup: a profile's motion aim dead zone" "$json" '"vr.motion_aim_deadzone": "0"'
+expect "backup: a profile's Stick mouse speed, held to its range" "$json" '"vr.stick_mouse_speed": "4000"'
+refute "backup: which controller aims is the person's, not a profile's" "$json" '"vr.motion_aim_hand"'
 refute "backup: no part for the apps' looks when there are none" "$json" '"looks"'
 # lane perapp-160: with looks they are a part of their own, held to their form
 printf '\n[screen.look.0000ab12]\npicture_gamma = 80\nstereo_source = sbs\n\n[screen.look.SECRET-APP]\nglow = true\n' >> "$dir/config.ini"
@@ -2126,6 +2133,19 @@ import sys
 b = open(sys.argv[1], 'rb').read()
 assert b == b'[pointer]\r\nright.x = mouse:left ; c\r\nleft.trigger = key:space\r\n\r\n[gamepad]\r\nleft.grip = none\r\n', b
 PY
+
+    # lane ft-aim: motion aim's defaults are the ones of the controller that aims; the file's lines stay where they are
+    printf '[motion]\nright.a = key:V\n' > "$bf"
+    aimget='get|-|motion|left.trigger~get|-|motion|right.stick~get|-|motion|right.a~get|-|motion|left.view~get|-|pointer|left.trigger'
+    bindrun aimright MLXR_LAUNCHER_SCREENSHOT="$t/b.png@2500" MLXR_LAUNCHER_BIND_OPS="$aimget"
+    expect "bindings: motion aim's defaults, right" "$(grep -o 'MLXR_BINDINGS_GET: .*' "$t/bind-aimright.out" | cut -d' ' -f2- | tr '\n' ';')" \
+        "left.trigger = mouse:right default mouse:right;right.stick = none default none;right.a = key:V default key:space;left.view = key:esc default key:esc;left.trigger = mouse:left default mouse:left;"
+    cp "$MLXR_CONFIG_DIR/config.ini" "$t/ini.aim"
+    printf '[vr]\nmotion_aim_hand = left\n' > "$MLXR_CONFIG_DIR/config.ini"
+    bindrun aimleft MLXR_LAUNCHER_SCREENSHOT="$t/b.png@2500" MLXR_LAUNCHER_BIND_OPS="$aimget"
+    expect "bindings: motion aim's defaults, left" "$(grep -o 'MLXR_BINDINGS_GET: .*' "$t/bind-aimleft.out" | cut -d' ' -f2- | tr '\n' ';')" \
+        "left.trigger = mouse:left default mouse:left;right.stick = stick:wasd default stick:wasd;right.a = key:V default key:3;left.view = key:esc default key:esc;left.trigger = mouse:left default mouse:left;"
+    cp "$t/ini.aim" "$MLXR_CONFIG_DIR/config.ini"
 
     # the Settings page opens it
     rm -f "$bf"

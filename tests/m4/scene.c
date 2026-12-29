@@ -52,7 +52,7 @@ void scene_reset(Scene* s) {
     c->hostPage = XR_HOST_PAGE_MAIN;
     c->hostActKind = XR_HOSTACT_NONE;
     c->hostMacroPage = c->hostEditStep = 0;
-    c->keysFloat = c->keysMoved = 0;
+    c->keysFloat = c->keysMoved = c->cogMoved = 0;
     c->hostChosen = -1;
     memset(&c->hostChord, 0, sizeof(c->hostChord));
     memset(&c->hostCompose, 0, sizeof(c->hostCompose));

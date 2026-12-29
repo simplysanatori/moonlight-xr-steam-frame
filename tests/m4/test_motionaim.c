@@ -42,13 +42,15 @@ XrResult XRAPI_CALL xrSyncActions(XrSession session, const XrActionsSyncInfo* in
 }
 
 static struct { float trigger, grip, x, y; int view, menu; } hand[2];
-static float yaw, pitch;   // the right controller's, in degrees
+static float yaw, pitch;   // the aiming controller's, in degrees
 static int lost, pointer = 1;   // the controller lost, and [vr] pointer
+static int aimHand = HAND_RIGHT;   // which one that is
 static XrResult fakeLocate(XrCtx* c, XrSpace s, XrSpace b, XrTime t, XrSpaceLocation* o) {
     (void)c; (void)b; (void)t;
-    if (s == RIGHT_AIM && lost) return XR_ERROR_RUNTIME_FAILURE;
+    const XrSpace aiming = aimHand == HAND_LEFT ? LEFT_AIM : RIGHT_AIM;
+    if (s == aiming && lost) return XR_ERROR_RUNTIME_FAILURE;
     if (s != RIGHT_AIM && s != LEFT_AIM && s != VIEW) return XR_ERROR_RUNTIME_FAILURE;
-    float y = s == RIGHT_AIM ? yaw * 0.5f / 57.29578f : 0.0f, p = s == RIGHT_AIM ? pitch * 0.5f / 57.29578f : 0.0f;
+    float y = s == aiming ? yaw * 0.5f / 57.29578f : 0.0f, p = s == aiming ? pitch * 0.5f / 57.29578f : 0.0f;
     XrQuaternionf turn = { 0.0f, sinf(y), 0.0f, cosf(y) }, nod = { sinf(p), 0.0f, 0.0f, cosf(p) };
     memset(&o->pose, 0, sizeof(o->pose));
     o->pose.orientation = quatMul(turn, nod);
@@ -166,6 +168,7 @@ static void setUp(int on) {
     c->motion.on = c->motion.setting = 0;
     yaw = pitch = 0.0f;
     lost = 0;
+    aimHand = R;
     memset(keysDown, 0, sizeof(keysDown));
     presses = 0;
     xrApplySettings(c, &st);
@@ -250,6 +253,23 @@ static void plays(void) {
     turn(20, -0.5f, 0.0f);
     CHECK(mouseX >= 190 && mouseX <= 200);
     st.motion_aim_speed = 100;
+    xrApplySettings(c, &st);
+    // Native (lane ft-aim): up and down on its own, and a faster turn going further
+    st.motion_aim_vertical = 50;
+    xrApplySettings(c, &st);
+    turn(20, -0.5f, 0.5f);
+    CHECK(mouseX >= 95 && mouseX <= 100 && mouseY <= -47 && mouseY >= -51);
+    st.motion_aim_vertical = 100;
+    st.motion_aim_accel = 200;
+    xrApplySettings(c, &st);
+    turn(20, -2.0f, 0.0f);   // 288 degrees a second
+    CHECK(mouseX >= 1180 && mouseX <= 1200);
+    st.motion_aim_accel = 0;
+    st.motion_aim_deadzone = 10;
+    xrApplySettings(c, &st);
+    turn(20, -0.06f, 0.0f);   // 8.6
+    CHECK(mouseX == 0);
+    st.motion_aim_deadzone = 1;
     xrApplySettings(c, &st);
     // with the controllers as a mouse switched off it plays the same
     pointer = 0;
@@ -396,6 +416,226 @@ static void waysInAndOut(void) {
     play();
 }
 
+// Native (lane ft-aim): [vr] motion_aim_hand = left
+static void leftHand(void) {
+    setUp(1);
+    // changed under held keys: they are let go, and nothing starts until the controls are
+    play();
+    st.motion_aim_hand = MOTION_AIM_HAND_LEFT;
+    xrApplySettings(c, &st);
+    step();
+    aimHand = L;
+    stopped();
+    rest();
+    rest();
+    CHECK(c->motion.live && c->motion.ready);
+    // the right controller walks, the left one shoots and turns the mouse
+    hand[R].y = 1.0f;
+    hand[L].trigger = 1.0f;
+    step();
+    CHECK(keysDown['W'] && held() == 1 && buttons == VR_BUTTON_LEFT);
+    turn(20, -0.5f, 0.2f);
+    CHECK(mouseX >= 95 && mouseX <= 100 && mouseY <= -38 && mouseY >= -40);
+    // its grip brings the hand back, the right one is the finer aim
+    hand[L].grip = 1.0f;
+    turn(20, 0.5f, -0.2f);
+    CHECK(mouseX == 0 && mouseY == 0 && keysDown['W'] && buttons == VR_BUTTON_LEFT);
+    hand[L].grip = 0.0f;
+    turn(1, 0.5f, 0.0f);
+    hand[R].grip = 1.0f;
+    turn(20, -0.5f, 0.0f);
+    CHECK(mouseX >= 36 && mouseX <= 41);
+    rest();
+    CHECK(held() == 0 && buttons == 0);
+    // View is still Esc, and still the shortcut's with the left grip
+    presses = 0;
+    hand[L].view = 1;
+    hold(3);
+    CHECK(keysDown[0x1B] && held() == 1);
+    rest();
+    shortcut();
+    CHECK(!c->motion.on && !c->padMode);
+    shortcut();
+    CHECK(c->motion.on && c->motion.ready);
+    // the right controller turning is nothing, the left one lost stops it, and so does its not being there
+    aimHand = R;
+    turn(20, -0.5f, 0.2f);
+    CHECK(mouseX == 0 && mouseY == 0);
+    aimHand = L;
+    lost = 1;
+    hold(3);
+    CHECK(c->motion.live && !c->motion.ready);
+    lost = 0;
+    c->profileKind[R] = PROFILE_NONE;
+    rest();
+    turn(20, -0.5f, 0.0f);
+    CHECK(mouseX >= 95 && mouseX <= 100);
+    c->profileKind[R] = PROFILE_CONTROLLER;
+    c->profileKind[L] = PROFILE_NONE;
+    hold(3);
+    CHECK(!c->motion.live);
+    c->profileKind[L] = PROFILE_CONTROLLER;
+    rest();
+    // Pointing controller is pointer mode's: it changes nothing here, whichever it says
+    for (int p = POINT_HAND_RIGHT; p <= POINT_HAND_LEFT; p++) {
+        st.point_hand = p;
+        xrApplySettings(c, &st);
+        rest();
+        hand[R].y = 1.0f;
+        hand[L].trigger = 1.0f;
+        turn(20, -0.5f, 0.0f);
+        CHECK(keysDown['W'] && held() == 1 && buttons == VR_BUTTON_LEFT && mouseX >= 90);
+        rest();
+        CHECK(held() == 0 && buttons == 0);
+    }
+}
+
+// Native (lane ft-aim): a ray on the PC Keys sheet holds the aim, the aiming hand's own, and the other one's too
+// where the sheet is on a wrist, since that is the aiming hand's
+static void keysHoldAim(void) {
+    for (int left = 0; left < 2; left++) {
+        for (int position = PC_KEYS_WRIST; position <= PC_KEYS_FLOAT; position++) {
+            for (int on = -1; on < 2; on++) {   // no ray on it, the left one, the right one
+                setUp(1);
+                st.motion_aim_hand = left ? MOTION_AIM_HAND_LEFT : MOTION_AIM_HAND_RIGHT;
+                xrApplySettings(c, &st);
+                aimHand = left ? L : R;
+                rest();
+                rest();
+                c->pcKeysPosition = position;
+                mouseX = 0;
+                for (int i = 0; i < 20; i++) {
+                    c->keysWoken = on < 0 ? 0 : 1 << on;   // the frame's rays put it out again
+                    yaw -= 0.5f;
+                    step();
+                }
+                int holds = on == aimHand || (on >= 0 && position == PC_KEYS_WRIST);
+                CHECK(c->motion.ready && (holds ? mouseX == 0 : mouseX >= 90 && mouseX <= 100));
+                c->pcKeysPosition = PC_KEYS_PANEL;
+                c->keysWoken = 0;
+            }
+        }
+    }
+}
+
+// Native (lane ft-aim): [vr] controllers_start = gamepad, through the same way in as the shortcut
+static void stream(int on) {   // as xr_session.c says one started or ended
+    c->playStartNs = on ? nowT : 0;
+    c->streaming = on;
+}
+
+static void newStream(int gamepad, int aim) {
+    rest();
+    setUp(aim);
+    stream(0);
+    step();
+    c->videoShown = 0;
+    st.controllers_start = gamepad;
+    xrApplySettings(c, &st);
+    memset(&c->notices, 0, sizeof(c->notices));
+    stream(1);
+    hold(5);
+    CHECK(!c->padMode);   // no picture yet
+}
+
+// A session has an XrCtx of its own, and xr_app_run hands it padStartKept's of the one before. Its first frame has
+// not been told of the stream yet
+static void toFlatAndBack(void) {
+    int64_t kept = padStartKept(&c->padStart, c->padMode), started = c->playStartNs;
+    memset(&c->padStart, 0, sizeof(c->padStart));
+    c->padMode = 0;
+    c->padStart.over = kept;
+    c->playStartNs = c->streaming = 0;
+    step();
+    c->playStartNs = started;
+    c->streaming = 1;
+}
+
+static void startsAsGamepad(void) {
+    // Off, a stream starts as the pointer
+    newStream(PAD_START_POINTER, 0);
+    c->videoShown = 1;
+    hold(20);
+    CHECK(!c->padMode && c->notices.current.kind != TOAST_GAMEPAD_MODE && !c->padAttached);
+    // A control still held, a panel up or a controller missing: not yet, and the panel stays
+    newStream(PAD_START_GAMEPAD, 0);
+    hand[R].trigger = 1.0f;
+    c->videoShown = 1;
+    hold(5);
+    CHECK(!c->padMode && buttons == VR_BUTTON_LEFT);
+    c->hintOpen = 1;
+    rest();
+    CHECK(!c->padMode && c->hintOpen);
+    c->hintOpen = 0;
+    c->profileKind[L] = PROFILE_NONE;
+    hold(5);
+    CHECK(!c->padMode);
+    c->profileKind[L] = PROFILE_CONTROLLER;
+    step();
+    CHECK(c->padMode && c->padAttached);
+    // Its notice is gamepad mode's own, which says the way back, and the way back works
+    CHECK(c->notices.current.kind == TOAST_GAMEPAD_MODE);
+    shortcut();
+    CHECK(!c->padMode && c->notices.current.kind == TOAST_POINTER_MODE);
+    // Once a stream: neither the picture coming back nor the settings read again bring it back
+    c->videoShown = 0;
+    hold(5);
+    c->videoShown = 1;
+    xrApplySettings(c, &st);
+    hold(20);
+    CHECK(!c->padMode);
+    // nor Switch to Flat and back, which is a new session in the same stream
+    toFlatAndBack();
+    hold(20);
+    CHECK(!c->padMode);
+    // which has gamepad mode again where that was left on
+    shortcut();
+    CHECK(c->padMode);
+    toFlatAndBack();
+    CHECK(!c->padMode);
+    hold(20);
+    CHECK(c->padMode);
+    shortcut();
+    CHECK(!c->padMode);
+    // The shortcut used before the picture is the user's own word
+    newStream(PAD_START_GAMEPAD, 0);
+    shortcut();
+    CHECK(c->padMode);
+    shortcut();
+    c->videoShown = 1;
+    hold(20);
+    CHECK(!c->padMode);
+    // The next stream starts in it again. The headset's own list between the two has a pointer
+    stream(0);
+    hold(3);
+    stream(1);
+    hold(3);
+    CHECK(c->padMode);
+    stream(0);
+    hold(3);
+    CHECK(!c->padMode);
+    // but gamepad mode the user turned on stays as it is
+    c->padStartMode = PAD_START_POINTER;
+    stream(1);
+    hold(3);
+    shortcut();
+    CHECK(c->padMode);
+    stream(0);
+    hold(3);
+    CHECK(c->padMode);
+    // Motion aim has its own start, and its shortcut never ends up in the gamepad
+    newStream(PAD_START_GAMEPAD, 1);
+    c->videoShown = 1;
+    hold(20);
+    CHECK(!c->padMode && c->motion.on && c->motion.live);
+    shortcut();
+    CHECK(!c->padMode && !c->motion.on);
+    hold(20);
+    CHECK(!c->padMode);
+    shortcut();
+    CHECK(!c->padMode && c->motion.on);
+}
+
 int main(void) {
     s = scene_new();
     c = s->ctx;
@@ -403,6 +643,9 @@ int main(void) {
     plays();
     stopsForAll();
     waysInAndOut();
+    startsAsGamepad();
+    leftHand();
+    keysHoldAim();
     scene_free(s);
     return checksDone("m4 motionaim");
 }

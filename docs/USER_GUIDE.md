@@ -234,7 +234,7 @@ If the cable is never used, see Troubleshooting. The developer notes (`docs/dev/
 
 ### Stream profiles
 
-A profile is a saved copy of the stream settings on this page, with a name. It holds Network connection, the bitrates (with the one for each connection), Reconnect for longer, Wake the PC while reconnecting, Offer a lower bitrate and Full-frame requests after lost video, the resolution, the refresh rate, frame pacing, Ultra low latency, the virtual display and its Resolution scale factor, Picture shape, the 3D rows (with Swap eyes, the eye balance and where the 3D comes from), Surround sound configuration, the gamepad's dead zones, trigger thresholds, stick responses, trackpad and left and right rumble strength, Flip face buttons, Enable rumble, Lightgun mode, Gyro from the headset, Gyro as mouse, Gamepad as mouse and its scroll stick, When a gamepad is connected, Motion aim, Pointing controller, Scroll speed, the forward/back mouse buttons, Optimize game settings, Play audio on PC, Smart clipboard sync, stats, notices, the disconnect times, the codec, full range and software decoding. For example a desktop profile at 1080p and 60 Hz, and a game profile at 1440p and 120 Hz with Apollo's virtual display. The other rows aren't in a profile, such as Split screen, Depth model, the sharpening and picture rows, 10-bit video and HDR, Virtual surround, the microphone, Mouse mode, Grips in gamepad mode, the room's look (background dim, void colour, glow spread), the headset keyboard layout, Show controllers, Quick resume, Enable full screen, Language and Check the PC before streaming.
+A profile is a saved copy of the stream settings on this page, with a name. It holds Network connection, the bitrates (with the one for each connection), Reconnect for longer, Wake the PC while reconnecting, Offer a lower bitrate and Full-frame requests after lost video, the resolution, the refresh rate, frame pacing, Ultra low latency, the virtual display and its Resolution scale factor, Picture shape, the 3D rows (with Swap eyes, the eye balance and where the 3D comes from), Surround sound configuration, the gamepad's dead zones, trigger thresholds, stick responses, trackpad and left and right rumble strength, Flip face buttons, Enable rumble, Lightgun mode, Gyro from the headset, Gyro as mouse, Gamepad as mouse and its scroll stick, When a gamepad is connected, Controllers start as, Motion aim with its speeds, acceleration and dead zone, Pointing controller, Scroll speed, Stick mouse speed, the forward/back mouse buttons, Optimize game settings, Play audio on PC, Smart clipboard sync, stats, notices, the disconnect times, the codec, full range and software decoding. For example a desktop profile at 1080p and 60 Hz, and a game profile at 1440p and 120 Hz with Apollo's virtual display. The other rows aren't in a profile, such as Split screen, Depth model, the sharpening and picture rows, 10-bit video and HDR, Virtual surround, the microphone, Mouse mode, Motion aim controller, Grips in gamepad mode, the room's look (background dim, void colour, glow spread), the headset keyboard layout, Show controllers, Quick resume, Enable full screen, Language and Check the PC before streaming.
 
 The **Profiles** row (or **Stream settings profile...** in an app's menu) opens the Stream profiles page:
 
@@ -333,6 +333,7 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | Rumble on the headset controllers (Gamepad) | Stronger motor in both hands, Low motor left, high motor right | Stronger motor in both hands. Greyed with Enable rumble off. | `[vr] rumble_mix` |
 | Rumble strength on the headset controllers (Gamepad) | 0 to 100 % | 100 %. Greyed with Enable rumble off. | `[vr] rumble_intensity` |
 | Left rumble strength, Right rumble strength (Gamepad) | 0 to 100 % | 100 %. On top of the row above. Greyed with Enable rumble off. | `[vr] pad_rumble_left`, `pad_rumble_right` |
+| Controllers start as (Gamepad) | Pointer, Gamepad | Pointer. See [Switching between the modes](#switching-between-the-modes). Greyed with Motion aim on. | `[vr] controllers_start` (`pointer`, `gamepad`) |
 | Keyboard (Input) | Moonlight XR, Steam, Full Keyboard | Moonlight XR. The keyboard for typing to the PC; see [Steam's keyboard](#steams-keyboard) and [Full Keyboard](#full-keyboard). Full Keyboard can only be picked once it's installed. Greyed with the head or eyes pointing. | `[vr] keyboard` (`moonlight`, `steam`, `full_keyboard`) |
 | Wrist glance (Input) | Off, On | Off. See [Wrist glance](#wrist-glance). | `[vr] wrist_glance` |
 | Moonlight XR keyboard size (Input) | Compact, Full (tenkeyless) | Compact. You can type with both controllers at once on either. | `[vr] keyboard_layout` |
@@ -344,11 +345,14 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | Click steadiness (Input) | Off, Normal, Steady | Normal | `[vr] click_steadiness` |
 | Click sound (Input) | on, off | on | `[vr] click_sound` |
 | Scroll speed (Input) | 50 to 300 % (press to step) | 100 %. The thumbstick's scroll in pointer mode. | `[vr] scroll_speed` |
+| Stick mouse speed (Input) | 200 to 4000 px/s | 1200 px/s. For a thumbstick that moves the PC's mouse (`stick:mouse`, [Changing the buttons](#changing-the-buttons)), all the way over. | `[vr] stick_mouse_speed` |
 | Mouse speed (Input) | 25 to 400 % | 100 %. Greyed unless Mouse mode is Relative. | `[vr] mouse_speed` |
 | Mouse switching (Input) | on, off | on. Holding a mouse's middle button 3 s switches it to the free pointer; see [A mouse in the headset](#a-mouse-in-the-headset). | `[vr] mouse_switching` |
 | PC Keys position (Input) | Panel, On wrist, Floating | Panel. On wrist puts the PC Keys sheet on a controller too; see [On your wrist](#pc-keys-on-your-wrist). Floating leaves it open; see [Beside the screen](#pc-keys-floating). | `[vr] pc_keys_position` (`panel`, `wrist`, `floating`) |
 | PC Keys wrist (Input) | Left, Right | Left. Which wrist the sheet is on with On wrist. The other controller presses it. | `[vr] pc_keys_wrist` (`left`, `right`) |
 | Motion aim, Motion aim speed (Input) | Off, On; 10 to 400 % | Off, 100 %. See [Motion aim](#motion-aim). The speed is greyed with it Off. | `[vr] motion_aim`, `motion_aim_speed` |
+| Motion aim controller (Input) | Right, Left | Right. The controller that aims; see [Motion aim](#motion-aim). Greyed with Motion aim Off. | `[vr] motion_aim_hand` (`right`, `left`) |
+| Motion aim vertical speed, acceleration, dead zone (Input) | 10 to 200 %; 0 to 200 %; 0 to 10 °/s | 100 %, 0 %, 1 °/s. See [Motion aim](#motion-aim). Greyed with it Off. | `[vr] motion_aim_vertical`, `motion_aim_accel`, `motion_aim_deadzone` |
 | Pointing controller (Input) | Either, Right, Left | Either. See [Pointing controller](#pointing-controller). | `[vr] point_hand` (`either`, `right`, `left`) |
 | Show controllers (Input) | Off, Frame, Gun, Your own model (press to step) | Off. See [Controllers](#controllers). | `[vr] controller_model` |
 | Head aim, Aim sensitivity, Aim dead zone (Input) | on, off; 1 to 30 px/°; 0 to 20 °/s | off, 8, 2 | `[vr] head_aim`, `head_aim_sensitivity`, `head_aim_deadzone` |
@@ -461,7 +465,7 @@ It has no buttons. It goes by itself after 20 seconds, or the moment you open an
 
 ## The cog menu
 
-Tabs, the same everywhere: **Screen**, **Room**, **Picture**, **3D**, **Controls**, **Accessibility** (see [Accessibility](#accessibility)) and **About**. A press outside the menu closes it. The cog opens on the tab you used last, and remembers it for the next session (`cog_tab` in `config.ini`; Room is kept there as `screen` and Controls as `display`).
+Tabs, the same everywhere: **Screen**, **Room**, **Picture**, **3D**, **Controls**, **Accessibility** (see [Accessibility](#accessibility)) and **About**. A press outside the menu closes it. Hold a **grip** anywhere on it to move it off what you're looking at ([Moving and sizing the screen](#moving-and-sizing-the-screen)). The cog opens on the tab you used last, and remembers it for the next session (`cog_tab` in `config.ini`; Room is kept there as `screen` and Controls as `display`).
 
 ### Screen
 
@@ -729,7 +733,7 @@ With **Show controllers** set to **Gun**, the pointer becomes a light gun. The h
 
 - **Pointer sleep** is off, so the ray is always there between shots. The Pointer sleep row keeps showing what you chose and is used again when you leave lightgun mode.
 - Clicks go to the PC exactly where the gun points this frame: the click smoothing of **Click steadiness** (the aim from before the trigger pull, the double-click wait and the hold) is off.
-- The trigger takes hold of the move pill below the picture and of the keyboard's bar, and of nothing else: on the picture it always shoots, wherever the aim then goes. The grip grabs the pill, a corner, the keyboard's bar and the stats window.
+- The trigger takes hold of the move pill below the picture and of the keyboard's bar, and of nothing else: on the picture it always shoots, wherever the aim then goes. The grip grabs the pill, a corner, the keyboard's bar, the stats window and the cog menu.
 - A short, strong pulse runs through the controller on every shot (the recoil). `lightgun_recoil = false` turns it off.
 - The dot where the gun points stays as the **Ray** row has it. Set Ray to Dot to keep the dot and hide the beam.
 - Optional reload: with `lightgun_reload = true`, a trigger pull that starts off the picture (in the room or in the margin round the picture; also on the pill's row while a room holds the screen still) is a right click for as long as you hold the trigger. Many light gun games and emulators use a shot off the screen to reload, and a right click is the button they ask for. A pull that starts on the picture is a left click even if you swing off it.
@@ -786,7 +790,7 @@ In gamepad mode, **Gyro as mouse** on the launcher's Settings page (`gyro_mouse`
 
 ### Motion aim
 
-For shooters you play with a mouse and keyboard. Turning the right controller moves the PC's mouse, and the buttons and sticks press keys and mouse buttons. Turn on **Motion aim** in the cog's Controls tab or on the launcher's Settings page under Input settings (`motion_aim` in `config.ini`). It starts once you've let go of every button, trigger and stick.
+For shooters you play with a mouse and keyboard. Turning the right controller (or the left one) moves the PC's mouse, and the buttons and sticks press keys and mouse buttons. Turn on **Motion aim** in the cog's Controls tab or on the launcher's Settings page under Input settings (`motion_aim` in `config.ini`). It starts once you've let go of every button, trigger and stick.
 
 | Control | Left | Right |
 | --- | --- | --- |
@@ -801,9 +805,14 @@ For shooters you play with a mouse and keyboard. Turning the right controller mo
 
 Change them in the `[motion]` section of `bindings.ini` or on the **Controller bindings** page ([Changing the buttons](#changing-the-buttons)).
 
+- With **Motion aim controller** on **Left**, on the launcher's Settings page (`motion_aim_hand`), the left controller aims and the buttons change sides: the left trigger is left click, the right stick is W, A, S, D, and the d-pad and Y, B, A, X trade places. View and Menu stay where they are, and so does any button you've changed yourself. If you have the [PC Keys on your wrist](#pc-keys-on-your-wrist), set **PC Keys wrist** to Right, so looking at them doesn't turn the hand that aims.
+- [Pointing controller](#pointing-controller) only counts in pointer mode, so Motion aim ignores it. If you're left-handed, set both to Left.
 - **Motion aim speed** (`motion_aim_speed`) sets how far the mouse moves for the same turn. 100 % is 10 pixels a degree.
+- **Motion aim vertical speed** (`motion_aim_vertical`) sets how much of that up and down gets. Lower it if your aim wanders up and down when you turn.
+- **Motion aim acceleration** (`motion_aim_accel`) moves the mouse further on a fast turn. It starts at 30 degrees a second and is full from 240, where 100 % is twice as far. Finer aim has none.
+- **Motion aim dead zone** (`motion_aim_deadzone`) is how fast the controller has to turn before the mouse moves, in degrees a second.
 - With Motion aim on, the **Gamepad mode shortcut** (hold left View and left grip for half a second) switches between it and the pointer. For gamepad mode use the bar's button or the Controls tab's **Mode** row.
-- A menu opening, the headset coming off, or the right controller losing tracking stops the mouse and lets go of every key. Let go of all the controls and it starts again.
+- A menu opening, the headset coming off, or the aiming controller losing tracking stops the mouse and lets go of every key. Let go of all the controls and it starts again.
 - The ray is back while a menu is up, for the menus and the bar. It doesn't move the PC's mouse until you switch to the pointer.
 - Head aim and head-look pause while you play with it.
 
@@ -859,7 +868,7 @@ right.grip = key:R             ; the right grip presses R instead of RB
 pointer.right.trigger = mouse:left
 ```
 
-An action is `key:` (a key, with `ctrl+`, `shift+`, `alt+`, `win+` in front), `mouse:left|right|middle|x1|x2`, `wheel:up|down|left|right`, `pad:` (a gamepad button, gamepad mode only), `stick:` (what a whole thumbstick does: `scroll`, `mouse`, `wasd`, `arrows`, `dpad`) or `app:keyboard|ray|recentre|cog|3d|gamepad|bringhere|host|zoomin|zoomout|zoomreset|lookhold|aimfine|passthrough|passwindow` (`zoomin`, `zoomout` and `zoomreset` are [Zoom and pan](#zoom-and-pan); `lookhold` pauses head-look while held; `aimfine` and `lookhold` are the grips of [Motion aim](#motion-aim); `passthrough` and `passwindow` are in [Rooms and passthrough](#rooms-and-passthrough)). A line that is not right is left out: `moonlight.log` says which line and why, and the headset shows "bindings.ini: N errors, see log". The mode switch shortcuts, the disconnect chord, the right Menu with the right grip (pointer mode's way back to the controllers) and the grips' grab over the bar, the corners and the [passthrough window](#passthrough-window) cannot be changed. `[onehand]` is the controller that doesn't point ([Pointing controller](#pointing-controller)). The full list is in the file itself. The flat launcher's **Controller bindings** page edits the same file ([BINDINGS.md](BINDINGS.md)). The headset reads the file when a stream starts, so a change takes effect at the next stream start.
+An action is `key:` (a key, with `ctrl+`, `shift+`, `alt+`, `win+` in front), `mouse:left|right|middle|x1|x2`, `wheel:up|down|left|right`, `pad:` (a gamepad button, gamepad mode only), `stick:` (what a whole thumbstick does: `scroll`, `mouse`, `wasd`, `arrows`, `dpad`) or `app:keyboard|ray|recentre|cog|3d|gamepad|bringhere|host|zoomin|zoomout|zoomreset|lookhold|aimfine|passthrough|passwindow` (`zoomin`, `zoomout` and `zoomreset` are [Zoom and pan](#zoom-and-pan); `lookhold` pauses head-look while held; `aimfine` and `lookhold` are the grips of [Motion aim](#motion-aim); `passthrough` and `passwindow` are in [Rooms and passthrough](#rooms-and-passthrough)). **Stick mouse speed** on the flat window's Settings page (`stick_mouse_speed`) is how fast `stick:mouse` goes. A line that is not right is left out: `moonlight.log` says which line and why, and the headset shows "bindings.ini: N errors, see log". The mode switch shortcuts, the disconnect chord, the right Menu with the right grip (pointer mode's way back to the controllers) and the grips' grab over the bar, the corners and the [passthrough window](#passthrough-window) cannot be changed. `[onehand]` is the controller that doesn't point ([Pointing controller](#pointing-controller)). The full list is in the file itself. The flat launcher's **Controller bindings** page edits the same file ([BINDINGS.md](BINDINGS.md)). The headset reads the file when a stream starts, so a change takes effect at the next stream start.
 
 ### Switching between the modes
 
@@ -870,6 +879,8 @@ An action is `key:` (a key, with `ctrl+`, `shift+`, `alt+`, `win+` in front), `m
 Only the shortcut you chose works; the other two do nothing. Choose it with **Gamepad mode shortcut** on the flat window's Settings page (Gamepad settings) or `gamepad_toggle` in `config.ini` (see [below](#advanced-configini)); the Controls tab's Mode row shows the one in use. A shortcut works both ways and cannot be rebound in `bindings.ini`.
 
 The headset shows "Gamepad mode" or "Pointer mode". In gamepad mode the menus close.
+
+With **Controllers start as** on Gamepad, on the flat window's Settings page (`controllers_start` in `config.ini`), every stream starts in gamepad mode. A [stream profile](#stream-profiles) has its own, so it can be one game. It switches when the picture is up, both controllers are on, every button is let go and no menu is open. The notice says how to get back to the pointer. With **Motion aim** on this does nothing: the headset starts in motion aim, and the shortcut switches between that and the pointer.
 
 ## Moving and sizing the screen
 
@@ -882,6 +893,7 @@ The headset shows "Gamepad mode" or "Pointer mode". In gamepad mode the menus cl
 | Curve | Screen tab, Curve. |
 | Recentre | Press d-pad up in pointer mode (`app:recentre`), or use SteamVR's recentre. The screen turns to where you face and keeps its distance, size and curve. |
 | Move the headset keyboard | Grip or trigger on the keyboard's bar. The thumbstick pushes and pulls it the same way. The other hand's thumbstick turns and tilts it. |
+| Move the cog menu | Hold a grip anywhere on it and move your hand, with the triggers let go: a trigger only ever presses its rows and sliders. The thumbsticks push, resize, turn and tilt it like the keyboard. It opens there for the rest of the session, until a recentre puts it back over the cog button. Switching Head locked on or off puts it back too. |
 | Move the stats window | Grip anywhere on it and drag. The other hand's thumbstick turns and tilts it. Past 8 m (in a large room) it moves faster and keeps its size in your view, and it can go back as far as it hung. Reset outside a room, a recentre, or a room coming up or going away puts it and a moved keyboard back by the screen. |
 | Move or resize the passthrough window | Grip anywhere on it and drag. While holding it, the thumbstick moves it farther or closer (up, down) and makes it bigger or smaller (right, left). The other hand's thumbstick turns and tilts it. See [Passthrough window](#passthrough-window). |
 | Reset | Screen tab, Reset. |
