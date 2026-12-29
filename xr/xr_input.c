@@ -5678,6 +5678,17 @@ static int bindInChord(const XrBindTable* t, int src) {
     return 0;
 }
 
+// What a grip the file leaves alone is on the pad: the pad_grip setting's
+static XrBindAction padGripAction(const XrCtx* ctx, int h) {
+    XrBindAction a = { XR_BIND_ACT_NONE, 0, 0 };
+    if (ctx->padGripMode != PAD_GRIP_NONE) {
+        int clicks = ctx->padGripMode == PAD_GRIP_STICK_CLICKS;
+        a.kind = XR_BIND_ACT_PAD;
+        a.code = h == HAND_LEFT ? (clicks ? PAD_LS_CLICK : PAD_LB) : (clicks ? PAD_RS_CLICK : PAD_RB);
+    }
+    return a;
+}
+
 // Gamepad mode's frame, s already padMapGrips's. Keys, wheel, mouse and app
 // commands from the table whatever it is; the pad itself from the table only
 // once it is not the defaults. appsOnly: a panel is up or no controller is
@@ -5687,7 +5698,7 @@ static void bindPadStep(XrCtx* ctx, int startOk, int appsOnly, int64_t now, PadS
     if (!ctx->bindReady) {
         bindResolve(ctx);
     }
-    const XrBindTable* t = &ctx->bindRunTable[XR_BIND_MODE_GAMEPAD];
+    XrBindTable* t = &ctx->bindRunTable[XR_BIND_MODE_GAMEPAD];
     const PadHand* seen = ctx->padSeen;
     float dt = bindPadSeconds(ctx, now);
     uint64_t down = bindControlsDown(ctx);
@@ -5695,13 +5706,20 @@ static void bindPadStep(XrCtx* ctx, int startOk, int appsOnly, int64_t now, PadS
     if (!startOk) {
         down &= ~XR_BIND_BIT(XR_BIND_SRC_LEFT_VIEW);
     }
-    // A grip at its default is the pad_grip setting's, applied below; a
-    // trigger on its own pad trigger goes on as it reads, not as a button
+    // A grip at its default is the pad_grip setting's, applied below, or in the
+    // table where a chord has it, to give way to the chord; a trigger on its own
+    // pad trigger goes on as it reads, not as a button
     uint64_t analogue = 0;
+    int gripAlone[HAND_COUNT];
     for (int h = 0; h < HAND_COUNT; h++) {
         int g = BIND_SRC_GRIP(h), tr = BIND_SRC_TRIGGER(h);
-        if (t->from[g] == XR_BIND_FROM_DEFAULT) {
+        int own = t->from[g] == XR_BIND_FROM_DEFAULT;
+        gripAlone[h] = own && !bindInChord(t, g);
+        if (gripAlone[h]) {
             down &= ~XR_BIND_BIT(g);
+        }
+        else if (own) {
+            t->single[g] = padGripAction(ctx, h);
         }
         const XrBindAction* a = &t->single[tr];
         if (a->kind == XR_BIND_ACT_PAD && (a->code & (PAD_HELD_LT | PAD_HELD_RT)) != 0
@@ -5732,14 +5750,8 @@ static void bindPadStep(XrCtx* ctx, int startOk, int appsOnly, int64_t now, PadS
     int pulled = 0;
     int buttons = xrBindEdgesPad(&e, &pulled);
     for (int h = 0; h < HAND_COUNT; h++) {
-        if (t->from[BIND_SRC_GRIP(h)] != XR_BIND_FROM_DEFAULT || !ctx->padGrip[h]) {
-            continue;
-        }
-        if (ctx->padGripMode == PAD_GRIP_BUMPERS) {
-            buttons |= h == HAND_LEFT ? PAD_LB : PAD_RB;
-        }
-        else if (ctx->padGripMode == PAD_GRIP_STICK_CLICKS) {
-            buttons |= h == HAND_LEFT ? PAD_LS_CLICK : PAD_RS_CLICK;
+        if (gripAlone[h] && ctx->padGrip[h]) {
+            buttons |= padGripAction(ctx, h).code;
         }
     }
     s->buttons = buttons;

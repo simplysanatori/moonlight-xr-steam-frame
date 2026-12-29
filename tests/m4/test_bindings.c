@@ -310,6 +310,41 @@ static void explicitGrip(void) {
     scene_free(sc);
 }
 
+// A chord with a grip the file leaves alone: the chord takes both, and the grip by itself is still pad_grip's
+static void gripChord(void) {
+    static const int BUTTON[PAD_GRIP_STICK_CLICKS + 1] = {
+        [PAD_GRIP_BUMPERS] = PAD_LB, [PAD_GRIP_NONE] = 0, [PAD_GRIP_STICK_CLICKS] = PAD_LS_CLICK
+    };
+    Scene* sc = scene_new();
+    XrCtx* c = sc->ctx;
+    writeFile("[gamepad]\nleft.grip+right.a = key:A\n");
+    CHECK(xrBindLoad(c, g_path) == 0);
+    c->padMode = 1;
+    int64_t now = 1000000000LL;
+    for (int mode = PAD_GRIP_BUMPERS; mode <= PAD_GRIP_STICK_CLICKS; mode++) {
+        xrSetPadGrip(c, mode);
+        // held: nothing, the grip alone, the chord, A alone, the right grip alone
+        static const int GRIP[5] = { 0, 1, 1, 0, 0 }, A[5] = { 0, 0, 1, 1, 0 };
+        for (int step = 0; step < 5; step++) {
+            rest(c);
+            c->padSeen[HAND_LEFT].grip = (float)GRIP[step];
+            c->padGrip[HAND_LEFT] = GRIP[step];
+            c->padSeen[HAND_RIGHT].lower = A[step];
+            c->padSeen[HAND_RIGHT].grip = (float)(step == 4);
+            c->padGrip[HAND_RIGHT] = step == 4;
+            PadState s;
+            padRest(&s);
+            memset(g_out, 0, sizeof(g_out));
+            c->bindKeyCount = 0;
+            xrBindFrame(c, now += 11111111LL, 1.0f / 90.0f, &s, g_out);
+            CHECK(c->bindKeyCount == (step == 2 || step == 3));   // A down, then up
+            CHECK(s.buttons == (step == 1 ? BUTTON[mode] : step == 3 ? PAD_A : step == 4 && mode == PAD_GRIP_BUMPERS ? PAD_RB
+                                : step == 4 && mode == PAD_GRIP_STICK_CLICKS ? PAD_RS_CLICK : 0));
+        }
+    }
+    scene_free(sc);
+}
+
 // app:host opens and closes the Host sheet; app:bringhere asks the layout
 // to bring the screen (it may decline without a head pose, but never fails)
 static void hostAndBringHere(void) {
@@ -411,6 +446,7 @@ int main(void) {
     sampleFile();
     gamepadDefaults();
     explicitGrip();
+    gripChord();
     hostAndBringHere();
     zoomActions();
     fileWithErrors();
