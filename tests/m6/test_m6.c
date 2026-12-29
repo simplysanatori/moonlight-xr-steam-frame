@@ -225,8 +225,13 @@ static void fStats(MlxrDepthEngine* e, MlxrDepthStats* s) {
     s->maps = e->seq;
     s->perSecond = e->rate;
 }
+static int fakeTrims;
+static void fTrim(MlxrDepthEngine* e) {
+    (void)e;
+    fakeTrims++;
+}
 static const XrDepthEngineOps FAKE = { fSpec, fStart, fStop, fState, fWait, fSize, fRate, fParams,
-                                       fReset, fDue, fSubmit, fAcquire, fRelease, fStats };
+                                       fReset, fDue, fSubmit, fAcquire, fRelease, fStats, fTrim };
 
 // ---- shared ---------------------------------------------------------------------------
 
@@ -973,6 +978,31 @@ static void testStates(void) {
     frames(ctx, 1, &fid, 0);
     CHECK(ctx->drawnEyes == 2);
     CHECK(fakeStarts == starts + 1); // the same engine all along
+
+    // Nothing for the model to do, its memory handed back once each time: the 3D off, a pair from the PC, and
+    // an app's look without depth
+    xrDepthTrimNs = 20000000LL;
+    int trims = fakeTrims;
+    frames(ctx, 1, &fid, 0);
+    usleep(30000);
+    frames(ctx, 2, &fid, 0);
+    CHECK(fakeTrims == trims);
+    for (int way = 0; way < 3; way++) {
+        if (way == 0) setStereoLive(ctx, 0, "test");
+        else if (way == 1) CHECK(xrDepthSetSource(ctx, STEREO_SOURCE_SBS) == 1 && ctx->stereoLive == 1);
+        else ctx->stereoMode = DEPTH_MODE_OFF;
+        frames(ctx, 1, &fid, 0);
+        CHECK(fakeTrims == trims + way);
+        usleep(30000);
+        frames(ctx, 3, &fid, 0);
+        CHECK(fakeTrims == trims + way + 1);
+        if (way == 1) CHECK(xrDepthSetSource(ctx, STEREO_SOURCE_DEPTH) == 1);
+        ctx->stereoMode = DEPTH_MODE_MODEL;
+        setStereoLive(ctx, 1, "test");
+        frames(ctx, 1, &fid, 0);
+        CHECK(fakeTrims == trims + way + 1 && fakeStarts == starts + 1);
+    }
+    xrDepthTrimNs = 30000000000LL;
     m6_ctx_free(ctx);
 
     // FAILED: flat, a toast, the switch put away, never again this session

@@ -55,6 +55,9 @@ typedef struct XrDepthEngineOps {
     void (*trim)(MlxrDepthEngine* e);  // may be NULL
 } XrDepthEngineOps;
 
+// How long the model has nothing to do before its engine is trimmed, 30 s (a variable for the tests)
+extern int64_t xrDepthTrimNs;
+
 // The engine in use (NULL: none, the models are unavailable). Set before
 // xrApplySettings: the host hands in xrDepthRealOps() when the depth library
 // is built in (MLXR_HAVE_DEPTH), the tests a fake.

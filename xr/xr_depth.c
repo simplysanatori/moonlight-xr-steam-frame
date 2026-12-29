@@ -48,6 +48,7 @@ void xrDepthSetEngineOps(const XrDepthEngineOps* ops) {
 #define DEPTH_IDLE -1     // engine not started (or stopped)
 // The 3D off this long: the engine hands back ncnn's pooled GPU memory
 #define DEPTH_TRIM_NS (30LL * 1000000000LL)
+int64_t xrDepthTrimNs = DEPTH_TRIM_NS;
 
 typedef struct HostBuf {
     VkBuffer buf;
@@ -104,7 +105,7 @@ typedef struct XrDepth {
     int wasLive;
     int forceCapture;
     int64_t backNs;           // when the 3D last came back on
-    int64_t offNs;            // when it last went off, 0 while on
+    int64_t offNs;            // since when the model has had nothing to do, 0 while it has
     int trimmed;              // the engine was asked to trim since then
     int rateSet;
     // the stage thread's knobs the engine was last given (paramsValid 0:
@@ -1154,6 +1155,29 @@ static void ipdFrame(XrCtx* ctx) {
     ctx->ipdShift = shift;
 }
 
+// With the 3D off, or a picture that needs no model (a PC's pair, a look
+// without depth), for a while: the model stays loaded (the 3D comes back at
+// once), but ncnn's pooled GPU memory for its runs goes back (DEPTH_TRIM_NS).
+// The engine only notes the asking, so it may still be loading.
+static void trimIdle(XrDepth* d, int live, int64_t now) {
+    if (d == NULL || d->engine == NULL) {
+        return;
+    }
+    if (live) {
+        d->offNs = 0;
+        d->trimmed = 0;
+    }
+    else if (d->offNs == 0) {
+        d->offNs = now;
+    }
+    else if (!d->trimmed && now - d->offNs >= xrDepthTrimNs && d->ops->trim != NULL) {
+        d->ops->trim(d->engine);
+        d->trimmed = 1;
+        LOGI("3d: depth model idle for %lld s, its GPU memory for its runs handed back",
+             (long long)(xrDepthTrimNs / 1000000000LL));
+    }
+}
+
 void xrDepthFrame(XrCtx* ctx) {
     // What is in force this frame (upstream nativeEndFrame): the panel's
     // separation over the preference, and the debug knob over both
@@ -1169,6 +1193,7 @@ void xrDepthFrame(XrCtx* ctx) {
         changeModel(ctx);
     }
     if (ctx->stereoMode == DEPTH_MODE_OFF || ctx->vk == NULL) {
+        trimIdle(ctx->depth, 0, nowMono());
         return;
     }
     if (ctx->stereoMode == DEPTH_MODE_SBS) {
@@ -1177,6 +1202,7 @@ void xrDepthFrame(XrCtx* ctx) {
         // the Depth cell brings it back as if the 3D had been off.
         if (ctx->depth != NULL) {
             ctx->depth->wasLive = 0;
+            trimIdle(ctx->depth, 0, nowMono());
         }
         ctx->stereoWaiting = 0;
         return;
@@ -1230,21 +1256,7 @@ void xrDepthFrame(XrCtx* ctx) {
         d->forceCapture = 1;
         d->backNs = now;
     }
-    // Off a while: the model stays loaded (the 3D comes back at once), but
-    // ncnn's pooled GPU memory for its runs goes back (DEPTH_TRIM_NS)
-    if (ctx->stereoLive) {
-        d->offNs = 0;
-        d->trimmed = 0;
-    }
-    else if (d->offNs == 0) {
-        d->offNs = now;
-    }
-    else if (!d->trimmed && now - d->offNs >= DEPTH_TRIM_NS && d->ops->trim != NULL) {
-        d->ops->trim(d->engine);
-        d->trimmed = 1;
-        LOGI("3d: off for %lld s, the depth model's GPU memory for its runs handed back",
-             (long long)(DEPTH_TRIM_NS / 1000000000LL));
-    }
+    trimIdle(d, ctx->stereoLive, now);
     d->wasLive = ctx->stereoLive;
 
     // The governor's target (xr_display.c depthGovernorWindow) is the rate the
