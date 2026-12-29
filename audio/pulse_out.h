@@ -3,7 +3,8 @@
 //
 // One process-wide context + mainloop thread is shared by every stream
 // (refcounted), so the stream session's audio and the UI click use the same
-// connection. Each stream is float32, interleaved.
+// connection. Each stream is float32, interleaved. When the server goes away a
+// stream opened after that gets a new connection.
 //
 // Data path: the producer pushes frames into a small bounded queue
 // (pcmq.h) and then pumps whatever the server has asked for into the stream
@@ -86,14 +87,14 @@ int mlxr_pulse_out_take_gap_max(MlxrPulseOut* po);
 
 /**
  * The shared context, for the tests' helpers (loading a null sink). Returns
- * with a reference held; release with mlxr_pulse_release(). The lock functions
+ * with a reference held; release with mlxr_pulse_release(loop). The lock functions
  * are pa_threaded_mainloop_lock/unlock on the returned loop.
  */
 struct pa_threaded_mainloop;
 struct pa_context;
 int mlxr_pulse_acquire(struct pa_threaded_mainloop** loop, struct pa_context** ctx, char* err,
                        int errLen);
-void mlxr_pulse_release(void);
+void mlxr_pulse_release(struct pa_threaded_mainloop* loop);
 
 #ifdef __cplusplus
 }

@@ -408,7 +408,6 @@ enum { SCREEN_SLOT_SHOWN, SCREEN_SLOT_SAVED, SCREEN_SLOT_BACK, SCREEN_SLOT_LOCK,
 typedef struct XrSplit {
     int want;                       // the setting
     int live;
-    int chainWhole;                 // the video chain may be one picture wide with a stereo mode (xr_session.c)
     SplitLayout layout[SPLIT_MODES];
     int order[SPLIT_MAX];           // back to front, as drawn and hit
     int pointed;                    // the screen the pointer was on last

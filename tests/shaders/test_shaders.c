@@ -1155,6 +1155,62 @@ static void testNv12(void) {
     }
 }
 
+// "Force full range video": passes made for it read an 8-bit picture's grey as 0-255, the others as 16-235
+static void testNv12Range(void) {
+    if (!nv12Ok) {
+        check(0, "no NV12 path");
+        return;
+    }
+    static const uint8_t grey[5] = {0, 16, 128, 235, 255};
+    static const uint8_t want[2][5] = {{0, 0, 130, 255, 255}, {0, 16, 128, 235, 255}};
+    const uint32_t W = 80, H = 16;
+    MlxrPasses* limited = P;
+    for (int full = 0; full < 2; full++) {
+        if (full) {
+            MlxrPassesInfo info = {vk.phys, vk.device, VK_NULL_HANDLE, 1, MLXR_CHROMA_LEFT, 0.0f, 0, 1};
+            if (mlxr_passes_create(&info, &P)) {
+                check(0, "full range passes");
+                break;
+            }
+            VkCommandBuffer cmd = vkh_begin(&vk);
+            mlxr_passes_prepare(P, cmd);
+            vkh_submit(&vk);
+        }
+        Video vd;
+        Target t;
+        memset(&vd, 0, sizeof(vd));
+        vd.w = W;
+        vd.h = H;
+        vd.Y = malloc((size_t)W * H);
+        vd.U = malloc((size_t)W * H / 4);
+        vd.V = malloc((size_t)W * H / 4);
+        for (uint32_t i = 0; i < W * H; i++) vd.Y[i] = grey[i % W / 16];
+        memset(vd.U, 128, (size_t)W * H / 4);
+        memset(vd.V, 128, (size_t)W * H / 4);
+        if (videoUpload(&vd) || targetMake(&t, W, H, UNORM)) {
+            check(0, "fixture");
+            break;
+        }
+        MlxrWarpParams w = warpDefaults(&vd.nv);
+        uint8_t* px = runWarp(&t, &w);
+        for (int k = 0; k < 5; k++) {
+            const uint8_t* g = px + ((size_t)H / 2 * W + (size_t)k * 16 + 8) * 4;
+            int d = 0;
+            for (int c = 0; c < 3; c++) d = abs((int)g[c] - (int)want[full][k]) > d ? abs((int)g[c] - (int)want[full][k]) : d;
+            check(d <= nv12Tol, "%s range: luma %d shows as %d %d %d, wanted %d", full ? "full" : "limited", grey[k], g[0],
+                  g[1], g[2], want[full][k]);
+        }
+        free(px);
+        targetFree(&t);
+        videoFree(&vd);
+    }
+    if (P != limited) {
+        vkDeviceWaitIdle(vk.device);
+        mlxr_passes_destroy(P);
+        P = limited;
+    }
+}
+
 // An _SRGB view with OUT_LINEAR stores the bytes a _UNORM view stores
 static void testSrgb(void) {
     const uint32_t W = 256, H = 128;
@@ -4769,6 +4825,7 @@ int main(int argc, char** argv) {
     } tests[] = {{"device", testDevice},
                  {"grade", testGrade},
                  {"nv12", testNv12},
+                 {"nv12_range", testNv12Range},
                  {"p010", testP010}, // native (lane hdr10)
                  {"sdr_white", testSdrWhite},
                  {"srgb", testSrgb},

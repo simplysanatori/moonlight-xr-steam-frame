@@ -82,6 +82,7 @@ struct mlxr_vdec {
 	bool cap_streaming;
 	bool change_pending;   // SOURCE_CHANGE seen, draining to LAST
 	bool change_ready;     // drained, waiting for apply_format_change()
+	bool capture_failed;   // CAPTURE could not be set up: no event comes for it again, so receive() is fatal
 	uint32_t generation;
 	uint32_t coded_w, coded_h, vis_w, vis_h;
 	uint32_t cap_fourcc, cap_planes;
@@ -555,7 +556,7 @@ static int stream_capture(mlxr_vdec *d, bool on)
 
 // Allocate CAPTURE at the current driver format, export every buffer once,
 // queue them and stream on. Called with cap_mtx held.
-static int setup_capture(mlxr_vdec *d)
+static int try_setup_capture(mlxr_vdec *d)
 {
 	struct v4l2_format f;
 	uint32_t vw, vh;
@@ -629,9 +630,9 @@ static int setup_capture(mlxr_vdec *d)
 		}
 	} else if (want == V4L2_PIX_FMT_QC10C) {
 		// FramePlayerX takes a Q10C picture only when the driver's stride and size are its own sums
-		uint32_t stride, uvo;
-		mlxr_vdec_q10c_layout(d->coded_w, d->coded_h, &stride, &uvo, &need);
-		if (stride != d->bpl[0] || d->sizeimage[0] != need) {
+		uint32_t stride = 0, uvo;
+		if (!mlxr_vdec_q10c_layout(d->coded_w, d->coded_h, &stride, &uvo, &need) || stride != d->bpl[0] ||
+		    d->sizeimage[0] != need) {
 			vlog("Q10C %ux%u: stride %u size %u, expected %u and %u", d->coded_w, d->coded_h, d->bpl[0],
 			     d->sizeimage[0], stride, need);
 			return MLXR_VDEC_E_FATAL;
@@ -705,6 +706,13 @@ static int setup_capture(mlxr_vdec *d)
 	return MLXR_VDEC_OK;
 }
 
+static int setup_capture(mlxr_vdec *d)
+{
+	int r = try_setup_capture(d);
+	d->capture_failed = r != MLXR_VDEC_OK;
+	return r;
+}
+
 // Free all CAPTURE buffers. Every buffer must be back from the app.
 static int teardown_capture(mlxr_vdec *d)
 {
@@ -727,15 +735,16 @@ static int restart_capture_same(mlxr_vdec *d)
 	for (uint32_t i = 0; i < d->n_cap; i++)
 		if (d->cap[i].state == CAP_DRIVER)
 			d->cap[i].state = CAP_FREE;
-	if ((r = stream_capture(d, true)))
-		return r;
-	for (uint32_t i = 0; i < d->n_cap; i++)
-		if (d->cap[i].state == CAP_FREE && (r = queue_capture(d, i)))
-			return r;
-	return MLXR_VDEC_OK;
+	r = stream_capture(d, true);
+	for (uint32_t i = 0; i < d->n_cap && r == MLXR_VDEC_OK; i++)
+		if (d->cap[i].state == CAP_FREE)
+			r = queue_capture(d, i);
+	d->capture_failed = r != MLXR_VDEC_OK;
+	return r;
 }
 
 // Drain finished (LAST buffer or EPIPE) after a mid-stream SOURCE_CHANGE.
+// Never OK: there is no picture in it (AGAIN once CAPTURE runs again).
 static int on_drained(mlxr_vdec *d)
 {
 	d->change_pending = false;
@@ -747,7 +756,8 @@ static int on_drained(mlxr_vdec *d)
 	if (format_matches(d, &f, vw, vh)) {
 		if (d->cfg.verbose)
 			vlog("SOURCE_CHANGE with unchanged format %ux%u: restarting CAPTURE", vw, vh);
-		return restart_capture_same(d);
+		r = restart_capture_same(d);
+		return r ? r : MLXR_VDEC_AGAIN;
 	}
 	if (d->cfg.verbose)
 		vlog("SOURCE_CHANGE: %ux%u -> %ux%u (coded %ux%u), owner must apply", d->vis_w,
@@ -971,9 +981,9 @@ static int try_dequeue(mlxr_vdec *d, mlxr_vframe *f)
 	if (last) {
 		// Deliver this picture. on_drained() restarts CAPTURE if the format
 		// did not change, else the next receive() reports FORMAT_CHANGE.
-		int s = on_drained(d);
-		if (s < 0)
-			return s;
+		// Refused, it is asked again there (EPIPE): an error from here and
+		// nobody would have the picture, nor give its buffer back.
+		on_drained(d);
 	}
 	return MLXR_VDEC_OK;
 }
@@ -985,14 +995,16 @@ int mlxr_vdec_receive(mlxr_vdec *d, mlxr_vframe *f, int timeout_ms)
 	uint64_t deadline = now_ns() + (uint64_t)(timeout_ms > 0 ? timeout_ms : 0) * 1000000ull;
 	for (;;) {
 		pthread_mutex_lock(&d->cap_mtx);
-		int r;
+		int r = MLXR_VDEC_OK;
 		if (d->change_ready) {
 			r = MLXR_VDEC_FORMAT_CHANGE;
-		} else {
+		} else if (!d->capture_failed) {
 			r = handle_events(d);
 			if (r == 0)
 				r = try_dequeue(d, f);
 		}
+		if (d->capture_failed)
+			r = MLXR_VDEC_E_FATAL;
 		pthread_mutex_unlock(&d->cap_mtx);
 		if (r != MLXR_VDEC_AGAIN)
 			return r;

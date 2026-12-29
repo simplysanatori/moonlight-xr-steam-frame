@@ -549,9 +549,11 @@ void xrCurveShape(XrCtx* ctx, float* width, float* height, float* radius);
 // Whether the picture is curved (outside a room) this frame
 int xrPictureCurved(XrCtx* ctx);
 // Whether the picture goes up through the app's own projection layer (the
-// curved picture's path): curved, or in 3D flat too, since SteamVR shows no
-// quad layer seen by one eye only (XR_EYE_VISIBILITY_LEFT/RIGHT)
+// curved picture's path): curved, or with the 3D on flat too, since SteamVR
+// shows no quad layer seen by one eye only (XR_EYE_VISIBILITY_LEFT/RIGHT)
 int xrPictureProjected(XrCtx* ctx);
+// Whether the picture's swapchain is one picture wide with a stereo mode too: the 3D has images of its own
+int xrChainWhole(const XrCtx* ctx);
 void xrCurveMvp(XrFovf fov, XrPosef eye, XrPosef surface, float* mvp);
 // Native (lane eye-swapchains): one view of a projection layer showing the
 // whole eyeW x eyeH image of that eye's own swapchain

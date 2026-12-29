@@ -401,11 +401,13 @@ static void videoShape(XrCtx* ctx, Video* vd, int fw, int fh, int pw, int ph, in
 
 // The picture's swapchain at the picture's size, double wide with a stereo
 // mode (upstream's chainWidth: each eye's half, or the left one flat).
-// Native (lane eye-swapchains): with a stereo mode SteamVR is never shown this
-// one (xrPictureProjected: the picture goes up through the curved picture's
-// projection layer, an image per eye), so its width past 3458 costs memory
-// but no downsampling. Native (PLAN 4.3): the picture is what one eye sees of
-// the decoded frame, fw x fh, which is half of a full size host-rendered pair.
+// Native (lane eye-swapchains): the 3D goes up through the curved picture's
+// projection layer, an image per eye (xrPictureProjected), so with that layer
+// to draw in this one stays one picture wide (xrChainWhole): with the 3D off
+// SteamVR is shown it, and one past 3458 it downsamples every frame. The same
+// width either way, so the 3D's switch makes no new one.
+// Native (PLAN 4.3): the picture is what one eye sees of the decoded frame,
+// fw x fh, which is half of a full size host-rendered pair.
 // Native (lane picture-160): a pair's chain holds it either way, a half per eye or whole with the 3D off, so the
 // 3D's switch makes no new one. The picture's shape in force (xrPictureShape) is taken here, for the frame about
 // to be drawn; *reshaped says it changed.
@@ -413,9 +415,7 @@ static int videoSwapchain(XrCtx* ctx, Video* vd, int fw, int fh, int* reshaped) 
     int pw, ph, ew, eh;
     xrDepthPictureSize(ctx, fw, fh, &pw, &ph);
     xrDepthPairShape(ctx, fw, fh, &ew, &eh);
-    // Native (lane screens-160): a split's screens are quads on this one, so it stays one picture wide under
-    // SteamVR's 3458 where it can: the 3D has its own images (chainWhole)
-    int w = ctx->split.chainWhole ? ew : xrDepthChainWidth(ctx, ew), h = eh;
+    int w = xrChainWhole(ctx) ? ew : xrDepthChainWidth(ctx, ew), h = eh;
     if (ctx->stereoMode == DEPTH_MODE_SBS) {
         w = w > fw ? w : fw;
         h = h > fh ? h : fh;
@@ -451,7 +451,6 @@ static int videoSwapchain(XrCtx* ctx, Video* vd, int fw, int fh, int* reshaped) 
     }
     vd->width = w;
     vd->height = h;
-    ctx->swapchain = vd->swapchain;
     vd->wideSaid = 0;
     LOGEV("video swapchain %dx%d (%s), %u images; swapchains alive %d of 16", w, h,
           w != ew ? "double wide, stereo" : "flat", vd->count, ctx->swapchainsAlive);
@@ -648,6 +647,13 @@ static int hwVideoOf(const XrVk* vk, Video* vd, MlxrPasses* passes, const mlxr_v
     }
     VkImageView nv12 = hwView(vk, vd, passes, img);
     if (!nv12) return 0;
+    // The passes read the 8-bit picture in the range the PC was asked for (MlxrPassesInfo.nv12FullRange)
+    static int rangeSaid;
+    int full = (mlxr_vkimp_stream_colour(NULL) & MLXR_COLOUR_FULL_RANGE) != 0;
+    if (!rangeSaid && f->v4l2_quantization == (full ? V4L2_QUANTIZATION_LIM_RANGE : V4L2_QUANTIZATION_FULL_RANGE)) {
+        rangeSaid = 1;
+        LOGW("hardware video: asked for %s range, the stream says %s", full ? "full" : "limited", full ? "limited" : "full");
+    }
     mv->kind = MLXR_VIDEO_NV12;
     mv->planes[0] = nv12;
     mv->texWidth = f->coded_width;
@@ -830,6 +836,21 @@ static int curveEnsureRoomOff(XrCtx* ctx, XrCurve* cv, int w, int h, VkFormat fm
     LOGEV("offscreen room target ready at %dx%d per eye (%.1f MB depth, replaces %dx%d room pass)",
           w, h, w * (double)h * 4.0 / (1024.0 * 1024.0), cv->eyeW, cv->eyeH);
     return 1;
+}
+
+// Every frame drawn, after the curved picture's part: with no room in the picture (it is drawn in the eyes' own pass, or
+// the picture is a quad: no curve, the 3D off) the targets go after a while
+static void curveIdleRoomOff(XrCtx* ctx, XrCurve* cv) {
+    if (!cv->roomOff[0].image || cv->roomOffUse == ctx->gpuSerial) return;
+    int64_t t = nowNs();
+    if (cv->roomOffIdleNs == 0) {
+        cv->roomOffIdleNs = t;
+    }
+    else if (t - cv->roomOffIdleNs >= PREPASS_IDLE_NS && ctx->gpuDone >= cv->roomOffUse) {
+        LOGI("offscreen room targets freed, unused for %lld s", (long long)(PREPASS_IDLE_NS / 1000000000LL));
+        curveFreeRoomOff(ctx, cv);
+        cv->roomOffIdleNs = 0;
+    }
 }
 
 static int curveRoomOffSize(const XrCtx* ctx, const XrCurve* cv, int* outW, int* outH) {
@@ -1311,18 +1332,6 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
             cv->roomOffIdleNs = 0;
         }
     }
-    if (!roomOffDrawn && cv->roomOff[0].image) {
-        // No room in the picture (or drawn in the eyes' own pass): the targets go after a while
-        int64_t t = nowNs();
-        if (cv->roomOffIdleNs == 0) {
-            cv->roomOffIdleNs = t;
-        }
-        else if (t - cv->roomOffIdleNs >= PREPASS_IDLE_NS && ctx->gpuDone >= cv->roomOffUse) {
-            LOGI("offscreen room targets freed, unused for %lld s", (long long)(PREPASS_IDLE_NS / 1000000000LL));
-            curveFreeRoomOff(ctx, cv);
-            cv->roomOffIdleNs = 0;
-        }
-    }
     // Native (lane gpu-144): one rendering per eye's image for the room, the glow, the picture and
     // the models (MLXR_CURVE_ONEPASS): no store of the image and load of it back between them,
     // the depth the room and the models use attached by whichever opens it. Else a pass each, as
@@ -1487,6 +1496,8 @@ static void recordWarp(XrCtx* ctx, Video* vd, MlxrPasses* passes, VkCommandBuffe
         // Never: only a stereo chain warps two eyes, and its own image is two
         dd.eyes = curve->pics;
     }
+    // The headset's PC or app list comes up over the 3D: the one picture wide chain holds one eye
+    dd.eyes = warpEyesFit(dd.eyes, curve != NULL, vd->width, vd->picW);
     xrGpuTimeBegin(ctx, GPU_WARP);
     // Eye 0's rect: the picture's size (native, PLAN 4.3: one eye's half of
     // a full size host-rendered pair, else the frame's)
@@ -1665,6 +1676,7 @@ static void superDestroySwapchain(XrCtx* ctx, XrSuper* ss) {
 static void superDestroy(XrCtx* ctx, XrSuper* ss) {
     superDestroySwapchain(ctx, ss);
     curveFreePicture(ctx->vk, &ss->pic);
+    curveFreeSpare(ctx->vk, &ss->pic);   // a full size pair's (videoTarget's keep)
 }
 
 // Whether the picture is supersampled this frame, and at what size
@@ -3595,6 +3607,7 @@ int xr_app_run(const XrAppConfig* cfg) {
     // xr_vk enables samplerAnisotropy)
     pi.atlasAnisotropy = ROOM_ANISOTROPY_MAX;
     pi.fsrPipeline = vk.fsrPipeline;
+    pi.nv12FullRange = cfg->videoFullRange;
     int passesReused = coreReused && g_core.passes != NULL;
     if (passesReused) {
         passes = g_core.passes;
@@ -3947,7 +3960,6 @@ int xr_app_run(const XrAppConfig* cfg) {
         }
         ctx->split.flatOnly = curve.failed;   // native (lane splitcurve-160): drawn and hit as flat screens then
         xrSplitStep(ctx);
-        ctx->split.chainWhole = ctx->split.want != SPLIT_OFF && ctx->cylinderSupported && !curve.failed;
         int curvedNow = xrPictureProjected(ctx) && !curve.failed;
         // M5: or supersampled, through an image of its own and the
         // supersample pass into a swapchain the size it shows at
@@ -4119,6 +4131,7 @@ int xr_app_run(const XrAppConfig* cfg) {
             curveAcquired = drew == 1;
             curveKept = drew == 2;
         }
+        if (fs.shouldRender && cmd) curveIdleRoomOff(ctx, &curve);
         // The flat glow's quad: its swapchain gets the newest glow
         if (fs.shouldRender && cmd) {
             xrWorldFlatGlow(ctx, curvedNow && ctx->launcher == LAUNCHER_NONE);
@@ -4181,6 +4194,7 @@ int xr_app_run(const XrAppConfig* cfg) {
             if (swapAcquired) {
                 XrSwapchainImageReleaseInfo rli = { XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
                 checkXr(xrReleaseSwapchainImage(vd.swapchain, &rli), "release video image");
+                ctx->swapchain = vd.swapchain;   // from here it can be shown: one with no picture yet is no layer
             }
             ctx->videoShown = 1;
             ctx->everRendered = 1;

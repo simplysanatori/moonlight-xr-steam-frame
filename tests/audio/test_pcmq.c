@@ -1,9 +1,10 @@
 // The bounded PCM queue: FIFO order, wrap-around, drop-oldest at the cap
-// (latency stays bounded), the fade-in after a splice, and a producer and
-// a consumer thread together.
+// (latency stays bounded), the fade-in after a splice, the crossfade of a
+// cut, and a producer and a consumer thread together.
 #include "check.h"
 #include "pcmq.h"
 
+#include <math.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
@@ -127,6 +128,68 @@ static void testCap(void) {
     mlxr_pcmq_destroy(q);
 }
 
+static float tone(int i) {
+    return 0.5f * sinf(6.2831853f * 440.0f * (float) i / 48000.0f);
+}
+
+// A cut of any size is the ideal equal power crossfade: also one shorter than the fade, where the frames
+// fading out and the ones they are mixed into are partly the same
+static void testShortCut(void) {
+    static const int cuts[] = {1, 24, 72, 144, 200, 239, 240, 300};
+    for (int wrap = 0; wrap < 2; wrap++) {
+        for (size_t k = 0; k < sizeof cuts / sizeof cuts[0]; k++) {
+            int cut = cuts[k];
+            MlxrPcmQueue* q = mlxr_pcmq_create(2, 1300);
+            float in[2 * 1200], out[2 * 1200];
+            // The first pop after create fades in; with wrap the fade crosses the ring's end
+            int before = wrap ? 1200 : 1;
+            memset(in, 0, sizeof in);
+            mlxr_pcmq_push(q, in, before);
+            CHECK(mlxr_pcmq_pop(q, out, before) == before);
+            for (int i = 0; i < 1200; i++) {
+                in[2 * i] = tone(i);
+                in[2 * i + 1] = -tone(i);
+            }
+            CHECK(mlxr_pcmq_push(q, in, 1200) == 0);
+            CHECK(mlxr_pcmq_skip(q, cut) == cut);
+            CHECK(mlxr_pcmq_pop(q, out, 1200) == 1200 - cut);
+            float worst = 0.0f;
+            for (int i = 0; i < 1200 - cut; i++) {
+                float want = tone(cut + i);
+                if (i < MLXR_PCMQ_XFADE_FRAMES) {
+                    float g = 1.5707963f * ((float) i + 0.5f) / MLXR_PCMQ_XFADE_FRAMES;
+                    want = tone(i) * cosf(g) + tone(cut + i) * sinf(g);
+                }
+                worst = fmaxf(worst, fmaxf(fabsf(out[2 * i] - want), fabsf(out[2 * i + 1] + want)));
+            }
+            if (worst > 1e-4f) {
+                printf("cut of %d%s: %.3f from the ideal crossfade\n", cut, wrap ? ", wrapped" : "", worst);
+            }
+            CHECK(worst <= 1e-4f);
+            mlxr_pcmq_destroy(q);
+        }
+    }
+}
+
+// An overflow the crossfade can only take a part of: the count stays right
+static void testTightCap(void) {
+    MlxrPcmQueue* q = mlxr_pcmq_create(1, 700);
+    float in[480], out[700];
+    for (int i = 0; i < 480; i++) {
+        in[i] = (float) (i + 1);
+    }
+    CHECK(mlxr_pcmq_push(q, in, 220) == 0);
+    CHECK(mlxr_pcmq_push(q, in, 480) == 0);
+    CHECK(mlxr_pcmq_push(q, in, 480) == 480);
+    CHECK(mlxr_pcmq_frames(q) == 700);
+    CHECK(mlxr_pcmq_pop(q, out, 700) == 700);
+    CHECK(out[699] == 480.0f && out[640] == 421.0f);
+    MlxrPcmQueueStats st;
+    mlxr_pcmq_stats(q, &st);
+    CHECK(st.poppedFrames + st.droppedFrames == st.pushedFrames);
+    mlxr_pcmq_destroy(q);
+}
+
 #define TOTAL 200000
 static void* producer(void* arg) {
     MlxrPcmQueue* q = (MlxrPcmQueue*) arg;
@@ -197,6 +260,8 @@ int main(void) {
     testFifo();
     testOrderAcrossWrap();
     testCap();
+    testShortCut();
+    testTightCap();
     testThreads();
     return checksDone("audio_queue");
 }

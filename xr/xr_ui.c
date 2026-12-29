@@ -1514,6 +1514,10 @@ int cogApplyOption(XrCtx* ctx, int option, int cell) {
         if (roomSeatRows(style) < 2) return -1;
         // Back, or a sofa's Middle, is the room's own seat, stored as that
         ctx->roomSeat[style] = cogSeatOfCell(roomSeatSides(style), cell);
+        // The picture with it at once: in 3D it's drawn before the layers, where the room hangs it
+        if (ctx->roomHoldingScreen && roomEffective(ctx) == style) {
+            applyRoomPlacement(ctx, style, (float)ctx->videoHeight / (float)ctx->videoWidth, 0);
+        }
         LOGEV("room %d seat row %d from the panel", style, ctx->roomSeat[style]);
         return SETTING_ROOM_SEAT;
     }

@@ -294,7 +294,7 @@ void mlxr_mic_in_close(MlxrMicIn* mi) {
             mi->stream = NULL;
         }
         pa_threaded_mainloop_unlock(mi->loop);
-        mlxr_pulse_release();
+        mlxr_pulse_release(mi->loop);
         mi->loop = NULL;
         mi->ctx = NULL;
     }

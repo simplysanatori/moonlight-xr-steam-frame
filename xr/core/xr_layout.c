@@ -30,6 +30,10 @@ int barRowHolds(float u, float v, float width, float height) {
     return x > left && x < right && y < -height * 0.5f && -y < below;
 }
 
+int warpEyesFit(int eyes, int own, int chainWidth, int pictureWidth) {
+    return !own && chainWidth < eyes * pictureWidth ? 1 : eyes;
+}
+
 int cornerCutOff(float u, float v, float width, float height, float radius, int* corner) {
     if (radius <= 0.0f || u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f) {
         return 0;

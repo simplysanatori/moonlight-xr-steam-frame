@@ -47,6 +47,13 @@ add_executable(test_codec_probe test_codec_probe.c)
 target_link_libraries(test_codec_probe PRIVATE mlxr_video)
 add_test(NAME video_codec_probe COMMAND test_codec_probe)
 
+# The kernel refusing an ioctl while CAPTURE is set up ends in E_FATAL, so the session reconnects: a stand in device
+add_executable(test_vdec_fail test_vdec_fail.c ${PROJECT_SOURCE_DIR}/video/v4l2_decoder.c)
+target_include_directories(test_vdec_fail PRIVATE ${PROJECT_SOURCE_DIR}/video)
+target_link_libraries(test_vdec_fail PRIVATE pthread)
+target_link_options(test_vdec_fail PRIVATE -Wl,--wrap=ioctl,--wrap=open)
+add_test(NAME video_vdec_fail COMMAND test_vdec_fail)
+
 # AV1: the OBU splitter finds one access unit (temporal unit) per frame of a 10 frame 64x64 clip (no decoder needed).
 add_test(NAME video_av1_split COMMAND mlxr-decode-test ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/av1_64x64_10f.obu --split-only)
 set_tests_properties(video_av1_split PROPERTIES PASS_REGULAR_EXPRESSION "AV1, 10 access units")

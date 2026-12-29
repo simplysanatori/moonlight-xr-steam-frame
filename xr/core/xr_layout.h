@@ -206,6 +206,10 @@ int hoverTest(float u, float v, float width, float height, float cornerSide, int
 // it, and which corner (0 top left, 1 top right, 2 bottom left, 3 bottom right)
 int cornerCutOff(float u, float v, float width, float height, float radius, int* corner);
 
+// Native: how many of a picture's eyes a warp can draw where it goes: an image an eye of the app's own (own), or side by
+// side in the video swapchain, which with a split may be one picture wide
+int warpEyesFit(int eyes, int own, int chainWidth, int pictureWidth);
+
 // Where the stand in screen hangs, square to the seat
 XrPosef standInPose(void);
 

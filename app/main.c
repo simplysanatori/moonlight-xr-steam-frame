@@ -25,7 +25,7 @@
 //   --local-audio      "Play audio on PC" too (localAudioPlayMode=1)
 //   --pacing latency|balanced|smoothness   frame pacing (sets MLXR_VIDEO_PACING 0/2/1 unless set)
 //   --video-priority off|nice|rt   receive/decode threads (sets MLXR_VIDEO_PRIORITY unless set)
-//   --full-range       ask for full range video (hardware decoding reads the range from the stream)
+//   --full-range       ask for full range video (hardware decoding only)
 //   --no-rumble        drop the host's rumble (physical gamepads and the controllers)
 //   --deadzone N       analog stick dead zone in percent, -20..20 (negative: compensation)
 //   --no-mouse-nav-buttons   a physical mouse's back/forward buttons are not sent
@@ -1813,8 +1813,8 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
     // Native (lane artemis-settings): a custom (Apollo) rate stays under the same cap
     g_job.cfg.clientRefreshRateX100 = lp.fps_x1000 > 0 ? lp.fps_x1000 / 10 : mlxr_launch_fps(&lp) * 100;
     g_job.cfg.colorSpace = COLORSPACE_REC_709;
-    // Native (lane artemis-settings): Artemis's "Force full range video"; the hardware path reads the
-    // range from the stream (vk_import.c colour_for_frame), the software shader is limited range only
+    // Native (lane artemis-settings): Artemis's "Force full range video"; the hardware path converts in the range
+    // asked for (XrAppConfig.videoFullRange, and hwColour in 10-bit), the software shader is limited range only
     g_job.cfg.colorRange = g_args.fullRange && !g_args.swDecode ? COLOR_RANGE_FULL : COLOR_RANGE_LIMITED;
     g_job.cfg.encryptionFlags = ENCFLG_ALL;
     mlxr_opus_out_callbacks(&g_job.audio);
@@ -3176,6 +3176,7 @@ int main(int argc, char** argv) {
     cfg.video = &g_slot;
     cfg.settings = &g_settings;
     cfg.seconds = g_args.seconds;
+    cfg.videoFullRange = g_args.fullRange && !g_args.swDecode && !g_args.file;
     settings_resolution(&g_settings, &cfg.videoWidth, &cfg.videoHeight);
     cfg.fps = mlxr_fps_clamp(settings_fps_value(&g_settings), MLXR_FPS_CAP); // the display rate is chosen for a stream we may ask for
     // Native (lane refresh): the display rate is asked for the stream's own rate: --mode's (the flat

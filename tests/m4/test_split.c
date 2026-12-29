@@ -952,6 +952,26 @@ static void waits(void) {
     xrSetEnvironment(c, ENV_CELL_HOME_THEATER);
     scene_frame(s, NULL);
     CHECK(!c->split.live && videos(s, q) == 1);
+    xrSetEnvironment(c, ENV_CELL_VOID);
+    // Head locked turned On in the panel, which the input pass sees a frame later: the picture stays up, whatever the
+    // single screen behind a flat split goes up as: a 3D source with its 3D off, or its own Curve
+    for (int why = 0; why < 3; why++) {
+        split(s, SPLIT_TWO);
+        frame(s);
+        c->stereoMode = why == 1 ? DEPTH_MODE_MODEL : DEPTH_MODE_OFF;
+        float curve = c->panelCurve;
+        c->panelCurve = why == 2 ? 0.5f : 0.0f;
+        frame(s);
+        CHECK(c->split.live == SPLIT_TWO && videos(s, q) == 2);
+        s->settings.head_locked = 1;
+        scene_frame(s, NULL);
+        CHECK(!c->split.live && videos(s, q) == 1);
+        CHECK(videos(s, q) != 1 || (q[0]->eyeVisibility == XR_EYE_VISIBILITY_BOTH && q[0]->subImage.imageRect.extent.height == 1440));
+        s->settings.head_locked = 0;
+        c->panelCurve = curve;
+        c->stereoMode = DEPTH_MODE_OFF;
+        frame(s);
+    }
     scene_free(s);
 }
 

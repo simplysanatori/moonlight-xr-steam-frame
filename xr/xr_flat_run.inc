@@ -1633,7 +1633,7 @@ static VkRect2D flatFit(VkExtent2D ext, int pw, int ph) {
 
 // The device of the run for a flat start: through a throwaway XrInstance (no session), else the app's own when
 // there is no runtime (desktop tests). The shader passes and the timeline with it.
-static int flatMakeCore(const Settings* s) {
+static int flatMakeCore(const Settings* s, int videoFullRange) {
     if (g_core.made) return 0;
     // The GPU switches a VR start sets before its Vulkan instance (the Foveated rendering setting turns Valve's
     // fdm_injection layer off through the environment): this device is the one VR uses later
@@ -1695,6 +1695,7 @@ static int flatMakeCore(const Settings* s) {
     pi.nv12 = 1;
     pi.nv12Chroma = MLXR_CHROMA_LEFT;
     pi.atlasAnisotropy = ROOM_ANISOTROPY_MAX;
+    pi.nv12FullRange = videoFullRange;
     MlxrPasses* passes = NULL;
     if (mlxr_passes_create(&pi, &passes) != 0) {
         xr_vk_destroy(&vk);
@@ -1797,7 +1798,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
         atomic_store(&g_streaming, cfg->startStreaming);
     }
     if (atomic_load(&g_switchTo) == XR_APP_SWITCH_FLAT) atomic_store(&g_switchTo, 0); // this is that switch
-    if (flatMakeCore(cfg->settings) != 0) {
+    if (flatMakeCore(cfg->settings, cfg->videoFullRange) != 0) {
         LOGE("flat: no Vulkan device with a window swapchain");
         return 1;
     }

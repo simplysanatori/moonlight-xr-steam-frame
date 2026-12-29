@@ -14,8 +14,9 @@
 //   = Y, U, V, BT.709 limited range converted here, the same sums as
 //   xr/shaders/yuv420p.frag.
 // VIDEO_NV12 = 1: one G8_B8R8_2PLANE_420 image at binding 0 through an
-//   immutable sampler with a VkSamplerYcbcrConversion (BT.709, narrow range),
-//   which hands back RGB; bindings 1 and 2 are unused.
+//   immutable sampler with a VkSamplerYcbcrConversion (BT.709, narrow range,
+//   or full: MlxrPassesInfo.nv12FullRange), which hands back RGB; bindings 1
+//   and 2 are unused.
 // VIDEO_NV12 = 2 (native, lane hdr10): 10-bit, two planes as P010 keeps them
 //   (the 10 bits at the top of 16): set 0 binding 0 Y (R16), 1 CbCr (R16G16,
 //   chroma sited left as H.264/HEVC/AV1's default), binding 2 unused. Here

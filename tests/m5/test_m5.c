@@ -513,6 +513,46 @@ static void roomPanelsGroup(void) {
     panelsStep(s, ENV_CELL_PASSTHROUGH);
     CHECK(!c->statsMoved && !c->kbMoved && gap(c->statsPose, statsHome) < 1e-4f);
 
+    // Another seat takes the picture along at the press, before any layer is built: the room is drawn from there
+    // already (3D on: into the picture's own layer)
+    for (int cell = ENV_CELL_HOME_THEATER; cell <= ENV_CELL_GRAND_CINEMA; cell++) {
+        panelsStep(s, cell);
+        int st = roomEffective(c);
+        CHECK(st > 0 && c->roomPlacedSeat == 0);
+        XrPosef was = c->screenPose;
+        XrPosef own = c->savedScreenPose;
+        float width = c->screenWidth, out[IN_SLOTS];
+        cogApplyCell(c, COG_TAB_ROOM, COG_ROOM_ROW_SEAT, COG_SEAT_CELL_FRONT, out);
+        int seat = c->roomSeat[st];
+        Vec3 sit = roomSeatOffset(st, roomScaleFor(-1.0f, st), seat);
+        CHECK(seat != 0 && c->roomPlacedSeat == seat && fabsf(sit.x) + fabsf(sit.y) + fabsf(sit.z) > 0.5f);
+        CHECK(fabsf(c->screenPose.position.x - (was.position.x - sit.x)) < 1e-5f
+              && fabsf(c->screenPose.position.y - (was.position.y - sit.y)) < 1e-5f
+              && fabsf(c->screenPose.position.z - (was.position.z - sit.z)) < 1e-5f && c->screenWidth == width);
+        XrPosef hung = c->screenPose;
+        panelsStep(s, cell);
+        CHECK(memcmp(&c->screenPose, &hung, sizeof(hung)) == 0 && memcmp(&c->savedScreenPose, &own, sizeof(own)) == 0);
+        // And with a look kept for an app that has another seat, there and back
+        int* kept = &s->settings.room[st - ROOM_STYLE_FIRST].seat;
+        *kept = 0;
+        xrLookIntoContext(c, &s->settings);
+        CHECK(c->roomPlacedSeat == 0 && memcmp(&c->screenPose, &was, sizeof(was)) == 0);
+        *kept = seat;
+        xrLookIntoContext(c, &s->settings);
+        CHECK(c->roomPlacedSeat == seat && memcmp(&c->screenPose, &hung, sizeof(hung)) == 0
+              && memcmp(&c->savedScreenPose, &own, sizeof(own)) == 0);
+        *kept = 0;
+        c->roomSeat[st] = 0;
+        // Not a room that isn't up yet: the picture is still the user's own
+        panelsStep(s, ENV_CELL_VOID);
+        xrSetEnvironment(c, cell);
+        XrPosef free = c->screenPose;
+        cogApplyCell(c, COG_TAB_ROOM, COG_ROOM_ROW_SEAT, COG_SEAT_CELL_FRONT, out);
+        CHECK(!c->roomHoldingScreen && memcmp(&c->screenPose, &free, sizeof(free)) == 0);
+        c->roomSeat[st] = 0;
+        panelsStep(s, ENV_CELL_VOID);
+    }
+
     // From one room to another the picture goes to the other room's wall
     panelsStep(s, ENV_CELL_HOME_THEATER);
     movePanels(c);
@@ -793,6 +833,7 @@ static void oneLayerGroup(void) {
 
     // The 3D picture is its own projection layer
     c->stereoMode = DEPTH_MODE_MODEL;
+    c->stereoLive = 1;
     envStep(s, ENV_CELL_VOID);
     CHECK(xrPictureProjected(c));
     // Void, 3D picture, models: the models into the picture's layer
@@ -838,6 +879,59 @@ static void oneLayerGroup(void) {
     c->modelsShowing = 0;
     oneFrame(s, &curved, "passthrough, 3D picture");
     CHECK(c->passthroughInPicture && !c->roomInPicture && projectionLayers(&s->out) == 1);
+    // The 3D switched off, its source still set: a flat picture as with none, one quad for both eyes on the whole of
+    // the picture's chain, and no projection layer for it
+    c->stereoLive = 0;
+    c->modelsShowing = 1;
+    for (int cell = ENV_CELL_VOID; cell <= ENV_CELL_HOME_THEATER; cell++) {
+        envStep(s, cell);
+        int room = roomEffective(c) > 0;
+        CHECK(!xrPictureProjected(c));
+        oneFrame(s, NULL, room ? "room 1, 3D switched off, models" : "void, 3D switched off, models");
+        CHECK(projectionLayers(&s->out) == 1 && !c->roomInPicture && !c->modelsInPicture && c->modelsInRoom == room);
+        // As it was drawn, and with the 3D's two eyes the last thing drawn (no frame at hand at the switch)
+        for (int eyes = 1; eyes <= 2; eyes++) {
+            c->drawnEyes = eyes;
+            oneFrame(s, NULL, "");
+            const XrCompositionLayerQuad* q = NULL;
+            int quads = 0;
+            for (uint32_t i = 0; i < s->out.count; i++) {
+                const XrCompositionLayerQuad* l = (const XrCompositionLayerQuad*)s->out.order[i];
+                if (l->type != XR_TYPE_COMPOSITION_LAYER_QUAD || l->subImage.swapchain != c->swapchain) continue;
+                q = l;
+                quads++;
+            }
+            CHECK(quads == 1 && q->eyeVisibility == XR_EYE_VISIBILITY_BOTH && q->subImage.imageRect.offset.x == 0
+                  && q->subImage.imageRect.extent.width == c->videoWidth);
+        }
+        c->drawnEyes = 1;
+        // Its chain with no picture yet: no layer of it, which xrEndFrame would refuse
+        XrSwapchain chain = c->swapchain;
+        c->swapchain = XR_NULL_HANDLE;
+        uint32_t with = s->out.count;
+        oneFrame(s, NULL, "");
+        CHECK(s->out.count == with - 1 && !hasSwapchain(&s->out, chain));
+        c->swapchain = chain;
+        c->stereoLive = 1;
+        CHECK(xrPictureProjected(c));
+        c->stereoLive = 0;
+    }
+    // Curved with it off, it's projected for its curve
+    envStep(s, ENV_CELL_VOID);
+    c->panelCurve = 0.5f;
+    CHECK(xrPictureProjected(c));
+    c->panelCurve = -1.0f;
+    // One picture wide whatever the 3D's switch and source, but with no projection layer to draw the 3D in
+    CHECK(xrChainWhole(c));
+    c->stereoLive = 1;
+    CHECK(xrChainWhole(c));
+    c->split.flatOnly = 1;
+    CHECK(!xrChainWhole(c));
+    c->split.flatOnly = 0;
+    c->cylinderSupported = 0;
+    CHECK(!xrChainWhole(c));
+    c->cylinderSupported = 1;
+    c->modelsShowing = 0;
     // Leaving it all: each its own again
     envStep(s, ENV_CELL_VOID);
     c->stereoMode = DEPTH_MODE_OFF;

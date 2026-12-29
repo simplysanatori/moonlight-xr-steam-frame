@@ -499,7 +499,7 @@ int main(int argc, char** argv) {
     defaultSink(before);
     if (loadSink() != 0) {
         printf("audio_pulse: cannot load a null sink, skipped\n");
-        mlxr_pulse_release();
+        mlxr_pulse_release(gLoop);
         return 77;
     }
     gRec = (float*) calloc((size_t) REC_FRAMES * 2, sizeof(float));
@@ -525,7 +525,7 @@ int main(int argc, char** argv) {
     unloadSink();
     defaultSink(after);
     CHECK(strcmp(before, after) == 0);
-    mlxr_pulse_release();
+    mlxr_pulse_release(gLoop);
     free(gRec);
     free(gChunkTime);
     return checksDone("audio_pulse");
