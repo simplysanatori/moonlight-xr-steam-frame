@@ -1,6 +1,6 @@
 # Moonlight XR for Frame: user guide
 
-This guide covers version 1.2.0. For install, update and uninstall, see the [README](../README.md).
+For install, update and uninstall, see the [README](../README.md).
 
 ## Contents
 
@@ -232,7 +232,7 @@ If the cable is never used, see Troubleshooting. The developer notes (`docs/dev/
 
 ### Stream profiles
 
-A profile is a saved copy of the stream settings on this page, with a name. It holds the Connection rows (with the bitrate for each connection), every Video setting (with the 3D rows, the eye balance and where the 3D comes from), the sound, the gamepad and mouse rows (with the lightgun and the gamepad gyro), Optimize game settings, Play audio on PC, Smart clipboard sync, stats, the codec, full range, software decoding, and the headset's own rows on this page (notices, scroll speed, the disconnect times, gamepad as mouse). For example a desktop profile at 1080p and 60 Hz, and a game profile at 1440p and 120 Hz with Apollo's virtual display. Not in a profile: the room's look (background dim, void colour, glow spread), the headset keyboard layout, Show controllers, Quick resume, Enable full screen, Language and Check the PC before streaming.
+A profile is a saved copy of the stream settings on this page, with a name. It holds Network connection, the bitrates (with the one for each connection), Offer a lower bitrate and Full-frame requests after lost video, the resolution, the refresh rate, frame pacing, Ultra low latency and the virtual display, the 3D rows (with Swap eyes, the eye balance and where the 3D comes from), Surround sound configuration, the gamepad's dead zones, trigger thresholds, stick responses, trackpad and left and right rumble strength, Flip face buttons, Enable rumble, Lightgun mode, Gyro from the headset, Gyro as mouse, gamepad as mouse, Motion aim, Pointing controller, Scroll speed, the forward/back mouse buttons, Optimize game settings, Play audio on PC, Smart clipboard sync, stats, notices, the disconnect times, the codec, full range and software decoding. For example a desktop profile at 1080p and 60 Hz, and a game profile at 1440p and 120 Hz with Apollo's virtual display. The other rows aren't in a profile, such as Split screen, Depth model, the sharpening and picture rows, 10-bit video and HDR, Virtual surround, the microphone, Mouse mode, Grips in gamepad mode, the room's look (background dim, void colour, glow spread), the headset keyboard layout, Show controllers, Quick resume, Enable full screen, Language and Check the PC before streaming.
 
 The **Profiles** row (or **Stream settings profile...** in an app's menu) opens the Stream profiles page:
 
@@ -240,7 +240,7 @@ The **Profiles** row (or **Stream settings profile...** in an app's menu) opens 
 - Select a profile for **Use for** (the PC or app chosen below), **Rename...**, **Duplicate**, **Update from the settings in force now**, **Load into the Settings page** (its values become the page's own, saved), or **Delete...**.
 - **PC**, **App** and **Profile for ...** choose which profile a PC uses for every app, or one app uses. **Default (the Settings page's settings)** takes it away. An app's own profile wins over its PC's. The **In use** list shows every PC and app that has one; select a line to change it. Opened from an app's menu, the page starts on that PC and app.
 
-When a stream starts, the profile of the app, or else of its PC, is in force for that stream: the flat window passes its values to the VR client, and writes the headset's settings it holds into `config.ini` for the stream. When the stream ends, the Settings page's own values are back and `config.ini` is as it was; a headset setting you changed in the cog during the stream keeps your change. If the flat window is closed or killed during a stream, `config.ini` is put back the next time it starts. `moonlight-launcher.log` has `MLXR_LAUNCHER_PROFILE: using <name> for <PC> / <app>` for each stream. With **Look per app** on, what you changed in the headset for that app comes first, then its profile, then the Settings page: a profile's 3D depth isn't used in an app whose depth you set yourself, and the rest of the profile is. A PC and an app are matched by name, case ignored, as the headset matches its per-app bindings. A stream started from the command line (`moonlight-xr-launcher stream PC App`) uses the profile too, over the command line's own options.
+When a stream starts, the profile of the app, or else of its PC, is in force for that stream: the flat window passes its values to the VR client, and writes the headset's settings it holds into `config.ini` for the stream. When the stream ends, the Settings page's own values are back and `config.ini` is as it was; a headset setting you changed in the cog during the stream keeps your change. If the flat window is closed or killed during a stream, `config.ini` is put back the next time it starts. `moonlight-launcher.log` has `MLXR_LAUNCHER_PROFILE: using <name> for <PC> / <app>` for each stream. An app with its own place from **Remember per app** keeps the 3D on or off, the depth and the convergence it had, over its profile's; **Forget** on the Screen tab clears them. With **Look per app** on, only the on or off is kept that way: what you changed in the headset for that app comes first, then its profile, then the Settings page, so a profile's 3D depth isn't used in an app whose depth you set yourself, and the rest of the profile is. A PC and an app are matched by name, case ignored, as the headset matches its per-app bindings. A stream started from the command line (`moonlight-xr-launcher stream PC App`) uses the profile too, over the command line's own options.
 
 ### Video settings
 
@@ -273,7 +273,7 @@ When a stream starts, the profile of the app, or else of its PC, is in force for
 | Sharper small text, Sharper coloured text | on, off | on, on. On a curved or 3D screen. In `config.ini`: `[display] picture_filter`, `chroma_from_luma`. |
 | Picture brightness, contrast, gamma, saturation | -50 to 50; 50 to 150 %; 0.50 to 2.00; 0 to 200 % | 0, 100 %, 1.00, 100 %. In `config.ini`: `[vr] picture_brightness`, `picture_contrast`, `picture_gamma` (hundredths), `picture_saturation`. |
 
-The Frame's video is 8-bit SDR and the stream never goes above the headset's rate, so the page has no HDR switch and no "Unlock all possible frame rates" row.
+The stream never goes above the headset's rate, so the page has no "Unlock all possible frame rates" row.
 
 ### Audio, gamepad, input, host, general, UI
 
