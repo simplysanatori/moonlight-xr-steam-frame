@@ -125,6 +125,7 @@ typedef struct {
     // Settings, set with padMouseConfigure
     int chord;
     int scroll;
+    int scrollRev;   // native (lane mouse-160): the stick scrolls the other way round (the caller sets it)
     int on;
     // The chord is being held, and since when
     int holding;

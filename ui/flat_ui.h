@@ -67,6 +67,10 @@ int flatui_cursor_shown(int menuOpen, int x, int y, int fx, int fy, int fw, int 
 // The buttons the PC has down (*held, bit 1 << button for 1..3) that came up over the menu or the keyboard, which take
 // the pointer: the PC gets these ups all the same. Returns them, and takes them out of *held.
 unsigned flatui_buttons_up(unsigned* held, const int up[4]);
+// Native (lane mouse-160): the window's wheel, notches up positive, in the wheel's 120 a notch. It is the thumbstick of
+// the controller SteamVR's laser comes from (a mouse is read and grabbed by input/evmouse.c and never gets here), so
+// reversed is [vr] reverse_scroll_sticks
+int flatui_wheel(int notches, int reversed);
 
 // Whether the window's image (ww x wh) must be cleared before the picture is drawn at (x, y, w, h): none yet (have 0),
 // or some of the window is left beside it

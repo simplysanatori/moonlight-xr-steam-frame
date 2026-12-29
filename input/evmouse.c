@@ -107,6 +107,9 @@ int evmouse_is_mouse(const unsigned long* evBits, const unsigned long* relBits, 
 static atomic_int gNavOff;
 void evmouse_set_nav_buttons(int on) { atomic_store(&gNavOff, !on); }
 
+static atomic_int gScrollRev;
+void evmouse_set_reverse_scroll(int on) { atomic_store(&gScrollRev, on != 0); }
+
 int evmouse_button(int code) {
     switch (code) {
     case BTN_LEFT: return BUTTON_LEFT;
@@ -214,6 +217,8 @@ static void flush(Dev* d) {
     if (d->dx || d->dy) mouseSwitchMotion(&st.sw, d->dx, d->dy);
     if (d->wheel || d->hwheel) mouseSwitchWheel(&st.sw);
     pthread_mutex_unlock(&g_lock);
+    // Here, before the modes part, and nowhere after: what free mode takes comes back to the same sink
+    if (atomic_load(&gScrollRev)) d->wheel = -d->wheel, d->hwheel = -d->hwheel;
     int px = 0, py = 0;
     if (active && (d->dx || d->dy)) {
         // Scaled in 1/1024 pixel, the remainder carried to the next packet (high-resolution mice)

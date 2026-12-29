@@ -432,6 +432,7 @@ void gamepadsSetFlipFaceButtons(int flip);
 // set before gamepadsStart. chord: PAD_MOUSE_CHORD_*, scroll: PAD_MOUSE_SCROLL_*,
 // mode: PAD_ARB_*
 void gamepadsSetPadMouse(int chord, int scroll);
+void gamepadsSetReverseScroll(int trackpads, int sticks); // native (lane mouse-160): as pads that are mice scroll, the other way round
 void gamepadsSetArbitration(int mode);
 void gamepadsSetPadTrackpad(int mode); // native (1.6.0): PAD_TRACKPAD_*, as the three above
 void gamepadsTrackpadLetGo(void);

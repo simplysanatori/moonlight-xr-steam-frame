@@ -183,6 +183,7 @@ static void emulate(PadMouse* pm, const PadMouseIn* in, int held, int64_t nowNs,
         pm->remScroll = pm->remHScroll = 0.0f;
     }
     int v = takeWhole(&pm->remScroll), h = takeWhole(&pm->remHScroll);
+    if (pm->scrollRev) v = -v, h = -h;
     if (v && sink && sink->scroll) sink->scroll(sink->user, v);
     if (h && sink && sink->hscroll) sink->hscroll(sink->user, h);
 }

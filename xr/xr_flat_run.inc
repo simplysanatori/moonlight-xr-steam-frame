@@ -2099,7 +2099,8 @@ int xr_flat_run(const XrAppConfig* cfg) {
                     cfg->hooks.button(cfg->hooks.user, bn, 0);
                 }
             }
-            if (we.wheel && cfg->hooks.scroll) cfg->hooks.scroll(cfg->hooks.user, we.wheel * 120);
+            if (we.wheel && cfg->hooks.scroll)
+                cfg->hooks.scroll(cfg->hooks.user, flatui_wheel(we.wheel, cfg->settings && cfg->settings->reverse_scroll_sticks));
         }
         // The keys that type nothing and the text (SteamVR's keyboard through gamescope, ui/flat_ui.h), in order: the
         // menu's while it is open (Up, Down, Enter, Esc), else the PC's

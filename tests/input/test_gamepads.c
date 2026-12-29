@@ -1224,6 +1224,17 @@ static void testPadMouse(void) {
         gpTick(&g);
     }
     CHECK(pmScroll >= 118 && pmScroll <= 122 && pmDx == 0 && eventCount == 2);
+    // Native (lane mouse-160): the other way round with the sticks' switch, not with the mouse's
+    for (int sticks = 0; sticks < 2; sticks++) {
+        gamepadsSetReverseScroll(!sticks, sticks);
+        pmClear();
+        for (int i = 0; i < 10; i++) {
+            fakeNow += 10 * NS_MS;
+            gpTick(&g);
+        }
+        CHECK(sticks ? pmScroll <= -118 && pmScroll >= -122 : pmScroll >= 118 && pmScroll <= 122);
+    }
+    gamepadsSetReverseScroll(0, 0);
     p = pkt(0, 0, 0);
     gpState(&g, 1, &p);
     // Buttons: A is the left button, d-pad up an arrow, Y the keyboard

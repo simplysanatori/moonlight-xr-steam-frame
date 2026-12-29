@@ -298,6 +298,7 @@ static atomic_int gRumbleOff, gDeadzone, gFlip;
 // Native (lane wave2b-padmouse): pad_mouse_chord, pad_mouse_scroll, pad_arbitration
 static atomic_int gPmChord = PAD_MOUSE_CHORD_START_HOLD, gPmScroll = PAD_MOUSE_SCROLL_RIGHT;
 static atomic_int gArbMode = PAD_ARB_POINTER;
+static atomic_int gScrollRev; // native (lane mouse-160): 1 the trackpads scroll the other way round, 2 the sticks
 
 void gamepadsSetRumbleEnabled(int enabled) { atomic_store(&gRumbleOff, !enabled); }
 void gamepadsSetDeadzone(int percent) { atomic_store(&gDeadzone, percent < -20 ? -20 : percent > 20 ? 20 : percent); }
@@ -306,6 +307,9 @@ void gamepadsSetFlipFaceButtons(int flip) { atomic_store(&gFlip, flip != 0); }
 void gamepadsSetPadMouse(int chord, int scroll) {
     atomic_store(&gPmChord, padMouseChordClamp(chord));
     atomic_store(&gPmScroll, padMouseScrollClamp(scroll));
+}
+void gamepadsSetReverseScroll(int trackpads, int sticks) {
+    atomic_store(&gScrollRev, (trackpads ? 1 : 0) | (sticks ? 2 : 0));
 }
 void gamepadsSetArbitration(int mode) { atomic_store(&gArbMode, padArbitrationClamp(mode)); }
 
@@ -623,6 +627,7 @@ static void push(Gamepads* g, GpSlot* s, void (**fire)(void*), void** fireUser, 
     if (!tick && inUse(pk) && !s->info.alone) noteInput(g, s, now);
     PadMouseIn padIn = { pk->buttonFlags, pk->leftStickX, pk->leftStickY, pk->rightStickX, pk->rightStickY };
     padMouseConfigure(&s->pm, atomic_load(&gPmChord), atomic_load(&gPmScroll));
+    s->pm.scrollRev = (atomic_load(&gScrollRev) & 2) != 0;
     int wasMouse = s->pm.on;
     PadMouseOut mo = padMouseStep(&s->pm, &padIn, 1, now, &g->pmSink);
     if (s->pm.on != wasMouse)
@@ -942,6 +947,7 @@ void gpTouchOn(Gamepads* g, int id, int touchpad, int eventType, uint32_t finger
             }
         }
         if (mouse) {
+            s->tp.scrollRev = atomic_load(&gScrollRev) & 1;
             // A Steam Controller's pads are square, a PlayStation pad's about twice as wide as high
             trackpadTouch(&s->tp, finger, trackpadEvent(eventType), x, y, s->info.type == LI_CTYPE_STEAM ? 1.0f : 0.5f,
                           nowNs(g), &g->pmSink);

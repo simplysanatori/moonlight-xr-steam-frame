@@ -270,6 +270,16 @@ static void freeMode(void) {
     }
     evmouse_free_scroll(40, -30);
     CHECK(nrec == 12 && rec[10].kind == 3 && rec[10].a == 40 && rec[11].kind == 4 && rec[11].a == -30);
+    // Native (lane mouse-160): reversed once, not again on the way back to the host
+    evmouse_set_reverse_scroll(1);
+    put(EV_REL, REL_WHEEL, 1);
+    put(EV_SYN, SYN_REPORT, 0);
+    pump();
+    f = take();
+    CHECK(f.wheel == -120);
+    evmouse_free_scroll(f.wheel, f.hwheel);
+    CHECK(nrec == 13 && rec[12].kind == 3 && rec[12].a == -120);
+    evmouse_set_reverse_scroll(0);
     // the hold back, over the picture: the host has the press and gets the release
     nrec = 0;
     key(BTN_MIDDLE, 1);

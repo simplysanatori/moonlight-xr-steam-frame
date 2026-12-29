@@ -1059,6 +1059,7 @@ typedef struct XrCtx {
     // percent (scroll_speed)
     int clickSteady;
     int scrollSpeed;
+    int scrollRev;   // native (lane mouse-160): the bound sticks' wheel the other way round (reverse_scroll_sticks)
     int64_t lastHitNs;
     int lastHand;
     // Native (lane av-latency): how far the smoothing holds the cursor behind

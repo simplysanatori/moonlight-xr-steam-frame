@@ -37,6 +37,10 @@ void evmouse_free_drop(void);
 // The free pointer is what points now: its positions are not parked by evmouse_abs_filter
 void evmouse_free_points(int on);
 
+// Native (lane mouse-160), any thread, from the next event on: the wheels the other way round
+// ([vr] reverse_scroll_mouse), in both modes
+void evmouse_set_reverse_scroll(int on);
+
 // Any thread: back to pinned (a stream starts)
 void evmouse_pin(void);
 // Any thread: whether the free pointer mode is on now

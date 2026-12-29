@@ -147,6 +147,21 @@ int main(void) {
     CHECK(nrec == 2 && rec[0].kind == 3 && rec[0].a == 240 && rec[1].kind == 4 && rec[1].a == -120);
     nrec = 0;
 
+    // Native (lane mouse-160): [vr] reverse_scroll_mouse: both wheels the other way round, both kinds of mouse, motion as ever
+    evmouse_set_reverse_scroll(1);
+    put(p0[1], EV_REL, REL_WHEEL_HI_RES, 30);
+    put(p0[1], EV_REL, REL_HWHEEL_HI_RES, -45);
+    put(p0[1], EV_REL, REL_Y, 6);
+    syn(p0[1]);
+    pump();
+    put(p1[1], EV_REL, REL_WHEEL, -1);
+    syn(p1[1]);
+    pump();
+    CHECK(nrec == 4 && rec[0].kind == 1 && rec[0].b == 6);
+    CHECK(rec[1].kind == 3 && rec[1].a == -30 && rec[2].kind == 4 && rec[2].a == 45 && rec[3].kind == 3 && rec[3].a == 120);
+    evmouse_set_reverse_scroll(0);
+    nrec = 0;
+
     // a pending packet that straddles SYN_DROPPED is discarded
     put(p0[1], EV_REL, REL_X, 9);
     put(p0[1], EV_SYN, SYN_DROPPED, 0);

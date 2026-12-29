@@ -90,6 +90,8 @@ static void testButtonsUp(void) {
     CHECK(flatui_buttons_up(&held, none) == 0);
     CHECK(flatui_buttons_up(&held, all) == 1u << 3 && held == 0);
     CHECK(flatui_buttons_up(&held, all) == 0);
+    // The laser's thumbstick wheel, and reversed
+    CHECK(flatui_wheel(2, 0) == 240 && flatui_wheel(-1, 0) == -120 && flatui_wheel(2, 1) == -240 && flatui_wheel(-1, 1) == 120);
 }
 
 static void testClear(void) {

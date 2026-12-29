@@ -132,6 +132,8 @@ const VrKey kVrKeys[] = {
     { "vr.keyboard", 'e', 0, 0, 2, "moonlight|steam|full_keyboard" },   // Native (lane steamkb-160)
     { "vr.wrist_glance", 'b', 0, 0, 1, nullptr },   // Native (lane wristglance-160)
     { "vr.point_hand", 'e', 0, 0, 2, "either|right|left" },   // Native (lane onehand-160)
+    { "vr.reverse_scroll_mouse", 'b', 0, 0, 1, nullptr },   // Native (lane mouse-160)
+    { "vr.reverse_scroll_sticks", 'b', 0, 0, 1, nullptr },
     { "screen.crop_left", 'i', 0, 0, 25, nullptr },
     { "screen.crop_right", 'i', 0, 0, 25, nullptr },
     { "screen.crop_top", 'i', 0, 0, 25, nullptr },
