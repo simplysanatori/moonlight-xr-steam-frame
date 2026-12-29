@@ -420,6 +420,20 @@ static void rateMeasured(XrCtx* ctx, float measured) {
     }
 }
 
+// Native: the rate the frames are judged against off the asked one. Late from
+// its first window on under a stale report, the display has no rate measured to
+// go by, and is on the one the launcher set (as app/main.c takes it for the
+// stream).
+static float judgedRate(XrCtx* ctx) {
+    if (ctx->refreshRateSupported && ctx->displayRateMeasured <= 0.0f) {
+        int set = rateSetHolds(ctx->displayRate, ctx->rateMeasureSaid, ctx->streamFps);
+        if (set > 0) {
+            return (float)set;
+        }
+    }
+    return xrGetDisplayRate(ctx);
+}
+
 void displayFrameBegun(XrCtx* ctx, const XrFrameState* state) {
     ctx->frameBeganNs = nowNs();
     if (state->predictedDisplayPeriod <= 0) {
@@ -458,7 +472,7 @@ void displayFrameBegun(XrCtx* ctx, const XrFrameState* state) {
         long missed = rateMissed(step, state->predictedDisplayPeriod, 0.0f);
         rateBudgetMissed(&ctx->rateBudget, missed);
         rateBudgetHalved(&ctx->rateBudget, rateMissed(step, state->predictedDisplayPeriod,
-                                                      xrGetDisplayRate(ctx)) - missed);
+                                                      judgedRate(ctx)) - missed);
     }
     ctx->lastDisplayTime = state->predictedDisplayTime;
 }
@@ -654,7 +668,7 @@ void displayFrameEnded(XrCtx* ctx) {
     }
     // Off the asked rate the runtime's word may be a stale one, so what the
     // frame timing measured counts
-    float rate = onAsked ? ctx->displayRate : xrGetDisplayRate(ctx);
+    float rate = onAsked ? ctx->displayRate : judgedRate(ctx);
     int verdict = rateBudgetTick(&ctx->rateBudget, now, rate);
     if (verdict == RATE_WINDOW_FILLING) {
         return;

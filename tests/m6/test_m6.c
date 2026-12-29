@@ -604,6 +604,41 @@ static void testHalfRate(void) {
     m6_ctx_free(ctx);
 }
 
+// SteamVR refused the 144 picked and reports a stale 90, and the loop is at half rate from its first window on
+static void testHalfRateUnderAStaleReport(void) {
+    const int64_t P144 = 6944444;
+    XrCtx* ctx = newCtx(0, 0);
+    ctx->roomAuto = 1;
+    ctx->refreshRateSupported = 1;
+    ctx->displayRate = 90.0f;
+    ctx->streamFps = 144;
+    loadFrom(ctx, 0);
+    // The frame timing is measured on the way: 72, no part of 90 and half of 144
+    for (int i = 0; i < 8; i++) pacedWindow(ctx, 2 * P144, 2 * P144, 9.5f);
+    CHECK(ctx->displayRateMeasured == 0.0f && xrGetDisplayRate(ctx) == 90.0f);
+    CHECK_NEAR(ctx->rateMeasureSaid, 72.0f, 0.1);
+    CHECK(ctx->roomReduced == 1);
+    // Light enough now, but still at half rate: not back to full
+    for (int i = 0; i < 6; i++) pacedWindow(ctx, 2 * P144, 2 * P144, 5.0f);
+    CHECK(ctx->roomReduced == 1);
+    // Match headset has no picked rate to go by
+    ctx->streamFps = 0;
+    loadFrom(ctx, 0);
+    for (int i = 0; i < 4; i++) pacedWindow(ctx, 2 * P144, 2 * P144, 9.5f);
+    CHECK(ctx->roomReduced == 0);
+    m6_ctx_free(ctx);
+    // A real 90 with the app at half rate stays 90
+    ctx = newCtx(0, 0);
+    ctx->refreshRateSupported = 1;
+    ctx->displayRate = 90.0f;
+    ctx->streamFps = 144;
+    loadFrom(ctx, 0);
+    for (int i = 0; i < 8; i++) pacedWindow(ctx, 22222222, 22222222, 9.5f);
+    CHECK_NEAR(ctx->rateMeasureSaid, 45.0f, 0.1);
+    CHECK(ctx->rateBudget.halfRate == 1);
+    m6_ctx_free(ctx);
+}
+
 static void testLoad(void) {
     XrCtx* ctx = newCtx(0, 0);
     ctx->roomAuto = 1;
@@ -2031,6 +2066,7 @@ int main(int argc, char** argv) {
     if (all || !strcmp(group, "load")) {
         testLoad();
         testHalfRate();
+        testHalfRateUnderAStaleReport();
     }
     if (all || !strcmp(group, "settings")) testSettings();
     if (all || !strcmp(group, "states")) testStates();
