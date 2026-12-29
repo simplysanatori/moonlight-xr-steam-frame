@@ -2520,6 +2520,11 @@ PY
               MLXR_LAUNCHER_SCREENSHOT="$SHOTS/wake-wait.png@3500,$SHOTS/wake-after.png@20000" "$RUN" > "$e2e/wake.out" 2>&1
           cp "$FAKE_LOG" "$e2e/wake.log"
           MLXR_LAUNCHER_WAKE=0 MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=apps:0 MLXR_LAUNCHER_INVOKE=logApps MLXR_LAUNCHER_SCREENSHOT="$e2e/wake2.png@2500" "$RUN" > "$e2e/wake2.out" 2>&1
+          # Desktop runs on the PC. Start in Flat for the other app, No to quitting Desktop, then Desktop as usual
+          MLXR_CONFIG_DIR="$e2e/native" "$CLI" launch fake-host 881448767 1920x1080x60; : > "$FAKE_LOG"
+          MLXR_LAUNCHER_WAKE=0 MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=apps:0 MLXR_LAUNCHER_INVOKE='select:0;startAppIn:flat;refuseQuit;select:1;startAppIn:' \
+              MLXR_LAUNCHER_SCREENSHOT="$e2e/no.png@5000" "$RUN" > "$e2e/no.out" 2>&1
+          cp "$FAKE_LOG" "$e2e/no.log"
         ) > "$e2e/steps" 2>&1
         exec 7>&-; kill "$FHPID" 2>/dev/null; wait "$FHPID" 2>/dev/null
         st="$(cat "$e2e/steps")"
@@ -2539,6 +2544,9 @@ PY
         expect "offline PC: the picked app starts once the PC answers" "$(cat "$e2e/wake.log")" "--host FAKE-HOST-UUID-0001 --app 1093255277 "
         [ "$(grep -c '^args: ' "$e2e/wake.log")" = 1 ] && ok "offline PC: and once only" || fail "offline PC: started $(grep -c '^args: ' "$e2e/wake.log") times"
         expect "offline PC: the app that streamed comes first next time" "$(cat "$e2e/wake2.out")" "apps=Steam Big Picture+|Desktop+ "
+        expect "Start in Flat: with another app running it asks first" "$(cat "$e2e/no.out")" "MLXR_LAUNCHER_QUIT: Are you sure you want to quit Desktop?"
+        expect "Start in Flat: No, then another app starts" "$(cat "$e2e/no.log")" "--host FAKE-HOST-UUID-0001 --app 881448767 "
+        refute "Start in Flat: and not in Flat" "$(cat "$e2e/no.log")" "--start"
     else
         echo "note: no MLXR_FAKE_HOST (tests/backend's backend_fake_host_main): the end-to-end On start and CLI checks are skipped"
     fi
