@@ -1482,6 +1482,7 @@ After **Send**, a notice says how it went:
 
 - "Report sent. Thank you! Reference: 1a2b3c4d" (or "Suggestion sent..."). The reference is the start of the report's ID; the full IDs are in `~/Games/MoonlightXRNative/reports/sent.log`.
 - "No connection", "Sentry did not answer" or "Too many reports right now": the report is kept, and **Send Saved Reports** on the About tab sends it when you press it. Up to 5 are kept, for 7 days.
+- "Nothing was sent. The saved report can't be read.": the kept report's file is missing or damaged, so it's dropped.
 - "Report not accepted": it is saved as a zip for a GitHub issue instead.
 - "Already sent": the same report went before (a second press sends nothing).
 

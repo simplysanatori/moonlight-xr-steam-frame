@@ -483,6 +483,8 @@ MAP = [
     ("native_host_edit_failed", NATIVE),
     # native (lane kana-160): the Japanese keyboard without Anthy on the headset
     ("native_kana_no_convert", NATIVE),
+    # native (lane mouse-160): Send Saved Reports with only ones that can't be read
+    ("native_report_send_unreadable", NATIVE),
     # upstream's word for one of these cards' and pages' own
     ("native_firstrun_pad_l", "vr_panel_gamepad"),
     ("native_padcard_generic", "vr_panel_gamepad"),
