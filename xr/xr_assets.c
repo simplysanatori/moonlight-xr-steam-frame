@@ -479,3 +479,29 @@ void xrSetEnvironment(XrCtx* ctx, int choice) {
         LOGEV("environment %d, room %d", choice, roomEffective(ctx));
     }
 }
+
+// Native (lane pass-160): one way into another environment while the session runs, for the picker, an app's
+// look and the shortcut
+void xrGoToEnvironment(XrCtx* ctx, int cell) {
+    int was = ctx->pickerChoice;
+    xrSetEnvironment(ctx, cell);
+    ctx->passthrough = cell == ENV_CELL_PASSTHROUGH;
+    if (cell != was) {
+        if (cell == ENV_CELL_PASSTHROUGH) ctx->envBack = was;
+        resetDepthGovernor(ctx, "environment changed");
+    }
+}
+
+// app:passthrough (issue 12). Not written to config.ini: the picker's choice is still the one a stream
+// starts with
+int xrPassthroughToggle(XrCtx* ctx) {
+    if (ctx->passthrough) {
+        xrGoToEnvironment(ctx, ctx->envBack != ENV_CELL_PASSTHROUGH ? ctx->envBack : ENV_CELL_VOID);
+        return 1;
+    }
+    if (!ctx->alphaBlendSupported) {
+        return 0;
+    }
+    xrGoToEnvironment(ctx, ENV_CELL_PASSTHROUGH);
+    return 1;
+}

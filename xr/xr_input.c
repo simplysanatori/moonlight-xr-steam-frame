@@ -5436,6 +5436,14 @@ static void bindAppCommand(XrCtx* ctx, int code, float* out) {
             xrHostToggle(ctx);
             LOGI("host sheet %s from a binding", ctx->hostOpen || ctx->keysFloat ? "open" : "closed");
             break;
+        case XR_BIND_APP_PASSTHROUGH:
+            if (xrPassthroughToggle(ctx)) {
+                LOGI("passthrough %s from a binding", ctx->passthrough ? "on" : "off");
+            }
+            else {
+                LOGI("passthrough from a binding: this runtime has none");
+            }
+            break;
         default:
             break;
     }

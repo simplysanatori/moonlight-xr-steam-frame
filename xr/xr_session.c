@@ -2614,16 +2614,11 @@ static void dispatchInput(Host* h, XrUiEvents* ev) {
     }
     int pick = (int)in[IN_PICKER_PICK];
     if (pick >= 0 && pick < ctx->pickerCells) {
-        int envChanged = pick != ctx->pickerChoice;
-        xrSetEnvironment(ctx, pick);
-        ctx->passthrough = pick == ENV_CELL_PASSTHROUGH;
+        xrGoToEnvironment(ctx, pick);
         // environment: 1 passthrough, 2 void, 3..5 the rooms (settings.c ENV_NAMES)
         s->environment = xrEnvironmentSetting(pick);
         s->passthrough = pick == ENV_CELL_PASSTHROUGH;
         saveSettings(h, "environment");
-        if (envChanged) {
-            resetDepthGovernor(ctx, "environment changed");
-        }
     }
     if (in[IN_HINT] != 0.0f) {
         s->hand_hint_seen = 1;

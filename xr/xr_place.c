@@ -550,9 +550,7 @@ void xrLookIntoContext(XrCtx* ctx, const Settings* s) {
     }
     int cell = xrCellForEnvironment(settings_environment_id(s));
     if (cell != ctx->pickerChoice) {
-        xrSetEnvironment(ctx, cell);
-        ctx->passthrough = cell == ENV_CELL_PASSTHROUGH;
-        resetDepthGovernor(ctx, "environment changed");
+        xrGoToEnvironment(ctx, cell);
     }
     // The same room from another seat: the picture with it at once, as at the Seat press (cogApplyOption)
     int style = roomEffective(ctx);

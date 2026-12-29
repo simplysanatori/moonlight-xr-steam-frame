@@ -1511,6 +1511,9 @@ typedef struct XrCtx {
     int pickerCells;
     int envButtonHot;
     int loggedChoice;
+    // Native (lane pass-160): the cell app:passthrough goes back to, the last one before passthrough; 0
+    // (passthrough's own) for none yet, which is the void
+    int envBack;
 
     int cogButtonReady;
     int cogThumbReady;
@@ -2113,6 +2116,10 @@ void xrSetPicture(XrCtx* ctx, const int* values);
 int roomStyleForCell(int cell);
 int roomCellForStyle(int style);
 void xrSetEnvironment(XrCtx* ctx, int choice);
+// Native (lane pass-160): the same with passthrough and the depth governor told; and app:passthrough,
+// which returns whether anything changed
+void xrGoToEnvironment(XrCtx* ctx, int cell);
+int xrPassthroughToggle(XrCtx* ctx);
 
 // xr_display.c: the display refresh rate and the performance levels
 void probeDisplayExtensions(XrCtx* ctx);

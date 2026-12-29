@@ -43,7 +43,7 @@ static const char* const STICK_NAMES[] = { "scroll", "mouse", "wasd", "arrows", 
                                            "pad_left", "pad_right" };
 static const char* const APP_NAMES[] = { "keyboard", "ray", "recentre", "cog", "3d", "gamepad",
                                          "bringhere", "host", "zoomin", "zoomout", "zoomreset", "lookhold",
-                                         "aimfine" };
+                                         "aimfine", "passthrough" };
 _Static_assert(sizeof(APP_NAMES) / sizeof(APP_NAMES[0]) == XR_BIND_APP_COUNT, "an app name a code");
 
 static const char* const MODE_NAMES[] = { "pointer", "gamepad", "motion", "onehand" };
@@ -393,7 +393,7 @@ int xrBindActionParse(const char* text, XrBindAction* out, char* err, size_t cap
             if (i < 0) {
                 setErr(err, cap, col, vcol,
                        "unknown app command '%.*s' (keyboard, ray, recentre, cog, 3d, gamepad, "
-                       "bringhere, host, zoomin, zoomout, zoomreset, lookhold or none)", (int)vn, v);
+                       "bringhere, host, zoomin, zoomout, zoomreset, lookhold, aimfine, passthrough or none)", (int)vn, v);
                 return 0;
             }
             a.kind = kind;
@@ -665,6 +665,7 @@ int xrBindDefaultText(char* out, size_t cap) {
         "#                                                    a whole stick (left.stick, right.stick)\n"
         "#   app:keyboard|ray|recentre|cog|3d|gamepad|bringhere|host|zoomin|zoomout|zoomreset|lookhold\n"
         "#   app:aimfine                                      finer motion aim while held\n"
+        "#   app:passthrough                                  passthrough, and back to your room or the void\n"
         "#   none                                             nothing\n"
         "#\n"
         "# [pointer] is pointer mode, [gamepad] gamepad mode and [motion] motion aim,\n"
