@@ -1,0 +1,76 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: simplysanatori <149214925+simplysanatori@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 12:00:00 +0000
+Subject: [PATCH] Game Mode: stop asking the PCs while the headset streams
+
+The faded window stays mapped (patch 0012), so main.qml's stop for a hidden window never came and every
+known PC was asked every 3 seconds during the stream.
+---
+ app/gui/StreamSegue.qml | 9 ++++++++-
+ app/gui/main.qml        | 7 +++++--
+ 2 files changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/app/gui/StreamSegue.qml b/app/gui/StreamSegue.qml
+index 907d8ba..d755025 100644
+--- a/app/gui/StreamSegue.qml
++++ b/app/gui/StreamSegue.qml
+@@ -50,12 +50,18 @@ Item {
+     }
+ 
+     // Moonlight XR Native: Game Mode faded the window out instead of hiding it. Hide the
+-    // contents so the spinner stops and Qt Quick stops drawing during the stream.
++    // contents so the spinner stops and Qt Quick stops drawing during the stream, and stop
++    // asking the PCs, as main.qml does for a hidden window.
+     function vrWindowFaded()
+     {
+         stageSpinner.visible = false
+         stageLabel.visible = false
+         hintText.visible = false
++        window.streamFaded = true
++        if (window.pollingActive) {
++            ComputerManager.stopPollingAsync()
++            window.pollingActive = false
++        }
+     }
+ 
+     function displayLaunchError(text)
+@@ -98,6 +104,7 @@ Item {
+ 
+         // Moonlight XR Native: the window was never hidden, so polling may have idled out
+         // while the headset had the stream; refresh the PC and app list now
++        window.streamFaded = false
+         if (!window.pollingActive) {
+             ComputerManager.startPolling()
+             window.pollingActive = true
+diff --git a/app/gui/main.qml b/app/gui/main.qml
+index abe5265..b008f68 100644
+--- a/app/gui/main.qml
++++ b/app/gui/main.qml
+@@ -16,6 +16,9 @@ import MlxrOnStart 1.0
+ 
+ ApplicationWindow {
+     property bool pollingActive: false
++    // Moonlight XR Native: faded out for a stream in Game Mode (StreamSegue.qml): no polling until it ends,
++    // also when gamescope makes the window active again
++    property bool streamFaded: false
+ 
+     // Set by SettingsView to force the back operation to pop all
+     // pages except the initial view. This is required when doing
+@@ -180,7 +183,7 @@ ApplicationWindow {
+             inactivityTimer.stop()
+ 
+             // Restart polling if it was stopped
+-            if (!pollingActive) {
++            if (!pollingActive && !streamFaded) {
+                 ComputerManager.startPolling()
+                 pollingActive = true
+             }
+@@ -193,7 +196,7 @@ ApplicationWindow {
+             inactivityTimer.stop()
+ 
+             // Restart polling if it was stopped
+-            if (!pollingActive) {
++            if (!pollingActive && !streamFaded) {
+                 ComputerManager.startPolling()
+                 pollingActive = true
+             }

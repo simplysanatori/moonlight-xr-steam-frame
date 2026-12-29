@@ -1793,6 +1793,26 @@ sys.exit(0 if full>900 and 0.15*full<part<0.5*full and e==f and h<g else 1)" "$a
     refute "Game Mode: never hidden (unmapped)" "$r" "flat window hidden"
     order="$(echo "$r" | grep -n "faded out for the stream\|VR client exited with 0\|faded back in\|exposed after" | cut -d: -f2- | sed 's/ - Qt Info//' | tr '\n' '|')"
     case "$order" in *"faded out for the stream"*"VR client exited with 0"*"faded back in"*"exposed after"*) ok "Game Mode: fade out, exit, fade in, exposed: in that order";; *) fail "Game Mode order: $order";; esac
+    # and the PCs are not asked for their state while the headset streams (the window never hides, so main.qml's stop for a
+    # hidden one does not come), only again after it. The PC is section 3e's.
+    cp "$CONF" "$t/conf.poll"; cp "$MLXR_CONFIG_DIR/hosts.ini" "$t/hosts.poll"
+    SECTION=hosts setconf '1\localaddress=127.0.0.1' "1\\localport=${PFURL##*:}"
+    srvinfo $PERM_ALL true true SUNSHINE_SERVER_FREE 0 1 769 '<HttpsPort>1</HttpsPort>'
+    cat >"$t/poll-client.sh" <<'POLL'
+#!/bin/bash
+n() { grep -c serverinfo "$POLL_PC/requests.log"; }
+n > "$POLL_PC/before"; sleep 1; echo MLXR_STREAMING; sleep 3
+n > "$POLL_PC/from"; sleep 7; n > "$POLL_PC/to"
+POLL
+    chmod +x "$t/poll-client.sh"; : > "$pf/requests.log"
+    POLL_PC="$pf" XDG_CURRENT_DESKTOP=gamescope SteamAppId= MLXR_LAUNCHER_HIDE_WINDOW=1 MLXR_LAUNCHER_FLAT_CHECK=0 MLXR_NATIVE_CLIENT="$t/poll-client.sh" \
+      MLXR_LAUNCHER_DEMO="gaming-pc:Desktop" MLXR_LAUNCHER_SCREENSHOT="$t/poll.png@18000" "$RUN" >"$t/poll.out" 2>&1
+    uiout "$t/poll.out" "Game Mode, no polling"
+    [ "$(cat "$pf/before")" -gt 0 ] && ok "Game Mode: the PC is polled before the stream" || fail "Game Mode: the PC was not polled at all"
+    expect "Game Mode: not during it" "[$(cat "$pf/to")]" "[$(cat "$pf/from")]"
+    [ "$(grep -c serverinfo "$pf/requests.log")" -gt "$(cat "$pf/to")" ] && ok "Game Mode: and again after it" || fail "Game Mode: no polling after the stream"
+    srvinfo $PERM_ALL true true SUNSHINE_SERVER_FREE 0 1 769
+    cp "$t/conf.poll" "$CONF"; cp "$t/hosts.poll" "$MLXR_CONFIG_DIR/hosts.ini"
     # 1.4.0 (Dev 5): while the client's flat window shows, the launcher's windows are unmapped (gamescope's focus and
     # keyboard stay on the client's window); on "to-vr" mapped again at opacity 0 before the client is answered,
     # nothing faded in meanwhile; at the end the stock return as before
