@@ -363,9 +363,7 @@ struct Opening {
 
     // own: off the queue this route's text comes on
     void event(const vr::VREvent_t& ev, bool own, const char* queue) {
-        // A copy: the event is packed to 4 bytes on Linux, so its 8 byte fields aren't aligned where they are
-        vr::VREvent_Keyboard_t k;
-        std::memcpy(&k, &ev.data, sizeof k);
+        const vr::VREvent_Keyboard_t& k = ev.data.keyboard;
         const char* name = nullptr;
         switch (ev.eventType) {
             case vr::VREvent_KeyboardCharInput: {
