@@ -545,6 +545,15 @@ static void testBoth(void) {
     frameAt(s, "", t += SEC);
     unsigned front = s->out.count;
     CHECK(locates == 0 && statsShown(c) && wristQuads(s, q) == 0);
+    // Put on a wrist, they are drawn without the keys at once, and with them back in front
+    CHECK(c->statsKeys != 0);
+    drawsOf(s);
+    c->statsPosition = STATS_POS_LEFT;
+    frameAt(s, "", t += SEC / 100);
+    CHECK(drawsOf(s) == 1 && c->statsKeys == 0);
+    c->statsPosition = STATS_POS_FRONT;
+    frameAt(s, "", t += SEC / 100);
+    CHECK(drawsOf(s) == 1 && c->statsKeys != 0);
     for (int side = STATS_WRIST_BACK; side <= STATS_WRIST_INSIDE; side++) {
         c->statsWristSide = side;
         for (int pos = STATS_POS_LEFT; pos <= STATS_POS_BOTH; pos++) {
