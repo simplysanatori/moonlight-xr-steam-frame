@@ -845,7 +845,17 @@ static void test_send(void) {
     f = fopen(p, "w");
     if (f) { fputs(back, f); fclose(f); }
     int sent = 0;
-    CHECK(mlxr_report_queue_send(&d, &o, &sent) == MLXR_SEND_RATE_LIMITED && sent == 1 && mlxr_report_queue_count(&d) == 4);
+    CHECK(mlxr_report_queue_send(&d, &o, &sent) == MLXR_SEND_OK && sent == 1 && mlxr_report_queue_count(&d) == 4);
+    CHECK(o.wait_minutes == 0);
+    // the reference is the one that went, not the next one's
+    f = fopen(p, "r");
+    char last[256] = "", id[40] = "";
+    while (f && fgets(last, sizeof last, f)) sscanf(last, "%*s %*s %39s", id);
+    if (f) fclose(f);
+    CHECK(strlen(o.ref) == 8 && !strncmp(o.ref, id, 8) && !strcmp(o.event_id, id));
+    // pressed again at once: none can go, and it says so
+    CHECK(mlxr_report_queue_send(&d, &o, &sent) == MLXR_SEND_RATE_LIMITED && sent == 0 && o.wait_minutes == 1);
+    CHECK(mlxr_report_queue_count(&d) == 4);
     mlxr_send_test_answer = NULL;
     unsetenv("MLXR_CRASH_DIR");
 #endif
