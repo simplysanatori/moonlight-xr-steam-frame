@@ -1724,6 +1724,16 @@ static void test_stats_style(void) {
     settings_from_text(&back, text, NULL);
     CHECK(back.motion_aim_hand == 1);
     free(text);
+    // native (lane ft-aim): its tuning
+    settings_defaults(&s);
+    CHECK(s.motion_aim_vertical == 100 && s.motion_aim_accel == 0 && s.motion_aim_deadzone == 1);
+    settings_from_text(&s, "[vr]\nmotion_aim_vertical = 60\nmotion_aim_accel = 150\nmotion_aim_deadzone = 0\n", &info);
+    CHECK(info.bad == 0 && info.unknown == 0);
+    text = settings_to_text(&s);
+    settings_defaults(&back);
+    settings_from_text(&back, text, NULL);
+    CHECK(back.motion_aim_vertical == 60 && back.motion_aim_accel == 150 && back.motion_aim_deadzone == 0);
+    free(text);
 }
 
 // The Head locked row's third cell, the leash, the per app switch and the

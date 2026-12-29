@@ -167,6 +167,8 @@ typedef struct Settings {
     int motion_aim;        // native (lane motionaim-160): turning a controller aims, the buttons are keys
     int motion_aim_speed;  // percent (MOTION_AIM_SPEED_MIN..MAX)
     int motion_aim_hand;   // native (lane ft-aim): MOTION_AIM_HAND_RIGHT, LEFT, the controller that aims
+    int motion_aim_vertical, motion_aim_accel;   // native (lane ft-aim): percent (MOTION_AIM_VERTICAL_, _ACCEL_)
+    int motion_aim_deadzone;   // degrees a second, 0..MOTION_AIM_DEADZONE_MAX
     int controllers_start; // native (lane ft-aim): PAD_START_POINTER, GAMEPAD, what the controllers are as a stream starts
     int wrist_glance;      // native (lane wristglance-160)
     int keyboard;          // native (lane steamkb-160): what types to the PC: 0 the headset's keyboard, 1 Steam's (xr_steamkb.h KEYBOARD_)

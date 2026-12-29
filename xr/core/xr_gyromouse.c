@@ -37,6 +37,13 @@ static int payOut(float* carry) {
 
 void gyroMouseStep(GyroMouse* g, int mode, int speedPercent, int neutral, int tracked, float yaw, float pitch,
                    float leftTrigger, int open, int64_t timeNs, int* outDx, int* outDy) {
+    gyroMouseStepTuned(g, &GYRO_MOUSE_TUNE_DEFAULT, mode, speedPercent, neutral, tracked, yaw, pitch, leftTrigger,
+                       open, timeNs, outDx, outDy);
+}
+
+void gyroMouseStepTuned(GyroMouse* g, const GyroMouseTune* tune, int mode, int speedPercent, int neutral,
+                        int tracked, float yaw, float pitch, float leftTrigger, int open, int64_t timeNs,
+                        int* outDx, int* outDy) {
     *outDx = 0;
     *outDy = 0;
     if (mode == GYRO_MOUSE_OFF) {
@@ -72,12 +79,18 @@ void gyroMouseStep(GyroMouse* g, int mode, int speedPercent, int neutral, int tr
     }
     float turn = hypotf(x, y);
     float speed = turn / ((float)gap * 1e-9f);
-    if (!(speed > GYRO_MOUSE_DEADZONE) || speed > GYRO_MOUSE_JUMP_DEG_S || turn > GYRO_MOUSE_JUMP_DEG) {
+    float deadzone = (float)tune->deadzone;
+    if (!(speed > deadzone) || speed > GYRO_MOUSE_JUMP_DEG_S || turn > GYRO_MOUSE_JUMP_DEG) {
         return;
     }
-    float gain = (speed - GYRO_MOUSE_DEADZONE) / speed * GYRO_MOUSE_PX_DEG * (float)speedPercent / 100.0f;
+    float gain = (speed - deadzone) / speed * GYRO_MOUSE_PX_DEG * (float)speedPercent / 100.0f;
+    if (tune->accel > 0) {
+        float fast = (speed - GYRO_MOUSE_ACCEL_FROM_DEG_S) / (GYRO_MOUSE_ACCEL_FULL_DEG_S - GYRO_MOUSE_ACCEL_FROM_DEG_S);
+        gain *= 1.0f + fminf(1.0f, fmaxf(0.0f, fast)) * (float)tune->accel / 100.0f;
+    }
+    float gainY = tune->vertical == 100 ? gain : gain * (float)tune->vertical / 100.0f;
     g->carryX += x * gain;
-    g->carryY += y * gain;
+    g->carryY += y * gainY;
     *outDx = payOut(&g->carryX);
     *outDy = payOut(&g->carryY);
 }

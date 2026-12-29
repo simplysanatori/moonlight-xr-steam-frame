@@ -311,6 +311,9 @@ static const SettingDesc TABLE[] = {
     // Native (lane ft-aim)
     DE("vr", "controllers_start", controllers_start, PADSTART_NAMES, PAD_START_POINTER, "native: what the controllers are once a stream is up: pointer or gamepad (gamepad mode, as the gamepad_toggle shortcut turns it on). With motion_aim on, a stream starts in motion aim instead"),
     DE("vr", "motion_aim_hand", motion_aim_hand, AIMHAND_NAMES, MOTION_AIM_HAND_RIGHT, "native: the controller motion aim aims with, right or left. With left, [motion]'s defaults change sides (not View, Menu or a line of your own in bindings.ini)"),
+    DI("vr", "motion_aim_vertical", motion_aim_vertical, MOTION_AIM_VERTICAL_MIN, MOTION_AIM_VERTICAL_MAX, MOTION_AIM_VERTICAL_DEFAULT, "native: percent of motion_aim_speed that up and down has"),
+    DI("vr", "motion_aim_accel", motion_aim_accel, 0, MOTION_AIM_ACCEL_MAX, MOTION_AIM_ACCEL_DEFAULT, "native: percent more speed on a fast turn: none up to 30 degrees a second, all of it from 240; not while app:aimfine is held"),
+    DI("vr", "motion_aim_deadzone", motion_aim_deadzone, 0, MOTION_AIM_DEADZONE_MAX, MOTION_AIM_DEADZONE_DEFAULT, "native: degrees a second motion aim's turn has to pass before the mouse moves"),
     // debug
     DI("debug", "depth_rate", depth_rate, DEPTH_RATE_MIN, DEPTH_RATE_MAX, DEPTH_RATE_DEFAULT, "seekbar_vr_inference_cadence: the most depth maps made per second (the 3D picture follows the video; fewer saves the CPU)"),
     DI("debug", "depth_threads", depth_threads, DEPTH_THREADS_MIN, DEPTH_THREADS_MAX, DEPTH_THREADS_DEFAULT, "native: the CPU threads the depth model runs on in 3D, 1..4; 2 as Moonlight XR runs it, 3 makes each depth map a few milliseconds sooner (up to about 10) for another core's worth of CPU (the MLXR_DEPTH_THREADS variable overrides it); read when the model starts"),

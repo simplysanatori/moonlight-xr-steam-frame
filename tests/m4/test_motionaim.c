@@ -254,6 +254,23 @@ static void plays(void) {
     CHECK(mouseX >= 190 && mouseX <= 200);
     st.motion_aim_speed = 100;
     xrApplySettings(c, &st);
+    // Native (lane ft-aim): up and down on its own, and a faster turn going further
+    st.motion_aim_vertical = 50;
+    xrApplySettings(c, &st);
+    turn(20, -0.5f, 0.5f);
+    CHECK(mouseX >= 95 && mouseX <= 100 && mouseY <= -47 && mouseY >= -51);
+    st.motion_aim_vertical = 100;
+    st.motion_aim_accel = 200;
+    xrApplySettings(c, &st);
+    turn(20, -2.0f, 0.0f);   // 288 degrees a second
+    CHECK(mouseX >= 1180 && mouseX <= 1200);
+    st.motion_aim_accel = 0;
+    st.motion_aim_deadzone = 10;
+    xrApplySettings(c, &st);
+    turn(20, -0.06f, 0.0f);   // 8.6
+    CHECK(mouseX == 0);
+    st.motion_aim_deadzone = 1;
+    xrApplySettings(c, &st);
     // with the controllers as a mouse switched off it plays the same
     pointer = 0;
     play();

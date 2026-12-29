@@ -134,6 +134,9 @@ const VrKey kVrKeys[] = {
     { "vr.point_hand", 'e', 0, 0, 2, "either|right|left" },   // Native (lane onehand-160)
     { "vr.controllers_start", 'e', 0, 0, 1, "pointer|gamepad" },   // Native (lane ft-aim)
     { "vr.motion_aim_hand", 'e', 0, 0, 1, "right|left" },
+    { "vr.motion_aim_vertical", 'i', 100, 10, 200, nullptr },
+    { "vr.motion_aim_accel", 'i', 0, 0, 200, nullptr },
+    { "vr.motion_aim_deadzone", 'i', 1, 0, 10, nullptr },
     { "screen.crop_left", 'i', 0, 0, 25, nullptr },
     { "screen.crop_right", 'i', 0, 0, 25, nullptr },
     { "screen.crop_top", 'i', 0, 0, 25, nullptr },
@@ -920,6 +923,9 @@ QVector<MlxrPrefs::IniEntry> MlxrPrefs::profileIniEntries() const
         { "vr", "motion_aim_speed", m_vr.value("vr.motion_aim_speed") },
         { "vr", "point_hand", m_vr.value("vr.point_hand") },
         { "vr", "controllers_start", m_vr.value("vr.controllers_start") },
+        { "vr", "motion_aim_vertical", m_vr.value("vr.motion_aim_vertical") },
+        { "vr", "motion_aim_accel", m_vr.value("vr.motion_aim_accel") },
+        { "vr", "motion_aim_deadzone", m_vr.value("vr.motion_aim_deadzone") },
         { "stream", "lower_bitrate_offer", m_vr.value("stream.lower_bitrate_offer") },
         { "3d", "steady_depth", m_vr.value("3d.steady_depth") },
         { "3d", "swap_eyes", m_vr.value("3d.swap_eyes") },

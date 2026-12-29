@@ -2342,6 +2342,39 @@ Flickable {
             names: [qsTr("Right"), qsTr("Left")]
         }
 
+        VrSlider {
+            key: "vr.motion_aim_vertical"
+            title: qsTr("Motion aim vertical speed")
+            tip: qsTr("How far the mouse moves up and down, as a share of left and right.")
+            reason: MlxrPrefs.vr["vr.motion_aim"] === true ? "" : qsTr("Motion aim is off")
+            from: 10
+            to: 200
+            stepSize: 10
+            suffix: "%"
+        }
+
+        VrSlider {
+            key: "vr.motion_aim_accel"
+            title: qsTr("Motion aim acceleration")
+            tip: qsTr("How much further the mouse goes when you turn the controller fast.")
+            reason: MlxrPrefs.vr["vr.motion_aim"] === true ? "" : qsTr("Motion aim is off")
+            from: 0
+            to: 200
+            stepSize: 10
+            suffix: "%"
+        }
+
+        VrSlider {
+            key: "vr.motion_aim_deadzone"
+            title: qsTr("Motion aim dead zone")
+            tip: qsTr("A turn slower than this doesn't move the mouse, so a hand held still doesn't drift.")
+            reason: MlxrPrefs.vr["vr.motion_aim"] === true ? "" : qsTr("Motion aim is off")
+            from: 0
+            to: 10
+            stepSize: 1
+            suffix: " °/s"
+        }
+
         // Native (lane onehand-160): the headset's Pointing controller row, Controls tab (PROPOSED text)
         VrChoice {
             key: "vr.point_hand"

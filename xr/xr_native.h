@@ -642,6 +642,8 @@ void xrSetGyroMouse(XrCtx* ctx, int mode, int speed);
 void xrSetMotionAim(XrCtx* ctx, int setting, int speed);
 // Native (lane ft-aim): [vr] motion_aim_hand (MOTION_AIM_HAND_), the controller that aims
 void xrSetMotionAimHand(XrCtx* ctx, int hand);
+// Native (lane ft-aim): [vr] motion_aim_vertical and motion_aim_accel (percent), motion_aim_deadzone (degrees a second)
+void xrSetMotionAimTune(XrCtx* ctx, int vertical, int accel, int deadzone);
 int xrMotionAimSet(XrCtx* ctx, int on, const char* from);
 // Native (1.6.0): [vr] pad_deadzone_*, pad_trigger_*, pad_curve_* and pad_rumble_*, from the next frame
 void xrSetPadTune(XrCtx* ctx, const PadTune* tune);

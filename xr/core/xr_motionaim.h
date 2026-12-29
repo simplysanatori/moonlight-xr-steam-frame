@@ -21,6 +21,14 @@
 #define MOTION_AIM_SPEED_MAX 400
 #define MOTION_AIM_SPEED_STEP 10
 #define MOTION_AIM_SPEED_DEFAULT 100
+// Native (lane ft-aim): [vr] motion_aim_vertical, motion_aim_accel and motion_aim_deadzone (GyroMouseTune)
+#define MOTION_AIM_VERTICAL_MIN 10
+#define MOTION_AIM_VERTICAL_MAX 200
+#define MOTION_AIM_VERTICAL_DEFAULT 100
+#define MOTION_AIM_ACCEL_MAX 200
+#define MOTION_AIM_ACCEL_DEFAULT 0
+#define MOTION_AIM_DEADZONE_MAX 10
+#define MOTION_AIM_DEADZONE_DEFAULT 1
 // What is left of the speed while app:aimfine is held
 #define MOTION_AIM_FINE_PERCENT 40
 
@@ -28,6 +36,7 @@ typedef struct {
     int setting; // [vr] motion_aim
     int speed;   // [vr] motion_aim_speed
     int left;    // [vr] motion_aim_hand is the left one
+    GyroMouseTune tune;   // native (lane ft-aim)
     int on;      // the session's mode is motion aim
     int live;    // the controllers are the game's this frame (motionAimLive)
     int ready;   // every control has been let go since it came live
@@ -46,6 +55,8 @@ typedef struct {
 } MotionAimGate;
 
 int motionAimSpeedClamp(int percent);
+// Native (lane ft-aim): each within its range
+GyroMouseTune motionAimTune(int vertical, int accel, int deadzone);
 
 // The mode (XR_BIND_MODE_) the mode shortcut goes to from this one: back to the pointer from the other
 // two, and from the pointer to motion aim with the setting on, else the gamepad
@@ -62,7 +73,7 @@ int motionAimReady(MotionAim* m, int neutral, int tracked);
 
 // A ready frame's motion in pixels, right and down positive. yaw and pitch are headAimAngles' of the
 // controller; hold is the hand being brought back, and the frame it ends on measures from itself; fine is
-// the slower aim.
+// the slower aim, which has no acceleration.
 void motionAimTurn(MotionAim* m, int hold, int fine, float yaw, float pitch, int64_t timeNs, int* outDx,
                    int* outDy);
 

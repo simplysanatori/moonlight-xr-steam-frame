@@ -122,7 +122,7 @@ const char* const kProfileVrIds[] = {
     "vr.pad_curve_left", "vr.pad_curve_right", "vr.pad_rumble_left", "vr.pad_rumble_right",
     "vr.gyro_mouse", "vr.gyro_mouse_speed", "vr.pad_trackpad", "stream.lower_bitrate_offer",
     "vr.motion_aim", "vr.motion_aim_speed", "3d.steady_depth", "3d.swap_eyes", "vr.point_hand",
-    "vr.controllers_start",   // Native (lane ft-aim)
+    "vr.controllers_start", "vr.motion_aim_vertical", "vr.motion_aim_accel", "vr.motion_aim_deadzone",   // Native (lane ft-aim)
 };
 
 // A saved or typed value of one of those as the VR client reads it; false when it is not one it takes

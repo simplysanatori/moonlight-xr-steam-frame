@@ -8344,6 +8344,13 @@ void xrSetMotionAim(XrCtx* ctx, int setting, int speed) {
 }
 
 // Native (lane ft-aim): see xr_native.h
+void xrSetMotionAimTune(XrCtx* ctx, int vertical, int accel, int deadzone) {
+    if (ctx != NULL) {
+        ctx->motion.tune = motionAimTune(vertical, accel, deadzone);
+    }
+}
+
+// Native (lane ft-aim): see xr_native.h
 void xrSetMotionAimHand(XrCtx* ctx, int hand) {
     int left = hand == MOTION_AIM_HAND_LEFT;
     if (ctx == NULL || left == ctx->motion.left) {
