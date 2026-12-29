@@ -43,6 +43,16 @@ The stats can be on either controller or both (`statsOnWrist`). On the same wris
 
 `XR_HOST_PAGE_EDIT` is reached from the PC page. `editPress` in `xr/xr_host.c` does its cells. Add is `XrHostChord`, then `XrHostCompose` for the name (`hostEditStep`, `XR_HOSTEDIT_`); `xrHostFrame` goes back to the page if the keyboard is put away. Every change reads `macros.ini` afresh and touches the macro's own line only (`xr/core/xr_macroedit.[ch]`, pure text work; `tests/xrcore/test_macroedit.c`).
 
+The app's own macros (1.6.0) are `XrMacros.macro[XR_MACRO_APP]` and up, from the `[app "Name"]` sections that match `ctx->bindApp`, read as `readSection` in `xr/core/xr_bind.c` reads them. Their page is `XR_HOST_MACRO_PAGE_APP`, which is the page number that index is on, so a cell's macro is found as on the others. Its button is in the header once the app has a macro, and always where they are edited (`xrHostHeaderPages`). `xrBindSetApp` calls `xrHostSetApp`, which shows it first. The text functions take the app and look at nothing outside its sections; `hostEditApp` says which kind is being edited.
+
+## Macros held down (`hold:`, 1.6.0)
+
+`XrHostHold` (`xr/core/xr_hostkeys.[ch]`) is apart from `hostRun`, so a macro can play during it. The runner, `pressZone` and the question never take a macro of `hold:` steps; only a trigger going down on its cell starts one (`holdHostKeys` in `xr/xr_input.c`, from `updateHostSheet` and `updateWristKeys`).
+
+Nothing has to remember to end it. `keepHostKeys`, near the end of the pointer's frame, asks for one more frame while the trigger is down, the sheet is up, the hand is tracked, and its profile and the mode are those it was pressed with. `holdStep` in `xr/xr_host.c`, from `xrHostFrame`, lets go in the first frame without that, which every early return of `xrUpdateInput` is. A session that ends with no frame after it goes through `letHeldKeysGo` in `xr/xr_session.c`. VR to Flat, a reconnect and the stream's end are `vrkb_release_all` in `app/main.c`.
+
+The keys are `KBF_FLAG_DOWN` and `UP`, one a frame. The modifiers are a level in `IN_KB_MODS` with the keyboard's, so neither lets go of the other's. `VrKeyboard` has room for four keys of it beside the keyboards' own.
+
 ## The PC page (lane wave4-apollo: PLAN 4.6, 4b.4, 4b.5)
 
 A second page of the same sheet, reached by `XR_HOST_ZONE_PAGE` (a header button left of Close; the label flips to Back). The header (Close, the page button) is the same on both pages, so `xrHostPress` handles it before it hands a PC page press to `pcPress`. `ctx->hostPage` is the page showing, `xrHostOpen` starts on the main one. Geometry and cell kinds are in the "PC page" block at the end of `xr/core/xr_hostkeys.[ch]` (`xrHostZoneAtPage`, `xrHostPcCellKind`), so it stays apart from the main page's entries: cells 0 and 1 are Paste and Send text, cells 5..12 are the host's commands. A command cell always asks first (the same confirmation box; `UiView.host_confirm_cmd` makes it say Run and name the command).
@@ -68,11 +78,14 @@ Apollo runs a command when it gets a reliable 4-byte control packet `{index, 0, 
 ```
 [macros]                       ; optional heading
 name = step step, step ...     ; steps are separated by spaces or commas
+[app "Name"]                   ; the macros of that app alone, up to 8 (1.5.0 and older pass over them)
+name = step
 ```
 
 - Step `mods+key`: tap (`ctrl+shift+esc`, `esc`, `volumeup`, `0x41`), a `key:` prefix is allowed.
 - `down:<key>` / `up:<key>`: one key, no modifiers in front. A modifier key holds or lets go of that modifier for the taps after it; the run lets go of whatever it still holds when it ends, is aborted or is replaced.
 - `wait:<ms>`: 1 to 5000.
+- `hold:<mods+key>`: down for as long as the cell is pressed. All of a macro's steps or none, no `!`, at most four keys that are not modifiers. 1.5.0 and older leave the line out.
 - A `!` as the first character of the first step makes the macro ask first.
 - Comments: a line starting `#` or `;`, or ` ;` / ` #` after the steps. UTF-8 BOM and `\r\n` are fine. Names are at most 27 characters, case blind, the first of two with one name stands. At most 32 macros (four pages of eight) and 32 steps.
 - Errors: `line N: why`, a bad line is left out, `XrMacros.errors` counts them and `.error` has the first. `xrHostLoadMacros` logs both.
@@ -86,6 +99,8 @@ One event a frame goes into `out[IN_KEY]` / `out[IN_KEY_MODS]` (the key slot the
 | tap of `vk` with `mods` | `mods` plus `KBF_FLAG_CHORD` | holds `mods`, presses `vk`, lets go of the modifiers it brought (it never leaves one held, so no `IN_KB_MODS` bookkeeping is needed) |
 | `DOWN` / `UP` | `mods` plus `KBF_FLAG_DOWN` or `KBF_FLAG_UP` | the Full keyboard's path |
 | `HOLD` / `LET` | `bits` plus `KBF_FLAG_HOLD` or `KBF_FLAG_LET` | puts modifiers down / up on the host, no key |
+
+With `[vr] type_text` a character of the keyboards has `KBF_FLAG_TEXT` in `IN_KEY_MODS` and the character itself in `IN_KEY` (`asText` in `xr/xr_keyboard.c` says when), plus `KBF_FLAG_DEAD` for a dead key. Only a down is ever text. The Full keyboard's up still comes, and `vrkb_type` drops it for a key that isn't down.
 
 `xrHostFrame` is called from the top of `xrKeyboardFrame` (end of each input pass), so macro playback needs no hook in `xr_input.c`.
 

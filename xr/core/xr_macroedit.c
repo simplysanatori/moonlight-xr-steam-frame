@@ -59,8 +59,10 @@ void xrMacroStepsName(int vk, int mods, char* out, size_t cap) {
 
 // ---- a name -----------------------------------------------------------------------------------------------
 
-static int findName(const XrMacros* m, const char* name) {
-    for (int i = 0; m != NULL && i < m->count; i++) {
+// Among the app's own (app) or the others
+static int findName(const XrMacros* m, int app, const char* name) {
+    int first = app ? XR_MACRO_APP : 0;
+    for (int i = first; m != NULL && xrMacroAt(m, i) != NULL; i++) {
         if (strcasecmp(m->macro[i].name, name) == 0) {
             return i;
         }
@@ -83,7 +85,7 @@ static void cutName(char* s, size_t most) {
     s[n] = '\0';
 }
 
-int xrMacroNameClean(const XrMacros* m, const char* typed, int self, char out[XR_MACRO_NAME]) {
+int xrMacroNameClean(const XrMacros* m, int app, const char* typed, int self, char out[XR_MACRO_NAME]) {
     char base[XR_MACRO_NAME * 4];
     size_t n = 0;
     for (const char* p = typed; *p != '\0' && n + 1 < sizeof(base); p++) {
@@ -100,7 +102,7 @@ int xrMacroNameClean(const XrMacros* m, const char* typed, int self, char out[XR
     cutName(base, XR_MACRO_NAME - 1);
     snprintf(out, XR_MACRO_NAME, "%s", base);
     for (int k = 2; out[0] != '\0'; k++) {
-        int has = findName(m, out);
+        int has = findName(m, app, out);
         if (has < 0 || has == self) {
             return 1;
         }
@@ -156,19 +158,23 @@ static char* splice(const char* text, size_t at, size_t len, const char* with, s
 }
 
 // The macros of a text, to free()
-static XrMacros* parsed(const char* text) {
+static XrMacros* parsed(const char* text, const char* app) {
     XrMacros* m = malloc(sizeof(*m));
     if (m != NULL) {
-        xrMacrosParse(m, text);
+        xrMacrosParseApp(m, text, app);
     }
     return m;
 }
 
+static int countOf(const XrMacros* m, const char* app) {
+    return app != NULL ? m->appCount : m->count;
+}
+
 // What was made, if it reads back as it should: no fewer macros than that (a line left out until now, for its
 // name or for the room, may have come in), and this one, if any, among them
-static char* checked(char* out, int count, const char* name) {
-    XrMacros* m = out != NULL && strlen(out) <= TEXT_MAX ? parsed(out) : NULL;
-    int ok = m != NULL && m->count >= count && (name == NULL || findName(m, name) >= 0);
+static char* checked(char* out, const char* app, int count, const char* name) {
+    XrMacros* m = out != NULL && strlen(out) <= TEXT_MAX ? parsed(out, app) : NULL;
+    int ok = m != NULL && countOf(m, app) >= count && (name == NULL || findName(m, app != NULL, name) >= 0);
     free(m);
     if (!ok) {
         free(out);
@@ -177,17 +183,18 @@ static char* checked(char* out, int count, const char* name) {
     return out;
 }
 
-char* xrMacroTextAdd(const char* text, const char* name, const char* steps) {
+char* xrMacroTextAdd(const char* text, const char* app, const char* name, const char* steps) {
     if (text == NULL) {
         text = "";
     }
-    XrMacros* m = parsed(text);
-    if (m == NULL) {
+    XrMacros* m = parsed(text, app);
+    if (m == NULL || (app != NULL && !xrMacroAppOk(app))) {
+        free(m);
         return NULL;
     }
-    int count = m->count;
-    int taken = findName(m, name) >= 0;
-    int after = count > 0 ? m->macro[count - 1].line : 0;
+    int count = countOf(m, app);
+    int taken = findName(m, app != NULL, name) >= 0;
+    int after = count > 0 ? m->macro[(app != NULL ? XR_MACRO_APP : 0) + count - 1].line : app != NULL ? m->appLine : 0;
     free(m);
     if (taken) {
         return NULL;
@@ -196,49 +203,98 @@ char* xrMacroTextAdd(const char* text, const char* name, const char* steps) {
     char line[512];
     size_t at = strlen(text);
     if (after > 0) {
-        // under the last one, so it is in its section whatever comes after
+        // under the last one, or the heading with none, so it is in its section whatever comes after
         Span s = lineSpan(text, after);
         at = s.at + s.len;
         snprintf(line, sizeof(line), "%s%s = %s", eol, name, steps);
-        return checked(splice(text, at, 0, line, strlen(line)), count + 1, name);
+        return checked(splice(text, at, 0, line, strlen(line)), app, count + 1, name);
     }
     const char* start = at > 0 && text[at - 1] != '\n' ? eol : "";
+    if (app != NULL) {
+        snprintf(line, sizeof(line), "%s%s[app \"%s\"]%s%s = %s%s", start, at > 0 ? eol : "", app, eol, name, steps, eol);
+        return checked(splice(text, at, 0, line, strlen(line)), app, 1, name);
+    }
     if (strcasestr(text, "[macros]") != NULL) {
         snprintf(line, sizeof(line), "%s%s = %s%s", start, name, steps, eol);
-        char* out = checked(splice(text, at, 0, line, strlen(line)), 1, name);
+        char* out = checked(splice(text, at, 0, line, strlen(line)), app, 1, name);
         if (out != NULL) {
             return out;
         }
     }
     snprintf(line, sizeof(line), "%s[macros]%s%s = %s%s", start, eol, name, steps, eol);
-    return checked(splice(text, at, 0, line, strlen(line)), 1, name);
+    return checked(splice(text, at, 0, line, strlen(line)), app, 1, name);
 }
 
-char* xrMacroTextRename(const char* text, const char* name, const char* to) {
-    XrMacros* m = parsed(text);
-    int i = findName(m, name);
+char* xrMacroTextRename(const char* text, const char* app, const char* name, const char* to) {
+    XrMacros* m = parsed(text, app);
+    int i = findName(m, app != NULL, name);
     if (i < 0) {
         free(m);
         return NULL;
     }
-    int count = m->count;
+    int count = countOf(m, app);
     Span s = lineSpan(text, m->macro[i].line);
     size_t old = strlen(m->macro[i].name);
     free(m);
     while (text[s.at] == ' ' || text[s.at] == '\t') {
         s.at++;
     }
-    return checked(splice(text, s.at, old, to, strlen(to)), count, to);
+    return checked(splice(text, s.at, old, to, strlen(to)), app, count, to);
 }
 
-char* xrMacroTextRemove(const char* text, const char* name) {
-    XrMacros* m = parsed(text);
-    int i = findName(m, name);
+char* xrMacroTextHold(const char* text, const char* app, const char* name, int hold) {
+    XrMacros* m = parsed(text, app);
+    int i = findName(m, app != NULL, name);
+    if (i < 0 || !xrMacroCanHold(&m->macro[i])) {
+        free(m);
+        return NULL;
+    }
+    int count = countOf(m, app);
+    int held = xrHostSeqHolds(&m->macro[i].seq);
+    Span s = lineSpan(text, m->macro[i].line);
+    free(m);
+    const char* end = text + s.at + s.len;
+    const char* p = memchr(text + s.at, '=', s.len);
+    char line[1024];   // of 511 characters at most
+    size_t n = 0;
+    int was = '=';
+    if (held == (hold != 0) || p == NULL) {
+        return held == (hold != 0) ? strdup(text) : NULL;
+    }
+    size_t at = (size_t)(++p - text);
+    for (int comment = 0; p < end && n + 8 < sizeof(line); was = *p++) {
+        int first = strchr("= \t,", was) != NULL && strchr(" \t,", *p) == NULL;
+        comment |= first && was != ',' && (*p == ';' || *p == '#');
+        if (first && !comment) {
+            // "key:" before a key means nothing, and hold: does not go with it
+            size_t lead = strncasecmp(p, held ? "hold:" : "key:", held ? 5 : 4) == 0 ? (held ? 5 : 4) : 0;
+            n += (size_t)snprintf(line + n, sizeof(line) - n, "%s", hold ? "hold:" : "");
+            p += lead;
+        }
+        line[n++] = *p;
+    }
+    if (p < end) {
+        return NULL;
+    }
+    char* out = checked(splice(text, at, (size_t)(end - text) - at, line, n), app, count, name);
+    m = out != NULL ? parsed(out, app) : NULL;
+    int ok = m != NULL && xrHostSeqHolds(&m->macro[findName(m, app != NULL, name)].seq) == (hold != 0);
+    free(m);
+    if (!ok) {
+        free(out);
+        return NULL;
+    }
+    return out;
+}
+
+char* xrMacroTextRemove(const char* text, const char* app, const char* name) {
+    XrMacros* m = parsed(text, app);
+    int i = findName(m, app != NULL, name);
     if (i < 0) {
         free(m);
         return NULL;
     }
-    int count = m->count;
+    int count = countOf(m, app);
     Span s = lineSpan(text, m->macro[i].line);
     free(m);
     size_t len = s.len;
@@ -248,17 +304,17 @@ char* xrMacroTextRemove(const char* text, const char* name) {
     if (text[s.at + len] == '\n') {
         len++;
     }
-    return checked(splice(text, s.at, len, "", 0), count - 1, NULL);
+    return checked(splice(text, s.at, len, "", 0), app, count - 1, NULL);
 }
 
-char* xrMacroTextSwap(const char* text, const char* a, const char* b) {
-    XrMacros* m = parsed(text);
-    int ia = findName(m, a), ib = findName(m, b);
+char* xrMacroTextSwap(const char* text, const char* app, const char* a, const char* b) {
+    XrMacros* m = parsed(text, app);
+    int ia = findName(m, app != NULL, a), ib = findName(m, app != NULL, b);
     if (ia < 0 || ib < 0 || ia == ib) {
         free(m);
         return NULL;
     }
-    int count = m->count;
+    int count = countOf(m, app);
     Span first = lineSpan(text, m->macro[ia < ib ? ia : ib].line);
     Span second = lineSpan(text, m->macro[ia < ib ? ib : ia].line);
     free(m);
@@ -278,7 +334,7 @@ char* xrMacroTextSwap(const char* text, const char* a, const char* b) {
     memcpy(p, text + first.at, first.len);
     p += first.len;
     memcpy(p, text + second.at + second.len, n - second.at - second.len + 1);
-    return checked(out, count, a);
+    return checked(out, app, count, a);
 }
 
 // ---- the file ---------------------------------------------------------------------------------------------

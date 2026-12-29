@@ -13,9 +13,15 @@
 
 // macros.ini as it is now, on a page there still is
 static int readMacros(XrCtx* ctx) {
-    int got = xrMacrosLoadFile(&ctx->macros, NULL);
+    int got = xrMacrosLoadFile(&ctx->macros, NULL, ctx->bindApp);
     int pages = xrHostMacroPages(ctx->macros.count);
-    if (ctx->hostMacroPage < 0 || ctx->hostMacroPage >= pages) {
+    if (ctx->hostMacroPage == XR_HOST_MACRO_PAGE_APP) {
+        // empty it is still where the app's first is added
+        if (ctx->macros.appCount == 0 && (ctx->hostPage != XR_HOST_PAGE_EDIT || !xrMacroAppOk(ctx->bindApp))) {
+            ctx->hostMacroPage = 0;
+        }
+    }
+    else if (ctx->hostMacroPage < 0 || ctx->hostMacroPage >= pages) {
         ctx->hostMacroPage = ctx->hostMacroPage < 0 ? 0 : pages - 1;
     }
     ctx->hostChosen = -1;
@@ -30,7 +36,17 @@ void xrHostLoadMacros(XrCtx* ctx) {
     else if (ctx->macros.errors > 0) {
         LOGI("macros.ini: %d lines left out, the first %s", ctx->macros.errors, ctx->macros.error);
     }
-    LOGI("macros.ini: %d macros", ctx->macros.count);
+    LOGI("macros.ini: %d macros, %d of the app's own", ctx->macros.count, ctx->macros.appCount);
+}
+
+void xrHostSetApp(XrCtx* ctx) {
+    readMacros(ctx);
+    if (ctx->macros.appCount > 0) {
+        ctx->hostMacroPage = XR_HOST_MACRO_PAGE_APP;
+    }
+    ctx->hostConfirm = -1;   // it could be about another app's
+    ctx->hostHeld.src = 0;
+    xrHostHoldEnd(&ctx->hostHold, 1);
 }
 
 XrPosef hostSheetPose(XrCtx* ctx, float* outWidth, float* outHeight) {
@@ -50,8 +66,8 @@ XrPosef hostSheetPose(XrCtx* ctx, float* outWidth, float* outHeight) {
 }
 
 void xrHostOpen(XrCtx* ctx) {
-    xrHostLoadMacros(ctx);
     ctx->hostPage = XR_HOST_PAGE_MAIN;
+    xrHostLoadMacros(ctx);
     if (ctx->pcKeysPosition == PC_KEYS_FLOAT) {
         ctx->keysFloat = 1;   // native (lane pckeys-160)
         memset(ctx->keysHomeFor, 0, sizeof(ctx->keysHomeFor));
@@ -219,9 +235,16 @@ void keysFloatPlace(XrCtx* ctx) {
     floatHome(ctx, &beside);
 }
 
+// The sheet as it is now, for its zones and cells
+static XrHostSheet sheetNow(const XrCtx* ctx, int wrist) {
+    const XrMacro* chosen = xrMacroAt(&ctx->macros, ctx->hostChosen);
+    return (XrHostSheet){ ctx->hostPage, ctx->macros.count, ctx->hostMacroPage, ctx->hostChosen, ctx->hostInfo.cmdCount,
+                          ctx->hostConfirm >= 0, wrist, chosen != NULL && xrMacroCanHold(chosen),
+                          ctx->macros.appCount, xrMacroAppOk(ctx->bindApp) };
+}
+
 int xrHostZone(XrCtx* ctx, float u, float v) {
-    XrHostSheet s = { ctx->hostPage, ctx->macros.count, ctx->hostMacroPage, ctx->hostChosen, ctx->hostInfo.cmdCount,
-                      ctx->hostConfirm >= 0, 0 };
+    XrHostSheet s = sheetNow(ctx, 0);
     return xrHostSheetZone(&s, u, v);
 }
 
@@ -253,14 +276,18 @@ static void typing(XrCtx* ctx, int compose, int step) {
 
 // ---- the macros edited (lane pckeys-160) -------------------------------------------------------------------
 
-// One change to macros.ini as it is now, whoever wrote it last; the macros read again. Says so if it cannot be.
+// One change to macros.ini as it is now, whoever wrote it last, to one of the app's own macros (hostEditApp) or of the
+// others; the macros read again. Says so if it cannot be.
 static int editFile(XrCtx* ctx, int action, const char* name, const char* with) {
     char path[1024];
+    const char* app = ctx->hostEditApp ? ctx->bindApp : NULL;
     char* was = xrMacroFileRead(xrMacrosDefaultPath(path, sizeof(path)));
     char* text = was == NULL ? NULL
-               : action == XR_HOST_EDIT_ADD ? xrMacroTextAdd(was, name, with)
-               : action == XR_HOST_EDIT_RENAME ? xrMacroTextRename(was, name, with)
-               : action == XR_HOST_EDIT_REMOVE ? xrMacroTextRemove(was, name) : xrMacroTextSwap(was, name, with);
+               : action == XR_HOST_EDIT_ADD ? xrMacroTextAdd(was, app, name, with)
+               : action == XR_HOST_EDIT_RENAME ? xrMacroTextRename(was, app, name, with)
+               : action == XR_HOST_EDIT_HOLD ? xrMacroTextHold(was, app, name, with != NULL)
+               : action == XR_HOST_EDIT_REMOVE ? xrMacroTextRemove(was, app, name)
+               : xrMacroTextSwap(was, app, name, with);
     int ok = text != NULL && xrMacroFileWrite(path, text);
     free(was);
     free(text);
@@ -268,14 +295,14 @@ static int editFile(XrCtx* ctx, int action, const char* name, const char* with) 
     if (!ok) {
         xrPanelsNotice(ctx, ui_str(UIS_HOST_EDIT_FAILED));
     }
-    LOGEV("macros.ini: %s, %d macros", ok ? "saved" : "not saved", ctx->macros.count);
+    LOGEV("macros.ini: %s, %d macros, %d of the app's own", ok ? "saved" : "not saved", ctx->macros.count, ctx->macros.appCount);
     return ok;
 }
 
-// The macro of that name picked, and its page showing
+// The macro of that name picked, of the app's own or the others as hostEditApp says, and its page showing
 static void choose(XrCtx* ctx, const char* name) {
     ctx->hostChosen = -1;
-    for (int i = 0; i < ctx->macros.count; i++) {
+    for (int i = ctx->hostEditApp ? XR_MACRO_APP : 0; xrMacroAt(&ctx->macros, i) != NULL; i++) {
         if (strcmp(ctx->macros.macro[i].name, name) == 0) {
             ctx->hostChosen = i;
             ctx->hostMacroPage = i / XR_HOST_MACRO_SLOTS;
@@ -285,10 +312,12 @@ static void choose(XrCtx* ctx, const char* name) {
 
 // Back to the page that edits them, once the keyboard is done with
 static void editShow(XrCtx* ctx) {
+    int page = ctx->hostMacroPage;
     ctx->hostEditStep = XR_HOSTEDIT_NONE;
     if (ctx->pcKeysPosition == PC_KEYS_PANEL && !ctx->hostOpen) {
         xrHostOpen(ctx);
     }
+    ctx->hostMacroPage = page;   // the app's, with none on it yet
     ctx->hostPage = XR_HOST_PAGE_EDIT;
     ctx->hostConfirm = -1;
 }
@@ -314,15 +343,16 @@ static void editNamed(XrCtx* ctx) {
     editShow(ctx);
     readMacros(ctx);
     if (step == XR_HOSTEDIT_NAME) {
-        if (!xrMacroNameClean(&ctx->macros, typed, -1, name)
-                && !xrMacroNameClean(&ctx->macros, ctx->hostEditName, -1, name)) {
+        if (!xrMacroNameClean(&ctx->macros, ctx->hostEditApp, typed, -1, name)
+                && !xrMacroNameClean(&ctx->macros, ctx->hostEditApp, ctx->hostEditName, -1, name)) {
             return;
         }
         editFile(ctx, XR_HOST_EDIT_ADD, name, ctx->hostEditSteps);
     }
     else {
         choose(ctx, ctx->hostEditName);
-        if (!xrMacroNameClean(&ctx->macros, typed, ctx->hostChosen, name) || strcmp(name, ctx->hostEditName) == 0) {
+        if (!xrMacroNameClean(&ctx->macros, ctx->hostEditApp, typed, ctx->hostChosen, name)
+                || strcmp(name, ctx->hostEditName) == 0) {
             return;   // nothing typed, or no change: it keeps its name
         }
         editFile(ctx, XR_HOST_EDIT_RENAME, ctx->hostEditName, name);
@@ -334,9 +364,11 @@ static void editNamed(XrCtx* ctx) {
 static int editPress(XrCtx* ctx, int zone) {
     int n = ctx->hostChosen;
     char name[XR_MACRO_NAME] = "";
-    if (n >= 0 && n < ctx->macros.count) {
-        snprintf(name, sizeof(name), "%s", ctx->macros.macro[n].name);
+    const XrMacro* chosen = xrMacroAt(&ctx->macros, n);
+    if (chosen != NULL) {
+        snprintf(name, sizeof(name), "%s", chosen->name);
     }
+    ctx->hostEditApp = n >= XR_MACRO_APP;
     if (zone == XR_HOST_ZONE_CONFIRM_SEND) {
         ctx->hostConfirm = -1;
         if (name[0] != '\0') {
@@ -344,7 +376,8 @@ static int editPress(XrCtx* ctx, int zone) {
         }
         return 1;
     }
-    int kind = xrHostEditCellKind(zone, ctx->macros.count, ctx->hostMacroPage, n);
+    XrHostSheet sheet = sheetNow(ctx, 0);
+    int kind = xrHostEditCellKind(&sheet, zone);
     if (kind == XR_HOST_CELL_MACRO) {
         int hit = ctx->hostMacroPage * XR_HOST_MACRO_SLOTS + zone - XR_HOST_MACRO_FIRST;
         ctx->hostChosen = hit == n ? -1 : hit;
@@ -355,6 +388,7 @@ static int editPress(XrCtx* ctx, int zone) {
     }
     switch (zone) {
         case XR_HOST_EDIT_ADD:
+            ctx->hostEditApp = ctx->hostMacroPage == XR_HOST_MACRO_PAGE_APP;
             xrHostClose(ctx);
             typing(ctx, 0, XR_HOSTEDIT_KEYS);
             LOGEV("macros: a new one, waiting for its keys");
@@ -368,6 +402,10 @@ static int editPress(XrCtx* ctx, int zone) {
             break;
         case XR_HOST_EDIT_REMOVE:
             ctx->hostConfirm = zone;
+            break;
+        case XR_HOST_EDIT_HOLD:
+            editFile(ctx, zone, name, xrHostSeqHolds(&chosen->seq) ? NULL : "hold");
+            choose(ctx, name);
             break;
         default: {
             char other[XR_MACRO_NAME];
@@ -475,15 +513,14 @@ float wristKeysHeight(void) {
 }
 
 void xrHostWristNear(XrCtx* ctx) {
-    readMacros(ctx);   // what is wrong with it is said as the sheet opens from the bar
     ctx->hostPage = XR_HOST_PAGE_MAIN;
+    readMacros(ctx);   // what is wrong with it is said as the sheet opens from the bar
     ctx->hostConfirm = -1;
     ctx->hostHoverZone = XR_HOST_ZONE_NONE;
 }
 
 int xrHostWristZone(XrCtx* ctx, float u, float v) {
-    XrHostSheet s = { ctx->hostPage, ctx->macros.count, ctx->hostMacroPage, ctx->hostChosen, ctx->hostInfo.cmdCount,
-                      ctx->hostConfirm >= 0, 1 };
+    XrHostSheet s = sheetNow(ctx, 1);
     return xrHostSheetZone(&s, u, v);
 }
 
@@ -512,9 +549,12 @@ static int pressZone(XrCtx* ctx, int zone, int* tick) {
     if (zone == XR_HOST_ZONE_PAGE) {
         ctx->hostPage = ctx->hostPage != XR_HOST_PAGE_MAIN ? XR_HOST_PAGE_MAIN : XR_HOST_PAGE_PC;
         ctx->hostConfirm = -1;
+        if (ctx->hostMacroPage == XR_HOST_MACRO_PAGE_APP && ctx->macros.appCount == 0) {
+            ctx->hostMacroPage = 0;   // its button is not there but where they are edited
+        }
         return zone;
     }
-    if (zone >= XR_HOST_ZONE_MACROS && zone < XR_HOST_ZONE_MACROS + XR_HOST_MACRO_PAGES) {
+    if (zone >= XR_HOST_ZONE_MACROS && zone <= XR_HOST_ZONE_MACROS + XR_HOST_MACRO_PAGE_APP) {
         ctx->hostMacroPage = zone - XR_HOST_ZONE_MACROS;
         return zone;
     }
@@ -544,6 +584,9 @@ static int pressZone(XrCtx* ctx, int zone, int* tick) {
         return zone;
     }
     int kind = xrHostCellSeq(zone, ctx->hostMacroPage, &ctx->macros, &seq, &confirm, label, sizeof(label));
+    if (kind == XR_HOST_CELL_MACRO && xrHostSeqHolds(&seq)) {
+        return zone;   // only a trigger that is down on it holds it (xrHostHoldPress)
+    }
     if (kind == XR_HOST_CELL_KEYS) {
         // Send keys: the keyboard up, one combo, sent whole
         xrHostClose(ctx);
@@ -566,6 +609,13 @@ int xrHostKeyHeld(int mods) {
     return (mods & (KBF_FLAG_DOWN | KBF_FLAG_UP | KBF_FLAG_CHORD | KBF_FLAG_HOLD | KBF_FLAG_LET)) != 0;
 }
 
+static void putKey(float* out, const XrHostEmit* e) {
+    static const int FLAGS[5] = { KBF_FLAG_CHORD, KBF_FLAG_DOWN, KBF_FLAG_UP, KBF_FLAG_HOLD,
+                                  KBF_FLAG_LET };
+    out[IN_KEY] = (float)(KB_CODE_VK + e->vk);
+    out[IN_KEY_MODS] = (float)((e->mods & KBF_MOD_MASK) | FLAGS[e->kind]);
+}
+
 // The next key of the sequence into the key slot, if it is free
 static void runStep(XrCtx* ctx, float* out, int64_t now) {
     if (!xrHostRunBusy(&ctx->hostRun) || out == NULL || out[IN_KEY] >= 0.0f) {
@@ -575,14 +625,56 @@ static void runStep(XrCtx* ctx, float* out, int64_t now) {
     if (!xrHostRunStep(&ctx->hostRun, (long long)now, &e)) {
         return;
     }
-    static const int FLAGS[5] = { KBF_FLAG_CHORD, KBF_FLAG_DOWN, KBF_FLAG_UP, KBF_FLAG_HOLD,
-                                  KBF_FLAG_LET };
-    out[IN_KEY] = (float)(KB_CODE_VK + e.vk);
-    out[IN_KEY_MODS] = (float)((e.mods & KBF_MOD_MASK) | FLAGS[e.kind]);
+    if (e.kind == XR_HOST_EMIT_LET) {
+        e.mods &= ~xrHostHoldMods(&ctx->hostHold);
+    }
+    putKey(out, &e);
+}
+
+// ---- a macro held down (hold: steps) ----------------------------------------------------------------------
+
+int xrHostHoldPress(XrCtx* ctx, int zone, int src) {
+    XrHostSeq seq;
+    int confirm = 0;
+    char label[XR_MACRO_NAME];
+    if (ctx->hostPage != XR_HOST_PAGE_MAIN || ctx->hostConfirm >= 0
+            || xrHostCellSeq(zone, ctx->hostMacroPage, &ctx->macros, &seq, &confirm, label, sizeof(label))
+                    != XR_HOST_CELL_MACRO || !xrHostSeqHolds(&seq)) {
+        return 0;
+    }
+    if (ctx->hostHeld.src == 0 && xrHostHoldStart(&ctx->hostHold, &seq)) {
+        memset(&ctx->hostHeld, 0, sizeof(ctx->hostHeld));
+        ctx->hostHeld.src = src + 1;
+        ctx->hostHeld.cell = zone;
+        ctx->hostHeld.page = ctx->hostMacroPage;
+        LOGEV("host holds %s", label);
+    }
+    return 1;
+}
+
+int xrHostHolding(const XrCtx* ctx) {
+    return ctx->hostHeld.src != 0 || ctx->hostHold.down > 0 || xrHostHoldMods(&ctx->hostHold) != 0;
+}
+
+// Its keys, one event a frame. Not asked for by this frame's pass, it is over: they come up
+static void holdStep(XrCtx* ctx, float* out, int live) {
+    if (ctx->hostHeld.src != 0 && (!live || !ctx->hostHeld.asked)) {
+        ctx->hostHeld.src = 0;
+        xrHostHoldEnd(&ctx->hostHold, !live);
+        LOGEV("host lets go of what it held%s", live ? "" : ", nothing is read any more");
+    }
+    ctx->hostHeld.asked = 0;
+    XrHostEmit e;
+    if (out != NULL && out[IN_KEY] < 0.0f && xrHostHoldStep(&ctx->hostHold, &e)) {
+        e.mods |= ctx->kbMods;
+        putKey(out, &e);
+    }
 }
 
 void xrHostFrame(XrCtx* ctx, float* out, int64_t now, int live) {
-    if (!live || ctx->launcher != LAUNCHER_NONE) {
+    live = live && ctx->launcher == LAUNCHER_NONE;
+    holdStep(ctx, out, live);
+    if (!live) {
         // Nothing more is typed: the chord is dropped, and the sequence but for what it holds,
         // which comes up a key a frame. The stream may well go on (SteamVR's menu)
         xrHostRunAbort(&ctx->hostRun);

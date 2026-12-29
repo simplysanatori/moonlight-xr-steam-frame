@@ -1652,6 +1652,7 @@ typedef struct XrCtx {
     // Native: which keyboard the labels are for (KB_MAP_*, config.ini
     // keyboard_keymap); kbLayoutShown carries the map shown in bits 2 and up
     int kbMap;
+    int typeText;   // native (1.6.0): [vr] type_text, where it counts (kbTypesText)
     int kbLayoutShown;
     KbFull kbFull;
     // Native (1.6.0): both hands type (typeKeys, xr_input.c). By source: the key
@@ -1806,6 +1807,14 @@ typedef struct XrCtx {
     int hostEditStep;
     char hostEditSteps[64];
     char hostEditName[XR_MACRO_NAME];
+    int hostEditApp;   // native (1.6.0): it is one of the app's own
+    // Native (1.6.0): the macro held down on the sheet (hold: steps). hostHeld is the press it lasts for: whose it
+    // is plus one (0 none), its cell and page, whether that was on the sheet as a panel, the profile and mode it was
+    // made with, and whether this frame's input pass asked for it to go on. A frame that does not is its end.
+    XrHostHold hostHold;
+    struct {
+        int src, cell, page, panel, kind, away, asked;
+    } hostHeld;
     // Native: the Compact keyboard's locked modifiers, and what each hand holds
     KbSticky kbSticky;
     // Native (1.6.0): its letters that wait for the accented forms, its repeating

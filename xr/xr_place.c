@@ -568,6 +568,7 @@ void xrLookIntoContext(XrCtx* ctx, const Settings* s) {
         ctx->swapEyes = s->swap_eyes;
         ctx->warpRedraw = 1;
     }
+    ctx->split.want = s->screen_split;   // native (1.6.0): up or away at the end of the input, as from its row (xrSplitStep)
     xrDepthLook(ctx, s);
 }
 

@@ -107,5 +107,62 @@ int main(void) {
         for (int vk = 0; vk < 256; vk++) CHECK(!g_down[vk]);
         CHECK(m.heldKey == 0 && m.held == 0);
     }
+    // Native (1.6.0, [vr] type_text): a character as text, whatever is held; the up of a key that went so is nothing
+    CHECK(strcmp(run(&m, 'a', KBF_FLAG_TEXT), "t:a ") == 0 && strcmp(run(&m, 0x439, KBF_FLAG_TEXT), "t:\xD0\xB9 ") == 0);
+    CHECK(strcmp(run(&m, KB_CODE_VK + 'A', KBF_FLAG_UP), "") == 0);
+    CHECK(strcmp(run(&m, KB_CODE_VK + 'A', KBF_FLAG_DOWN), "+41/0 ") == 0);
+    CHECK(strcmp(run(&m, KB_CODE_VK + 'A', KBF_FLAG_UP), "-41/0 ") == 0);
+    // ... which without it is sent as ever, for a key the PC lost
+    VrKeyboard plain;
+    vrkb_init(&plain, sink);
+    CHECK(strcmp(run(&plain, KB_CODE_VK + 'A', KBF_FLAG_UP), "-41/0 ") == 0);
+    // A dead key waits for its letter: on it, or before one that takes none, or alone with Space; twice is two
+#define DEAD (KBF_FLAG_TEXT | KBF_FLAG_DEAD)
+    static const struct { int dead, letter; const char* want; } ACCENTED[] = {
+        { '^', 'e', "t:\xC3\xAA " }, { 0xA8, 'I', "t:\xC3\x8F " }, { 0xB4, 'E', "t:\xC3\x89 " }, { '`', 'a', "t:\xC3\xA0 " },
+        { '^', 'x', "t:^ t:x " }, { 0xA8, ',', "t:\xC2\xA8 t:, " },
+    };
+    for (size_t i = 0; i < sizeof(ACCENTED) / sizeof(ACCENTED[0]); i++) {
+        CHECK(strcmp(run(&m, ACCENTED[i].dead, DEAD), "") == 0);
+        CHECK(strcmp(run(&m, ACCENTED[i].letter, KBF_FLAG_TEXT), ACCENTED[i].want) == 0 && m.dead == 0);
+    }
+    run(&m, '^', DEAD);
+    CHECK(strcmp(run(&m, '^', DEAD), "t:^ t:^ ") == 0 && m.dead == 0);
+    run(&m, '^', DEAD);
+    CHECK(strcmp(run(&m, KB_CODE_VK + 0x20, KBF_FLAG_DOWN), "t:^ ") == 0);
+    CHECK(strcmp(run(&m, KB_CODE_VK + 0x20, KBF_FLAG_UP), "") == 0);
+    run(&m, '^', DEAD);
+    CHECK(strcmp(run(&m, KB_CODE_VK + 8, KBF_FLAG_DOWN), "") == 0 && strcmp(run(&m, 'e', KBF_FLAG_TEXT), "t:e ") == 0);
+    run(&m, '^', DEAD);
+    CHECK(strcmp(run(&m, KB_CODE_VK + 0x0D, KBF_FLAG_DOWN), "t:^ +d/0 ") == 0);
+    run(&m, KB_CODE_VK + 0x0D, KBF_FLAG_UP);
+    // A Shift for the letter, and the up of the last key, leave it waiting; the end of the stream does not
+    run(&m, '^', DEAD);
+    vrkb_hold(&m, KBF_LSHIFT);
+    run(&m, KB_CODE_VK + 0x0D, KBF_FLAG_UP);
+    CHECK(strcmp(run(&m, 'E', KBF_FLAG_TEXT), "t:\xC3\x8A ") == 0);
+    run(&m, '^', DEAD);
+    vrkb_release_all(&m);
+    CHECK(strcmp(run(&m, 'e', KBF_FLAG_TEXT), "t:e ") == 0 && m.held == 0);
+#undef DEAD
+    // Native (1.6.0): a macro held down for push to talk, with more keys tapped and held beside it than the PC has
+    // been told of: its own stay down, and everything held is let go at once as the stream or VR ends
+    XrMacros macros;
+    XrHostHold h;
+    XrHostEmit e;
+    memset(&h, 0, sizeof(h));
+    memset(g_down, 0, sizeof(g_down));
+    CHECK(xrMacrosParse(&macros, "Talk = hold:ctrl+v, hold:a, hold:b, hold:c") == 1 && xrHostHoldStart(&h, &macros.macro[0].seq));
+    while (xrHostHoldStep(&h, &e)) vrkb_type(&m, KB_CODE_VK + e.vk, e.mods | FLAGS[e.kind]);
+    for (int i = 0; i < 4; i++) run(&m, KB_CODE_VK + 'J' + i, KBF_FLAG_DOWN);
+    run(&m, 'x', 0);
+    run(&m, KB_CODE_VK + 0x25, KBF_LWIN | KBF_LSHIFT | KBF_FLAG_CHORD);
+    CHECK(g_down['V'] && g_down['A'] && g_down['B'] && g_down['C'] && g_down[0xA2] && !g_down[0x5B]);
+    for (int i = 0; i < 4; i++) run(&m, KB_CODE_VK + 'J' + i, KBF_FLAG_UP);
+    CHECK(g_down['V'] && g_down['A'] && g_down['B'] && g_down['C'] && g_down[0xA2] && !g_down['J']);
+    g_log[0] = '\0';
+    vrkb_release_all(&m);
+    CHECK(strcmp(g_log, "-43/2 -42/2 -41/2 -56/2 -a2/0 ") == 0);
+    for (int vk = 0; vk < 256; vk++) CHECK(!g_down[vk]);
     return checksDone("m4 vrkb");
 }

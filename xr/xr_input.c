@@ -4144,8 +4144,7 @@ static void pressKey(XrCtx* ctx, InputFrame* f, int key, int intoReport, int h) 
         press.codeMods = 0;
     }
     if (press.code > 0) {
-        f->out[IN_KEY] = (float)press.code;
-        f->out[IN_KEY_MODS] = (float)press.codeMods;
+        xrKeyboardType(ctx, f->out, press.code, press.codeMods);
     }
     if (press.mods != ctx->kbMods) {
         LOGI("keyboard modifiers %d -> %d%s", ctx->kbMods, press.mods,
@@ -4839,6 +4838,43 @@ static void updateKofiSheet(XrCtx* ctx, InputFrame* f) {
     }
 }
 
+// Native (1.6.0): a macro of hold: steps under a trigger that has just gone down on the PC Keys sheet
+static int holdHostKeys(XrCtx* ctx, int zone, int h, int panel) {
+    int was = ctx->hostHeld.src;
+    if (!xrHostHoldPress(ctx, zone, h)) {
+        return 0;
+    }
+    if (was == 0 && ctx->hostHeld.src != 0) {
+        ctx->hostHeld.panel = panel;
+        ctx->hostHeld.kind = h < HAND_COUNT ? ctx->profileKind[h] : 0;
+        ctx->hostHeld.away = controllersAway(ctx);
+    }
+    return 1;
+}
+
+// Its keys stay down for another frame while that trigger does, wherever its ray is by now. Not with the sheet, the
+// hand's tracking, its kind of controller or the mode it was pressed in gone; and a pass that ends before this
+// is no yes either (xr_host.c holdStep).
+static void keepHostKeys(XrCtx* ctx) {
+    int h = ctx->hostHeld.src - 1;
+    if (h < 0) {
+        return;
+    }
+    int down = ctx->triggerDown[h]
+            || (h == SRC_GAZE && (ctx->triggerDown[HAND_LEFT] || ctx->triggerDown[HAND_RIGHT]));
+    int gone = h < HAND_COUNT && ctx->kbHandGone[h];
+    if (h < HAND_COUNT && ctx->hostHeld.away && ctx->profileKind[h] == PROFILE_CONTROLLER) {
+        // the controllers are the game's, read as pointers only while on the sheet (a bare hand always is one)
+        XrPosef aim;
+        down = ctx->padRead[h].trigger > PRESS_OFF;
+        gone = !wristAimNow(ctx, h, &aim);
+    }
+    int up = ctx->hostHeld.panel ? ctx->hostOpen
+           : keysSheetUp(ctx) && (ctx->pcKeysPosition != PC_KEYS_WRIST || h == keysPresser(ctx));
+    ctx->hostHeld.asked = down && !gone && up && controllersAway(ctx) == ctx->hostHeld.away
+            && (h >= HAND_COUNT || ctx->profileKind[h] == ctx->hostHeld.kind);
+}
+
 // Native (lane wave2-bind-wire): the Host sheet is modal like the Ko-fi
 // sheet. The ray is on its cells; a press on one does what it says
 // (xrHostPress: plays its keys, asks first, or puts the keyboard up for Send
@@ -4877,8 +4913,10 @@ static void updateHostSheet(XrCtx* ctx, InputFrame* f) {
         return;
     }
     if (pressed == f->hand) {
-        int tick = 0;
-        xrHostPress(ctx, f->hitU[pressed], f->hitV[pressed], &tick);
+        int tick = holdHostKeys(ctx, zone, pressed, 1);
+        if (!tick) {
+            xrHostPress(ctx, f->hitU[pressed], f->hitV[pressed], &tick);
+        }
         if (tick) {
             ctx->clickPending = 1;
         }
@@ -6058,6 +6096,7 @@ void xrBindSetApp(XrCtx* ctx, const char* app) {
     snprintf(ctx->bindApp, sizeof(ctx->bindApp), "%s", app);
     bindResolve(ctx);
     bindLogTables(ctx, " now");
+    xrHostSetApp(ctx);
 }
 
 // Native (lane pointer-clicks): the host buttons the controllers ask for this
@@ -7336,7 +7375,7 @@ static void handBack(XrCtx* ctx, float* out) {
             LOGI("keyboard modifiers %d -> 0, keyboard closed", ctx->kbMods);
             ctx->kbMods = 0;
         }
-        out[IN_KB_MODS] = (float)ctx->kbMods;
+        out[IN_KB_MODS] = (float)(ctx->kbMods | xrHostHoldMods(&ctx->hostHold));
         out[IN_KB_SHEET] = ctx->kbOpen ? (float)ctx->kbState : -1.0f;
         out[IN_CLICK] = ctx->clickPending ? 1.0f : 0.0f;
         ctx->clickPending = 0;
@@ -7742,8 +7781,14 @@ static void updateWristKeys(XrCtx* ctx, InputFrame* f) {
         // A pose held through lost tracking presses nothing
         int sure = h >= HAND_COUNT || (ctx->profileKind[h] == PROFILE_CONTROLLER ? ctx->aimSrc[h] == AIM_POSE
                                                                                  : ctx->aimSrc[h] != AIM_HELD);
+        int before = ctx->keysPress[h].pressed;
         int press = wristKeysPress(&ctx->keysPress[h], sure ? zone : XR_HOST_ZONE_NONE, ctx->triggerDown[h]);
         fired = press >= 0 ? press : fired;
+        // Native (1.6.0): a macro of hold: steps goes as the trigger comes down, and that is all of the press
+        if (before == 0 && ctx->keysPress[h].pressed != 0 && holdHostKeys(ctx, ctx->keysPress[h].pressed - 1, h, 0)) {
+            ctx->keysPress[h].pressed = 0;
+            ctx->clickPending = 1;
+        }
     }
     if (floats ? keysFloatShown(ctx) : wristKeysDrawn(ctx)) {
         ctx->hostHoverZone = hovered;
@@ -8094,6 +8139,7 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
     dismissKeyboard(ctx, &f);
     // Gamepad mode just came on, from the switch, the bar or the Controls tab
     padPutPanelsAway(ctx, out);
+    keepHostKeys(ctx);
     logInputSnapshot(ctx, &f);
     // Native (lane wave2-bind-wire): pointer mode's bindings, once the panels
     // have taken their presses. Native (lane eye-calibration): none while a calibration runs.

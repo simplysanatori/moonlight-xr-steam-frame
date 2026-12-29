@@ -66,13 +66,16 @@ enum {
     // Let a key go
     XR_HOST_STEP_UP,
     // Wait ms before the next step
-    XR_HOST_STEP_WAIT
+    XR_HOST_STEP_WAIT,
+    // Native (1.6.0): the key, and the modifiers with it, down for as long as the press on the macro's cell
+    // lasts. A macro of these has nothing else in it (xrHostSeqHolds).
+    XR_HOST_STEP_HOLD
 };
 
 typedef struct {
     int kind;   // XR_HOST_STEP_
-    int vk;     // Windows virtual key, for TAP, DOWN and UP
-    int mods;   // KBF_ bits, for TAP
+    int vk;     // Windows virtual key, for TAP, DOWN, UP and HOLD
+    int mods;   // KBF_ bits, for TAP and HOLD
     int ms;     // for WAIT
 } XrHostStep;
 
@@ -107,9 +110,16 @@ typedef struct {
     int line;   // native (lane pckeys-160): its line of the file, from 1
 } XrMacro;
 
+// Native (1.6.0): the macros of one app, from its [app "Name"] sections: a page of their own, numbered after the
+// others in macro[]
+#define XR_MACRO_APP XR_MACRO_MAX
+#define XR_MACRO_APP_MAX XR_HOST_MACRO_SLOTS
+
 typedef struct {
     int count;
-    XrMacro macro[XR_MACRO_MAX];
+    int appCount;   // at macro[XR_MACRO_APP] and up
+    int appLine;    // the first of the app's sections' own line, 0 with none
+    XrMacro macro[XR_MACRO_MAX + XR_MACRO_APP_MAX];
     // Lines left out, and the first of them as "line N: why"
     int errors;
     char error[200];
@@ -120,17 +130,27 @@ void xrMacrosClear(XrMacros* m);
 // is left out with an error and every other line still counts. Returns the
 // number of macros kept.
 int xrMacrosParse(XrMacros* m, const char* text);
+// Native (1.6.0): with the macros of the app of this name (no matter its case) too; those of other apps are passed
+// over. NULL or "": no app's
+int xrMacrosParseApp(XrMacros* m, const char* text, const char* app);
+// Whether a section can have this app's name: there is one, and it has no quote or control character in it
+int xrMacroAppOk(const char* app);
+// Macro i, of the app's or the others, or NULL
+const XrMacro* xrMacroAt(const XrMacros* m, int i);
 // Reads a file. 1 if it was there (errors, if any, are in m), 0 if there is no
 // such file (m is left empty) and -1 for another read error.
-int xrMacrosLoadFile(XrMacros* m, const char* path);
+int xrMacrosLoadFile(XrMacros* m, const char* path, const char* app);
 // $MLXR_CONFIG_DIR/macros.ini, else ~/.config/moonlight-xr/macros.ini
 const char* xrMacrosDefaultPath(char* buf, size_t cap);
 
-// The sequence a cell plays, with the macros' page (0 to 3) showing, whether it asks first, and what to call
+// The sequence a cell plays, with the macros' page (0 to 3, or the app's) showing, whether it asks first, and what to call
 // it (label, cap bytes). Returns the cell's kind; XR_HOST_CELL_KEYS has no
 // sequence of its own (it opens the keyboard in chord mode).
 int xrHostCellSeq(int cell, int macroPage, const XrMacros* macros, XrHostSeq* seq, int* confirm, char* label,
                   size_t cap);
+
+// Native (1.6.0): whether its keys can be held: taps alone, or held already, and not asked about first
+int xrMacroCanHold(const XrMacro* m);
 
 // The KBF_ bit of a modifier key's virtual key (Shift, Ctrl, Alt, Win, either
 // side), or 0
@@ -178,6 +198,29 @@ void xrHostRunAbort(XrHostRun* r);
 // or 0 for nothing to send (waiting, or finished). One event a frame, which is
 // as fast as the key slot goes.
 int xrHostRunStep(XrHostRun* r, long long nowNs, XrHostEmit* e);
+
+// ---- a macro held down (hold: steps, for push to talk) ---------------------------------------------------
+// Apart from the run above, so other cells still work during it. After Moonlight XR's deck, one at a time.
+#define XR_HOST_HOLD_KEYS 4   // keys besides the modifiers
+
+typedef struct {
+    int on;      // the press lasts
+    int mods;    // KBF_ bits, down until the last key is up
+    int count;
+    int keys[XR_HOST_HOLD_KEYS];
+    int down;    // how many of keys the PC has down
+} XrHostHold;
+
+// Whether it is a macro of hold: steps, which xrHostRunStart takes none of
+int xrHostSeqHolds(const XrHostSeq* seq);
+// 0 if it is no such macro, or one is still down
+int xrHostHoldStart(XrHostHold* h, const XrHostSeq* seq);
+// The press is over. cut: nothing more goes down; else a short press still has all its keys
+void xrHostHoldEnd(XrHostHold* h, int cut);
+// Once a frame: the next key down or up, 1 if there is one
+int xrHostHoldStep(XrHostHold* h, XrHostEmit* e);
+// The modifiers to be down now (KBF_ bits)
+int xrHostHoldMods(const XrHostHold* h);
 
 // ---- "Send keys": type a combo, send it once ---------------------------------------------------------
 typedef struct {
@@ -240,10 +283,12 @@ int xrHostWristZoneAt(float u, float v, int page, int macros, int commands, int 
 // Eight macros to a page, on the main page and on the one that edits them. The header's numbered buttons are
 // there with a ninth macro, not before.
 #define XR_HOST_MACRO_PAGES (XR_MACRO_MAX / XR_HOST_MACRO_SLOTS)
-#define XR_HOST_ZONE_MACROS 110   // and up: the macros' page 1, 2...
+#define XR_HOST_MACRO_PAGE_APP XR_HOST_MACRO_PAGES   // native (1.6.0): the app's own page, after them
+#define XR_HOST_ZONE_MACROS 110   // and up: the macros' page 1, 2... and the app's
 int xrHostMacroPages(int macros);
-int xrHostMacrosOnPage(int macros, int page);
-void xrHostMacroPageRect(int page, float r[4]);
+int xrHostMacrosOnPage(int macros, int app, int page);
+// pages and app are xrHostHeaderPages': the app's button is in front of the others, closer together with 3 or more
+void xrHostMacroPageRect(int page, int pages, int app, float r[4]);
 
 // The page that edits them, reached by the PC page's last cell of the first row. Its first row is what it
 // does, to the macro chosen; the macros are in the cells they have on the main page.
@@ -255,10 +300,9 @@ void xrHostMacroPageRect(int page, float r[4]);
 #define XR_HOST_EDIT_LEFT 2
 #define XR_HOST_EDIT_RIGHT 3
 #define XR_HOST_EDIT_REMOVE 4
+#define XR_HOST_EDIT_HOLD 5   // native (1.6.0): its keys held or tapped, for one that can be (xrMacroCanHold)
 #define XR_HOST_CELL_ACTION 7
 #define XR_HOST_CELL_ACTION_OFF 8   // drawn dim, no zone: nothing chosen, no room, or nowhere to move to
-// chosen: the macro picked, or -1
-int xrHostEditCellKind(int cell, int macros, int macroPage, int chosen);
 
 // The sheet as it shows, and what a point on it is on: every page, the macros' pages, and its three places
 // (a wrist has no Close)
@@ -266,11 +310,19 @@ typedef struct {
     int page;        // XR_HOST_PAGE_
     int macros;      // all of them
     int macroPage;
-    int chosen;
+    int chosen;      // the macro picked, or -1
     int commands;
     int confirm;
     int wrist;
+    int canHold;     // native (1.6.0): the one chosen can be held (xrMacroCanHold)
+    int app;         // native (1.6.0): the macros of the app being streamed,
+    int appNamed;    // and whether it can have some (xrMacroAppOk)
 } XrHostSheet;
+// Native (1.6.0): how many numbered buttons the header has, and in *app whether the app's is there: with macros of
+// its own, or where they are edited
+int xrHostHeaderPages(const XrHostSheet* s, int* app);
+// What a cell of the page that edits them is
+int xrHostEditCellKind(const XrHostSheet* s, int cell);
 int xrHostSheetZone(const XrHostSheet* s, float u, float v);
 
 // What the host offers, which the app learns from serverinfo when a stream starts and the PC page

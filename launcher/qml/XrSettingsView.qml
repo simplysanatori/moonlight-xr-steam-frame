@@ -2285,6 +2285,18 @@ Flickable {
             names: [qsTr("Text"), qsTr("Compose key")]
         }
 
+        // Native (1.6.0, PROPOSED text)
+        VrSwitch {
+            key: "vr.type_text"
+            title: qsTr("Type as text")
+            tip: qsTr("Typing doesn't depend on the PC's keyboard layout, but some games and most Linux apps ignore it.")
+            reason: MlxrPrefs.vr["vr.keyboard"] === "full_keyboard" ? qsTr("Not with Full Keyboard")
+                    : MlxrPrefs.vr["vr.accent_keys"] === "compose" && MlxrPrefs.keyboardKeymap === "qwerty"
+                      ? qsTr("Accents and symbols is on Compose key")
+                    : MlxrPrefs.vr["vr.keyboard"] !== "steam" && ["korean", "japanese"].indexOf(MlxrPrefs.keyboardKeymap) >= 0
+                      ? qsTr("Not with the Korean or Japanese layout") : ""
+        }
+
         VrSwitch {
             key: "vr.pointer"
             title: qsTr("Controllers as a mouse")
@@ -3055,7 +3067,7 @@ Flickable {
         VrSwitch {
             key: "screen.per_app_look"
             title: qsTr("Look per app")
-            summary: qsTr("Each app also keeps the picture, glow, room, seat and 3D you change while it streams.")
+            summary: qsTr("Each app also keeps the picture, glow, room, seat, 3D and split you change while it streams.")
             reason: MlxrPrefs.vr["screen.per_app"] === true ? "" : qsTr("Remember per app is off")
         }
 

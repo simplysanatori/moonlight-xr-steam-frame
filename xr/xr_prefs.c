@@ -414,6 +414,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     ctx->dotOn = s->pointer_dot;
     ctx->kbLayout = s->keyboard_layout == KB_LAYOUT_FULL ? KB_LAYOUT_FULL : KB_LAYOUT_COMPACT;
     ctx->kbMap = s->keyboard_keymap;
+    ctx->typeText = kbTypesText(s->type_text, s->accent_keys, s->keyboard_keymap, 0);
     kbfSetHoldMs(&ctx->kbFull, s->keyboard_hold_ms);
     xrSetHeadAim(ctx, s->head_aim, s->head_aim_sensitivity, s->head_aim_deadzone);
     // The stick dead zone is the launcher slider's when it was moved, else Moonlight's own

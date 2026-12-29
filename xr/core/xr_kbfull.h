@@ -60,6 +60,10 @@
 #define KBF_FLAG_CHORD 0x40000
 #define KBF_FLAG_HOLD 0x80000
 #define KBF_FLAG_LET 0x100000
+// Native (1.6.0, [vr] type_text): the code is a character, for the PC as text whatever its layout. DEAD: one that waits
+// for the letter it goes on, as the accent keys of the French and German boards do.
+#define KBF_FLAG_TEXT 0x200000
+#define KBF_FLAG_DEAD 0x400000
 
 #define KBF_KEY_COUNT 88  /* 87 keys and the layout key */
 
@@ -134,6 +138,10 @@ int kbfFindVk(int vk);
 // The label to draw given the modifiers down (KBF_ mask) and Caps Lock
 const char* kbfLabel(int index, int mods, int caps);
 const char* kbfLabelFor(int map, int index, int mods, int caps);
+// Native (1.6.0): the character that key says then, or 0: a key with a word on it, and all of them on the maps an input
+// method on the PC reads (Korean, Japanese). *dead: it is a dead key on the board of that map
+int kbfCharFor(int map, int index, int mods, int caps, int* dead);
+int kbLabelChar(const char* label);
 // The Moonlight modifier flags (MODIFIER_*) for a KBF_ mask
 int kbfModifierByte(int mods);
 

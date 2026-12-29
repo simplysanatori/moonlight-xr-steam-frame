@@ -186,6 +186,15 @@ typedef struct {
     // host_confirm_cmd is 2 (Remove). kb_compose 2 and kb_chord 2 say it is for a macro's name and keys
     int host_macro_all, host_macro_page;
     int host_chosen;
+    // Native (1.6.0): of the macros showing, a bit for each one that is held for as long as its cell is pressed;
+    // the cell of the one held now (0 none); and of the one picked, whether it can be held and whether it is
+    unsigned host_holds;
+    int host_held;
+    int host_can_hold, host_is_hold;
+    // Native (1.6.0): the app being streamed ("": none that can have macros of its own) and how many it has, on the page
+    // XR_HOST_MACRO_PAGE_APP
+    char host_app[96];
+    int host_macro_app;
     int kb_compose;
     char kb_compose_text[64];
     KanaView kana;               // native (1.6.0): the Japanese layout (kana.on), as its keys are (xr_kana.h)
@@ -389,6 +398,9 @@ const char* ui_kb_key_label(int sheet, int index);   // English label or the cha
 // The same on a key map (KB_MAP_*); the two above are QWERTY's
 int ui_kb_map_key_code(int map, int sheet, int index);
 const char* ui_kb_map_key_label(int map, int sheet, int index);
+// Native (1.6.0, [vr] type_text): the character that the key with this code says on that map, or 0: a word, a space, and
+// everything on the maps an input method on the PC reads (Korean, Japanese)
+int ui_kb_map_code_char(int map, int code);
 // What the app does once at start for the Korean key map: the shared font (text.h
 // ui_font_default) gets the system's Noto Sans CJK for the jamo unless it has them, and
 // kbfSetHangulFont is told. Returns 1 with them, 0 without; msg gets a line for the log.

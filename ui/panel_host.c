@@ -99,33 +99,48 @@ static void pcPage(Dc* dc, int confirm) {
     }
 }
 
+// Native (1.6.0): what is under the name of a macro that is held for as long as its cell is pressed
+static const char* holdHint(const UiView* v, int cell) {
+    return v->host_holds & (1u << (cell - XR_HOST_MACRO_FIRST)) ? ui_str(UIS_HOST_EDIT_HOLD) : NULL;
+}
+
 // Native (lane pckeys-160): the page that edits the macros: what it does to the one picked, and the macros where
 // the main page has them
 static void editPage(Dc* dc, int confirm) {
     static const UiStr ACTION[] = { UIS_HOST_EDIT_ADD, UIS_HOST_EDIT_RENAME, UIS_HOST_EDIT_LEFT, UIS_HOST_EDIT_RIGHT,
-                                    UIS_HOST_EDIT_REMOVE };
+                                    UIS_HOST_EDIT_REMOVE, UIS_HOST_EDIT_HOLD };
     const UiView* v = dc->v;
     float r[4];
+    const XrHostSheet sheet = { .page = XR_HOST_PAGE_EDIT, .macros = v->host_macro_all, .macroPage = v->host_macro_page,
+                                .chosen = v->host_chosen, .canHold = v->host_can_hold, .app = v->host_macro_app,
+                                .appNamed = v->host_app[0] != '\0' };
     for (int i = 0; i < XR_HOST_CELLS; i++) {
-        int kind = xrHostEditCellKind(i, v->host_macro_all, v->host_macro_page, v->host_chosen);
+        int kind = xrHostEditCellKind(&sheet, i);
         if (kind == XR_HOST_CELL_NONE) continue;
         int macro = kind == XR_HOST_CELL_MACRO;
         const char* label = macro ? v->host_macro[i - XR_HOST_MACRO_FIRST] : ui_str(ACTION[i]);
+        const char* hint = macro ? holdHint(v, i)
+                         : i == XR_HOST_EDIT_HOLD && kind == XR_HOST_CELL_ACTION ? ui_str(v->host_is_hold ? UIS_ON : UIS_OFF)
+                         : NULL;
         uint32_t ink = kind == XR_HOST_CELL_ACTION_OFF ? DIM : i == XR_HOST_EDIT_REMOVE ? DANGER : INK;
         int picked = macro && v->host_macro_page * XR_HOST_MACRO_SLOTS + i - XR_HOST_MACRO_FIRST == v->host_chosen;
         xrHostCellRect(i, r);
         if (picked) {
             dc_fill_rrect(dc, r[0] * dc->nw, r[1] * dc->nh, r[2] * dc->nw, r[3] * dc->nh, 14.0f, 0x50FFFFFFu);
         }
-        cell(dc, i, label, 25.0f, NULL, ink, !confirm && dc_hover(dc, UI_HIT_HOST_CELL, i, -1));
+        cell(dc, i, label, 25.0f, hint, ink, !confirm && dc_hover(dc, UI_HIT_HOST_CELL, i, -1));
         if (!confirm && kind != XR_HOST_CELL_ACTION_OFF) {
             dc_hit_uv(dc, UI_HIT_HOST_CELL, i, kind, r[0], r[1], r[2], r[3], 1);
         }
     }
-    if (v->host_macro_all > 0 && v->host_chosen < 0) {
-        xrHostCellRect(5, r);
-        dc_text_fit_left(dc, UI_WEIGHT_REGULAR, 21.0f, 34.0f, (r[1] + r[3]) * 0.5f * dc->nh, dc->nw - 68.0f, 0x80FFFFFFu,
-                         ui_str(UIS_HOST_EDIT_HINT));
+    int ofApp = v->host_macro_page == XR_HOST_MACRO_PAGE_APP;
+    char text[160];
+    snprintf(text, sizeof text, ofApp ? ui_str(UIS_HOST_EDIT_ONLY) : "%s", ofApp ? v->host_app : ui_str(UIS_HOST_EDIT_HINT));
+    if ((v->host_macro_all > 0 || ofApp) && v->host_chosen < 0) {
+        xrHostCellRect(XR_HOST_EDIT_HOLD + 1, r);
+        float x = r[0] * dc->nw;
+        dc_text_fit_left(dc, UI_WEIGHT_REGULAR, 21.0f, x, (r[1] + r[3]) * 0.5f * dc->nh, dc->nw - 34.0f - x, 0x80FFFFFFu,
+                         text);
     }
 }
 
@@ -159,15 +174,18 @@ void panel_host(Dc* dc) {
               !confirm && dc_hover(dc, UI_HIT_BUTTON, UI_BTN_HOST_PAGE, -1));
     if (!confirm) dc_hit_uv(dc, UI_HIT_BUTTON, UI_BTN_HOST_PAGE, 0, r[0], r[1], r[2], r[3], 1);
 
-    // Native (lane pckeys-160): the macros' pages, with more than one
-    int pages = pc ? 1 : xrHostMacroPages(v->host_macro_all);
-    for (int i = 0; pages > 1 && i < pages; i++) {
+    // Native (lane pckeys-160): the macros' pages, with more than one, and the app's own (1.6.0)
+    const XrHostSheet head = { .page = v->host_page, .macros = v->host_macro_all, .app = v->host_macro_app,
+                               .appNamed = v->host_app[0] != '\0' };   // (under a question they are drawn too)
+    int app, pages = xrHostHeaderPages(&head, &app);
+    for (int i = 0; i <= XR_HOST_MACRO_PAGE_APP; i++) {
+        if (i >= pages && !(app && i == XR_HOST_MACRO_PAGE_APP)) continue;
         char n[8];
         snprintf(n, sizeof n, "%d", i + 1);
-        xrHostMacroPageRect(i, r);
+        xrHostMacroPageRect(i, pages, app, r);
         rectPx(dc, r, &x0, &y0, &x1, &y1);
         if (i == v->host_macro_page) dc_fill_rrect(dc, x0, y0, x1, y1, 14.0f, 0x50FFFFFFu);
-        dc_button(dc, x0, y0, x1, y1, 14.0f, 3.0f, INK, n, 24.0f,
+        dc_button(dc, x0, y0, x1, y1, 14.0f, 3.0f, INK, i == XR_HOST_MACRO_PAGE_APP ? ui_str(UIS_HOST_APP) : n, 24.0f,
                   !confirm && dc_hover(dc, UI_HIT_BUTTON, UI_BTN_HOST_MACROS, i));
         if (!confirm) dc_hit_uv(dc, UI_HIT_BUTTON, UI_BTN_HOST_MACROS, i, r[0], r[1], r[2], r[3], 1);
     }
@@ -193,6 +211,11 @@ void panel_host(Dc* dc) {
             hint = ui_str(UIS_HOST_SEND_KEYS_HINT);
         } else {
             label = v->host_macro[i - XR_HOST_MACRO_FIRST];
+            hint = holdHint(v, i);
+        }
+        if (i != 0 && i == v->host_held) {   // native (1.6.0): down on the PC now
+            xrHostCellRect(i, r);
+            dc_fill_rrect(dc, r[0] * dc->nw, r[1] * dc->nh, r[2] * dc->nw, r[3] * dc->nh, 14.0f, 0x50FFFFFFu);
         }
         cell(dc, i, label, 25.0f, hint, ink, !confirm && dc_hover(dc, UI_HIT_HOST_CELL, i, -1));
         if (!confirm) {

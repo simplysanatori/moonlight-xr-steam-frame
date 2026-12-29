@@ -226,6 +226,7 @@ static const SettingDesc TABLE[] = {
     DE("vr", "keyboard_layout", keyboard_layout, KBLAYOUT_NAMES, 0, "native: the headset keyboard, compact (Moonlight XR's) or full (tenkeyless); the key on each keyboard flips it"),
     DE("vr", "keyboard_keymap", keyboard_keymap, KEYMAP_NAMES, 0, "native: what the headset keyboard's keys say, qwerty, azerty (French), qwertz (German), russian, ukrainian or korean; the keys send the US keyboard's positions, so the PC must be on the matching Windows layout. japanese types kana and converts to kanji on the headset, and sends text"),
     DI("vr", "keyboard_hold_ms", keyboard_hold_ms, 200, 1500, 500, "native: milliseconds a Shift, Ctrl, Alt or Win key is held on the full keyboard to lock it down (a tap lights it for the next key)"),
+    DB("vr", "type_text", type_text, 0, "native: the headset keyboards' letters, digits and punctuation go to the PC as text, so its keyboard layout does not matter: true, or false as key codes. For Windows: most apps on a Linux PC do not take text, nor do games, sign-in screens or an input method. Never in Flat, or with Ctrl, Alt or Win, a relative mouse, or accent_keys = compose on QWERTY"),
     DE("vr", "accent_keys", accent_keys, ACCENT_KEYS_NAMES, 0, "native: how the Compact keyboard's accented letters and symbols reach the PC with keyboard_keymap = qwerty: text (for Windows; most Linux apps do not take it) or compose (as keys, for a Linux PC on the US layout whose Compose key is Shift+Caps Lock, as Omarchy's is, or Caps Lock, XKB's compose:caps)"),
     DE("vr", "controller_model", controller_model, MODEL_NAMES, 0, "checkbox_vr_controller_model: which controller is drawn in each hand; custom reads your own files from the models folder beside this file (true reads as frame, false as off; generic, which earlier versions drew, as frame)"),
     DB("vr", "head_aim", head_aim, 0, "checkbox_vr_head_aim: head aims the mouse (screen head locked, outside a room)"),
@@ -392,7 +393,7 @@ static const SettingDesc TABLE[] = {
     DI("screen", "back_width_cm", screen_back_width_cm, 0, 800, 0, "native: the same placement's width, centimetres (0 none remembered: the switch goes to the Cinema preset from Desk)"),
     DI("screen", "back_size_cm", screen_back_size_cm, 0, 800, 0, "native (lane aspect-ratio): the same placement's Size, as size_cm is to width_cm (0 none)"),
     DB("screen", "per_app", per_app, 1, "native: Screen tab, Remember per app: each PC and app keeps its own placement, head lock and 3D state in a [screen.<hash>] section; an app with none starts from the settings in force"),
-    DB("screen", "per_app_look", per_app_look, 0, "native: Screen tab, Look per app: with per_app on, each PC and app also keeps the picture values, glow, crop, edge fade, room, seat, 3D source, depth model, depth and convergence changed while it streams, in a [screen.look.<hash>] section; an app with none uses the settings here"),
+    DB("screen", "per_app_look", per_app_look, 0, "native: Screen tab, Look per app: with per_app on, each PC and app also keeps the picture values, glow, crop, edge fade, split, room, seat, 3D source, depth model, depth and convergence changed while it streams, in a [screen.look.<hash>] section; an app with none uses the settings here"),
     DB("screen", "angular_lock", angular_lock, 1, "native: Screen tab, Angular-size lock: pushing or pulling the held screen with the thumbsticks resizes it to look the same size"),
     DI("screen", "crop_left", screen_crop_left, 0, 25, 0, "native (lane picture-160): percent cut off the left edge of the PC's picture, of each eye's half with a PC's 3D pair; what is left fills the screen, which takes its shape"),
     DI("screen", "crop_right", screen_crop_right, 0, 25, 0, "native: the same off the right edge, percent"),
@@ -733,6 +734,7 @@ static const char* const LOOK_KEYS[] = {
     "rooms.room_4_glow", "rooms.room_5_glow", "rooms.room_6_glow",   // the Glow row in a room
     "3d.stereo_source", "vr.depth_source", "3d.separation", "3d.convergence",
     "3d.swap_eyes",
+    "screen.split",   // which split; where its screens stand is for every app
 };
 #define LOOK_KEY_COUNT ((int)(sizeof(LOOK_KEYS) / sizeof(LOOK_KEYS[0])))
 _Static_assert(sizeof(LOOK_KEYS) / sizeof(LOOK_KEYS[0]) <= APP_LOOK_KEYS_MAX, "a look has a bit and a value for each key");

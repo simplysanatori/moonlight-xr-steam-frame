@@ -3,6 +3,8 @@
 
 #include <string.h>
 
+#include "xr_kbfull.h"
+
 int kbModifierBit(int code) {
     switch (code) {
         case KB_CODE_CTRL:
@@ -183,6 +185,10 @@ int kbStickySheet(const KbSticky* s, int sheet) {
         return KB_STATE_UPPER;
     }
     return sheet;
+}
+
+int kbTypesText(int typeText, int accentKeys, int keymap, int gameMouse) {
+    return typeText && !gameMouse && !(accentKeys && keymap == KB_MAP_QWERTY);
 }
 
 KbPress kbPress(int sheet, int mods, int code) {

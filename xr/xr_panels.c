@@ -1078,7 +1078,9 @@ static void updateHost(XrCtx* ctx, XrPanels* p, const UiView* base) {
         return;
     }
     struct {
-        int zone, confirm, count, page, wrist, all, macroPage, chosen;
+        int zone, confirm, count, page, wrist, all, macroPage, chosen, held, canHold, isHold, app;
+        unsigned holds;
+        char appName[XR_BIND_APP_MAX];
         char names[XR_HOST_MACRO_SLOTS][XR_MACRO_NAME];
         char label[XR_HOST_CMD_NAME];
         XrHostInfo info;
@@ -1093,9 +1095,23 @@ static void updateHost(XrCtx* ctx, XrPanels* p, const UiView* base) {
     k.all = ctx->macros.count;
     k.macroPage = ctx->hostMacroPage;
     k.chosen = k.page == XR_HOST_PAGE_EDIT ? ctx->hostChosen : -1;
-    k.count = xrHostMacrosOnPage(k.all, k.macroPage);
+    // and the app's own (1.6.0)
+    k.app = ctx->macros.appCount;
+    if (xrMacroAppOk(ctx->bindApp)) {
+        snprintf(k.appName, sizeof(k.appName), "%s", ctx->bindApp);
+    }
+    k.count = xrHostMacrosOnPage(k.all, k.app, k.macroPage);
     for (int i = 0; i < k.count; i++) {
-        snprintf(k.names[i], sizeof(k.names[i]), "%s", ctx->macros.macro[k.macroPage * XR_HOST_MACRO_SLOTS + i].name);
+        const XrMacro* m = &ctx->macros.macro[k.macroPage * XR_HOST_MACRO_SLOTS + i];
+        snprintf(k.names[i], sizeof(k.names[i]), "%s", m->name);
+        k.holds |= (unsigned)xrHostSeqHolds(&m->seq) << i;
+    }
+    // Native (1.6.0): the macro held down now, and whether the one picked is or can be one
+    k.held = ctx->hostHeld.src != 0 && ctx->hostHeld.page == k.macroPage ? ctx->hostHeld.cell : 0;
+    const XrMacro* chosen = xrMacroAt(&ctx->macros, k.chosen);
+    if (chosen != NULL) {
+        k.canHold = xrMacroCanHold(chosen);
+        k.isHold = xrHostSeqHolds(&chosen->seq);
     }
     if (k.confirm >= 0 && k.page == XR_HOST_PAGE_PC) {
         // a command: its name is the question
@@ -1105,8 +1121,8 @@ static void updateHost(XrCtx* ctx, XrPanels* p, const UiView* base) {
         }
     }
     else if (k.confirm >= 0 && k.page == XR_HOST_PAGE_EDIT) {
-        if (k.chosen >= 0 && k.chosen < k.all) {
-            snprintf(k.label, sizeof(k.label), "%s", ctx->macros.macro[k.chosen].name);
+        if (chosen != NULL) {
+            snprintf(k.label, sizeof(k.label), "%s", chosen->name);
         }
     }
     else if (k.confirm >= 0) {
@@ -1132,14 +1148,20 @@ static void updateHost(XrCtx* ctx, XrPanels* p, const UiView* base) {
                   : k.zone == XR_HOST_ZONE_PAGE ? UI_BTN_HOST_PAGE
                   : k.zone == XR_HOST_ZONE_CONFIRM_SEND ? UI_BTN_HOST_CONFIRM : UI_BTN_HOST_CANCEL;
     }
-    else if (k.zone >= XR_HOST_ZONE_MACROS && k.zone < XR_HOST_ZONE_MACROS + XR_HOST_MACRO_PAGES) {
+    else if (k.zone >= XR_HOST_ZONE_MACROS && k.zone <= XR_HOST_ZONE_MACROS + XR_HOST_MACRO_PAGE_APP) {
         v.hover.kind = UI_HIT_BUTTON;
         v.hover.a = UI_BTN_HOST_MACROS;
         v.hover.b = k.zone - XR_HOST_ZONE_MACROS;
     }
     v.host_macro_all = k.all;
+    v.host_macro_app = k.app;
+    snprintf(v.host_app, sizeof(v.host_app), "%s", k.appName);
     v.host_macro_page = k.macroPage;
     v.host_chosen = k.chosen;
+    v.host_holds = k.holds;
+    v.host_held = k.held;
+    v.host_can_hold = k.canHold;
+    v.host_is_hold = k.isHold;
     v.host_macros = k.count;
     for (int i = 0; i < k.count; i++) {
         snprintf(v.host_macro[i], sizeof(v.host_macro[i]), "%s", k.names[i]);

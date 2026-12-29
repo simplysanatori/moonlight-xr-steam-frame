@@ -263,7 +263,7 @@ static void testMacroPages(Scene* s) {
     macrosAre(text);
     xrHostOpen(c);
     CHECK(c->macros.count == 19 && c->hostMacroPage == 0);
-    xrHostMacroPageRect(2, r);
+    xrHostMacroPageRect(2, 3, 0, r);
     CHECK(pressRect(c, r, &tick) == XR_HOST_ZONE_MACROS + 2 && tick == 1 && c->hostMacroPage == 2 && c->hostOpen);
     // the nineteenth: F19
     CHECK(pressCell(c, XR_HOST_MACRO_FIRST + 2, &tick) == XR_HOST_MACRO_FIRST + 2 && !c->hostOpen);
@@ -319,6 +319,24 @@ static void testEditing(Scene* s) {
     type(c, "ray");
     CHECK(xrHostComposeFeed(c, 13) == 1);
     CHECK(fileIs("[macros]\nXray = X\nMute  mic = ctrl+M\n") && c->hostChosen == 0 && c->hostOpen);
+    // Held for as long as it is pressed, and tapped again; a press of it on the main page is no tap then
+    CHECK(pressCell(c, XR_HOST_EDIT_HOLD, &tick) == XR_HOST_EDIT_HOLD);
+    CHECK(fileIs("[macros]\nXray = hold:X\nMute  mic = ctrl+M\n") && c->hostChosen == 0 && c->hostOpen);
+    c->hostPage = XR_HOST_PAGE_MAIN;
+    CHECK(pressCell(c, XR_HOST_MACRO_FIRST, &tick) == XR_HOST_MACRO_FIRST && !xrHostRunBusy(&c->hostRun) && c->hostOpen);
+    CHECK(xrHostHoldPress(c, XR_HOST_MACRO_FIRST, HAND_RIGHT) && !xrHostHoldPress(c, XR_HOST_MACRO_FIRST + 1, HAND_RIGHT)
+          && !xrHostHoldPress(c, 0, HAND_RIGHT) && !xrHostHoldPress(c, XR_HOST_ZONE_CLOSE, HAND_RIGHT));
+    CHECK(c->hostHeld.src == HAND_RIGHT + 1 && c->hostHeld.cell == XR_HOST_MACRO_FIRST && xrHostHolding(c));
+    for (int i = 0; i < 3; i++) {
+        out[IN_KEY] = -1.0f;
+        xrHostFrame(c, out, 1000, 0);   // the session gone, as xr_session.c lets go of it then
+    }
+    CHECK(!xrHostHolding(c));
+    out[IN_KEY] = -1.0f;
+    c->hostPage = XR_HOST_PAGE_EDIT;
+    CHECK(!xrHostHoldPress(c, XR_HOST_MACRO_FIRST, HAND_RIGHT));   // there it is picked
+    CHECK(pressCell(c, XR_HOST_EDIT_HOLD, &tick) == XR_HOST_EDIT_HOLD);
+    CHECK(fileIs("[macros]\nXray = X\nMute  mic = ctrl+M\n") && c->hostChosen == 0);
     // Removed, once the question is answered; Cancel first
     CHECK(pressCell(c, XR_HOST_MACRO_FIRST + 1, &tick) == XR_HOST_MACRO_FIRST + 1 && c->hostChosen == 1);
     CHECK(!xrHostRunBusy(&c->hostRun));   // here a macro is picked, not sent
@@ -378,6 +396,95 @@ static void testEditing(Scene* s) {
     unlink(macrosPath);
 }
 
+// The macros of the app being streamed (1.6.0): their page comes first, and is the one its own are written from
+static void testApp(Scene* s) {
+    XrCtx* c = s->ctx;
+    scene_reset(s);
+    c->pcKeysPosition = PC_KEYS_PANEL;
+    xrKeyboardSetLayout(c, NULL, KB_LAYOUT_COMPACT);
+    float r[4], out[IN_SLOTS];
+    int tick = 0;
+    for (int i = 0; i < IN_SLOTS; i++) out[i] = -1.0f;
+#define OTHER "[app \"Other\"]\nMap = m   # another's\n"
+    macrosAre("Save = F5\n" OTHER);
+    xrBindSetApp(c, "Elden Ring");
+    xrHostOpen(c);
+    CHECK(c->hostMacroPage == 0 && c->macros.count == 1 && c->macros.appCount == 0);
+    float app[4], first[4];
+    xrHostMacroPageRect(XR_HOST_MACRO_PAGE_APP, 1, 1, app);
+    xrHostMacroPageRect(0, 1, 1, first);
+    CHECK(pressRect(c, app, &tick) == XR_HOST_ZONE_NONE);   // none yet, so no page of them
+    // its first: from its page where macros are edited, a name the others have too
+    toEditPage(c);
+    CHECK(pressRect(c, app, &tick) == XR_HOST_ZONE_MACROS + XR_HOST_MACRO_PAGE_APP && c->hostMacroPage == XR_HOST_MACRO_PAGE_APP);
+    CHECK(pressCell(c, XR_HOST_MACRO_FIRST, &tick) == XR_HOST_ZONE_NONE);
+    pressCell(c, XR_HOST_EDIT_ADD, &tick);
+    c->kbOpen = 0;   // Hide: back on that page
+    xrHostFrame(c, out, 1000, 1);
+    CHECK(c->hostOpen && c->hostPage == XR_HOST_PAGE_EDIT && c->hostMacroPage == XR_HOST_MACRO_PAGE_APP);
+    pressCell(c, XR_HOST_EDIT_ADD, &tick);
+    pressKey(c, 'g');
+    type(c, "Save");
+    CHECK(xrHostComposeFeed(c, 13) == 1);
+    CHECK(fileIs("Save = F5\n" OTHER "\n[app \"Elden Ring\"]\nSave = G\n"));
+    CHECK(c->hostChosen == XR_MACRO_APP && c->hostMacroPage == XR_HOST_MACRO_PAGE_APP && c->macros.appCount == 1);
+    pressCell(c, XR_HOST_EDIT_RENAME, &tick);
+    CHECK(strcmp(c->hostCompose.text, "Save") == 0);
+    type(c, "s");
+    CHECK(xrHostComposeFeed(c, 13) == 1);
+    CHECK(fileIs("Save = F5\n" OTHER "\n[app \"Elden Ring\"]\nSaves = G\n") && c->hostChosen == XR_MACRO_APP);
+    pressCell(c, XR_HOST_EDIT_ADD, &tick);
+    pressKey(c, 'x');
+    CHECK(xrHostComposeFeed(c, 13) == 1 && c->hostChosen == XR_MACRO_APP + 1);
+    CHECK(pressCell(c, XR_HOST_EDIT_LEFT, &tick) == XR_HOST_EDIT_LEFT && c->hostChosen == XR_MACRO_APP);
+    CHECK(pressCell(c, XR_HOST_EDIT_HOLD, &tick) == XR_HOST_EDIT_HOLD && c->hostChosen == XR_MACRO_APP);
+    CHECK(fileIs("Save = F5\n" OTHER "\n[app \"Elden Ring\"]\nX = hold:X\nSaves = G\n"));
+    CHECK(pressCell(c, XR_HOST_EDIT_LEFT, &tick) == XR_HOST_ZONE_NONE);
+    // One of the others picked on its page: it is that one that is changed, whatever page shows
+    CHECK(pressRect(c, first, &tick) == XR_HOST_ZONE_MACROS && c->hostMacroPage == 0);
+    pressCell(c, XR_HOST_MACRO_FIRST, &tick);
+    CHECK(c->hostChosen == 0);
+    pressRect(c, app, &tick);
+    pressCell(c, XR_HOST_EDIT_HOLD, &tick);
+    CHECK(fileIs("Save = hold:F5\n" OTHER "\n[app \"Elden Ring\"]\nX = hold:X\nSaves = G\n") && c->hostChosen == 0);
+    // The main page has them, and they go to the PC
+    c->hostPage = XR_HOST_PAGE_MAIN;
+    CHECK(pressRect(c, app, &tick) == XR_HOST_ZONE_MACROS + XR_HOST_MACRO_PAGE_APP);
+    CHECK(xrHostHoldPress(c, XR_HOST_MACRO_FIRST, HAND_RIGHT) && c->hostHold.keys[0] == 'X');
+    // Another app meanwhile: what the last one's held is let go, and its page is there first
+    xrBindSetApp(c, "other");
+    CHECK(c->hostHeld.src == 0 && !xrHostHolding(c));
+    CHECK(c->hostMacroPage == XR_HOST_MACRO_PAGE_APP && c->macros.appCount == 1);
+    CHECK(pressCell(c, XR_HOST_MACRO_FIRST, &tick) == XR_HOST_MACRO_FIRST && xrHostRunBusy(&c->hostRun)
+          && c->hostRun.seq.step[0].vk == 'M' && !c->hostOpen);
+    xrHostRunInit(&c->hostRun);
+    // An app with none: the others' page. One whose name no section can have: no page of its own at all
+    xrBindSetApp(c, "Nothing");
+    xrHostOpen(c);
+    CHECK(c->hostMacroPage == 0 && c->macros.appCount == 0);
+    xrBindSetApp(c, "The \"Game\"");
+    toEditPage(c);
+    CHECK(pressRect(c, app, &tick) == XR_HOST_ZONE_NONE);
+    // The last one gone: its page is there to add to, and gone once back
+    xrBindSetApp(c, "Other");
+    pressCell(c, XR_HOST_MACRO_FIRST, &tick);
+    CHECK(c->hostChosen == XR_MACRO_APP);
+    pressCell(c, XR_HOST_EDIT_REMOVE, &tick);
+    xrHostConfirmSendRect(r);
+    pressRect(c, r, &tick);
+    CHECK(fileIs("Save = hold:F5\n[app \"Other\"]\n\n[app \"Elden Ring\"]\nX = hold:X\nSaves = G\n"));
+    CHECK(c->hostMacroPage == XR_HOST_MACRO_PAGE_APP && c->macros.appCount == 0);
+    xrHostPageRect(r);
+    CHECK(pressRect(c, r, &tick) == XR_HOST_ZONE_PAGE && c->hostPage == XR_HOST_PAGE_MAIN && c->hostMacroPage == 0);
+    // The stream over
+    xrBindSetApp(c, "");
+    toEditPage(c);
+    CHECK(c->hostMacroPage == 0 && pressRect(c, app, &tick) == XR_HOST_ZONE_NONE);
+    xrHostClose(c);
+    unlink(macrosPath);
+#undef OTHER
+}
+
 int main(void) {
     char dir[] = "/tmp/mlxr-hostpc-XXXXXX";
     CHECK(mkdtemp(dir) != NULL);
@@ -386,6 +493,7 @@ int main(void) {
     Scene* s = scene_new();
     testMacroPages(s);
     testEditing(s);
+    testApp(s);
     rmdir(dir);
     testPages(s);
     testHeader(s);

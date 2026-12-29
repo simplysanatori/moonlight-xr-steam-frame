@@ -126,6 +126,7 @@ const char* const kProfileVrIds[] = {
     "screen.shape",
     "vr.controllers_start", "vr.motion_aim_vertical", "vr.motion_aim_accel", "vr.motion_aim_deadzone",   // Native (lane ft-aim)
     "vr.stick_mouse_speed",
+    "vr.type_text",
 };
 
 // A saved or typed value of one of those as the VR client reads it; false when it is not one it takes

@@ -244,11 +244,26 @@ static void build_states(void) {
                 st->v.host_macros = XR_HOST_MACRO_SLOTS;
                 st->v.host_macro_all = XR_MACRO_MAX;
                 st->v.host_chosen = chosen;
+                st->v.host_holds = 2;
+                st->v.host_can_hold = st->v.host_is_hold = wrist;
                 for (int i = 0; i < XR_HOST_MACRO_SLOTS; i++) snprintf(st->v.host_macro[i], XR_MACRO_NAME, "Macro %d", i + 1);
                 st->v.host_info.apollo = st->v.host_info.clipRead = st->v.host_info.clipSet = 1;
                 st->v.host_info.cmdWhy = XR_HOSTINFO_NONE_SET;
             }
         }
+    }
+    // the app's own macros beside every other page (1.6.0), one page of others, and none yet
+    for (int i = 0; i < 6; i++) {
+        snprintf(name, sizeof name, "host-app%d", i);
+        st = add(name, UI_PANEL_HOST, &s);
+        st->v.host_page = i < 2 ? XR_HOST_PAGE_MAIN : XR_HOST_PAGE_EDIT;
+        st->v.host_wrist = i & 1;
+        st->v.host_macro_page = XR_HOST_MACRO_PAGE_APP;
+        st->v.host_macros = st->v.host_macro_app = i < 4 ? 2 : 0;
+        st->v.host_macro_all = i < 4 ? XR_MACRO_MAX : 0;
+        st->v.host_chosen = -1;
+        snprintf(st->v.host_app, sizeof st->v.host_app, "Elden Ring");
+        for (int m = 0; m < 2; m++) snprintf(st->v.host_macro[m], XR_MACRO_NAME, "Macro %d", m + 1);
     }
     st = add("host-remove", UI_PANEL_HOST, &s);
     st->v.host_page = XR_HOST_PAGE_EDIT;
