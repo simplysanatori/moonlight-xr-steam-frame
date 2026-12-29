@@ -91,6 +91,15 @@ static void testButtonsUp(void) {
     CHECK(flatui_buttons_up(&held, all) == 0);
 }
 
+static void testClear(void) {
+    CHECK(!flatui_clear_due(1, 1920, 804, 0, 0, 1920, 804));       // the stream's shape: the picture is all of it
+    CHECK(flatui_clear_due(1, 1920, 1080, 0, 138, 1920, 804));     // bars above and below
+    CHECK(flatui_clear_due(1, 1920, 1080, 240, 0, 1440, 1080));    // left and right
+    CHECK(flatui_clear_due(1, 1920, 1080, 0, 0, 1920, 1079));      // one row (rounding down leaves no offset)
+    CHECK(flatui_clear_due(1, 1921, 1080, 0, 0, 1920, 1080));
+    CHECK(flatui_clear_due(0, 1920, 804, 0, 0, 1920, 804));        // no picture yet
+}
+
 static void testPace(void) {
     const int64_t P90 = 1000000000LL / 90;
     CHECK(flatui_pace_next(0, 5000, 90) == 5000);                   // the first frame: at once
@@ -981,6 +990,7 @@ int main(void) {
     testPhysicalKeyboardGuard();
     testCursor();
     testButtonsUp();
+    testClear();
     testPace();
     testMenuChord();
     testMenuNavigation();

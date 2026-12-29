@@ -2201,19 +2201,9 @@ int xr_flat_run(const XrAppConfig* cfg) {
         VkCommandBufferBeginInfo bi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
         bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         vkBeginCommandBuffer(cmd, &bi);
-        VkImage img = w.images[idx];
-        xr_vk_image_barrier(cmd, img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
-                            VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-        // (the source stage is the acquire semaphore's wait stage, so the transition waits for the present engine)
-        VkClearColorValue black = { { 0, 0, 0, 1 } };
-        VkImageSubresourceRange range = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        vkCmdClearColorImage(cmd, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
-        xr_vk_image_barrier(cmd, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                            VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-                            VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
 
         // The picture: a new hardware frame, a new software frame, or the one held (always drawn: the swapchain
-        // image was cleared)
+        // image has none of it)
         int64_t tVid = nowNs();
         flatHdrPush(&u, cfg); // native (lane qmpic): HDR's look as the settings have it, before a frame is read
         HwVideo* hv = hw_video_current();
@@ -2282,8 +2272,28 @@ int xr_flat_run(const XrAppConfig* cfg) {
             mv.chroma = MLXR_CHROMA_LEFT;
         }
         part[FLATUI_T_VIDEO] = (double)(nowNs() - tVid) / 1e6;
+        if (have) fit = flatFit(w.extent, (int)mv.width, (int)mv.height);
+        // The window's image: black where the picture leaves any of it, else not cleared (the warp writes every pixel of
+        // its rectangle, but draws nothing at all when its pipeline can't be made)
+        int clear = flatui_clear_due(have, (int)w.extent.width, (int)w.extent.height, fit.offset.x, fit.offset.y,
+                                     (int)fit.extent.width, (int)fit.extent.height)
+                    || mlxr_passes_warm(g_core.passes, MLXR_PASS_WARP, mv.kind, w.format, VK_FORMAT_UNDEFINED) != 0;
+        VkImage img = w.images[idx];
+        // (the source stage is the acquire semaphore's wait stage, so the transition waits for the present engine)
+        xr_vk_image_barrier(cmd, img, VK_IMAGE_LAYOUT_UNDEFINED,
+                            clear ? VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0,
+                            clear ? VK_ACCESS_TRANSFER_WRITE_BIT : VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                            VK_PIPELINE_STAGE_TRANSFER_BIT,
+                            clear ? VK_PIPELINE_STAGE_TRANSFER_BIT : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+        if (clear) {
+            VkClearColorValue black = { { 0, 0, 0, 1 } };
+            VkImageSubresourceRange range = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+            vkCmdClearColorImage(cmd, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
+            xr_vk_image_barrier(cmd, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+        }
         if (have) {
-            fit = flatFit(w.extent, (int)mv.width, (int)mv.height);
             if (himg) mlxr_vkimp_cmd_acquire(vd->imp, cmd, himg, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
             if (himg && hwNew) hdrPeakMeasure(vk, vd, cmd, &mv); // native (lane hdr10)
             MlxrTarget tg;

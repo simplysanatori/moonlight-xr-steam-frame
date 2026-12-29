@@ -272,6 +272,10 @@ unsigned flatui_buttons_up(unsigned* held, const int up[4]) {
     return out;
 }
 
+int flatui_clear_due(int have, int ww, int wh, int x, int y, int w, int h) {
+    return !have || x > 0 || y > 0 || x + w < ww || y + h < wh;
+}
+
 int64_t flatui_pace_next(int64_t last, int64_t now, int hz) {
     if (hz <= 0) hz = 60;
     int64_t period = 1000000000LL / hz;

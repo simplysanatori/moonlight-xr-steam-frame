@@ -68,6 +68,10 @@ int flatui_cursor_shown(int menuOpen, int x, int y, int fx, int fy, int fw, int 
 // the pointer: the PC gets these ups all the same. Returns them, and takes them out of *held.
 unsigned flatui_buttons_up(unsigned* held, const int up[4]);
 
+// Whether the window's image (ww x wh) must be cleared before the picture is drawn at (x, y, w, h): none yet (have 0),
+// or some of the window is left beside it
+int flatui_clear_due(int have, int ww, int wh, int x, int y, int w, int h);
+
 // ---- pacing ---------------------------------------------------------------------------------------------------
 // The flat loop draws once per refresh of the window's display (gamescope's WSI overrides FIFO, so a present doesn't
 // wait for one): the deadline of the next frame, absolute (CLOCK_MONOTONIC ns), from the last one's. The first frame
