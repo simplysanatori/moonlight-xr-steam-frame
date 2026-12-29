@@ -390,8 +390,12 @@ void xrModelRecordOver(XrCtx* ctx, VkCommandBuffer cmd, const XrEyeTargets* targ
 // The models' own pass, every display frame one shows, picture or not: a
 // controller moves on its own, and the compositor only moves an image with
 // the head. Queued after the warp, so the picture never waits on it.
+// Native (lane pass-160): or, with the passthrough window on and no other projection
+// layer to cut it out of, the window's own layer in these images, the models with it.
 void renderControllerModels(XrCtx* ctx) {
-    if (!ctx->modelsShowing || ctx->model == NULL || ctx->frameCmd == VK_NULL_HANDLE || !initModelPass(ctx)
+    int window = ctx->passWinHost == PASSWIN_HOST_BACKDROP;
+    int models = ctx->modelsShowing && ctx->model != NULL && (!window || ctx->everRendered);
+    if ((!models && !window) || ctx->frameCmd == VK_NULL_HANDLE || !initModelPass(ctx)
             || !locateModelViews(ctx)) {
         return;
     }
@@ -413,17 +417,26 @@ void renderControllerModels(XrCtx* ctx) {
         images[eye] = ctx->modelImages[eye][index[eye]].image;
         views[eye] = ctx->modelImageViews[eye][index[eye]];
     }
-    XrEyeTargets tg = xrEyesPerImage(images, views, VK_FORMAT_R8G8B8A8_SRGB, ctx->modelEyeWidth,
-                                     ctx->modelEyeHeight);
+    // Alone the window is a flat colour, the glow and a soft edge: half the size each way is enough
+    ctx->passWinDrawWidth = models ? ctx->modelEyeWidth : ctx->modelEyeWidth / 2;
+    ctx->passWinDrawHeight = models ? ctx->modelEyeHeight : ctx->modelEyeHeight / 2;
+    XrEyeTargets tg = xrEyesPerImage(images, views, VK_FORMAT_R8G8B8A8_SRGB, ctx->passWinDrawWidth,
+                                     ctx->passWinDrawHeight);
     xrGpuTimeBegin(ctx, GPU_MODELS);
     for (int eye = 0; eye < ROOM_EYES; eye++) {
         mlxr_barrier(cmd, images[eye], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
                      VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     }
-    if (xrEyesWorldDepth(ctx, &tg)) {
+    if (window) {
+        xrPassWinRecord(ctx, cmd, &tg, ctx->modelViews, 0, models);
+    }
+    else if (xrEyesWorldDepth(ctx, &tg)) {
         xrModelRecord(ctx, cmd, &tg, ctx->modelViews);
     }
     xrGpuTimeEnd(ctx, GPU_MODELS);
     ctx->modelAcquired = (1 << ROOM_EYES) - 1;
-    ctx->modelRendered = 1;
+    // What the images hold now: the one or the other
+    ctx->modelRendered = !window;
+    ctx->passWinDrawn &= ~(1 << PASSWIN_HOST_BACKDROP);
+    ctx->passWinDrawn |= window << PASSWIN_HOST_BACKDROP;
 }

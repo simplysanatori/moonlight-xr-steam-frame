@@ -164,6 +164,9 @@ static void dead_row(Dc* dc, int tab, int row, const char* name, int why) {
                  : why == COG_DEAD_KB_HEAD ? UIS_NEEDS_CONTROLLERS
                  // native (lane depth3d-160)
                  : why == COG_DEAD_NO_DEPTH ? UIS_SBS_NO_DEPTH : why == COG_DEAD_NEEDS_PAIR ? UIS_ONLY_FOR_PAIR
+                 // native (lane pass-160)
+                 : why == COG_DEAD_ALL_PASSTHROUGH ? UIS_PASSTHROUGH_IS_ON
+                 : why == COG_DEAD_NO_PASSTHROUGH ? UIS_NO_PASSTHROUGH
                  : UIS_SET_BY_ROOM;
     label(dc, name, y, 0);
     greyed_reason(dc, y, ui_str(reason));
@@ -284,6 +287,7 @@ static const struct {
     [COG_OPTION_SPLIT] = { UIS_ROW_SPLIT, OPT_SPLIT },   // native (lane screens-160)
     [COG_OPTION_PER_APP_LOOK] = { UIS_ROW_PER_APP_LOOK, OPT_OFF_ON },   // native (lane perapp-160)
     [COG_OPTION_WRIST_GLANCE] = { UIS_ROW_WRIST_GLANCE, OPT_OFF_ON },   // native (lane wristglance-160)
+    [COG_OPTION_PASSWIN] = { UIS_ROW_PASSWIN, OPT_OFF_ON },   // native (lane pass-160)
 };
 
 static const char* row_name(int tab, int row) {
@@ -293,7 +297,7 @@ static const char* row_name(int tab, int row) {
         UIS_ROW_VR_RATE };
     static const UiStr ROOM[COG_ROOM_ROW_COUNT] = { UIS_ROW_BACKGROUND, UIS_ROW_GLOW, UIS_ROW_GLOW_LEVEL,
         UIS_ROW_GLOW_SPREAD, UIS_ROW_ROOM_BRIGHTNESS, UIS_ROW_SCREEN_LIGHT, UIS_ROW_LIGHT_LEVEL, UIS_ROW_SEAT,
-        UIS_ROW_LIGHTER_ROOMS };
+        UIS_ROW_LIGHTER_ROOMS, UIS_ROW_PASSWIN };
     static const UiStr PICTURE[PICTURE_VALUES] = { UIS_ROW_BRIGHTNESS, UIS_ROW_CONTRAST, UIS_ROW_GAMMA, UIS_ROW_SATURATION };
     static const UiStr CONTROLS[COG_CONTROLS_ROW_COUNT] = {
         [COG_CONTROLS_ROW_SCROLL] = UIS_ROW_SCROLL_SPEED,

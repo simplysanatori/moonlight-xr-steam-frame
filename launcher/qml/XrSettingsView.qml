@@ -2844,6 +2844,14 @@ Flickable {
             suffix: "%"
         }
 
+        // Native (lane pass-160): the headset's Room tab has the same row
+        VrSwitch {
+            key: "vr.passthrough_window"
+            title: qsTr("Passthrough window")
+            tip: qsTr("Opens a hole in the void or the room so you can see your keyboard; hold a grip on it to move it.")
+            reason: settingsPage.passthroughOn() ? qsTr("Passthrough is already on") : ""
+        }
+
         VrSlider {
             key: "screen.distance_cm"
             title: qsTr("Screen distance")

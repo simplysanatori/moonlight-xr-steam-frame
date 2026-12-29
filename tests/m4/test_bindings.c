@@ -449,6 +449,93 @@ static void zoomActions(void) {
     scene_free(sc);
 }
 
+// One press of right X in the mode the context is in, held for three frames and let go
+static void pressX(XrCtx* c) {
+    rest(c);
+    frame(c);
+    for (int i = 0; i < 3; i++) {
+        c->padSeen[HAND_RIGHT].faceX = 1;
+        frame(c);
+    }
+    rest(c);
+    frame(c);
+}
+
+// app:passthrough (issue 12): on from any room or the void and back to that one, once a press, in pointer and gamepad
+// mode (motion aim's is test_motionaim.c's), with nothing for config.ini
+static void passthroughShortcut(void) {
+    static const int FROM[] = { ENV_CELL_VOID, ENV_CELL_HOME_THEATER, ENV_CELL_GRAND_CINEMA, ENV_CELL_SYNTHWAVE };
+    writeFile("[pointer]\nright.x = app:passthrough\n[gamepad]\nright.x = app:passthrough\n");
+    for (int pad = 0; pad < 2; pad++) {
+        Scene* sc = scene_new();
+        XrCtx* c = sc->ctx;
+        CHECK(xrBindLoad(c, g_path) == 0);
+        c->padMode = pad;
+        c->alphaBlendSupported = 1;
+        for (size_t i = 0; i < sizeof(FROM) / sizeof(FROM[0]); i++) {
+            xrGoToEnvironment(c, FROM[i]);
+            CHECK(!c->passthrough && c->pickerChoice == FROM[i]);
+            pressX(c);
+            CHECK(c->passthrough && c->pickerChoice == ENV_CELL_PASSTHROUGH && c->roomStyle == 0);
+            CHECK(g_out[IN_SETTING] < 0.0f && g_out[IN_PICKER_PICK] <= 0.0f);
+            pressX(c);
+            CHECK(!c->passthrough && c->pickerChoice == FROM[i] && c->roomStyle == roomStyleForCell(FROM[i]));
+        }
+        // Passthrough picked in the picker goes back to what it was picked in too
+        xrGoToEnvironment(c, ENV_CELL_SYNTHWAVE);
+        xrGoToEnvironment(c, ENV_CELL_PASSTHROUGH);
+        xrGoToEnvironment(c, ENV_CELL_PASSTHROUGH);
+        pressX(c);
+        CHECK(!c->passthrough && c->pickerChoice == ENV_CELL_SYNTHWAVE);
+        // Started in passthrough, there is nothing to go back to: the void
+        c->envBack = 0;
+        xrSetEnvironment(c, ENV_CELL_PASSTHROUGH);
+        c->passthrough = 1;
+        pressX(c);
+        CHECK(!c->passthrough && c->pickerChoice == ENV_CELL_VOID);
+        // A runtime with no passthrough keeps the room
+        c->alphaBlendSupported = 0;
+        xrGoToEnvironment(c, ENV_CELL_HOME_THEATER);
+        pressX(c);
+        CHECK(!c->passthrough && c->pickerChoice == ENV_CELL_HOME_THEATER);
+        scene_free(sc);
+    }
+}
+
+// app:passwindow: the passthrough window on and off, as the Room tab's row and saved as that is, in both modes; nothing
+// where the row is greyed
+static void passWindowShortcut(void) {
+    writeFile("[pointer]\nright.x = app:passwindow\n[gamepad]\nright.x = app:passwindow\n");
+    for (int pad = 0; pad < 2; pad++) {
+        Scene* sc = scene_new();
+        XrCtx* c = sc->ctx;
+        CHECK(xrBindLoad(c, g_path) == 0);
+        c->padMode = pad;
+        c->alphaBlendSupported = 1;
+        for (int i = 0; i < 4; i++) {
+            if (i == 2) xrGoToEnvironment(c, ENV_CELL_HOME_THEATER);
+            rest(c);
+            frame(c);
+            c->padSeen[HAND_RIGHT].faceX = 1;
+            frame(c);
+            CHECK(c->passWinOn == !(i & 1) && g_out[IN_SETTING] == (float)SETTING_PASSWIN
+                  && g_out[IN_SETTING_VALUE] == (float)!(i & 1));
+            frame(c);
+            CHECK(c->passWinOn == !(i & 1) && g_out[IN_SETTING] < 0.0f);
+        }
+        xrGoToEnvironment(c, ENV_CELL_PASSTHROUGH);
+        c->passthrough = 1;
+        pressX(c);
+        CHECK(!c->passWinOn);
+        xrGoToEnvironment(c, ENV_CELL_VOID);
+        c->passthrough = 0;
+        c->alphaBlendSupported = 0;
+        pressX(c);
+        CHECK(!c->passWinOn);
+        scene_free(sc);
+    }
+}
+
 int main(void) {
     snprintf(g_dir, sizeof(g_dir), "/tmp/mlxr-bind-XXXXXX");
     if (mkdtemp(g_dir) == NULL) {
@@ -463,6 +550,8 @@ int main(void) {
     gripChord();
     hostAndBringHere();
     zoomActions();
+    passthroughShortcut();
+    passWindowShortcut();
     fileWithErrors();
     unlink(g_path);
     rmdir(g_dir);

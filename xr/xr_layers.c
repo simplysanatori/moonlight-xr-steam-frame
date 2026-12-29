@@ -49,6 +49,8 @@
 typedef struct {
     XrCompositionLayerProjection passthrough;
     XrCompositionLayerProjectionView passthroughViews[ROOM_EYES];
+    XrCompositionLayerProjection passWin;   // native (lane pass-160)
+    XrCompositionLayerProjectionView passWinViews[ROOM_EYES];
     XrCompositionLayerProjection room;
     XrCompositionLayerProjectionView roomViews[ROOM_EYES];
     XrCompositionLayerQuad glow;
@@ -555,6 +557,37 @@ static void addPassthroughLayer(XrCtx* ctx, FrameLayers* layers, const float wan
     pushLayer(ctx, layers, layer);
 }
 
+// Native (lane pass-160): the passthrough window's own layer, in place of that one: the void with a hole in it,
+// the glow and the controller models (renderControllerModels)
+static void addPassWinLayer(XrCtx* ctx, FrameLayers* layers) {
+    XrCompositionLayerProjection* layer = &layers->passWin;
+    memset(layer, 0, sizeof(*layer));
+    layer->type = XR_TYPE_COMPOSITION_LAYER_PROJECTION;
+    layer->layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+    layer->space = ctx->localSpace;
+    layer->viewCount = ROOM_EYES;
+    layer->views = layers->passWinViews;
+    for (int eye = 0; eye < ROOM_EYES; eye++) {
+        xrProjectionEye(&layers->passWinViews[eye], &ctx->modelViews[eye], ctx->modelSwapchain[eye],
+                        ctx->passWinDrawWidth, ctx->passWinDrawHeight);
+    }
+    pushLayer(ctx, layers, layer);
+}
+
+// Whether the layer that has the window in it goes up in this frame
+static int passWinUp(const XrCtx* ctx, const FrameLayers* layers, const XrFrameIn* in) {
+    const void* host = ctx->passWinHost == PASSWIN_HOST_PICTURE ? (const void*)in->curved
+                     : ctx->passWinHost == PASSWIN_HOST_ROOM ? (const void*)&layers->room
+                     : ctx->passWinHost == PASSWIN_HOST_BACKDROP ? (const void*)&layers->passWin : NULL;
+    if (host == NULL || ctx->passthrough || !(ctx->passWinDrawn & (1 << ctx->passWinHost))) {
+        return 0;
+    }
+    for (uint32_t i = 0; i < layers->count; i++) {
+        if (layers->order[i] == host) return 1;
+    }
+    return 0;
+}
+
 // Native (lane eye-swapchains): one view of a projection layer, the whole
 // image of that eye's own swapchain
 void xrProjectionEye(XrCompositionLayerProjectionView* out, const XrView* view, XrSwapchain chain, int eyeW,
@@ -597,7 +630,9 @@ static void addRoomLayer(XrCtx* ctx, const FrameView* view, FrameLayers* layers)
         XrCompositionLayerProjection* room = &layers->room;
         memset(room, 0, sizeof(*room));
         room->type = XR_TYPE_COMPOSITION_LAYER_PROJECTION;
-        room->layerFlags = 0;
+        // Native (lane pass-160): opaque, but for the passthrough window
+        room->layerFlags = ctx->passWinDrawn & (1 << PASSWIN_HOST_ROOM)
+                ? XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT : 0;
         // World locked, even when the screen is head locked, or the room would
         // swing about with the viewer
         room->space = ctx->localSpace;
@@ -641,7 +676,8 @@ static void addModelLayer(XrCtx* ctx, const FrameView* view, FrameLayers* layers
     // Native: not while they are drawn into the picture's or the room's layer
     // Native (1.3.4): passthrough has them only after its sheet's I Understand
     if (xrPassthroughHidesModels(ctx) || ctx->modelSwapchain[0] == XR_NULL_HANDLE
-            || ctx->modelSwapchain[1] == XR_NULL_HANDLE || ctx->modelsInPicture || ctx->modelsInRoom) {
+            || ctx->modelSwapchain[1] == XR_NULL_HANDLE || ctx->modelsInPicture || ctx->modelsInRoom
+            || ctx->passWinHost == PASSWIN_HOST_BACKDROP) {
         return;
     }
     if (!ctx->modelsShowing || !ctx->modelRendered) {
@@ -1748,6 +1784,7 @@ void xrBuildLayers(XrCtx* ctx, const XrFrameIn* in, XrFrameOut* out) {
         ctx->passthroughBlendSaid = 1;
         LOGEV("passthrough blend enabled after %d focused frames", ctx->focusedFrames);
     }
+    int focused = ctx->focusedFrames > 0;
     if (ctx->sessionState == XR_SESSION_STATE_FOCUSED) {
         ctx->focusedFrames++;
     }
@@ -1761,7 +1798,10 @@ void xrBuildLayers(XrCtx* ctx, const XrFrameIn* in, XrFrameOut* out) {
     layers->tailOpen = 0;
     setLayerSettings(ctx, layers);
     float backdrop[4];
-    if (xrBackdropColor(ctx, blendNow, backdrop)) {
+    if (ctx->passWinHost == PASSWIN_HOST_BACKDROP && (ctx->passWinDrawn & (1 << PASSWIN_HOST_BACKDROP))) {
+        addPassWinLayer(ctx, layers);
+    }
+    else if (xrBackdropColor(ctx, blendNow, backdrop)) {
         addPassthroughLayer(ctx, layers, backdrop);
     }
     addRoomLayer(ctx, &view, layers);
@@ -1884,6 +1924,9 @@ void xrBuildLayers(XrCtx* ctx, const XrFrameIn* in, XrFrameOut* out) {
     }
     countLayers(wanted, layers->count, layers->heldCount);
     beamPlaceSay(ctx, layers, frameNs); // native (lane beam-order)
+    if (focused && passWinUp(ctx, layers, in)) {
+        out->blend = XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND;   // native (lane pass-160)
+    }
     out->count = layers->count;
     memcpy(out->order, layers->order, sizeof(out->order[0]) * layers->count);
 }

@@ -126,6 +126,7 @@ static void start(const World* w, int tab, const Settings* file) {
     s->settings = g_file;
     xrApplySettings(c, &g_file);
     c->passthrough = w->cell == ENV_CELL_PASSTHROUGH;
+    c->alphaBlendSupported = 1;
     c->cylinderSupported = 1;
     c->stereoMode = w->stereo ? DEPTH_MODE_MODEL : DEPTH_MODE_OFF;
     c->depthModeSet = c->stereoMode;
@@ -271,7 +272,8 @@ static int alive(const World* w, int tab, int row) {
     switch (tab) {
     case COG_TAB_SCREEN: return !room || row == 8 || row == 9 || row == 11 || (row == 5 && w->resizable);   // 9: lane perapp-160, 11: lane vrrate
     // native (lane seat-rows): the seat row's choice is the Grand Cinema's and Home Theater's
-    case COG_TAB_ROOM: return row == COG_ROOM_ROW_SEAT ? w->cell == ENV_CELL_GRAND_CINEMA || w->cell == ENV_CELL_HOME_THEATER : room || row < 4;
+    // the passthrough window's not in passthrough itself (lane pass-160)
+    case COG_TAB_ROOM: return row == COG_ROOM_ROW_PASSWIN ? w->cell != ENV_CELL_PASSTHROUGH : row == COG_ROOM_ROW_SEAT ? w->cell == ENV_CELL_GRAND_CINEMA || w->cell == ENV_CELL_HOME_THEATER : room || row < 4;
     // 12: lane depth3d-160, a pair the PC drew only
     case COG_TAB_3D: return row == 1 || (w->stereo && ((w->source == STEREO_SOURCE_DEPTH) == (row != 12) || row == 0 || row == 5));
     case COG_TAB_CONTROLS:
@@ -343,6 +345,7 @@ static void cellMakes(const World* w, int tab, int row, int cell, Settings* s, T
     case COG_TAB_3D * 100 + 11: s->steady_depth = cell; break;   // native (lane depth3d-160)
     case COG_TAB_3D * 100 + 12: s->swap_eyes = cell; break;
     case COG_TAB_ROOM * 100 + 8: s->env_res_auto = cell; break;
+    case COG_TAB_ROOM * 100 + 9: s->passthrough_window = cell; break;   // native (lane pass-160)
     case COG_TAB_CONTROLS * 100 + 0: t->padMode = cell; break;
     case COG_TAB_CONTROLS * 100 + 1: s->mouse_mode = cell; break;
     case COG_TAB_CONTROLS * 100 + 2:

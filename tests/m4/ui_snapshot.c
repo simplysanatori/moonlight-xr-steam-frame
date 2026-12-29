@@ -58,6 +58,7 @@ int main(int argc, char** argv) {
     g_dir = argc > 1 ? argv[1] : "ui-snapshots";
     mkdir(g_dir, 0755);
     Scene* s = scene_new();
+    s->ctx->alphaBlendSupported = 1;   // as the Frame's runtime: passthrough is there
     XrCtx* c = s->ctx;
 
     shot(s, "01-picture", NULL);

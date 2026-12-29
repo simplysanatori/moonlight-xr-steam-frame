@@ -249,7 +249,7 @@
 // nothing. Every frame. As many as COG_OPTION_COUNT below, which the native
 // side checks when it builds.
 #define IN_MARKS    (IN_CLICK + 1)
-#define MARK_VALUES 36
+#define MARK_VALUES 37
 // 1 while the settings panel is up, fading out included, so Java keeps the
 // clock line over it up to the minute
 #define IN_COG_OPEN (IN_MARKS + MARK_VALUES)
@@ -662,7 +662,8 @@
 
 // Room tab rows, in the order they are drawn: what is around the picture. The
 // first four everywhere (the reset button covers Background dim, Glow level
-// and Glow spread); the rest only in a room, greyed outside one. Glow is
+// and Glow spread); the rest only in a room, greyed outside one, but the
+// passthrough window's. Glow is
 // the room's own switch in a room and one for the void and passthrough; the
 // brightness and the light's level are the room's own, the screen light's
 // switch every room's.
@@ -678,12 +679,14 @@
 #define COG_ROOM_ROW_SEAT 7
 // Native (lane depth3d-160): [vr] env_res_auto, every room's
 #define COG_ROOM_ROW_LIGHTER 8
-// Nine rows over the reset button. The last row's band ends at 0.899, clear of the button.
-#define COG_ROOM_ROW_COUNT 9
-#define COG_ROOM_ROW_V0 0.155f
-#define COG_ROOM_ROW_STEP 0.0875f
-#define COG_ROOM_ROW_HALF 0.0435f
-#define COG_ROOM_CELL_HALF 0.034f
+// Native (lane pass-160): [vr] passthrough_window, everywhere but in the passthrough environment
+#define COG_ROOM_ROW_PASSWIN 9
+// Ten rows over the reset button. The last row's band ends at 0.899, clear of the button.
+#define COG_ROOM_ROW_COUNT 10
+#define COG_ROOM_ROW_V0 0.151f
+#define COG_ROOM_ROW_STEP 0.0787f
+#define COG_ROOM_ROW_HALF 0.0393f
+#define COG_ROOM_CELL_HALF 0.031f
 // The seat row's cells
 #define COG_SEAT_CELLS 2
 #define COG_SEAT_CELL_FRONT 0
@@ -930,7 +933,8 @@
 #define COG_OPTION_LIGHTER_ROOMS 34
 // Native (lane onehand-160): Pointing controller (Either, Right, Left), [vr] point_hand, at once
 #define COG_OPTION_POINT_HAND 35
-#define COG_OPTION_COUNT   36
+#define COG_OPTION_PASSWIN 36   // native (lane pass-160): Passthrough window: Off, On
+#define COG_OPTION_COUNT   37
 #define COG_SHARPEN_CELLS 3
 #define COG_SUPERSAMPLE_CELLS 3
 // Off, then the stats window's styles: Full, Compact, Minimal, Graphs (stats_style full, hud, lite, graphs)
@@ -970,6 +974,7 @@
 #define COG_STEADY_DEPTH_CELLS 2
 #define COG_SWAP_EYES_CELLS 2
 #define COG_LIGHTER_ROOMS_CELLS 2
+#define COG_PASSWIN_CELLS 2
 #define COG_POINT_HAND_CELLS 3
 #define COG_SPLIT_CELLS 4     // native (lane screens-160): Off, Two, Three, Wide centre
 // The time and the battery on a strip just over the panel's top edge, drawn

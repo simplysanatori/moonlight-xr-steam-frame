@@ -218,18 +218,6 @@ int splitHit(const SplitPlace* places, const int* order, int count, XrPosef aim,
 #define TEXT_VALUES 7
 #define TEXT_CURVED 9
 
-// Yaw about y, then tilt about x, then the turn about z
-static void anglesOf(XrQuaternionf q, float* yaw, float* tilt, float* turn) {
-    Vec3 back = quatRotate(q, (Vec3){ 0, 0, 1 });
-    float s = fminf(1.0f, fmaxf(-1.0f, -back.y));
-    *tilt = asinf(s);
-    *yaw = atan2f(back.x, back.z);
-    XrQuaternionf level = quatMul(axisAngleQuat((Vec3){ 0, 1, 0 }, *yaw), axisAngleQuat((Vec3){ 1, 0, 0 }, *tilt));
-    XrQuaternionf rest = quatMul(quatConj(level), q);
-    float t = 2.0f * atan2f(rest.z, rest.w);
-    *turn = t > (float)M_PI ? t - 2.0f * (float)M_PI : t < -(float)M_PI ? t + 2.0f * (float)M_PI : t;
-}
-
 int splitFormat(const SplitLayout* layout, int mode, char* out, size_t cap) {
     size_t n = 0;
     if (cap > 0) {
@@ -241,7 +229,7 @@ int splitFormat(const SplitLayout* layout, int mode, char* out, size_t cap) {
     for (int i = 0; i < splitCount(mode); i++) {
         const SplitScreen* s = &layout->at[i];
         float yaw, tilt, turn;
-        anglesOf(s->pose.orientation, &yaw, &tilt, &turn);
+        quatAngles(s->pose.orientation, &yaw, &tilt, &turn);
         int k = snprintf(out + n, cap - n, "%s%ld %ld %ld %ld %ld %ld %ld", i > 0 ? ";" : "",
                          lroundf(s->pose.position.x * 1000.0f), lroundf(s->pose.position.y * 1000.0f),
                          lroundf(s->pose.position.z * 1000.0f), lroundf(yaw / DEG * 10.0f), lroundf(tilt / DEG * 10.0f),
@@ -302,9 +290,8 @@ int splitParse(const char* text, int mode, SplitLayout* layout) {
         }
         SplitScreen* s = &read.at[i];
         s->pose.position = (XrVector3f){ (float)v[0] / 1000.0f, (float)v[1] / 1000.0f, (float)v[2] / 1000.0f };
-        s->pose.orientation = quatNorm(quatMul(quatMul(axisAngleQuat((Vec3){ 0, 1, 0 }, (float)v[3] / 10.0f * DEG),
-                                                       axisAngleQuat((Vec3){ 1, 0, 0 }, (float)v[4] / 10.0f * DEG)),
-                                               axisAngleQuat((Vec3){ 0, 0, 1 }, (float)v[5] / 10.0f * DEG)));
+        s->pose.orientation = quatFromAngles((float)v[3] / 10.0f * DEG, (float)v[4] / 10.0f * DEG,
+                                             (float)v[5] / 10.0f * DEG);
         s->height = (float)v[6] / 1000.0f;
         s->curve = (float)v[7] / 100.0f;
         s->radius = (float)v[8] / 1000.0f;

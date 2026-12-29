@@ -260,7 +260,8 @@ static void plays(void) {
     char path[] = "/tmp/mlxr-motionaim-XXXXXX";
     int fd = mkstemp(path);
     CHECK(fd >= 0);
-    static const char lines[] = "[motion]\nright.trigger = key:Q\nright.grip = mouse:middle\nright.bumper = none\n";
+    static const char lines[] = "[motion]\nright.trigger = key:Q\nright.grip = mouse:middle\nright.bumper = none\nright.menu = app:passthrough\n"
+                                 "left.view = app:passwindow\n";
     CHECK(write(fd, lines, sizeof(lines) - 1) == (ssize_t)sizeof(lines) - 1);
     close(fd);
     CHECK(xrBindLoad(c, path) == 0);
@@ -269,6 +270,23 @@ static void plays(void) {
     turn(20, -0.5f, 0.0f);
     CHECK(keysDown['Q'] && buttons == VR_BUTTON_MIDDLE && mouseX > 90);
     rest();
+    // app:passthrough on and off, motion aim still going
+    c->alphaBlendSupported = 1;
+    for (int i = 0; i < 2; i++) {
+        hand[R].menu = 1;
+        hold(3);
+        CHECK(c->passthrough == !i && c->pickerChoice == (i ? ENV_CELL_VOID : ENV_CELL_PASSTHROUGH) && c->motion.live);
+        rest();
+    }
+    // and app:passwindow, its place kept
+    PassWin was = c->passWin;
+    for (int i = 0; i < 2; i++) {
+        hand[L].view = 1;
+        hold(3);
+        hand[L].view = 0;
+        rest();
+        CHECK(c->passWinOn == !i && c->motion.live && fabsf(c->passWin.width - was.width) < 1e-6f);
+    }
     unlink(path);
     CHECK(xrBindLoad(c, path) == 0);
     unlink(path);

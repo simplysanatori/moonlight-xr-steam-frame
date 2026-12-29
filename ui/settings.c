@@ -304,6 +304,9 @@ static const SettingDesc TABLE[] = {
     DE("vr", "keyboard", keyboard, KEYBOARD_NAMES, 0, "native: Controls tab Keyboard: what the keyboard button opens for typing to the PC, moonlight (this app's), steam (Steam's) or full_keyboard (the Full Keyboard app, when it is installed). The last two need SteamVR and a controller to point with; this app's is used otherwise"),   // native (lane steamkb-160)
     DB("vr", "wrist_glance", wrist_glance, 0, "native: Controls tab Wrist glance: the time, the headset battery and how long this stream has been played, on a wrist whose palm side faces you (a controller's or, with hand_tracking, a bare hand's)"),   // native (lane wristglance-160)
     DE("vr", "point_hand", point_hand, POINT_HAND_NAMES, POINT_HAND_EITHER, "native: Controls tab Pointing controller: either (both point, the same mouse), right or left (only that one has a ray and moves the PC's mouse, and the other one's buttons are keys, bindings.ini [onehand])"),   // native (lane onehand-160)
+    // Native (lane pass-160)
+    DB("vr", "passthrough_window", passthrough_window, 0, "native: Room tab Passthrough window: an opening onto the real world in the void or a room, low in front of you until it is moved, so a keyboard on the desk can be seen. Not in the passthrough environment, which is all real world already"),
+    DS("vr", "passthrough_window_place", passthrough_window_place, "", "native: where that window was left: x y z in millimetres from the seat, yaw tilt rotate in tenths of a degree, width in millimetres, 200 to 3000 (empty: low in front of you). A line that does not read whole is ignored"),
     // debug
     DI("debug", "depth_rate", depth_rate, DEPTH_RATE_MIN, DEPTH_RATE_MAX, DEPTH_RATE_DEFAULT, "seekbar_vr_inference_cadence: the most depth maps made per second (the 3D picture follows the video; fewer saves the CPU)"),
     DI("debug", "depth_threads", depth_threads, DEPTH_THREADS_MIN, DEPTH_THREADS_MAX, DEPTH_THREADS_DEFAULT, "native: the CPU threads the depth model runs on in 3D, 1..4; 2 as Moonlight XR runs it, 3 makes each depth map a few milliseconds sooner (up to about 10) for another core's worth of CPU (the MLXR_DEPTH_THREADS variable overrides it); read when the model starts"),
@@ -1879,6 +1882,7 @@ int settings_option_cell(const Settings* s, const SessionToggles* t, int option)
     case COG_OPTION_STEADY_DEPTH: return s->steady_depth != 0;   // native (lane depth3d-160)
     case COG_OPTION_SWAP_EYES: return s->swap_eyes != 0;
     case COG_OPTION_LIGHTER_ROOMS: return s->env_res_auto != 0;
+    case COG_OPTION_PASSWIN: return s->passthrough_window != 0;   // native (lane pass-160)
     case COG_OPTION_MOUSE_MODE: return s->mouse_mode == MOUSE_MODE_RELATIVE;
     case COG_OPTION_HEAD_LOCK: return settings_head_lock_cell(s);
     case COG_OPTION_HEAD_AIM: return t->head_aim;

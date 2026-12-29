@@ -393,7 +393,8 @@ static void backlightShapeNow(XrCtx* ctx, BacklightShape* s) {
 
 // How the glow image goes up: 0 a quad layer, 1 through the panel pass
 static int backlightProjected(XrCtx* ctx) {
-    return xrPictureProjected(ctx) != 0;
+    // Native (lane pass-160): a quad would cover the passthrough window, so it is drawn into that one's layer
+    return xrPictureProjected(ctx) != 0 || xrPassWinShows(ctx);
 }
 
 VkImageView xrGlowPanelSource(const XrCtx* ctx) {

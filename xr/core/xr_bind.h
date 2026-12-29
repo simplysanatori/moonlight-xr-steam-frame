@@ -172,7 +172,10 @@ int xrBindSourceIsStick(int src);
 #define XR_BIND_APP_LOOKHOLD 11
 // Native (lane motionaim-160): held, motion aim is slower
 #define XR_BIND_APP_AIMFINE 12
-#define XR_BIND_APP_COUNT 13
+// Native (lane pass-160, issue 12): passthrough, and back to the room or void it was turned on in
+#define XR_BIND_APP_PASSTHROUGH 13
+#define XR_BIND_APP_PASSWINDOW 14
+#define XR_BIND_APP_COUNT 15
 
 typedef struct {
     // XR_BIND_ACT_

@@ -181,7 +181,8 @@ static void roomGroup(void) {
     // stored under the room showing
     xrSetEnvironment(c, ENV_CELL_HOME_THEATER);
     c->cogTab = COG_TAB_ROOM;
-    // (the seat row only where the room has more than one row of seats)
+    // (the seat row only where the room has more than one row of seats, the passthrough window with passthrough)
+    c->alphaBlendSupported = 1;
     for (int row = 0; row < COG_ROOM_ROW_COUNT; row++) CHECK(cogRowLive(c, COG_TAB_ROOM, row));
     CHECK(cogRowLive(c, COG_TAB_SCREEN, COG_SLIDER_SIZE) && !cogRowLive(c, COG_TAB_SCREEN, COG_SLIDER_DISTANCE));
     CHECK(cogRowLive(c, COG_TAB_SCREEN, COG_SCREEN_ROW_PER_APP) && !cogRowLive(c, COG_TAB_SCREEN, COG_SCREEN_ROW_LOCK));

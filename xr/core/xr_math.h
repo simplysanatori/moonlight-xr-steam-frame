@@ -43,10 +43,15 @@ XrQuaternionf quatNorm(XrQuaternionf q);
 XrQuaternionf axisAngleQuat(Vec3 axis, float angle);
 Vec3 quatRotate(XrQuaternionf q, Vec3 v);
 XrQuaternionf quatFromBasis(Vec3 x, Vec3 y, Vec3 z);
+// Native (lane screens-160): yaw about y, then tilt about x, then the turn about z, in radians, and back
+void quatAngles(XrQuaternionf q, float* yaw, float* tilt, float* turn);
+XrQuaternionf quatFromAngles(float yaw, float tilt, float turn);
 
 // A pose given in some space, as seen from a frame placed in that same space:
 // the frame's own pose undone. The frame itself comes out at the origin.
 XrPosef poseInFrame(XrPosef frame, XrPosef pose);
+// Native (lane pass-160): and back out of it
+XrPosef poseFromFrame(XrPosef frame, XrPosef pose);
 
 // The screen brought round to straight ahead of the origin and square to it,
 // at the same distance and height, with its tilt and roll kept

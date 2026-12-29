@@ -347,7 +347,7 @@ static void test_cog_rows_present(void) {
         draw(UI_PANEL_COG, &v, 1.0f, &g);
         check_hits_inside("room, display, controls");
         for (int row = 0; row < cogTabRowCount(tab); row++) {
-            int live = (tab != COG_TAB_ROOM || row < COG_ROOM_ROW_BRIGHTNESS)
+            int live = (tab != COG_TAB_ROOM || row < COG_ROOM_ROW_BRIGHTNESS || row == COG_ROOM_ROW_PASSWIN)
                     // native (lane hdr10): HDR's tracks only with HDR on (off here)
                     && (tab != COG_TAB_PICTURE || row < COG_PICTURE_ROW_HDR_WHITE || row > COG_PICTURE_ROW_HDR_SATURATION)
                     // native (lane screens-160): the split only with the head lock off (on here)

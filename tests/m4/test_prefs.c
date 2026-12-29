@@ -34,6 +34,8 @@ static void roundTripChanged(void) {
     in.env_res_auto = 1;
     in.steady_depth = 1;
     in.swap_eyes = 1;
+    in.passthrough_window = 1;
+    snprintf(in.passthrough_window_place, sizeof(in.passthrough_window_place), "100 -400 -500 0 -393 0 800");
     in.stats = 1;
     in.glow = 1;
     in.glow_level = 35;
@@ -119,6 +121,10 @@ static void roundTripChanged(void) {
     CHECK(back.sharpening == 1 && back.supersampling == 2 && back.stats == 1 && back.glow == 1);
     CHECK(back.picture_filter == 0 && back.chroma_from_luma == 0);
     CHECK(back.env_res_auto == 1 && back.steady_depth == 1 && back.swap_eyes == 1);
+    CHECK(back.passthrough_window == 1);   // native (lane pass-160): and nothing to write of a place nobody moved
+    CHECK_NEAR(ctx->passWin.width, 0.8, 1e-5);
+    CHECK_NEAR(ctx->passWin.pose.position.x, 0.1, 1e-5);
+    CHECK(!xrPassWinSave(ctx, &back) && back.passthrough_window_place[0] == 0);
     // Native (lane depth3d-160): Lighter rooms off from the panel, with the rooms reduced: whole again at once
     ctx->roomReduced = ctx->roomPressure = 1;
     ctx->roomWait.held = QUALITY_HELD_MAX;
@@ -350,6 +356,7 @@ static void storeSettings(void) {
         { SETTING_SWAP_EYES, 1, &s.swap_eyes, 1 },
         { SETTING_LIGHTER_ROOMS, 1, &s.env_res_auto, 1 },
         { SETTING_POINT_HAND, 2, &s.point_hand, 2 },
+        { SETTING_PASSWIN, 1, &s.passthrough_window, 1 },
         { SETTING_AMBILIGHT, 0, &s.glow, 0 },
         { SETTING_ROOM_LIGHT, 0, &s.screen_light, 0 },
         { SETTING_HEAD_LOCK, 1, &s.head_locked, 1 },
@@ -1258,8 +1265,9 @@ static void optionCells(void) {
             CHECK(ui_cog_row_live(v, tab, row) == live);
             // native (lane screens-160): the split's row, head locked or in a room
             // native (lane depth3d-160): the 3D tab's two with no 3D here, and the rooms' own row
+            // native (lane pass-160): the passthrough window with no passthrough here
             CHECK(live || option == COG_OPTION_STEADY_DEPTH || option == COG_OPTION_SWAP_EYES || (option == COG_OPTION_LIGHTER_ROOMS && round != 3)
-                  || option == COG_OPTION_HEAD_AIM || option == COG_OPTION_SEAT || (option == COG_OPTION_SPLIT && round >= 2) || (round == 3 ? option == COG_OPTION_HEAD_LOCK : option == COG_OPTION_ROOM_LIGHT));
+                  || option == COG_OPTION_HEAD_AIM || option == COG_OPTION_SEAT || (option == COG_OPTION_SPLIT && round >= 2) || option == COG_OPTION_PASSWIN || (round == 3 ? option == COG_OPTION_HEAD_LOCK : option == COG_OPTION_ROOM_LIGHT));
             if (!live) continue;
             int drawn = ui_cog_option_cell(v, option);
             int logic = cogOptionValue(c, option, s->settings.head_locked);

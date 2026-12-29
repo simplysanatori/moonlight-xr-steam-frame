@@ -45,7 +45,7 @@ Written `left.trigger`, `right.a_touch` and so on. `left.stick` and `right.stick
 | `wheel:up\|down\|left\|right` | One wheel notch per press |
 | `pad:<button>` | `a b x y lb rb lt rt ls rs start back guide dpad_up dpad_down dpad_left dpad_right`. Gamepad mode only. Codes are the `PAD_` bits; `lt`/`rt` are `PAD_HELD_LT`/`RT` (a trigger bound to them stays analogue, a button pulls them full) |
 | `stick:<use>` | `scroll mouse wasd arrows dpad pad_left pad_right`, whole sticks only. `pad_left`/`pad_right` are gamepad mode only |
-| `app:<command>` | `keyboard` (show or hide), `ray` (step Off/Dot/Ray), `recentre` (what SteamVR's recentre does: the screen comes round to where you face), `cog` (open or close the cog panel), `3d` (on or off), `gamepad` (switch modes at once, no hold), `bringhere` (the screen comes to where you look, the same size and as far from you as it was; built in PLAN 3.1, `xrBringScreenHere` in `xr/xr_place.c`), `host` (open or close the Host sheet, keys for the PC), `zoomin` / `zoomout` (one zoom rung, aimed at the pointer) and `zoomreset` (the whole picture; PLAN 4b.6, `xrZoomStep` in `xr/xr_zoom.c`), `lookhold` (held, head-look pauses; nothing on the press. Lane wave4-headinput, PLAN 4.4: a grip bound to nothing pauses it too. In motion aim, the hand comes back without moving the mouse), `aimfine` (held, motion aim is slower), `none` |
+| `app:<command>` | `keyboard` (show or hide), `ray` (step Off/Dot/Ray), `recentre` (what SteamVR's recentre does: the screen comes round to where you face), `cog` (open or close the cog panel), `3d` (on or off), `gamepad` (switch modes at once, no hold), `bringhere` (the screen comes to where you look, the same size and as far from you as it was; built in PLAN 3.1, `xrBringScreenHere` in `xr/xr_place.c`), `host` (open or close the Host sheet, keys for the PC), `zoomin` / `zoomout` (one zoom rung, aimed at the pointer) and `zoomreset` (the whole picture; PLAN 4b.6, `xrZoomStep` in `xr/xr_zoom.c`), `lookhold` (held, head-look pauses; nothing on the press. Lane wave4-headinput, PLAN 4.4: a grip bound to nothing pauses it too. In motion aim, the hand comes back without moving the mouse), `aimfine` (held, motion aim is slower), `passthrough` (passthrough, then back to the room or void it was turned on in; not saved, `xrPassthroughToggle` in `xr/xr_assets.c`), `passwindow` (the passthrough window on or off, saved as the Room tab's row), `none` |
 | `none` | Nothing |
 
 ### Never bindable (refused with an error, or kept working whatever is bound)
@@ -54,7 +54,7 @@ Written `left.trigger`, `right.a_touch` and so on. `left.stick` and `right.stick
 | --- | --- |
 | The pointer/gamepad switch shortcuts: `left.view+left.grip`, `left.stick_click+right.stick_click`, `left.trigger+right.trigger+left.grip+right.grip` | A chord equal to any of the three is refused in every mode, whichever one `gamepad_toggle` picks, so changing that setting never turns a binding into a clash. Their controls stay bindable one by one: the shortcut logic in `xr_gamepad` runs first and holds its parts back |
 | The disconnect chord of gamepad mode, `left.view+right.menu+left.bumper+right.bumper` (Start, Back, LB, RB) | A chord that holds all four is refused. In gamepad mode `xrBindHeld` sends the four held together as Start, Back, LB and RB whatever they are bound to, and a chord made only of those controls (Guide by default) gives way while another of them, or anything bound to LB or RB, is down, as `padGuideStep` does |
-| Grip grab over our UI | In pointer mode a chord with a grip in it is refused (half of it would grab). The grips' own bindings only apply off our UI: the caller takes them out of the controls it hands in while the ray is on the move pill, a corner, the keyboard's bar or the stats window |
+| Grip grab over our UI | In pointer mode a chord with a grip in it is refused (half of it would grab). The grips' own bindings only apply off our UI: the caller takes them out of the controls it hands in while the ray is on the move pill, a corner, the keyboard's bar, the stats window or the passthrough window |
 
 ### Errors
 
@@ -105,6 +105,8 @@ The whole default file (`xrBindDefaultText`; `test_bind.c` checks this block aga
 #                                                    a whole stick (left.stick, right.stick)
 #   app:keyboard|ray|recentre|cog|3d|gamepad|bringhere|host|zoomin|zoomout|zoomreset|lookhold
 #   app:aimfine                                      finer motion aim while held
+#   app:passthrough                                  passthrough, and back to your room or the void
+#   app:passwindow                                   the passthrough window, on or off
 #   none                                             nothing
 #
 # [pointer] is pointer mode, [gamepad] gamepad mode and [motion] motion aim,

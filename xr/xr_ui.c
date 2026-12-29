@@ -198,6 +198,7 @@ static CogState cogStateOf(XrCtx* ctx) {
         .seatSides = roomSeatSides(style),   // native (lane sofa-seat)
         .perAppOff = !ctx->perAppOn,   // native (lane perapp-160)
         .steamKbWhy = xrSteamKbWhy(ctx),   // native (lane steamkb-160)
+        .passWinWhy = xrPassWinWhy(ctx),   // native (lane pass-160)
     };
     return state;
 }
@@ -1282,6 +1283,7 @@ int cogOptionValue(XrCtx* ctx, int option, int headLocked) {
     if (option == COG_OPTION_STEADY_DEPTH) return ctx->depthSteady ? 1 : 0;   // native (lane depth3d-160)
     if (option == COG_OPTION_SWAP_EYES) return ctx->swapEyes ? 1 : 0;
     if (option == COG_OPTION_LIGHTER_ROOMS) return ctx->roomAuto ? 1 : 0;
+    if (option == COG_OPTION_PASSWIN) return ctx->passWinOn;   // native (lane pass-160)
     if (option == COG_OPTION_POINT_HAND) return ctx->pointHand;   // native (lane onehand-160)
     if (option == COG_OPTION_MOUSE_MODE) {
         return ctx->mouseMode == MOUSE_MODE_RELATIVE ? 1 : 0;
@@ -1381,6 +1383,11 @@ int cogApplyOption(XrCtx* ctx, int option, int cell) {
         }
         LOGEV("lighter rooms under load %s from the panel", cell != 0 ? "on" : "off");
         return SETTING_LIGHTER_ROOMS;
+    }
+    if (option == COG_OPTION_PASSWIN) {   // native (lane pass-160)
+        xrPassWinSet(ctx, cell != 0);
+        LOGEV("passthrough window %s", cell != 0 ? "on" : "off");
+        return SETTING_PASSWIN;
     }
     if (option == COG_OPTION_START_IN || option == COG_OPTION_FLAT_WINDOW) {
         // Native (lane flatvr-140): flatvr.ini, from the next stream (app/main.c writes it)
@@ -2163,6 +2170,7 @@ void surroundingsReset(XrCtx* ctx) {
     ctx->bgDim = BG_DIM_DEFAULT;
     ctx->ambiIntensity = (float)GLOW_LEVEL_DEFAULT / 100.0f;
     ctx->glowSpread = GLOW_SPREAD_DEFAULT;   // native (issue #7)
+    xrPassWinReset(ctx);   // native (lane pass-160)
     LOGEV("surroundings reset from the panel: background dim %d%%, glow level %d%%, glow spread %d%%",
           ctx->bgDim, GLOW_LEVEL_DEFAULT, ctx->glowSpread);
 }

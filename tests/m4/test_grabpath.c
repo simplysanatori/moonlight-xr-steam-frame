@@ -1132,6 +1132,309 @@ static void sliderPanelGone(Scene* s) {
     c->pictureUnits[0] = before;
 }
 
+// ---- the passthrough window (native, lane pass-160) ----
+static Vec3 posOf(XrPosef p) { return (Vec3){ p.position.x, p.position.y, p.position.z }; }
+static float farFrom(Vec3 a, Vec3 b) { Vec3 d = vecSub(a, b); return sqrtf(vecDot(d, d)); }
+static float turnedBy(XrPosef a, XrPosef b) {
+    float worst = 0.0f;
+    static const Vec3 AXES[3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+    for (int i = 0; i < 3; i++) worst = fmaxf(worst, degOff(quatRotate(a.orientation, AXES[i]), quatRotate(b.orientation, AXES[i])));
+    return worst;
+}
+
+static void windowUp(Scene* s) {
+    XrCtx* c = s->ctx;
+    setUp(s, 2.4f, 2.4f, 0.2f);
+    settings_defaults(&s->settings);
+    c->alphaBlendSupported = 1;
+    c->passthrough = 0;
+    c->headPoseValid = 0;
+    c->passWin = passwinDefault();
+    c->passWinDirty = 0;
+    xrPassWinSet(c, 1);
+    hand[1].pose = aimAt(RIGHT, posOf(c->passWin.pose));
+}
+
+static void headIs(XrCtx* c, XrPosef at) {
+    head = c->headPose = at;
+    c->headPoseValid = 1;
+}
+
+// app:recentre, the left d-pad's up as it is with no bindings.ini
+static void recentreButton(XrCtx* c) {
+    PadState pad;
+    padRest(&pad);
+    for (int down = 1; down >= 0; down--) {
+        memset(&c->padSeen[HAND_LEFT], 0, sizeof(c->padSeen[HAND_LEFT]));
+        c->padSeen[HAND_LEFT].frame = 1;
+        c->padSeen[HAND_LEFT].dpadUp = down;
+        xrBindFrame(c, nowT, 1.0f / 144.0f, &pad, out);
+    }
+}
+
+static int nearPose(XrPosef a, XrPosef b) {
+    return farFrom(posOf(a), posOf(b)) < 1e-3f && turnedBy(a, b) < 0.1f;
+}
+
+// Both recentres (SteamVR's and app:recentre), the window on and off: beside the screen that is shown as it was, so
+// round with it in the void and left alone in a room, whose screen stays on its wall
+static void passWindowRecentred(Scene* s) {
+    XrCtx* c = s->ctx;
+    const XrPosef side = { quatFromAngles(40.0f * DEG, 0.0f, 0.0f), { 0, 0, 0 } };
+    const XrPosef faced = { quatFromAngles(30.0f * DEG, 0.0f, 0.0f), { 0, 0, 0 } };
+    const XrPosef ahead = { { 0, 0, 0, 1 }, { 0, 0, 0 } };
+    PassWin beside = passwinDefault();
+    beside.pose = poseFromFrame((XrPosef){ quatFromAngles(-0.3f, 0.0f, 0.0f), { 0, 0, 0 } }, beside.pose);
+    for (int i = 0; i < 4; i++) {
+        int button = i & 1, on = i >> 1;
+        windowUp(s);
+        headIs(c, faced);
+        steps(s, 3);
+        XrPosef screen = c->screenPose;
+        c->screenPose = poseFromFrame(side, screen);
+        c->passWin.pose = poseFromFrame(side, beside.pose);
+        xrPassWinSet(c, on);
+        button ? recentreButton(c) : recentreScreen(c);
+        xrPassWinSet(c, 1);
+        XrPosef to = button ? faced : ahead;
+        CHECK(nearPose(c->screenPose, poseFromFrame(to, screen)));
+        CHECK(nearPose(c->passWin.pose, poseFromFrame(to, beside.pose)));
+        CHECK(xrPassWinSave(c, &s->settings));
+        for (int locked = 0; locked < 2; locked++) {
+            windowUp(s);
+            headIs(c, faced);
+            steps(s, 3);
+            c->screenPose = poseFromFrame(side, c->screenPose);
+            c->passWin = beside;
+            xrSetEnvironment(c, ENV_CELL_HOME_THEATER);
+            steps(s, 3);
+            CHECK(c->roomHoldingScreen);
+            c->headLockedPref = locked;
+            xrPassWinSet(c, on);
+            XrPosef wall = c->screenPose, behind = c->savedScreenPose;
+            button ? recentreButton(c) : recentreScreen(c);
+            CHECK(nearPose(c->screenPose, wall) && !nearPose(c->savedScreenPose, behind));
+            CHECK(memcmp(&c->passWin, &beside, sizeof(beside)) == 0 && !xrPassWinSave(c, &s->settings));
+            c->headLockedPref = 0;
+            xrSetEnvironment(c, ENV_CELL_VOID);
+            steps(s, 3);
+        }
+    }
+    // Off and never moved, there is no place to turn: it starts in front of the viewer when it is switched on
+    windowUp(s);
+    xrPassWinSet(c, 0);
+    c->screenPose = poseFromFrame(side, c->screenPose);
+    recentreScreen(c);
+    CHECK(!xrPassWinSave(c, &s->settings));
+    headIs(c, faced);
+    xrPassWinSet(c, 1);
+    CHECK(nearPose(c->passWin.pose, poseFromFrame(faced, passwinDefault().pose)));
+    headIs(c, ahead);
+}
+
+// n frames of the right controller aimed at the picture as it is held, or lying still where it was
+static void rightOnPicture(Scene* s, int n, int moving) {
+    for (int i = 0; i < n; i++) {
+        if (moving) aimed(1, picturePoint(s->ctx, 0.5f, 0.5f), i);
+        step(s);
+    }
+}
+
+// Two controllers: the one whose ray is on the picture points, put down or in use, and the other one's grip takes the
+// window all the same
+static void passWindowOtherHand(Scene* s) {
+    XrCtx* c = s->ctx;
+    const Vec3 up = { -0.6f, 2.0f, -0.6f };
+    controllerClockReset(&c->aimClock[1]);
+    for (int inUse = 0; inUse < 2; inUse++) {
+        windowUp(s);
+        hand[1].pose = aimAt(RIGHT, picturePoint(c, 0.5f, 0.5f));
+        rightOnPicture(s, 100, inUse);
+        hand[0].pose = aimAt(LEFT, posOf(c->passWin.pose));
+        rightOnPicture(s, 20, inUse);
+        CHECK(c->hoverKind == HOVER_SCREEN && c->beamHand == 1);   // resting on it takes nothing
+        CHECK(c->aimClock[1].awake == inUse);
+        hand[0].grip = 1.0f;
+        rightOnPicture(s, 10, inUse);
+        CHECK(c->grabMode == GRAB_PASSMOVE && c->grabHand == 0 && c->hoverKind == HOVER_PASSWIN && c->beamHand == 0);
+        Vec3 to = { -0.4f, -0.75f, -0.7f };
+        hand[0].pose = aimAt(LEFT, to);
+        rightOnPicture(s, 60, inUse);
+        CHECK(c->grabMode == GRAB_PASSMOVE && degOff(vecSub(posOf(c->passWin.pose), LEFT), vecSub(to, LEFT)) < 1.0f);
+        CHECK(out[IN_BUTTONS] == 0.0f);
+        hand[0].grip = 0.0f;
+        rightOnPicture(s, 100, 1);   // and moved again, the right one has the pointer back
+        CHECK(c->grabMode == GRAB_NONE && c->hoverKind == HOVER_SCREEN && c->beamHand == 1);
+    }
+    // A grip already held as its ray comes over the window is not one on it
+    hand[0].pose = aimAt(LEFT, up);
+    rightOnPicture(s, 5, 1);
+    hand[0].grip = 1.0f;
+    rightOnPicture(s, 5, 1);
+    hand[0].pose = aimAt(LEFT, posOf(c->passWin.pose));
+    for (int i = 0; i < 20; i++) {
+        rightOnPicture(s, 1, 1);
+        CHECK(c->grabMode == GRAB_NONE && c->hoverKind == HOVER_SCREEN && c->beamHand == 1);
+    }
+    hand[0].grip = 0.0f;
+    rightOnPicture(s, 5, 1);
+    // And a drag on the picture is not taken away
+    trigger(1);
+    rightOnPicture(s, 5, 0);
+    hand[0].grip = 1.0f;
+    rightOnPicture(s, 5, 0);
+    CHECK(c->grabMode == GRAB_NONE && out[IN_BUTTONS] == (float)VR_BUTTON_LEFT);
+    trigger(0);
+    hand[0].grip = 0.0f;
+    rightOnPicture(s, 5, 1);
+}
+
+static void passthroughWindow(Scene* s) {
+    XrCtx* c = s->ctx;
+    Settings* st = &s->settings;
+    const PassWin start = passwinDefault();
+    for (int room = 0; room < 2; room++) {
+        windowUp(s);
+        xrSetEnvironment(c, room ? ENV_CELL_HOME_THEATER : ENV_CELL_VOID);
+        // Off, there is nothing there to point at or take
+        xrPassWinSet(c, 0);
+        steps(s, 20);
+        CHECK(c->hoverKind == HOVER_NONE);
+        grip(1);
+        steps(s, 10);
+        CHECK(c->grabMode == GRAB_NONE);
+        grip(0);
+        xrPassWinSet(c, 1);
+        steps(s, 20);
+        CHECK(c->hoverKind == HOVER_PASSWIN && c->grabMode == GRAB_NONE);
+        // The trigger is nothing on it, to us and to the PC
+        trigger(1);
+        for (int i = 0; i < 10; i++) {
+            step(s);
+            CHECK(c->grabMode == GRAB_NONE && out[IN_BUTTONS] == 0.0f);
+        }
+        trigger(0);
+        steps(s, 5);
+        CHECK(!xrPassWinSave(c, st) && st->passthrough_window_place[0] == 0);
+        // The grip takes it, and it stays as it was until the hand moves
+        grip(1);
+        steps(s, 30);
+        CHECK(c->grabMode == GRAB_PASSMOVE && c->hoverKind == HOVER_PASSWIN);
+        CHECK(farFrom(posOf(c->passWin.pose), posOf(start.pose)) < 2e-3f && turnedBy(c->passWin.pose, start.pose) < 0.2f);
+        CHECK(!xrPassWinSave(c, st));   // kept when it is let go of
+        Vec3 to = { 0.5f, -0.4f, -0.6f };
+        hand[1].pose = aimAt(RIGHT, to);
+        steps(s, 60);
+        CHECK(degOff(vecSub(posOf(c->passWin.pose), RIGHT), vecSub(to, RIGHT)) < 1.0f);
+        // Away on the stick, no larger for it, and larger on the stick across, to its limit and no further
+        float away = farFrom(posOf(c->passWin.pose), RIGHT);
+        hand[1].stick = (XrVector2f){ 0.0f, 1.0f };
+        steps(s, 40);
+        CHECK(farFrom(posOf(c->passWin.pose), RIGHT) > away + 0.1f && c->passWin.width == start.width);
+        hand[1].stick = (XrVector2f){ 1.0f, 0.0f };
+        steps(s, 30);
+        CHECK(c->passWin.width > start.width * 1.05f);
+        steps(s, 900);
+        CHECK(c->passWin.width == PASSWIN_WIDTH_MAX_M);
+        hand[1].stick = (XrVector2f){ -1.0f, 0.0f };
+        steps(s, 1500);
+        CHECK(c->passWin.width == PASSWIN_WIDTH_MIN_M);
+        hand[1].stick = (XrVector2f){ 0.0f, 0.0f };
+        steps(s, 5);
+        // Let go, it is kept, once, and a new start has it there
+        c->poseDirty = 0;
+        grip(0);
+        steps(s, 5);
+        CHECK(c->grabMode == GRAB_NONE && c->poseDirty == 0);
+        CHECK(xrPassWinSave(c, st) && st->passthrough_window_place[0] != 0 && !xrPassWinSave(c, st));
+        PassWin left = c->passWin;
+        st->passthrough_window = 1;
+        xrPassWinFromSettings(c, st);
+        CHECK(c->passWinOn && farFrom(posOf(c->passWin.pose), posOf(left.pose)) < 2e-3f);
+        CHECK(turnedBy(c->passWin.pose, left.pose) < 0.2f && fabsf(c->passWin.width - left.width) < 1e-3f);
+        // The Room tab's Reset
+        surroundingsReset(c);
+        CHECK(xrPassWinSave(c, st) && st->passthrough_window_place[0] == 0 && c->passWin.width == start.width);
+    }
+
+    // Behind the picture's own ray, and passthrough itself takes it away, out of the hand too
+    windowUp(s);
+    xrSetEnvironment(c, ENV_CELL_VOID);
+    c->passWin.pose.position = (XrVector3f){ 0.0f, 0.2f, -1.0f };
+    hand[1].pose = aimAt(RIGHT, picturePoint(c, 0.5f, 0.5f));
+    steps(s, 20);
+    CHECK(c->hoverKind == HOVER_SCREEN);
+    windowUp(s);
+    steps(s, 20);
+    grip(1);
+    steps(s, 10);
+    CHECK(c->grabMode == GRAB_PASSMOVE);
+    c->passthrough = 1;
+    steps(s, 2);
+    CHECK(c->grabMode == GRAB_NONE && c->hoverKind != HOVER_PASSWIN);
+    c->passthrough = 0;
+    grip(0);
+    steps(s, 5);
+
+    // Locked to the head, which is turned: the window is where it stands in the room, stays there while it is held
+    // still, and goes with the hand and not with the head
+    windowUp(s);
+    headLocked = c->headLockedPref = 1;
+    XrPosef turned = { quatFromAngles(0.5f, 0.3f, 0.1f), { 0.1f, 0.05f, 0.1f } };
+    headIs(c, turned);
+    steps(s, 20);
+    CHECK(c->hoverKind == HOVER_PASSWIN);
+    grip(1);
+    steps(s, 30);
+    CHECK(c->grabMode == GRAB_PASSMOVE);
+    CHECK(farFrom(posOf(c->passWin.pose), posOf(start.pose)) < 5e-3f && turnedBy(c->passWin.pose, start.pose) < 0.5f);
+    headIs(c, (XrPosef){ quatFromAngles(0.1f, 0.0f, 0.0f), { 0, 0, 0 } });
+    steps(s, 60);
+    CHECK(farFrom(posOf(c->passWin.pose), posOf(start.pose)) < 1e-2f && turnedBy(c->passWin.pose, start.pose) < 1.0f);
+    grip(0);
+    steps(s, 5);
+    headLocked = c->headLockedPref = 0;
+    headIs(c, (XrPosef){ { 0, 0, 0, 1 }, { 0, 0, 0 } });
+
+    // SteamVR's recentre brings it round with the screen, beside it as it was
+    windowUp(s);
+    XrPosef round = { quatFromAngles(0.7f, 0.0f, 0.0f), { 0, 0, 0 } };
+    PassWin beside = start;
+    beside.pose = poseFromFrame((XrPosef){ quatFromAngles(-0.3f, 0.0f, 0.0f), { 0, 0, 0 } }, start.pose);
+    c->screenPose = poseFromFrame(round, c->screenPose);
+    c->passWin = beside;
+    c->passWin.pose = poseFromFrame(round, beside.pose);
+    recentreScreen(c);
+    CHECK(farFrom(posOf(c->passWin.pose), posOf(beside.pose)) < 1e-3f && turnedBy(c->passWin.pose, beside.pose) < 0.1f);
+    CHECK(xrPassWinSave(c, st));
+    // With the screen locked to the head there is none to be beside: straight ahead
+    c->headLockedPref = 1;
+    c->passWin.pose = poseFromFrame(round, start.pose);
+    recentreScreen(c);
+    CHECK(farFrom(posOf(c->passWin.pose), posOf(start.pose)) < 1e-3f);
+    c->headLockedPref = 0;
+
+    // Switched on for the first time it is in front of the viewer, wherever that is, and after that where it was left
+    windowUp(s);
+    xrPassWinSet(c, 0);
+    XrPosef away = { quatFromAngles(1.6f, -0.5f, 0.0f), { 0.4f, -0.1f, 0.2f } };
+    headIs(c, away);
+    xrPassWinSet(c, 1);
+    Vec3 there = quatRotate(quatFromAngles(1.6f, 0.0f, 0.0f), posOf(start.pose));
+    CHECK(farFrom(posOf(c->passWin.pose), (Vec3){ there.x + 0.4f, there.y - 0.1f, there.z + 0.2f }) < 1e-3f);
+    PassWin kept = c->passWin;
+    xrPassWinSet(c, 0);
+    headIs(c, (XrPosef){ { 0, 0, 0, 1 }, { 0, 0, 0 } });
+    CHECK(xrPassWinSave(c, st) && !c->passWinDirty);
+    xrPassWinSet(c, 1);
+    CHECK(memcmp(&kept, &c->passWin, sizeof(kept)) == 0 && !xrPassWinSave(c, st));
+    passWindowRecentred(s);
+    passWindowOtherHand(s);
+    xrPassWinSet(c, 0);
+    c->headPoseValid = 0;
+    c->alphaBlendSupported = 0;
+}
+
 int main(void) {
     setenv("XR_LOADER_DEBUG", "none", 1);
     Scene* s = scene_new();
@@ -1145,6 +1448,7 @@ int main(void) {
     barButtons(s);
     roomPick(s);
     sliderPanelGone(s);
+    passthroughWindow(s);
     scene_free(s);
     return checksDone("m4 grabpath");
 }
