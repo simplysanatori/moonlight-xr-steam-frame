@@ -69,7 +69,6 @@ NavigableDialog {
     }
 
     function sendNow() {
-        closeTimer.stop()   // a Save just before it
         dialog.consenting = false
         dialog.busy = true
         MlxrReport.send(dialog.kind, dialog.part, noteField.text, dialog.area)
@@ -252,6 +251,7 @@ NavigableDialog {
             enabled: !dialog.feature || dialog.previewing || noteField.text.trim() !== ""
             DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
             onClicked: {
+                closeTimer.stop()   // a Save just before it
                 if (dialog.previewing) {
                     dialog.previewing = false
                 }
@@ -277,6 +277,7 @@ NavigableDialog {
             enabled: !dialog.feature || noteField.text.trim() !== ""
             DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
             onClicked: {
+                closeTimer.stop()   // a Save just before it
                 if (!dialog.consenting && !MlxrReport.consentShown()) {
                     dialog.consenting = true
                     return
