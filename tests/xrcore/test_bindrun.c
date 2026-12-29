@@ -211,6 +211,47 @@ static void testSticks(void) {
     xrBindResolve(&g_set2, XR_BIND_MODE_MOTION, NULL, &m);
     xrBindTableExpandSticks(&m);
     CHECK(m.single[XR_BIND_SRC_LEFT_STICK_UP].code == 0x26);
+    // Native (lane ft-aim): the left controller aiming. The defaults change sides by place, View and Menu
+    // don't, and a line of the file stays with the control it names
+    static const char* const LEFTAIM[] = {
+        "left.trigger", "mouse:left", "right.trigger", "mouse:right", "left.grip", "app:lookhold",
+        "right.grip", "app:aimfine", "left.bumper", "key:G", "right.bumper", "key:tab", "left.stick", "none",
+        "left.stick_up", "wheel:up", "left.stick_down", "wheel:down", "right.stick", "stick:wasd",
+        "right.stick_up", "none", "left.stick_click", "key:F", "right.stick_click", "key:shift",
+        "left.dpad_up", "key:E", "left.dpad_right", "key:ctrl", "left.dpad_down", "key:space",
+        "left.dpad_left", "key:R", "right.y", "key:1", "right.b", "key:2", "right.a", "key:3", "right.x", "key:4",
+        "left.view", "key:esc", "right.menu", "app:cog",
+    };
+    char text[64];
+    xrBindResolveAim(NULL, XR_BIND_MODE_MOTION, NULL, 1, &m);
+    int bound = 0;
+    for (int i = 0; i < XR_BIND_SRC_COUNT; i++) {
+        const char* want = "none";
+        for (size_t j = 0; j < sizeof(LEFTAIM) / sizeof(LEFTAIM[0]); j += 2) {
+            if (strcmp(LEFTAIM[j], xrBindSourceName(i)) == 0) {
+                want = LEFTAIM[j + 1];
+                bound++;
+            }
+        }
+        xrBindActionFormat(&m.single[i], text, sizeof(text));
+        CHECK(strcmp(text, want) == 0 && m.from[i] == XR_BIND_FROM_DEFAULT);
+    }
+    CHECK(bound == (int)(sizeof(LEFTAIM) / sizeof(LEFTAIM[0]) / 2));
+    char line[512];
+    CHECK(xrBindSummary(&m, line, sizeof(line)) == 0);
+    CHECK(xrBindParse(&g_set2, "[motion]\nright.trigger = key:Q\nright.a = key:V\n[app \"X\"]\nmotion.right.x = key:Z\n", NULL) == 0);
+    xrBindResolveAim(&g_set2, XR_BIND_MODE_MOTION, "X", 1, &m);
+    CHECK(m.single[XR_BIND_SRC_RIGHT_TRIGGER].code == 'Q' && m.single[XR_BIND_SRC_RIGHT_A].code == 'V'
+          && m.single[XR_BIND_SRC_RIGHT_X].code == 'Z' && hostButtonsFor(&m, S(LEFT_TRIGGER)) == 1
+          && m.single[XR_BIND_SRC_LEFT_DPAD_DOWN].code == 0x20);
+    CHECK(xrBindSummary(&m, line, sizeof(line)) == 3);
+    // and no other mode knows of it
+    XrBindTable n;
+    for (int mode = 0; mode < XR_BIND_MODES; mode++) {
+        xrBindResolve(&g_set2, mode, "X", &m);
+        xrBindResolveAim(&g_set2, mode, "X", 1, &n);
+        CHECK((memcmp(&m, &n, sizeof(m)) == 0) == (mode != XR_BIND_MODE_MOTION));
+    }
     // In gamepad mode dpad is the pad's d-pad
     XrBindTable g;
     xrBindResolve(&g_set, XR_BIND_MODE_GAMEPAD, NULL, &g);

@@ -164,8 +164,9 @@ typedef struct Settings {
     int back_as_guide;     // native: PLAN 4b.10, gamepad mode's Back (View) button is Guide
     int gyro_mouse;        // native (1.6.0): GYRO_MOUSE_OFF, ON, TRIGGER (gamepad mode's right controller turns the PC's mouse)
     int gyro_mouse_speed;  // native (1.6.0): percent (GYRO_MOUSE_SPEED_MIN..MAX)
-    int motion_aim;        // native (lane motionaim-160): turning the right controller aims, the buttons are keys
+    int motion_aim;        // native (lane motionaim-160): turning a controller aims, the buttons are keys
     int motion_aim_speed;  // percent (MOTION_AIM_SPEED_MIN..MAX)
+    int motion_aim_hand;   // native (lane ft-aim): MOTION_AIM_HAND_RIGHT, LEFT, the controller that aims
     int controllers_start; // native (lane ft-aim): PAD_START_POINTER, GAMEPAD, what the controllers are as a stream starts
     int wrist_glance;      // native (lane wristglance-160)
     int keyboard;          // native (lane steamkb-160): what types to the PC: 0 the headset's keyboard, 1 Steam's (xr_steamkb.h KEYBOARD_)

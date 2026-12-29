@@ -76,6 +76,8 @@ static const char* const CODEC_NAMES[] = { "auto", "av1", "hevc", "h264" };
 static const char* const NETWORK_NAMES[] = { "auto", "home", "adapter", "usb" };
 static const char* const FAILOVER_NAMES[] = { "off", "on" };
 static const char* const TOGGLE_NAMES[] = { "menu_grip", "sticks", "triggers_grips" };
+static const char* const AIMHAND_NAMES[] = { "right", "left" };   // native (lane ft-aim)
+_Static_assert(sizeof(AIMHAND_NAMES) / sizeof(AIMHAND_NAMES[0]) == MOTION_AIM_HAND_COUNT, "motion_aim_hand names follow MOTION_AIM_HAND_");
 static const char* const PADSTART_NAMES[] = { "pointer", "gamepad" };   // native (lane ft-aim)
 _Static_assert(sizeof(PADSTART_NAMES) / sizeof(PADSTART_NAMES[0]) == PAD_START_COUNT, "controllers_start names follow PAD_START_");
 static const char* const RUMBLEMIX_NAMES[] = { "both", "split" };
@@ -301,13 +303,14 @@ static const SettingDesc TABLE[] = {
     DE("vr", "pc_keys_position", pc_keys_position, PC_KEYS_POS_NAMES, 0, "native: Controls tab PC Keys position: panel (the sheet the bar opens), wrist (on a controller too, up while that wrist faces you, pressed with the other controller's ray) or floating (the bar's button leaves it open beside the picture; a grip moves it)"),
     DE("vr", "pc_keys_wrist", pc_keys_wrist, PC_KEYS_WRIST_NAMES, 0, "native: with pc_keys_position = wrist, which wrist: left or right"),
     // Native (lane motionaim-160)
-    DB("vr", "motion_aim", motion_aim, 0, "native: Controls tab Motion aim: turning the right controller moves the PC's mouse and the buttons press keys (bindings.ini [motion]). A session starts in it, and the gamepad mode shortcut goes between it and the pointer"),
+    DB("vr", "motion_aim", motion_aim, 0, "native: Controls tab Motion aim: turning the right controller (or the left, motion_aim_hand) moves the PC's mouse and the buttons press keys (bindings.ini [motion]). A session starts in it, and the gamepad mode shortcut goes between it and the pointer"),
     DI("vr", "motion_aim_speed", motion_aim_speed, MOTION_AIM_SPEED_MIN, MOTION_AIM_SPEED_MAX, MOTION_AIM_SPEED_DEFAULT, "native: percent, how far motion_aim moves the mouse (100 is 10 pixels a degree)"),
     DE("vr", "keyboard", keyboard, KEYBOARD_NAMES, 0, "native: Controls tab Keyboard: what the keyboard button opens for typing to the PC, moonlight (this app's), steam (Steam's) or full_keyboard (the Full Keyboard app, when it is installed). The last two need SteamVR and a controller to point with; this app's is used otherwise"),   // native (lane steamkb-160)
     DB("vr", "wrist_glance", wrist_glance, 0, "native: Controls tab Wrist glance: the time, the headset battery and how long this stream has been played, on a wrist whose palm side faces you (a controller's or, with hand_tracking, a bare hand's)"),   // native (lane wristglance-160)
     DE("vr", "point_hand", point_hand, POINT_HAND_NAMES, POINT_HAND_EITHER, "native: Controls tab Pointing controller: either (both point, the same mouse), right or left (only that one has a ray and moves the PC's mouse, and the other one's buttons are keys, bindings.ini [onehand])"),   // native (lane onehand-160)
     // Native (lane ft-aim)
     DE("vr", "controllers_start", controllers_start, PADSTART_NAMES, PAD_START_POINTER, "native: what the controllers are once a stream is up: pointer or gamepad (gamepad mode, as the gamepad_toggle shortcut turns it on). With motion_aim on, a stream starts in motion aim instead"),
+    DE("vr", "motion_aim_hand", motion_aim_hand, AIMHAND_NAMES, MOTION_AIM_HAND_RIGHT, "native: the controller motion aim aims with, right or left. With left, [motion]'s defaults change sides (not View, Menu or a line of your own in bindings.ini)"),
     // debug
     DI("debug", "depth_rate", depth_rate, DEPTH_RATE_MIN, DEPTH_RATE_MAX, DEPTH_RATE_DEFAULT, "seekbar_vr_inference_cadence: the most depth maps made per second (the 3D picture follows the video; fewer saves the CPU)"),
     DI("debug", "depth_threads", depth_threads, DEPTH_THREADS_MIN, DEPTH_THREADS_MAX, DEPTH_THREADS_DEFAULT, "native: the CPU threads the depth model runs on in 3D, 1..4; 2 as Moonlight XR runs it, 3 makes each depth map a few milliseconds sooner (up to about 10) for another core's worth of CPU (the MLXR_DEPTH_THREADS variable overrides it); read when the model starts"),

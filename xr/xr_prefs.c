@@ -430,6 +430,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     xrSetLightgun(ctx, s->lightgun, s->lightgun_reload, s->lightgun_recoil);
     xrSetPadGyro(ctx, s->pad_gyro, s->pad_gyro_ratchet);
     xrSetGyroMouse(ctx, s->gyro_mouse, s->gyro_mouse_speed);   // native (1.6.0)
+    xrSetMotionAimHand(ctx, s->motion_aim_hand);   // native (lane ft-aim)
     xrSetMotionAim(ctx, s->motion_aim, s->motion_aim_speed);   // native (lane motionaim-160)
     ctx->steamKb.setting = s->keyboard == KEYBOARD_STEAM || s->keyboard == KEYBOARD_FULLKB ? s->keyboard : KEYBOARD_OURS;   // native (lane steamkb-160)
     ctx->wristGlanceOn = s->wrist_glance != 0;   // native (lane wristglance-160)

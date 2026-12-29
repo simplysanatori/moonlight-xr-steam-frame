@@ -640,6 +640,8 @@ void xrSetGyroMouse(XrCtx* ctx, int mode, int speed);
 // Native (lane motionaim-160): [vr] motion_aim and motion_aim_speed (percent). Turned on it is the mode
 // at once, turned off the pointer is. xrMotionAimSet is the mode alone, for the session; 0 for no change.
 void xrSetMotionAim(XrCtx* ctx, int setting, int speed);
+// Native (lane ft-aim): [vr] motion_aim_hand (MOTION_AIM_HAND_), the controller that aims
+void xrSetMotionAimHand(XrCtx* ctx, int hand);
 int xrMotionAimSet(XrCtx* ctx, int on, const char* from);
 // Native (1.6.0): [vr] pad_deadzone_*, pad_trigger_*, pad_curve_* and pad_rumble_*, from the next frame
 void xrSetPadTune(XrCtx* ctx, const PadTune* tune);

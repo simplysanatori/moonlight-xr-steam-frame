@@ -346,6 +346,7 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | PC Keys position (Input) | Panel, On wrist, Floating | Panel. On wrist puts the PC Keys sheet on a controller too; see [On your wrist](#pc-keys-on-your-wrist). Floating leaves it open; see [Beside the screen](#pc-keys-floating). | `[vr] pc_keys_position` (`panel`, `wrist`, `floating`) |
 | PC Keys wrist (Input) | Left, Right | Left. Which wrist the sheet is on with On wrist. The other controller presses it. | `[vr] pc_keys_wrist` (`left`, `right`) |
 | Motion aim, Motion aim speed (Input) | Off, On; 10 to 400 % | Off, 100 %. See [Motion aim](#motion-aim). The speed is greyed with it Off. | `[vr] motion_aim`, `motion_aim_speed` |
+| Motion aim controller (Input) | Right, Left | Right. The controller that aims; see [Motion aim](#motion-aim). Greyed with Motion aim Off. | `[vr] motion_aim_hand` (`right`, `left`) |
 | Pointing controller (Input) | Either, Right, Left | Either. See [Pointing controller](#pointing-controller). | `[vr] point_hand` (`either`, `right`, `left`) |
 | Show controllers (Input) | Off, Frame, Gun, Your own model (press to step) | Off. See [Controllers](#controllers). | `[vr] controller_model` |
 | Head aim, Aim sensitivity, Aim dead zone (Input) | on, off; 1 to 30 px/°; 0 to 20 °/s | off, 8, 2 | `[vr] head_aim`, `head_aim_sensitivity`, `head_aim_deadzone` |
@@ -778,7 +779,7 @@ In gamepad mode, **Gyro as mouse** on the launcher's Settings page (`gyro_mouse`
 
 ### Motion aim
 
-For shooters you play with a mouse and keyboard. Turning the right controller moves the PC's mouse, and the buttons and sticks press keys and mouse buttons. Turn on **Motion aim** in the cog's Controls tab or on the launcher's Settings page under Input settings (`motion_aim` in `config.ini`). It starts once you've let go of every button, trigger and stick.
+For shooters you play with a mouse and keyboard. Turning the right controller (or the left one) moves the PC's mouse, and the buttons and sticks press keys and mouse buttons. Turn on **Motion aim** in the cog's Controls tab or on the launcher's Settings page under Input settings (`motion_aim` in `config.ini`). It starts once you've let go of every button, trigger and stick.
 
 | Control | Left | Right |
 | --- | --- | --- |
@@ -793,9 +794,11 @@ For shooters you play with a mouse and keyboard. Turning the right controller mo
 
 Change them in the `[motion]` section of `bindings.ini` or on the **Controller bindings** page ([Changing the buttons](#changing-the-buttons)).
 
+- With **Motion aim controller** on **Left**, on the launcher's Settings page (`motion_aim_hand`), the left controller aims and the buttons change sides: the left trigger is left click, the right stick is W, A, S, D, and the d-pad and Y, B, A, X trade places. View and Menu stay where they are, and so does any button you've changed yourself.
+- [Pointing controller](#pointing-controller) only counts in pointer mode, so Motion aim ignores it. If you're left-handed, set both to Left.
 - **Motion aim speed** (`motion_aim_speed`) sets how far the mouse moves for the same turn. 100 % is 10 pixels a degree.
 - With Motion aim on, the **Gamepad mode shortcut** (hold left View and left grip for half a second) switches between it and the pointer. For gamepad mode use the bar's button or the Controls tab's **Mode** row.
-- A menu opening, the headset coming off, or the right controller losing tracking stops the mouse and lets go of every key. Let go of all the controls and it starts again.
+- A menu opening, the headset coming off, or the aiming controller losing tracking stops the mouse and lets go of every key. Let go of all the controls and it starts again.
 - The ray is back while a menu is up, for the menus and the bar. It doesn't move the PC's mouse until you switch to the pointer.
 - Head aim and head-look pause while you play with it.
 

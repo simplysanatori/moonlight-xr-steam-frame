@@ -42,13 +42,15 @@ XrResult XRAPI_CALL xrSyncActions(XrSession session, const XrActionsSyncInfo* in
 }
 
 static struct { float trigger, grip, x, y; int view, menu; } hand[2];
-static float yaw, pitch;   // the right controller's, in degrees
+static float yaw, pitch;   // the aiming controller's, in degrees
 static int lost, pointer = 1;   // the controller lost, and [vr] pointer
+static int aimHand = HAND_RIGHT;   // which one that is
 static XrResult fakeLocate(XrCtx* c, XrSpace s, XrSpace b, XrTime t, XrSpaceLocation* o) {
     (void)c; (void)b; (void)t;
-    if (s == RIGHT_AIM && lost) return XR_ERROR_RUNTIME_FAILURE;
+    const XrSpace aiming = aimHand == HAND_LEFT ? LEFT_AIM : RIGHT_AIM;
+    if (s == aiming && lost) return XR_ERROR_RUNTIME_FAILURE;
     if (s != RIGHT_AIM && s != LEFT_AIM && s != VIEW) return XR_ERROR_RUNTIME_FAILURE;
-    float y = s == RIGHT_AIM ? yaw * 0.5f / 57.29578f : 0.0f, p = s == RIGHT_AIM ? pitch * 0.5f / 57.29578f : 0.0f;
+    float y = s == aiming ? yaw * 0.5f / 57.29578f : 0.0f, p = s == aiming ? pitch * 0.5f / 57.29578f : 0.0f;
     XrQuaternionf turn = { 0.0f, sinf(y), 0.0f, cosf(y) }, nod = { sinf(p), 0.0f, 0.0f, cosf(p) };
     memset(&o->pose, 0, sizeof(o->pose));
     o->pose.orientation = quatMul(turn, nod);
@@ -166,6 +168,7 @@ static void setUp(int on) {
     c->motion.on = c->motion.setting = 0;
     yaw = pitch = 0.0f;
     lost = 0;
+    aimHand = R;
     memset(keysDown, 0, sizeof(keysDown));
     presses = 0;
     xrApplySettings(c, &st);
@@ -378,6 +381,80 @@ static void waysInAndOut(void) {
     play();
 }
 
+// Native (lane ft-aim): [vr] motion_aim_hand = left
+static void leftHand(void) {
+    setUp(1);
+    // changed under held keys: they are let go, and nothing starts until the controls are
+    play();
+    st.motion_aim_hand = MOTION_AIM_HAND_LEFT;
+    xrApplySettings(c, &st);
+    step();
+    aimHand = L;
+    stopped();
+    rest();
+    rest();
+    CHECK(c->motion.live && c->motion.ready);
+    // the right controller walks, the left one shoots and turns the mouse
+    hand[R].y = 1.0f;
+    hand[L].trigger = 1.0f;
+    step();
+    CHECK(keysDown['W'] && held() == 1 && buttons == VR_BUTTON_LEFT);
+    turn(20, -0.5f, 0.2f);
+    CHECK(mouseX >= 95 && mouseX <= 100 && mouseY <= -38 && mouseY >= -40);
+    // its grip brings the hand back, the right one is the finer aim
+    hand[L].grip = 1.0f;
+    turn(20, 0.5f, -0.2f);
+    CHECK(mouseX == 0 && mouseY == 0 && keysDown['W'] && buttons == VR_BUTTON_LEFT);
+    hand[L].grip = 0.0f;
+    turn(1, 0.5f, 0.0f);
+    hand[R].grip = 1.0f;
+    turn(20, -0.5f, 0.0f);
+    CHECK(mouseX >= 36 && mouseX <= 41);
+    rest();
+    CHECK(held() == 0 && buttons == 0);
+    // View is still Esc, and still the shortcut's with the left grip
+    presses = 0;
+    hand[L].view = 1;
+    hold(3);
+    CHECK(keysDown[0x1B] && held() == 1);
+    rest();
+    shortcut();
+    CHECK(!c->motion.on && !c->padMode);
+    shortcut();
+    CHECK(c->motion.on && c->motion.ready);
+    // the right controller turning is nothing, the left one lost stops it, and so does its not being there
+    aimHand = R;
+    turn(20, -0.5f, 0.2f);
+    CHECK(mouseX == 0 && mouseY == 0);
+    aimHand = L;
+    lost = 1;
+    hold(3);
+    CHECK(c->motion.live && !c->motion.ready);
+    lost = 0;
+    c->profileKind[R] = PROFILE_NONE;
+    rest();
+    turn(20, -0.5f, 0.0f);
+    CHECK(mouseX >= 95 && mouseX <= 100);
+    c->profileKind[R] = PROFILE_CONTROLLER;
+    c->profileKind[L] = PROFILE_NONE;
+    hold(3);
+    CHECK(!c->motion.live);
+    c->profileKind[L] = PROFILE_CONTROLLER;
+    rest();
+    // Pointing controller is pointer mode's: it changes nothing here, whichever it says
+    for (int p = POINT_HAND_RIGHT; p <= POINT_HAND_LEFT; p++) {
+        st.point_hand = p;
+        xrApplySettings(c, &st);
+        rest();
+        hand[R].y = 1.0f;
+        hand[L].trigger = 1.0f;
+        turn(20, -0.5f, 0.0f);
+        CHECK(keysDown['W'] && held() == 1 && buttons == VR_BUTTON_LEFT && mouseX >= 90);
+        rest();
+        CHECK(held() == 0 && buttons == 0);
+    }
+}
+
 // Native (lane ft-aim): [vr] controllers_start = gamepad, through the same way in as the shortcut
 static void newStream(int gamepad, int aim) {
     rest();
@@ -473,6 +550,7 @@ int main(void) {
     stopsForAll();
     waysInAndOut();
     startsAsGamepad();
+    leftHand();
     scene_free(s);
     return checksDone("m4 motionaim");
 }

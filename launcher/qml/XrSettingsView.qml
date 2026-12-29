@@ -2318,7 +2318,7 @@ Flickable {
         VrSwitch {
             key: "vr.motion_aim"
             title: qsTr("Motion aim")
-            tip: qsTr("Turning the right controller moves the PC's mouse, and the buttons press keys, for shooters.")
+            tip: qsTr("Turning a controller moves the PC's mouse, and the buttons press keys, for shooters.")
         }
 
         VrSlider {
@@ -2330,6 +2330,16 @@ Flickable {
             to: 400
             stepSize: 10
             suffix: "%"
+        }
+
+        // Native (lane ft-aim, PROPOSED text)
+        VrChoice {
+            key: "vr.motion_aim_hand"
+            title: qsTr("Motion aim controller")
+            tip: qsTr("Which controller aims: with Left, the buttons change sides except View, Menu and any you've changed.")
+            reason: MlxrPrefs.vr["vr.motion_aim"] === true ? "" : qsTr("Motion aim is off")
+            values: ["right", "left"]
+            names: [qsTr("Right"), qsTr("Left")]
         }
 
         // Native (lane onehand-160): the headset's Pointing controller row, Controls tab (PROPOSED text)

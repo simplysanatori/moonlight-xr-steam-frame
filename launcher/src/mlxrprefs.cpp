@@ -133,6 +133,7 @@ const VrKey kVrKeys[] = {
     { "vr.wrist_glance", 'b', 0, 0, 1, nullptr },   // Native (lane wristglance-160)
     { "vr.point_hand", 'e', 0, 0, 2, "either|right|left" },   // Native (lane onehand-160)
     { "vr.controllers_start", 'e', 0, 0, 1, "pointer|gamepad" },   // Native (lane ft-aim)
+    { "vr.motion_aim_hand", 'e', 0, 0, 1, "right|left" },
     { "screen.crop_left", 'i', 0, 0, 25, nullptr },
     { "screen.crop_right", 'i', 0, 0, 25, nullptr },
     { "screen.crop_top", 'i', 0, 0, 25, nullptr },

@@ -5243,7 +5243,7 @@ static void beamToFurniture(XrCtx* ctx, InputFrame* f) {
 static void bindResolve(XrCtx* ctx) {
     const XrBindSet* set = ctx->bindLoaded ? &ctx->bindSet : NULL;
     for (int m = 0; m < XR_BIND_MODES; m++) {
-        xrBindResolve(set, m, ctx->bindApp, &ctx->bindTable[m]);
+        xrBindResolveAim(set, m, ctx->bindApp, ctx->motion.left, &ctx->bindTable[m]);
         ctx->bindRunTable[m] = ctx->bindTable[m];
         xrBindTableExpandSticks(&ctx->bindRunTable[m]);
     }
@@ -8263,12 +8263,12 @@ static void padStartFrame(XrCtx* ctx) {
     }
 }
 
-// Where the right controller aims, or 0 while that is not known or the space has just moved under it
-static int rightAimAngles(XrCtx* ctx, float* yaw, float* pitch) {
+// Where a controller aims, or 0 while that is not known or the space has just moved under it
+static int handAimAngles(XrCtx* ctx, int hand, float* yaw, float* pitch) {
     GyroSample s;
     *yaw = *pitch = 0.0f;
-    if (ctx->spaceRecentred || ctx->profileKind[HAND_RIGHT] != PROFILE_CONTROLLER
-            || !locateGyro(ctx, ctx->aimSpaces[HAND_RIGHT], 1, &s)) {
+    if (ctx->spaceRecentred || ctx->profileKind[hand] != PROFILE_CONTROLLER
+            || !locateGyro(ctx, ctx->aimSpaces[hand], 1, &s)) {
         return 0;
     }
     headAimAngles(s.q, yaw, pitch);
@@ -8284,7 +8284,7 @@ static void gyroMouseFrame(XrCtx* ctx, int live) {
         return;
     }
     float yaw, pitch;
-    int tracked = rightAimAngles(ctx, &yaw, &pitch);
+    int tracked = handAimAngles(ctx, HAND_RIGHT, &yaw, &pitch);
     int dx, dy;
     gyroMouseStep(&ctx->gyroMouse, ctx->gyroMouseMode, ctx->gyroMouseSpeed, controlsNeutral(ctx), tracked, yaw, pitch,
                   ctx->padSeen[HAND_LEFT].trigger, padGyroRatchetOpen(ctx, "mouse"),
@@ -8343,6 +8343,20 @@ void xrSetMotionAim(XrCtx* ctx, int setting, int speed) {
     }
 }
 
+// Native (lane ft-aim): see xr_native.h
+void xrSetMotionAimHand(XrCtx* ctx, int hand) {
+    int left = hand == MOTION_AIM_HAND_LEFT;
+    if (ctx == NULL || left == ctx->motion.left) {
+        return;
+    }
+    LOGEV("motion aim: the %s controller aims", left ? "left" : "right");
+    ctx->motion.left = left;
+    motionRest(ctx);   // from the other controller nothing is measured until the controls are let go
+    if (ctx->bindReady) {
+        bindResolve(ctx);
+    }
+}
+
 // Native (lane onehand-160): see xr_native.h
 void xrSetPointHand(XrCtx* ctx, int setting) {
     if (ctx == NULL) {
@@ -8369,6 +8383,7 @@ static void motionRest(XrCtx* ctx) {
 // Its frame, once the controllers are read and the mode shortcut has had its say
 static void motionFrame(XrCtx* ctx, int64_t now, float* out) {
     MotionAim* m = &ctx->motion;
+    const int aim = m->left ? HAND_LEFT : HAND_RIGHT;
     int was = m->live;
     if (!m->on && !was) {
         return;
@@ -8379,7 +8394,7 @@ static void motionFrame(XrCtx* ctx, int64_t now, float* out) {
         .panel = panelUp(ctx) || xrEyeCalUp(ctx) || xrSteamKbUp(ctx),
         .grab = ctx->grabMode != GRAB_NONE,
         .worn = !ctx->headsetOff,
-        .controller = ctx->profileKind[HAND_RIGHT] == PROFILE_CONTROLLER && !ctx->steam.hand[HAND_RIGHT].on,
+        .controller = ctx->profileKind[aim] == PROFILE_CONTROLLER && !ctx->steam.hand[aim].on,
     };
     int live = motionAimLive(m, &gate);
     if (!live && !was) {
@@ -8415,7 +8430,7 @@ static void motionFrame(XrCtx* ctx, int64_t now, float* out) {
     ctx->bindAppsOnly = 0;
     float yaw, pitch;
     int wasReady = m->ready;
-    int tracked = rightAimAngles(ctx, &yaw, &pitch);
+    int tracked = handAimAngles(ctx, aim, &yaw, &pitch);
     if (!motionAimReady(m, controlsNeutral(ctx), tracked)) {
         bindLetGo(ctx, down, out);
         return;
@@ -8426,7 +8441,7 @@ static void motionFrame(XrCtx* ctx, int64_t now, float* out) {
     XrBindEdges e;
     xrBindRunStep(&ctx->bindRun, t, down, &e);
     // The ray on the PC Keys sheet on the wrist is not aiming either
-    int hold = (ctx->keysWoken >> HAND_RIGHT) & 1, fine = 0;
+    int hold = (ctx->keysWoken >> aim) & 1, fine = 0;
     for (int i = 0; i < e.heldCount; i++) {
         hold |= e.held[i].kind == XR_BIND_ACT_APP && e.held[i].code == XR_BIND_APP_LOOKHOLD;
         fine |= e.held[i].kind == XR_BIND_ACT_APP && e.held[i].code == XR_BIND_APP_AIMFINE;

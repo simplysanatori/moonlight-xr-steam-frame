@@ -678,6 +678,10 @@ int xrBindDefaultText(char* out, size_t cap) {
         "# on Right or Left. A [pointer] line for that controller counts there too, and\n"
         "# an [onehand] line goes over it. An app's lines go over both.\n"
         "#\n"
+        "# With Motion aim controller on Left, [motion]'s defaults change sides: left.trigger\n"
+        "# is mouse:left and right.stick is stick:wasd. A line of yours stays with the control\n"
+        "# it names, and left.view and right.menu stay as below.\n"
+        "#\n"
         "# Never bindable: the pointer/gamepad switch chords (left.view+left.grip,\n"
         "# left.stick_click+right.stick_click, both triggers with both grips), the\n"
         "# disconnect chord (left.view+right.menu+left.bumper+right.bumper), a chord\n"
@@ -1254,16 +1258,48 @@ static void setBinding(XrBindTable* t, uint64_t sources, const XrBindAction* a, 
     }
 }
 
+// Native (lane ft-aim): the same place on the other controller
+static uint64_t otherSide(uint64_t sources) {
+    static const int PAIRS[][2] = {
+        { XR_BIND_SRC_LEFT_TRIGGER, XR_BIND_SRC_RIGHT_TRIGGER },
+        { XR_BIND_SRC_LEFT_GRIP, XR_BIND_SRC_RIGHT_GRIP },
+        { XR_BIND_SRC_LEFT_BUMPER, XR_BIND_SRC_RIGHT_BUMPER },
+        { XR_BIND_SRC_LEFT_STICK, XR_BIND_SRC_RIGHT_STICK },
+        { XR_BIND_SRC_LEFT_STICK_UP, XR_BIND_SRC_RIGHT_STICK_UP },
+        { XR_BIND_SRC_LEFT_STICK_DOWN, XR_BIND_SRC_RIGHT_STICK_DOWN },
+        { XR_BIND_SRC_LEFT_STICK_LEFT, XR_BIND_SRC_RIGHT_STICK_LEFT },
+        { XR_BIND_SRC_LEFT_STICK_RIGHT, XR_BIND_SRC_RIGHT_STICK_RIGHT },
+        { XR_BIND_SRC_LEFT_STICK_CLICK, XR_BIND_SRC_RIGHT_STICK_CLICK },
+        { XR_BIND_SRC_LEFT_DPAD_UP, XR_BIND_SRC_RIGHT_Y },
+        { XR_BIND_SRC_LEFT_DPAD_RIGHT, XR_BIND_SRC_RIGHT_B },
+        { XR_BIND_SRC_LEFT_DPAD_DOWN, XR_BIND_SRC_RIGHT_A },
+        { XR_BIND_SRC_LEFT_DPAD_LEFT, XR_BIND_SRC_RIGHT_X },
+    };
+    uint64_t out = sources;
+    for (size_t i = 0; i < sizeof(PAIRS) / sizeof(PAIRS[0]); i++) {
+        uint64_t l = XR_BIND_BIT(PAIRS[i][0]), r = XR_BIND_BIT(PAIRS[i][1]);
+        out &= ~(l | r);
+        out |= (sources & l ? r : 0) | (sources & r ? l : 0);
+    }
+    return out;
+}
+
 void xrBindResolve(const XrBindSet* s, int mode, const char* app, XrBindTable* out) {
+    xrBindResolveAim(s, mode, app, 0, out);
+}
+
+void xrBindResolveAim(const XrBindSet* s, int mode, const char* app, int aimLeft, XrBindTable* out) {
     memset(out, 0, sizeof(*out));
     if (mode < 0 || mode >= XR_BIND_MODES) {
         mode = XR_BIND_MODE_POINTER;
     }
     out->mode = mode;
+    out->aimLeft = aimLeft && mode == XR_BIND_MODE_MOTION;
     for (int i = 0; i < DEFAULT_COUNT; i++) {
         if (DEFAULTS[i].mode == mode) {
             XrBindAction a = { DEFAULTS[i].kind, DEFAULTS[i].code, 0 };
-            setBinding(out, DEFAULTS[i].sources, &a, XR_BIND_FROM_DEFAULT);
+            setBinding(out, out->aimLeft ? otherSide(DEFAULTS[i].sources) : DEFAULTS[i].sources, &a,
+                       XR_BIND_FROM_DEFAULT);
         }
     }
     if (s != NULL) {

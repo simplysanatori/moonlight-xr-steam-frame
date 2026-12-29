@@ -1714,6 +1714,16 @@ static void test_stats_style(void) {
     free(text);
     settings_from_text(&s, "[vr]\ncontrollers_start = motion\n", &info);
     CHECK(info.bad == 1 && s.controllers_start == 1);
+    // native (lane ft-aim): the controller motion aim aims with
+    settings_defaults(&s);
+    CHECK(s.motion_aim_hand == 0);
+    settings_from_text(&s, "[vr]\nmotion_aim_hand = left\n", &info);
+    CHECK(info.bad == 0 && info.unknown == 0 && s.motion_aim_hand == 1);
+    text = settings_to_text(&s);
+    settings_defaults(&back);
+    settings_from_text(&back, text, NULL);
+    CHECK(back.motion_aim_hand == 1);
+    free(text);
 }
 
 // The Head locked row's third cell, the leash, the per app switch and the
