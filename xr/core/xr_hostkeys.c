@@ -637,6 +637,17 @@ static int punctuationVk(int code) {
     }
 }
 
+int xrHostShiftedVk(int code) {
+    static const char SHIFTED[] = "!@#$%^&*()_+{}|:\"~<>?";
+    static const char PLAIN[] = "1234567890-=[]\\;'`,./";
+    const char* at = code > ' ' && code < 0x7F ? strchr(SHIFTED, code) : NULL;
+    if (at == NULL) {
+        return 0;
+    }
+    int key = PLAIN[at - SHIFTED];
+    return key >= '0' && key <= '9' ? key : punctuationVk(key);
+}
+
 int xrHostChordKey(XrHostChord* c, int code, int* vk, int* mods) {
     if (!c->active) {
         return XR_CHORD_IGNORE;

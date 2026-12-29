@@ -353,6 +353,11 @@ static void testChord(void) {
     CHECK(xrHostChordKey(&c, '!', &vk, &mods) == XR_CHORD_IGNORE);
     CHECK(xrHostChordKey(&c, 0, &vk, &mods) == XR_CHORD_IGNORE);
     CHECK(c.active);
+    // which key types them on a US keyboard is another question
+    CHECK(xrHostShiftedVk('!') == '1' && xrHostShiftedVk(')') == '0' && xrHostShiftedVk('+') == 0xBB && xrHostShiftedVk('?') == 0xBF
+          && xrHostShiftedVk('"') == 0xDE && xrHostShiftedVk('|') == 0xDC && xrHostShiftedVk('~') == 0xC0);
+    CHECK(xrHostShiftedVk('1') == 0 && xrHostShiftedVk('a') == 0 && xrHostShiftedVk('A') == 0 && xrHostShiftedVk(' ') == 0
+          && xrHostShiftedVk(0) == 0 && xrHostShiftedVk(-2) == 0 && xrHostShiftedVk(0xE9) == 0 && xrHostShiftedVk(KB_CODE_VK) == 0);
     // Hide ends it without sending
     xrHostChordKey(&c, KB_CODE_CTRL, &vk, &mods);
     CHECK(xrHostChordKey(&c, KB_CODE_HIDE, &vk, &mods) == XR_CHORD_CANCEL && !c.active && c.mods == 0);

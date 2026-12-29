@@ -118,6 +118,13 @@ static const KbfKey* keyOf(XrCtx* c, int vk, int* index) {
     return kbfKey(*index);
 }
 
+static int compactKey(XrCtx* c, int sheet, int code) {
+    for (int k = 0; k < c->kbKeyCount; k++) {
+        if (c->kbCodes[sheet][k] == code) return k;
+    }
+    return -1;
+}
+
 int main(void) {
     Scene* s = scene_new();
     XrCtx* c = s->ctx;
@@ -398,6 +405,40 @@ int main(void) {
     xrApplySettings(c, &s->settings);
     openKeyboard(s);
     CHECK(c->kbKeyCount == 44 + KB_MEDIA_KEYS && c->kbCodes[KB_STATE_LOWER][11] == 'w');
+
+    // Send keys on the Compact keyboard: a symbol of QWERTY's Shift or symbols sheet is its key with
+    // Shift, and the combo goes once with nothing typed
+    static const struct { int sheet, code, vk; } SYMBOL[] = { { KB_STATE_UPPER, '!', '1' }, { KB_STATE_UPPER, ')', '0' },
+        { KB_STATE_SYMBOLS, '+', 0xBB }, { KB_STATE_SYMBOLS, '?', 0xBF }, { KB_STATE_SYMBOLS, '"', 0xDE } };
+    for (size_t i = 0; i < sizeof(SYMBOL) / sizeof(SYMBOL[0]); i++) {
+        openKeyboard(s);
+        xrHostRunInit(&c->hostRun);
+        xrHostChordStart(&c->hostChord);
+        c->hostChord.mods = KBF_LCTRL;
+        c->kbState = SYMBOL[i].sheet;
+        fresh(out);
+        CHECK(xrKeyboardPress(c, out, compactKey(c, SYMBOL[i].sheet, SYMBOL[i].code), 0, now) == 1);
+        CHECK(out[IN_KEY] < 0.0f && !c->hostChord.active && xrHostRunBusy(&c->hostRun));
+        CHECK(c->hostRun.seq.count == 1 && c->hostRun.seq.step[0].kind == XR_HOST_STEP_TAP
+              && c->hostRun.seq.step[0].vk == SYMBOL[i].vk && c->hostRun.seq.step[0].mods == (KBF_LCTRL | KBF_LSHIFT));
+    }
+    // On another map the PC's layout has the symbol elsewhere: nothing is typed, and the combo waits
+    s->settings.keyboard_keymap = KB_MAP_AZERTY;
+    xrApplySettings(c, &s->settings);
+    openKeyboard(s);
+    xrHostRunInit(&c->hostRun);
+    xrHostChordStart(&c->hostChord);
+    c->hostChord.mods = KBF_LCTRL;
+    c->kbState = KB_STATE_SYMBOLS;
+    fresh(out);
+    CHECK(xrKeyboardPress(c, out, compactKey(c, KB_STATE_SYMBOLS, '+'), 0, now) == 1);
+    CHECK(out[IN_KEY] < 0.0f && c->hostChord.active && c->hostChord.mods == KBF_LCTRL && !xrHostRunBusy(&c->hostRun));
+    // The keys that change the sheet and Hide are still the keyboard's
+    CHECK(xrKeyboardPress(c, out, compactKey(c, KB_STATE_SYMBOLS, KB_CODE_FN), 0, now) == 0 && c->hostChord.active);
+    CHECK(xrKeyboardPress(c, out, compactKey(c, KB_STATE_SYMBOLS, KB_CODE_HIDE), 0, now) == 0 && !c->hostChord.active);
+    s->settings.keyboard_keymap = KB_MAP_QWERTY;
+    xrApplySettings(c, &s->settings);
+    openKeyboard(s);
 
     // The panel draws: the Full keyboard in its states differs from plain
     scene_frame(s, NULL);

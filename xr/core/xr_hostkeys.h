@@ -201,6 +201,8 @@ void xrHostChordStop(XrHostChord* c);
 // whatever Shift the key carries (an upper case letter, KB_CODE_SVK); the
 // sheet keys (?123, Fn, Shift, the layout key) are left to the keyboard.
 int xrHostChordKey(XrHostChord* c, int code, int* vk, int* mods);
+// The virtual key a US keyboard types this symbol with, Shift held ('!' is the 1 key), or 0
+int xrHostShiftedVk(int code);
 
 // ---- the PC page (lane wave4-apollo, PLAN 4.6, 4b.4, 4b.5) -----------------------------------------
 // A second page of the sheet, reached by a button in its header: "Paste from PC", "Send text to PC"
