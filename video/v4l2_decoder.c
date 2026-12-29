@@ -981,9 +981,9 @@ static int try_dequeue(mlxr_vdec *d, mlxr_vframe *f)
 	if (last) {
 		// Deliver this picture. on_drained() restarts CAPTURE if the format
 		// did not change, else the next receive() reports FORMAT_CHANGE.
-		int s = on_drained(d);
-		if (s < 0)
-			return s;
+		// Refused, it is asked again there (EPIPE): an error from here and
+		// nobody would have the picture, nor give its buffer back.
+		on_drained(d);
 	}
 	return MLXR_VDEC_OK;
 }

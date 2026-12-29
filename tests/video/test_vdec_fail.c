@@ -33,6 +33,7 @@ static struct {
 	int queued;            // CAPTURE buffers with the driver
 	int pictures;          // pictures to hand out
 	int last;              // the LAST marker is due (an empty buffer)
+	int last_shown;        // or it is on the last of the pictures
 	int drained;           // LAST was handed out: EPIPE until STREAMOFF
 	int fd;
 } K;
@@ -135,13 +136,12 @@ int __wrap_ioctl(int fd, unsigned long req, ...)
 			return refuse(EAGAIN);
 		b->index = K.pictures ? 0 : 1;
 		b->m.planes[0].bytesused = K.pictures ? 1000 : 0;
-		if (K.pictures) {
-			K.pictures--;
-		} else {
-			K.last = 0;
-			K.drained = 1;
-			b->flags = V4L2_BUF_FLAG_LAST;
-		}
+		K.queued--;
+		if (K.pictures && (--K.pictures || !K.last_shown))
+			return 0;
+		K.last = K.last_shown = 0;
+		K.drained = 1;
+		b->flags = V4L2_BUF_FLAG_LAST;
 		return 0;
 	}
 	case VIDIOC_SUBSCRIBE_EVENT: return 0;
@@ -232,6 +232,36 @@ int main(void)
 			CHECK(r == MLXR_VDEC_E_FATAL && again == MLXR_VDEC_E_FATAL);
 		else
 			CHECK(r == MLXR_VDEC_AGAIN && again == MLXR_VDEC_OK && f.width == 1920 && f.index == 0);
+		mlxr_vdec_close(d);
+	}
+	// LAST on a picture and the first ioctl after it refused, a new size (way 0) or the same one: the picture comes out
+	// all the same and its buffer goes back, so the next try is not stuck on it
+	for (int way = 0; way < 2; way++) {
+		mlxr_vdec *d = start();
+		K.events = 1;
+		K.pictures = 1;
+		CHECK(mlxr_vdec_receive(d, &f, 0) == MLXR_VDEC_OK && mlxr_vdec_release(d, &f) == MLXR_VDEC_OK);
+		int all = K.queued;
+		if (!way) {
+			K.w = 2560;
+			K.h = 1440;
+		}
+		K.events = 1;
+		K.pictures = 1;
+		K.last_shown = 1;
+		K.fail = way ? VIDIOC_STREAMOFF : VIDIOC_G_FMT;
+		int r = mlxr_vdec_receive(d, &f, 0);
+		CHECK(r == MLXR_VDEC_OK && K.fail == 0);
+		mlxr_vframe held = f;
+		int again = mlxr_vdec_receive(d, &f, 0);
+		CHECK(again == (way ? MLXR_VDEC_AGAIN : MLXR_VDEC_FORMAT_CHANGE));
+		if (r == MLXR_VDEC_OK)
+			CHECK(mlxr_vdec_release(d, &held) == MLXR_VDEC_OK);
+		if (!way)
+			CHECK(mlxr_vdec_apply_format_change(d) == MLXR_VDEC_OK);
+		CHECK(K.queued == all);
+		K.pictures = 1;
+		CHECK(mlxr_vdec_receive(d, &f, 0) == MLXR_VDEC_OK && f.width == (way ? 1920u : 2560u));
 		mlxr_vdec_close(d);
 	}
 	// And a set up that goes well after it
