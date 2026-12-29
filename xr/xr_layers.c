@@ -137,6 +137,8 @@ typedef struct {
     float curve;
     int screenCurved;
     int splitGone;   // native (lane splitcurve-160): this frame's picture was drawn for a split that is held back now
+#define SPLIT_GONE_FLAT   1     // every screen of it flat
+#define SPLIT_GONE_CURVED 2
     int stereo;
     int roomOn;
     int headLocked;
@@ -711,8 +713,9 @@ static void addVideoLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layer
         pushLayer(ctx, layers, in->curved);
         return;
     }
-    // Native: also flat in 3D (SteamVR shows no quad seen by one eye only)
-    if (xrPictureProjected(ctx)) {
+    // Native: also flat in 3D (SteamVR shows no quad seen by one eye only). Not in the frame a flat split went: that
+    // drew no projection layer, and the quad has the picture the split's had
+    if (xrPictureProjected(ctx) && view->splitGone != SPLIT_GONE_FLAT) {
         if (in->curved != NULL) {
             pushLayer(ctx, layers, in->curved);
         }
@@ -1685,8 +1688,9 @@ void xrBuildLayers(XrCtx* ctx, const XrFrameIn* in, XrFrameOut* out) {
     // Native (lane screens-160): a room or the head lock that came up since the input pass (xrSplitStep) has the
     // single screen, not the split's
     if (ctx->split.live && (roomStyle > 0 || in->headLocked || ctx->launcher != LAUNCHER_NONE)) {
+        // Flat, its quads were on the picture drawn for a quad; curved, on the projection layer's
+        view.splitGone = xrPictureProjected(ctx) ? SPLIT_GONE_CURVED : SPLIT_GONE_FLAT;
         xrSplitHold(ctx);
-        view.splitGone = 1;
     }
     view.roomOn = roomStyle > 0;
     view.headLocked = in->headLocked;
