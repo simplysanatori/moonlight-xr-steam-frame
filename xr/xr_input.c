@@ -4009,8 +4009,7 @@ static void pressKey(XrCtx* ctx, InputFrame* f, int key, int intoReport, int h) 
         press.codeMods = 0;
     }
     if (press.code > 0) {
-        f->out[IN_KEY] = (float)press.code;
-        f->out[IN_KEY_MODS] = (float)press.codeMods;
+        xrKeyboardType(ctx, f->out, press.code, press.codeMods);
     }
     if (press.mods != ctx->kbMods) {
         LOGI("keyboard modifiers %d -> %d%s", ctx->kbMods, press.mods,

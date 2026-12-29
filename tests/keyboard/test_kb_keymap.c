@@ -552,6 +552,43 @@ static void testSetting(void) {
     CHECK(bad.keyboard_keymap == KB_MAP_QWERTY && info.bad == 1);
 }
 
+// [vr] type_text (1.6.0): the character a key says is the one it types as text, on every sheet of every map; the keys
+// with a word on them, Space, and the maps for an input method on the PC have none
+static void testAsText(void) {
+    for (int map = 0; map < KB_MAP_COUNT; map++) {
+        int chars = 0;
+        for (int sheet = 0; sheet < KB_STATE_COUNT; sheet++) {
+            for (int i = 0; i < ui_kb_key_count(); i++) {
+                const char* label = ui_kb_map_key_label(map, sheet, i);
+                int code = ui_kb_map_key_code(map, sheet, i), c = ui_kb_map_code_char(map, code);
+                uint32_t cp = 0;
+                int one = label && code > ' ' && ui_utf8_count(label, -1) == 1
+                        && ui_utf8_decode(label, label + strlen(label), &cp) > 0;
+                CHECK(c == (one && map < KB_MAP_KOREAN ? (int)cp : 0));
+                chars += c != 0;
+            }
+        }
+        CHECK(map < KB_MAP_KOREAN ? chars >= 100 : chars == 0);
+        int deads = 0;
+        for (int i = 0; i < kbfKeyCountFor(map); i++) {
+            for (int shift = 0; shift < 2; shift++) {
+                int dead, c = kbfCharFor(map, i, shift ? KBF_RSHIFT : 0, 0, &dead);
+                const char* label = kbfLabelFor(map, i, shift ? KBF_RSHIFT : 0, 0);
+                uint32_t cp = 0;
+                int one = label && ui_utf8_count(label, -1) == 1 && ui_utf8_decode(label, label + strlen(label), &cp) > 0;
+                CHECK(c == (one && map < KB_MAP_KOREAN ? (int)cp : 0));
+                if (dead) CHECK((map == KB_MAP_AZERTY && kbfKey(i)->vk == 0xDB) || (map == KB_MAP_QWERTZ
+                                && (kbfKey(i)->vk == 0xBB || (kbfKey(i)->vk == 0xC0 && !shift))));
+                deads += dead;
+            }
+        }
+        CHECK(deads == (map == KB_MAP_AZERTY ? 2 : map == KB_MAP_QWERTZ ? 3 : 0));
+    }
+    int dead;
+    CHECK(kbfCharFor(KB_MAP_QWERTY, kbfFindVk('A'), 0, 1, &dead) == 'A' && kbfCharFor(KB_MAP_QWERTY, kbfFindVk('A'), KBF_LSHIFT, 1, &dead) == 'a');
+    CHECK(kbfCharFor(KB_MAP_QWERTY, -1, 0, 0, &dead) == 0 && kbLabelChar(NULL) == 0 && kbLabelChar("") == 0 && kbLabelChar("Esc") == 0);
+}
+
 int main(void) {
     g_font = ui_font_open(MLXR_ASSETS_DIR "/fonts/NotoSans-Regular.ttf", MLXR_ASSETS_DIR "/fonts/NotoSans-Medium.ttf");
     CHECK(g_font != NULL);
@@ -586,6 +623,7 @@ int main(void) {
         testFull(KB_MAP_KOREAN);
     }
     testCompactReach();
+    testAsText();
     testShiftSheet();
     testPanels();
     testSetting();

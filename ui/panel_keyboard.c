@@ -324,6 +324,17 @@ void ui_kb_layout_chip_rect(float r[4]) {
     r[3] = key[3];
 }
 
+int ui_kb_map_code_char(int map, int code) {
+    if (code <= ' ' || (unsigned)map >= KB_MAP_KOREAN) return 0;
+    for (int sheet = 0; sheet < KB_STATE_COUNT; sheet++) {
+        for (int i = 0; i < NKEYS; i++) {
+            const Key* k = &SHEETS_BY_MAP[map][sheet][i];
+            if (k->label && k->code == code) return kbLabelChar(k->label);
+        }
+    }
+    return 0;
+}
+
 int ui_kb_map_key_code(int map, int sheet, int i) {
     if ((unsigned)sheet < KB_STATE_COUNT && i >= NKEYS && i < NKEYS + KB_MEDIA_KEYS) {
         return kbMediaCode(i - NKEYS);   // the same under every sheet and key map

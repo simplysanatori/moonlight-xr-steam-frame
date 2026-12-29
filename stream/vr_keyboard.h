@@ -26,6 +26,10 @@ typedef struct VrKeyboard {
     int compose;
     // Native (1.6.0): vrkb_type_text sends a text that is not long a character at a time, a short one with compose as its keys. 0 after vrkb_init
     int single;
+    // Native (1.6.0): the accent that waits for its letter (KBF_FLAG_DEAD), and whether keys have gone as text, whose
+    // ups are then nothing to the PC
+    int dead;
+    int texts;
 } VrKeyboard;
 
 void vrkb_init(VrKeyboard* k, VrKeyboardSink sink);
@@ -38,6 +42,8 @@ void vrkb_type(VrKeyboard* k, int code, int mods);
 // KBF_FLAG_CHORD taps the key with mods held round it and lets the ones it
 // brought go after it; KBF_FLAG_HOLD and KBF_FLAG_LET (no key of their own)
 // put the mods down on the host and take them up (the Host sheet's macros).
+// With KBF_FLAG_TEXT the code is a character and goes as text; KBF_FLAG_DEAD with it is an accent, which goes on the
+// letter after it. Space after it is the accent alone, and Backspace takes it back.
 // Shift, Ctrl, Alt and Win, either side, as lit on the keyboard now (KBF_* bits,
 // which for the left Ctrl, Alt and Win are the old KB_MOD_* bits)
 void vrkb_hold(VrKeyboard* k, int mods);

@@ -98,13 +98,30 @@ void xrKeyboardFillTables(XrCtx* ctx) {
     ctx->kbLayoutShown = layout | (textEntry(ctx) ? 2 : 0) | (map << 2);
 }
 
-// A key event into the key slot, if it is free. Returns 1 if it went.
-static int emit(float* out, const KbfEvent* ev) {
+// Native (1.6.0, [vr] type_text): whether a character goes to the PC as text. Ctrl, Alt and Win need the key, and so do
+// the PC's input method (Korean, Japanese on the Full keyboard) and a game, which has the mouse when only its motion goes
+static int asText(const XrCtx* ctx, int mods) {
+    return ctx->typeText && ctx->kbMap < KB_MAP_KOREAN && !ctx->reportOpen && !ctx->hostCompose.active && !ctx->hostChord.active && !ctx->padMode
+            && ((mods | xrHostHoldMods(&ctx->hostHold)) & ~KBF_SHIFTS) == 0
+            && !ctx->motion.on && !pointerAsMotion(ctx->headAimActive, ctx->mouseMode);
+}
+
+// A key event into the key slot, if it is free. Returns 1 if it went. key: the Full keyboard's, of a down; a down may go
+// as text, and then its up is nothing to the PC (vrkb_type)
+static int emit(XrCtx* ctx, float* out, int key, const KbfEvent* ev) {
     if (ev->kind != KBF_EV_DOWN && ev->kind != KBF_EV_UP) {
         return 1;
     }
     if (out == NULL || out[IN_KEY] >= 0.0f) {
         return 0;
+    }
+    int dead = 0;
+    int c = ev->kind == KBF_EV_DOWN && asText(ctx, ev->mods)
+            ? kbfCharFor(xrKeyboardMap(ctx), key, ev->mods, ctx->kbFull.caps, &dead) : 0;
+    if (c != 0) {
+        out[IN_KEY] = (float)c;
+        out[IN_KEY_MODS] = (float)(KBF_FLAG_TEXT | (dead ? KBF_FLAG_DEAD : 0));
+        return 1;
     }
     out[IN_KEY] = (float)(KB_CODE_VK + ev->vk);
     out[IN_KEY_MODS] = (float)(ev->mods | (ev->kind == KBF_EV_DOWN ? KBF_FLAG_DOWN : KBF_FLAG_UP));
@@ -126,7 +143,7 @@ static void letGoOfAll(XrCtx* ctx, float* out) {
         return;   // with the slot taken this frame, the next one lets go
     }
     int more = kbfReleaseAll(k, &ev);
-    emit(out, &ev);
+    emit(ctx, out, -1, &ev);
     if (!more) {
         LOGI("full keyboard let go of everything");
     }
@@ -202,10 +219,10 @@ static int chordPress(XrCtx* ctx, int code) {
     return 0;
 }
 
-// A Compact key that types, into the key slot
-static void typeCode(float* out, int code, int mods) {
-    out[IN_KEY] = (float)code;
-    out[IN_KEY_MODS] = (float)mods;
+void xrKeyboardType(XrCtx* ctx, float* out, int code, int mods) {
+    int c = asText(ctx, mods) ? ui_kb_map_code_char(xrKeyboardMap(ctx), code) : 0;
+    out[IN_KEY] = (float)(c != 0 ? c : code);
+    out[IN_KEY_MODS] = (float)(c != 0 ? KBF_FLAG_TEXT : mods);
 }
 
 int xrKeyboardBusy(XrCtx* ctx, float* out, int key, int hand) {
@@ -217,7 +234,7 @@ int xrKeyboardBusy(XrCtx* ctx, float* out, int key, int hand) {
         // press, and the modifiers of a key that repeats come up before it
         int code = kbHoldFlush(&ctx->kbHold);
         if (code != 0) {
-            typeCode(out, code, 0);
+            xrKeyboardType(ctx, out, code, 0);
             return 1;
         }
         int spent = ctx->kbMods & kbRepeatDropSpent(&ctx->kbHold);
@@ -264,7 +281,7 @@ static int compactPress(XrCtx* ctx, float* out, int key, int code, int hand, int
     }
     if (kbHoldPick(k, key, code, &type)) {
         if (type != 0) {
-            typeCode(out, type, 0);
+            xrKeyboardType(ctx, out, type, 0);
         }
         return 1;
     }
@@ -284,7 +301,7 @@ static int compactPress(XrCtx* ctx, float* out, int key, int code, int hand, int
     code = ctx->kbCodes[ctx->kbState][key];
     if (kbRepeats(code)) {
         // The modifiers lit for it stay down on the host until it is let go
-        typeCode(out, code, ctx->kbMods);
+        xrKeyboardType(ctx, out, code, ctx->kbMods);
         kbRepeatStart(k, hand, code, ctx->kbMods & ~kbStickyMods(&ctx->kbSticky, 0), now);
         return 1;
     }
@@ -318,7 +335,7 @@ int xrKeyboardPress(XrCtx* ctx, float* out, int key, int hand, int64_t now) {
     KbfEvent ev;
     int before = kbfDownMods(k);
     kbfPress(k, key, hand, now, &ev);
-    emit(out, &ev);
+    emit(ctx, out, key, &ev);
     ctx->kbMods = kbfDownMods(k);
     if (ctx->kbMods != before) {
         LOGI("full keyboard modifiers 0x%02x -> 0x%02x", before, ctx->kbMods);
@@ -374,7 +391,7 @@ static void compactHolds(XrCtx* ctx, float* out, int64_t now, int live) {
             if (pass == 0) {
                 int code = kbHoldTick(k, h, down, ctx->kbHandGone[h] ? -1 : ctx->kbAt[h] - 1, now);
                 if (code != 0) {
-                    typeCode(out, code, 0);
+                    xrKeyboardType(ctx, out, code, 0);
                 }
             }
             else {
@@ -385,7 +402,7 @@ static void compactHolds(XrCtx* ctx, float* out, int64_t now, int live) {
                     }
                 }
                 else if (code != 0) {
-                    typeCode(out, code, ctx->kbMods);
+                    xrKeyboardType(ctx, out, code, ctx->kbMods);
                 }
             }
         }
@@ -507,7 +524,7 @@ void xrKeyboardFrame(XrCtx* ctx, float* out, int64_t now, int live) {
             else if (pass == 1 && down && !ctx->kbHandGone[h]) {
                 kbfTick(k, h, now, &ev);
             }
-            emit(out, &ev);
+            emit(ctx, out, key, &ev);
         }
     }
     ctx->kbMods = kbfDownMods(k);

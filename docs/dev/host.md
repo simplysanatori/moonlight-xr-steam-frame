@@ -100,6 +100,8 @@ One event a frame goes into `out[IN_KEY]` / `out[IN_KEY_MODS]` (the key slot the
 | `DOWN` / `UP` | `mods` plus `KBF_FLAG_DOWN` or `KBF_FLAG_UP` | the Full keyboard's path |
 | `HOLD` / `LET` | `bits` plus `KBF_FLAG_HOLD` or `KBF_FLAG_LET` | puts modifiers down / up on the host, no key |
 
+With `[vr] type_text` a character of the keyboards has `KBF_FLAG_TEXT` in `IN_KEY_MODS` and the character itself in `IN_KEY` (`asText` in `xr/xr_keyboard.c` says when), plus `KBF_FLAG_DEAD` for a dead key. Only a down is ever text. The Full keyboard's up still comes, and `vrkb_type` drops it for a key that isn't down.
+
 `xrHostFrame` is called from the top of `xrKeyboardFrame` (end of each input pass), so macro playback needs no hook in `xr_input.c`.
 
 ## Media keys

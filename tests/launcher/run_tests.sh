@@ -529,7 +529,7 @@ mkdir -p "$t/crash"; echo SECRET-CRASH > "$t/crash/backup-test.crash"
 echo SECRET-DSN > "$dir/sentry.dsn"; echo SECRET-TOKEN > "$dir/token"; echo SECRET-LOG > "$dir/moonlight-xr.log"
 setconf SECRET_TOKEN=SECRET-TOKEN
 SECTION=mlxr setconf last_pc=SECRET-LASTPC on_start_pc=SECRET-STARTPC on_start_app=SECRET-STARTAPP
-pops 'set|vr.pad_deadzone_left|99~set|vr.gyro_mouse|trigger~set|3d.steady_depth|true~set|3d.swap_eyes|true~set|vr.env_res_auto|true~create|Kept~assign|gaming-pc||Kept' >/dev/null
+pops 'set|vr.pad_deadzone_left|99~set|vr.gyro_mouse|trigger~set|3d.steady_depth|true~set|3d.swap_eyes|true~set|vr.type_text|true~set|vr.env_res_auto|true~create|Kept~assign|gaming-pc||Kept' >/dev/null
 out="$(pops 'backup')"
 expect "backup: made" "$out" "backup -> ok"
 file="$(echo "$out" | sed -n 's/^SELFTEST: backup: //p')"
@@ -551,6 +551,7 @@ expect "backup: a profile's gyro as mouse" "$json" '"vr.gyro_mouse": "trigger"'
 # lane depth3d-160: a profile has the 3D's two as it has the rows beside them, and not the rooms'
 expect "backup: a profile's Steady depth" "$json" '"3d.steady_depth": "true"'
 expect "backup: a profile's Swap eyes" "$json" '"3d.swap_eyes": "true"'
+expect "backup: a profile's Type as text" "$json" '"vr.type_text": "true"'
 refute "backup: no Lighter rooms in a profile" "$json" '"vr.env_res_auto"'
 refute "backup: no part for the apps' looks when there are none" "$json" '"looks"'
 # lane perapp-160: with looks they are a part of their own, held to their form
@@ -1324,7 +1325,7 @@ if [ -n "$SHOTS" ]; then
     ini="$MLXR_CONFIG_DIR/config.ini"
     printf '# Moonlight XR settings\n[display]\n# Display tab: show performance stats [true | false] (default false)\n#stats = false\nglow = true\n\n[3d]\nseparation = 9\nstereo = false\n' > "$ini"
     cp "$ini" "$t/ini.before"
-    MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=statsRow,flipRow,noticesRow,scrollSpeedRow,doffRow,idleRow,controllerModelRow,stereoSourceRow,sbsFullRow,3d.swap_eyes,vr.env_res_auto,idrCapRow,padCardRow,firstRunRow,pathFailoverRow,failoverBurstRow \
+    MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=statsRow,flipRow,noticesRow,scrollSpeedRow,doffRow,idleRow,controllerModelRow,stereoSourceRow,sbsFullRow,3d.swap_eyes,vr.env_res_auto,vr.type_text,idrCapRow,padCardRow,firstRunRow,pathFailoverRow,failoverBurstRow \
         MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-clicked.png@3000" "$RUN" >"$t/ui6.out" 2>&1
     grep -q "no clickable" "$t/ui6.out" && fail "click hook: $(grep 'no clickable' "$t/ui6.out")"
     grep -q '^stats = true$' "$ini" && ok "stats overlay row writes [display] stats = true" || { fail "stats not written"; cat "$ini"; }
@@ -1341,6 +1342,7 @@ if [ -n "$SHOTS" ]; then
     # lane depth3d-160: Swap eyes, live once the source is SBS, and Lighter rooms under load
     sed -n '/^\[3d\]/,/^\[/p' "$ini" | grep -q '^swap_eyes = true$' && ok "Swap eyes switch writes [3d] swap_eyes = true" || { fail "swap_eyes not written"; cat "$ini"; }
     sed -n '/^\[vr\]/,/^\[/p' "$ini" | grep -q '^env_res_auto = true$' && ok "Lighter rooms switch writes [vr] env_res_auto = true" || { fail "env_res_auto not written"; cat "$ini"; }
+    sed -n '/^\[vr\]/,/^\[/p' "$ini" | grep -q '^type_text = true$' && ok "Type as text switch writes [vr] type_text = true" || { fail "type_text not written"; cat "$ini"; }
     # lane wave1-burst: the full-frame request cap steps 500 ms to 1000 ms
     grep -A4 '^\[stream\]' "$ini" | grep -q '^rfi_idr_ms = 1000$' && ok "full-frame request row steps 500 ms to 1000 ms and writes [stream] rfi_idr_ms" || { fail "rfi_idr_ms not written"; cat "$ini"; }
     # lane wave3-cards: the gamepad card's row steps Auto to On, the controls card's switch (on: not shown yet) turns off

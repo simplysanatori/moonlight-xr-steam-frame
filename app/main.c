@@ -657,9 +657,12 @@ static void flatTextHook(void* user, const char* utf8) {
     // what no US key types goes as text, in runs
     const unsigned char* p = (const unsigned char*)utf8;
     const unsigned char* textFrom = NULL;
+    int asText = g_steamKb && kbTypesText(g_settings.type_text, g_settings.accent_keys, g_settings.keyboard_keymap,
+                                          g_settings.mouse_mode == MOUSE_MODE_RELATIVE || g_settings.motion_aim);
     for (; *p; p++) {
         int vk, shift;
-        if (!flatui_char_key(*p, &vk, &shift)) {
+        // (1.6.0) Steam's keyboard too with [vr] type_text: all it types but spaces and line ends
+        if ((asText && *p > ' ') || !flatui_char_key(*p, &vk, &shift)) {
             if (!textFrom) textFrom = p;
             continue;
         }

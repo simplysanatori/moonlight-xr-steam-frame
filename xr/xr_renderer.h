@@ -1608,6 +1608,7 @@ typedef struct XrCtx {
     // Native: which keyboard the labels are for (KB_MAP_*, config.ini
     // keyboard_keymap); kbLayoutShown carries the map shown in bits 2 and up
     int kbMap;
+    int typeText;   // native (1.6.0): [vr] type_text, where it counts (kbTypesText)
     int kbLayoutShown;
     KbFull kbFull;
     // Native (1.6.0): both hands type (typeKeys, xr_input.c). By source: the key

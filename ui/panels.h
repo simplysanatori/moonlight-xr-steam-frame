@@ -397,6 +397,9 @@ const char* ui_kb_key_label(int sheet, int index);   // English label or the cha
 // The same on a key map (KB_MAP_*); the two above are QWERTY's
 int ui_kb_map_key_code(int map, int sheet, int index);
 const char* ui_kb_map_key_label(int map, int sheet, int index);
+// Native (1.6.0, [vr] type_text): the character that the key with this code says on that map, or 0: a word, a space, and
+// everything on the maps an input method on the PC reads (Korean, Japanese)
+int ui_kb_map_code_char(int map, int code);
 // What the app does once at start for the Korean key map: the shared font (text.h
 // ui_font_default) gets the system's Noto Sans CJK for the jamo unless it has them, and
 // kbfSetHangulFont is told. Returns 1 with them, 0 without; msg gets a line for the log.

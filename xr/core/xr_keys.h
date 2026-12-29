@@ -28,6 +28,10 @@ typedef struct {
 // letters, and hiding the keyboard lets go of them.
 KbPress kbPress(int sheet, int mods, int code);
 
+// Native (1.6.0): whether [vr] type_text counts. gameMouse: the PC's mouse is a game's (relative, head aim, motion aim),
+// and a game wants keys. accent_keys = compose, which counts with the QWERTY letters, is for a PC that takes no text.
+int kbTypesText(int typeText, int accentKeys, int keymap, int gameMouse);
+
 // The modifier a key code lights, a KB_MOD_ bit, or 0
 int kbModifierBit(int code);
 

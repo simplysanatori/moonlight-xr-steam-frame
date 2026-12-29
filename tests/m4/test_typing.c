@@ -539,6 +539,141 @@ static void heldPast(void) {
     xrHostComposeStop(&c->hostCompose);
 }
 
+// [vr] type_text (1.6.0): the keys' own characters, as text; what is not one, and everything with Ctrl, Alt or Win or in
+// a game, as the keys it was
+static void asText(void) {
+    setUp(KB_LAYOUT_COMPACT);
+    c->typeText = 1;
+    // Two hands, fast; a letter with accented forms as it is let go, the forms as ever
+    for (int i = 0; i < 6; i++) { pull(i & 1, 1); steps(4); pull(i & 1, 0); steps(3); }
+    CHECK(is("d k d k d k "));
+    aim(L, 'w'); aim(R, 'e'); steps(20);
+    pull(R, 1); steps(4);
+    CHECK(is(""));
+    pull(L, 1); steps(4); pull(L, 0); pull(R, 0); steps(4);
+    CHECK(is("e w "));
+    pull(R, 1); steps(100); aim(R, '4'); steps(20); pull(R, 0); steps(4);
+    CHECK(is("é ") && c->kbHold.row == 0);
+    aim(R, 'e'); steps(20); pull(R, 1); steps(100); aim(R, '3'); steps(20); pull(R, 0); steps(4);
+    CHECK(is("e "));   // the plain one in the row
+    // Capitals: one, and locked, with no Shift on the PC. Digits and signs too
+    tap(L, KB_CODE_SHIFT); tap(R, 'K'); tap(R, 'k');
+    CHECK(is("K k ") && c->kbState == KB_STATE_LOWER);
+    aim(L, KB_CODE_SHIFT); steps(20);
+    for (int i = 0; i < 2; i++) { pull(L, 1); steps(4); pull(L, 0); steps(10); }
+    tap(R, 'K'); tap(R, 'W');
+    CHECK(is("K W ") && c->kbSticky.locked == KB_STICKY_SHIFT);
+    tap(L, KB_CODE_SHIFT);
+    tap(R, '7'); tap(R, '.');
+    CHECK(is("7 . "));
+    // Space, Enter and Backspace are keys, and Backspace goes on repeating
+    tap(R, 32); tap(R, 13);
+    CHECK(is("+20 -20 +D -D "));
+    aim(R, 8); steps(20); pull(R, 1); steps(100); pull(R, 0); steps(4);
+    CHECK(strstr(typed, "+8 -8 +8 -8 +8 -8 ") == typed);
+    typed[0] = 0;
+    // Ctrl lit for one key, then text again
+    c->kbState = KB_STATE_FN;
+    tap(L, KB_CODE_CTRL);
+    c->kbState = KB_STATE_LOWER;
+    tap(R, 'c'); tap(R, 'k');
+    CHECK(is("+A2 +43 -43 -A2 k "));
+    // ... or held down by a macro
+    XrMacros m;
+    XrHostEmit e;
+    float out[IN_SLOTS] = { 0 };
+    xrMacrosParse(&m, "Mute = hold:ctrl+m\nRun = hold:shift\n");
+    for (int i = 0; i < 2; i++) {
+        CHECK(xrHostHoldStart(&c->hostHold, &m.macro[i].seq));
+        while (xrHostHoldStep(&c->hostHold, &e)) { }
+        xrKeyboardType(c, out, 'k', 0);
+        CHECK((int)out[IN_KEY] == 'k' && (int)out[IN_KEY_MODS] == (i == 0 ? 0 : KBF_FLAG_TEXT));
+        xrHostHoldEnd(&c->hostHold, 1);
+        while (xrHostHoldStep(&c->hostHold, &e)) { }
+    }
+    // The other boards: what the key says, wherever the PC has it
+    c->kbMap = KB_MAP_AZERTY; steps(4);
+    tap(R, 'q'); tap(R, 0xBA); tap(R, '2');
+    CHECK(is("a m é "));
+    c->kbMap = KB_MAP_RUSSIAN; steps(4);
+    tap(R, 'q'); tap(L, KB_CODE_SHIFT); tap(R, 'Q');
+    CHECK(is("й Й "));
+    // The PC's input method has the Korean ones
+    c->kbMap = KB_MAP_KOREAN; steps(4);
+    tap(R, 'q');
+    CHECK(is("+51 -51 "));
+    c->kbMap = KB_MAP_QWERTY; steps(4);
+    // Send keys, a field of our own, and the report take what they took
+    xrHostChordStart(&c->hostChord);
+    tap(R, 'k'); steps(4);
+    CHECK(is("+4B -4B ") && !c->hostChord.active);
+    xrHostComposeStart(&c->hostCompose);
+    steps(4);
+    c->kbPose = kbPanelPose(c, &c->kbW, &c->kbH);
+    tap(R, 'k'); tap(R, 'e');
+    CHECK(is("") && strcmp(c->hostCompose.text, "ke") == 0);
+    xrHostComposeStop(&c->hostCompose);
+    steps(4);
+    c->kbPose = kbPanelPose(c, &c->kbW, &c->kbH);
+    // A game has the mouse: keys
+    c->mouseMode = MOUSE_MODE_RELATIVE;
+    tap(R, 'k');
+    CHECK(is("+4B -4B "));
+    c->mouseMode = MOUSE_MODE_ABSOLUTE;
+    c->motion.on = 1;
+    xrKeyboardType(c, out, 'k', 0);
+    CHECK((int)out[IN_KEY] == 'k' && out[IN_KEY_MODS] == 0.0f);
+    c->motion.on = 0;
+    xrKeyboardType(c, out, 'k', 0);
+    CHECK((int)out[IN_KEY] == 'k' && (int)out[IN_KEY_MODS] == KBF_FLAG_TEXT);
+
+    // Full: as it goes down, over and over while it is held, and nothing as it comes up
+    setUp(KB_LAYOUT_FULL);
+    c->typeText = 1;
+    pull(L, 1); steps(4); pull(R, 1); steps(4); pull(L, 0); steps(4); pull(R, 0); steps(4);
+    CHECK(is("d k ") && kb.heldKey == 0);
+    pull(L, 1); steps(100);
+    CHECK(strncmp(typed, "d d d d ", 8) == 0 && strpbrk(typed, "+-") == NULL);
+    pull(L, 0); steps(4);
+    typed[0] = 0;
+    // Shift for one key and under the other hand, Caps Lock, and the number row's signs
+    tap(L, 0xA0); tap(R, 'K'); tap(R, 'K');
+    CHECK(is("+A0 K -A0 k "));
+    tap(L, 0x14); tap(R, 'K'); tap(R, '7');
+    CHECK(is("+14 -14 K 7 "));
+    tap(L, 0xA0); tap(R, 'K'); tap(L, 0xA0); tap(R, '7');
+    CHECK(is("+A0 k -A0 +A0 & -A0 "));
+    tap(L, 0x14);
+    tap(R, 0x20); tap(R, 0x0D); tap(R, 0x25); tap(R, 0x70);
+    CHECK(is("+14 -14 +20 -20 +D -D +25 -25 +70 -70 "));
+    // Ctrl held under one hand: a key down and up. Let go of with the key still down, that one repeats as text and
+    // still comes up
+    aim(L, 0xA2); aim(R, 'K'); steps(20);
+    pull(L, 1); steps(4); pull(R, 1); steps(4);
+    CHECK(is("+A2 +4B "));
+    pull(L, 0); steps(100);
+    CHECK(strncmp(typed, "-A2 k k ", 8) == 0);
+    typed[0] = 0;
+    pull(R, 0); steps(4);
+    CHECK(is("-4B ") && kb.heldKey == 0);
+    // The French board: letters where it has them, and a dead key's accent on the letter after it
+    c->kbMap = KB_MAP_AZERTY; steps(4);
+    c->kbPose = kbPanelPose(c, &c->kbW, &c->kbH);
+    tap(R, 'Q'); tap(R, '2'); tap(R, 0xDB); tap(R, 'E'); tap(R, 0xDB); tap(R, 0x20);
+    CHECK(is("a é ê ^ "));
+    c->kbMap = KB_MAP_JAPANESE; steps(4);   // the letters are for the PC's input method
+    tap(R, 'K');
+    CHECK(is("+4B -4B "));
+    c->kbMap = KB_MAP_QWERTY; steps(4);
+    // Put away with a key down: nothing left on the PC
+    pull(R, 1); steps(4);
+    c->kbOpen = 0; steps(10);
+    CHECK(is("k ") && kb.heldKey == 0 && kb.held == 0);
+    pull(R, 0); steps(4);
+    CHECK(is("") && flips == 0 && buttonsSeen == 0);
+    c->typeText = 0;
+}
+
 int main(void) {
     s = scene_new();
     c = s->ctx;
@@ -548,6 +683,7 @@ int main(void) {
     dwell();
     compactFocus();
     heldPast();
+    asText();
     scene_free(s);
     return checksDone("typing");
 }

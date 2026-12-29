@@ -277,6 +277,24 @@ const char* kbfLabelFor(int map, int index, int mods, int caps) {
     return up ? shifted : label;
 }
 
+// The one character of a label, or 0
+int kbLabelChar(const char* label) {
+    const unsigned char* s = (const unsigned char*)label;
+    if (s == NULL || s[0] <= ' ') return 0;
+    int n = s[0] < 0x80 ? 1 : (s[0] >> 5) == 0x6 ? 2 : (s[0] >> 4) == 0xE ? 3 : 0;
+    if (n == 0 || strlen(label) != (size_t)n) return 0;
+    int cp = n == 1 ? s[0] : s[0] & (0xFF >> (n + 1));
+    for (int i = 1; i < n; i++) cp = cp << 6 | (s[i] & 0x3F);
+    return cp;
+}
+
+int kbfCharFor(int map, int index, int mods, int caps, int* dead) {
+    const KbfKey* k = kbfKey(index);
+    int c = k && k->kind == KBF_NORMAL && map < KB_MAP_KOREAN ? kbLabelChar(kbfLabelFor(map, index, mods, caps)) : 0;
+    *dead = (map == KB_MAP_AZERTY || map == KB_MAP_QWERTZ) && (c == '^' || c == '`' || c == 0xA8 || c == 0xB4);
+    return c;
+}
+
 const char* kbfLabel(int index, int mods, int caps) {
     return kbfLabelFor(KB_MAP_QWERTY, index, mods, caps);
 }

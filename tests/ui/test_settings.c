@@ -1662,6 +1662,16 @@ static void test_stats_style(void) {
     free(text);
     settings_from_text(&s, "[vr]\naccent_keys = dead\n", &info);
     CHECK(info.bad == 1);
+    // native (1.6.0): the keyboards' letters as text, off until chosen
+    settings_defaults(&s);
+    CHECK(s.type_text == 0);
+    settings_from_text(&s, "[vr]\ntype_text = true\n", &info);
+    CHECK(info.bad == 0 && info.unknown == 0 && s.type_text == 1);
+    text = settings_to_text(&s);
+    settings_defaults(&back);
+    settings_from_text(&back, text, NULL);
+    CHECK(back.type_text == 1);
+    free(text);
     // native (lane steamkb-160): what types to the PC, the headset's keyboard
     settings_defaults(&s);
     CHECK(s.keyboard == 0 && settings_option_cell(&s, &t, COG_OPTION_KEYBOARD) == 0);

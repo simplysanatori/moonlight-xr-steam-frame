@@ -54,6 +54,7 @@ const VrKey kVrKeys[] = {
     { "vr.pointer_dot", 'b', 1, 0, 1, nullptr },
     { "vr.keyboard_layout", 'e', 0, 0, 1, "compact|full" },
     { "vr.keyboard_hold_ms", 'i', 500, 200, 1500, nullptr },
+    { "vr.type_text", 'b', 0, 0, 1, nullptr },   // Native (1.6.0)
     { "vr.accent_keys", 'e', 0, 0, 1, "text|compose" },   // Native (lane hosttext-160)
     { "vr.head_aim", 'b', 0, 0, 1, nullptr },
     { "vr.head_aim_sensitivity", 'i', 8, 1, 30, nullptr },
@@ -917,6 +918,7 @@ QVector<MlxrPrefs::IniEntry> MlxrPrefs::profileIniEntries() const
         { "vr", "motion_aim", m_vr.value("vr.motion_aim") },
         { "vr", "motion_aim_speed", m_vr.value("vr.motion_aim_speed") },
         { "vr", "point_hand", m_vr.value("vr.point_hand") },
+        { "vr", "type_text", m_vr.value("vr.type_text") },
         { "stream", "lower_bitrate_offer", m_vr.value("stream.lower_bitrate_offer") },
         { "3d", "steady_depth", m_vr.value("3d.steady_depth") },
         { "3d", "swap_eyes", m_vr.value("3d.swap_eyes") },

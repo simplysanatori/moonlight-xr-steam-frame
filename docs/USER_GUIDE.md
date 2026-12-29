@@ -232,7 +232,7 @@ If the cable is never used, see Troubleshooting. The developer notes (`docs/dev/
 
 ### Stream profiles
 
-A profile is a saved copy of the stream settings on this page, with a name. It holds Network connection, the bitrates (with the one for each connection), Offer a lower bitrate and Full-frame requests after lost video, the resolution, the refresh rate, frame pacing, Ultra low latency, the virtual display and its Resolution scale factor, the 3D rows (with Swap eyes, the eye balance and where the 3D comes from), Surround sound configuration, the gamepad's dead zones, trigger thresholds, stick responses, trackpad and left and right rumble strength, Flip face buttons, Enable rumble, Lightgun mode, Gyro from the headset, Gyro as mouse, Gamepad as mouse and its scroll stick, When a gamepad is connected, Motion aim, Pointing controller, Scroll speed, the forward/back mouse buttons, Optimize game settings, Play audio on PC, Smart clipboard sync, stats, notices, the disconnect times, the codec, full range and software decoding. For example a desktop profile at 1080p and 60 Hz, and a game profile at 1440p and 120 Hz with Apollo's virtual display. The other rows aren't in a profile, such as Split screen, Depth model, the sharpening and picture rows, 10-bit video and HDR, Virtual surround, the microphone, Mouse mode, Grips in gamepad mode, the room's look (background dim, void colour, glow spread), the headset keyboard layout, Show controllers, Quick resume, Enable full screen, Language and Check the PC before streaming.
+A profile is a saved copy of the stream settings on this page, with a name. It holds Network connection, the bitrates (with the one for each connection), Offer a lower bitrate and Full-frame requests after lost video, the resolution, the refresh rate, frame pacing, Ultra low latency, the virtual display and its Resolution scale factor, the 3D rows (with Swap eyes, the eye balance and where the 3D comes from), Surround sound configuration, the gamepad's dead zones, trigger thresholds, stick responses, trackpad and left and right rumble strength, Flip face buttons, Enable rumble, Lightgun mode, Gyro from the headset, Gyro as mouse, Gamepad as mouse and its scroll stick, When a gamepad is connected, Motion aim, Pointing controller, Type as text, Scroll speed, the forward/back mouse buttons, Optimize game settings, Play audio on PC, Smart clipboard sync, stats, notices, the disconnect times, the codec, full range and software decoding. For example a desktop profile at 1080p and 60 Hz, and a game profile at 1440p and 120 Hz with Apollo's virtual display. The other rows aren't in a profile, such as Split screen, Depth model, the sharpening and picture rows, 10-bit video and HDR, Virtual surround, the microphone, Mouse mode, Grips in gamepad mode, the room's look (background dim, void colour, glow spread), the headset keyboard layout, Show controllers, Quick resume, Enable full screen, Language and Check the PC before streaming.
 
 The **Profiles** row (or **Stream settings profile...** in an app's menu) opens the Stream profiles page:
 
@@ -334,6 +334,7 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | Moonlight XR keyboard size (Input) | Compact, Full (tenkeyless) | Compact. You can type with both controllers at once on either. | `[vr] keyboard_layout` |
 | Hold to lock Shift, Ctrl, Alt or Win (Input) | 200 to 1500 ms | 500 ms, on both keyboards | `[vr] keyboard_hold_ms` |
 | Accents and symbols (Input) | Text, Compose key | Text. Compose key is for a Linux PC, see [Accented letters](#accented-letters). | `[vr] accent_keys` |
+| Type as text (Input) | on, off | off. Sends letters instead of key positions, see [Type as text](#type-as-text). Greyed with Full Keyboard, with Accents and symbols on Compose key, and with the Korean or Japanese layout. | `[vr] type_text` |
 | Controllers as a mouse (Input) | on, off | on | `[vr] pointer` |
 | Ray (Input) | Off, Dot, Ray | Ray. Dot shows only where the ray lands; the cog's Ray row. | `[vr] show_ray`, `pointer_dot` |
 | Pointer sleep (Input) | on, off | on. The pointer rests while the controller is still. | `[vr] pointer_sleep` |
@@ -1095,7 +1096,7 @@ On a Linux PC with Apollo or Vibepollo, most apps don't take that text. With Sun
 
 The headset keyboard can show French (AZERTY), German (QWERTZ), Russian, Ukrainian, Korean or [Japanese](#japanese-keyboard) letters. Pick it in the launcher's Settings page under Input settings ("Moonlight XR keyboard layout"), or set `[vr] keyboard_keymap` in `config.ini` to `qwerty` (the default), `azerty`, `qwertz`, `russian`, `ukrainian`, `korean` or `japanese`.
 
-**The PC has to be on the matching Windows keyboard layout**, except for Japanese. The keys do not send letters. Like a real keyboard, each one sends the position of a key on a US keyboard, and Windows turns that position into a character with the layout the PC is set to. This is the same for a Bluetooth keyboard. With AZERTY picked and the PC on a US layout, the key labelled "a" types "q". Pick the layout here that is active on the PC (Windows: Settings, Time & language, Language & region, Typing, and the language bar). The keyboard cannot see the PC's layout, so it does not switch by itself.
+**The PC has to be on the matching Windows keyboard layout**, except for Japanese. The keys do not send letters. Like a real keyboard, each one sends the position of a key on a US keyboard, and Windows turns that position into a character with the layout the PC is set to. This is the same for a Bluetooth keyboard. With AZERTY picked and the PC on a US layout, the key labelled "a" types "q". Pick the layout here that is active on the PC (Windows: Settings, Time & language, Language & region, Typing, and the language bar). The keyboard cannot see the PC's layout, so it does not switch by itself. With [Type as text](#type-as-text) on, the PC's layout doesn't matter for the letters, digits and signs, except in Korean.
 
 - **AZERTY** matches Windows "French (France)". The number row shows `& é " ' ( - è _ ç à`, and the Shift sheet shows the digits. The Compact keyboard has `ù` on the symbols sheet and the letter `m` at the end of the bottom letter row. The `^` key of the Full keyboard is a dead key, as on a real French keyboard.
 - **QWERTZ** matches Windows "German (Germany)". The Compact keyboard has `ä ö ü ß` and the capitals on the symbols sheet, and the brackets `[ ] { } \ |`, `<` and `>` on the Fn sheet. `^` and the acute accent are dead keys on the Full keyboard, as on a real German keyboard: press a letter after them, or space for the accent alone.
@@ -1104,6 +1105,27 @@ The headset keyboard can show French (AZERTY), German (QWERTZ), Russian, Ukraini
 - **Korean** matches Windows "Korean" with the Microsoft IME, which puts the syllables together on the PC. The **한/영** key (beside Esc on Full, on the Fn sheet on Compact) switches between Hangul and English. The Korean letters need the Noto Sans CJK font on the headset. Without it the keys say the US letters, type the same, and the 한/영 key says **Han**.
 - The Full keyboard grows the extra key that French and German keyboards have beside the left Shift (`<` and `>`), so the left Shift is shorter. For the characters on AltGr (`@`, `#`, `{`, `[`, `|`, `\`, `€`), tap the right Alt: Windows reads it as AltGr on these layouts. The Compact keyboard types those characters as text, which works on any layout.
 - The report sheet's note field and **Send text to PC** always show the QWERTY keys in the headset, or the Japanese ones if you picked those.
+
+<a id="type-as-text"></a>
+### Type as text
+
+**Type as text** on the flat window's Settings page (`[vr] type_text = true`) sends the letters, digits and signs themselves instead of key positions, so the PC can be on any keyboard layout. It's off by default. It works on the Compact and Full keyboards and with Steam's keyboard. A stream profile holds it, so one app can have it and the others not.
+
+These still go as keys:
+
+- Anything with Ctrl, Alt or Win on. Shortcuts go by the PC's layout, as before.
+- Space, Enter, Tab, Esc, Backspace, Delete, the arrows, the F keys and the media keys.
+- Anything typed in gamepad mode, or in a game that takes the mouse: with **Mouse mode** on **Relative**, or with head aim or motion aim on. With Steam's keyboard, only the Mouse mode and Motion aim settings count.
+- Anything on Moonlight XR's Korean layout, or on its Full keyboard with Japanese picked.
+- Anything from Full Keyboard.
+
+Leave it off when:
+
+- The PC runs Linux. Most apps there don't take text from Apollo or Vibepollo, and with Sunshine it depends on the app.
+- You type in a game or on the Windows sign-in screen. Many ignore text.
+- You type Japanese, Chinese or Korean with the PC's own input method. It only takes keys.
+
+A key you hold repeats as before. On the Full keyboard's French and German layouts, `^` and the other accents still go on the letter you press next. With **Accents and symbols** on **Compose key** and the QWERTY layout, Type as text does nothing.
 
 <a id="japanese-keyboard"></a>
 ### Japanese
@@ -1132,7 +1154,7 @@ The conversion uses Anthy from the headset's SteamOS. Without it the keyboard ty
 
 Set **Keyboard** to **Steam** (the cog's Controls tab, or the launcher's Settings page under Input settings) to type to the PC with Steam's own keyboard. If you use another keyboard in place of Steam's, that one opens. The bar's Keyboard button, the `app:keyboard` binding and Y in a gamepad's mouse mode open and close it.
 
-- Letters, accents, emoji and finished Japanese or Korean words go to the PC as text. Enter, Backspace, Tab, Esc and the arrows go as keys.
+- Accents, emoji and finished Japanese or Korean words go to the PC as text. Plain letters go as the keys of a US keyboard, unless [Type as text](#type-as-text) is on. Enter, Backspace, Tab, Esc and the arrows go as keys.
 - While it's up, the controllers don't click or scroll on the PC, and the gamepad rests.
 - Opening one of the app's menus closes it.
 - Send keys, **Send text to PC** and the report's note always use the Moonlight XR keyboard. So does typing with your head or eyes.
@@ -1557,6 +1579,7 @@ A crash waits in `~/.local/state/moonlight-xr` until you answer the offer, for 7
 | `[vr] click_steadiness` | `off`, `normal`, `steady` | `normal`. The Controls tab's Click steadiness row. |
 | `[vr] keyboard_hold_ms` | 200 to 1500 | 500 |
 | `[vr] accent_keys` | `text`, `compose` | `text`. How accented letters and symbols from the Compact keyboard reach the PC. See [Accented letters](#accented-letters). |
+| `[vr] type_text` | `true`, `false` | `false`. The headset keyboards send letters to the PC as text, so its keyboard layout doesn't matter. Leave it off for a Linux PC. See [Type as text](#type-as-text). |
 | `[ui] language` | `auto`, `en`, `cs`, `da`, `de`, `es`, `fi`, `fr`, `it`, `nb`, `nl`, `pl`, `pt-BR`, `sv`, `tr`, `ru`, `uk`, `ja`, `ko`, `zh-CN`, `zh-TW` | `auto`. The headset's language, read at start; see [Language](#language). |
 | `[vr] keyboard_keymap` | `qwerty`, `azerty` (French), `qwertz` (German), `russian`, `ukrainian`, `korean`, `japanese`. What the headset keyboard's keys say. The PC must be on the matching Windows layout, except for `japanese`. | `qwerty` |
 | `[vr] depth_source` | `zipdepth` (ZipDepth Full), `zipdepth-light` (ZipDepth Light), `edgepad` (EdgePad), `off` | `zipdepth` (1.4.0's `zipdepth-int8` reads as `zipdepth-light`; `midas` is gone and a file that still says it gets `zipdepth`) |

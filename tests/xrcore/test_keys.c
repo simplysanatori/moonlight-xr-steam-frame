@@ -1,5 +1,6 @@
 // The in world keyboard's sheets and its held Ctrl, Alt and Win
 #include "check.h"
+#include "xr_kbfull.h"
 #include "xr_keys.h"
 
 // The codes a press on each kind of key carries
@@ -12,6 +13,9 @@
 static void testSheets(void) {
     // ?123 to the symbols, Fn to its own sheet, ?123 in Fn's place back, and
     // ABC from either to the letters
+    // [vr] type_text: not for a game's mouse, nor beside accent_keys = compose, which is for QWERTY
+    CHECK(!kbTypesText(0, 0, KB_MAP_QWERTY, 0) && kbTypesText(1, 0, KB_MAP_QWERTY, 0) && !kbTypesText(1, 0, KB_MAP_QWERTY, 1));
+    CHECK(!kbTypesText(1, 1, KB_MAP_QWERTY, 0) && kbTypesText(1, 1, KB_MAP_AZERTY, 0));
     KbPress p = kbPress(KB_STATE_LOWER, 0, KB_CODE_SYMBOLS);
     CHECK(p.sheet == KB_STATE_SYMBOLS);
     p = kbPress(p.sheet, 0, KB_CODE_FN);

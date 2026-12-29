@@ -44,6 +44,8 @@ void xrKeyboardSync(XrCtx* ctx, float* out);
 // its accented forms (xr_kbhold.h) is typed first. Asked before xrKeyboardPress.
 int xrKeyboardBusy(XrCtx* ctx, float* out, int key, int hand);
 int xrKeyboardPress(XrCtx* ctx, float* out, int key, int hand, int64_t now);
+// A Compact key's code into the key slot, or with [vr] type_text the character it says (KBF_FLAG_TEXT)
+void xrKeyboardType(XrCtx* ctx, float* out, int code, int mods);
 // Once an input pass, last: each hand's held Full key repeats or comes up with
 // its trigger, a held modifier locks, and everything is let go when the keyboard
 // is away or nothing is read (live == 0). Sets kbMods to the modifiers down.

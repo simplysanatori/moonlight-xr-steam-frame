@@ -34,6 +34,7 @@ void vrkb_init(VrKeyboard* k, VrKeyboardSink sink) {
     k->heldKey = 0;
     memset(k->under, 0, sizeof(k->under));
     k->compose = k->single = 0;
+    k->dead = k->texts = 0;
 }
 
 // A key is up: the last one before it still down, under[0], is the held one again
@@ -102,6 +103,7 @@ void vrkb_hold(VrKeyboard* k, int mods) {
 }
 
 void vrkb_release_all(VrKeyboard* k) {
+    k->dead = 0;
     while (k->heldKey != 0) {
         int vk = k->heldKey;
         k->sink.key(k->sink.user, (short)vk, KEY_ACTION_UP, modifierByte(k->held));
@@ -324,9 +326,66 @@ size_t vrkb_type_text(VrKeyboard* k, const char* utf8, size_t maxBytes) {
     return used;
 }
 
+// ---- native (1.6.0): [vr] type_text, the keyboards' own characters as text ----
+
+static void sendChar(VrKeyboard* k, int code) {
+    char utf8[5];
+    encodeUtf8(code, utf8);
+    k->sink.text(k->sink.user, utf8);
+}
+
+// The letter with a dead key's accent on it, or 0 with none
+static int accented(int dead, int letter) {
+    char accent = dead == 0xA8 ? '"' : dead == 0xB4 ? '\'' : (char)dead;   // as COMPOSE has it
+    int upper = letter >= 'A' && letter <= 'Z';
+    for (size_t i = 0; i < sizeof(COMPOSE) / sizeof(COMPOSE[0]); i++) {
+        if (COMPOSE[i].keys[0] == accent && COMPOSE[i].keys[1] == (upper ? letter + 32 : letter)) {
+            return upper ? COMPOSE[i].capital : COMPOSE[i].small;
+        }
+    }
+    return 0;
+}
+
+static void typeText(VrKeyboard* k, int code, int dead) {
+    int waits = k->dead;
+    k->texts = 1;
+    k->dead = 0;
+    if (waits == 0 && dead) {
+        k->dead = code;
+        return;
+    }
+    int one = waits != 0 && !dead ? accented(waits, code) : 0;
+    if (waits != 0 && one == 0) {
+        sendChar(k, waits);   // no letter for it: both, as Windows has them
+    }
+    sendChar(k, one != 0 ? one : code);
+}
+
+static int isDown(const VrKeyboard* k, int vk) {
+    int down = k->heldKey == vk;
+    for (int i = 0; i < VRKB_UNDER; i++) {
+        down |= k->under[i] == vk;
+    }
+    return down;
+}
+
 void vrkb_type(VrKeyboard* k, int code, int mods) {
     int flags = mods & (KBF_FLAG_DOWN | KBF_FLAG_UP | KBF_FLAG_CHORD | KBF_FLAG_HOLD | KBF_FLAG_LET);
+    if (mods & KBF_FLAG_TEXT) {
+        typeText(k, code, (mods & KBF_FLAG_DEAD) != 0);
+        return;
+    }
     mods &= KBF_MOD_MASK;
+    if (k->dead != 0 && !(flags & (KBF_FLAG_UP | KBF_FLAG_HOLD | KBF_FLAG_LET))) {
+        int waits = k->dead, back = code == 8 || code == KB_CODE_VK + 8;
+        k->dead = 0;
+        if (!back) {
+            sendChar(k, waits);
+        }
+        if (back || code == 32 || code == KB_CODE_VK + 32) {
+            return;
+        }
+    }
     // Native (the Host sheet and macros): HOLD and LET change the modifiers
     // down on the host and nothing else; CHORD taps a key with modifiers round
     // it and lets go of the ones it brought, so nothing is left held
@@ -349,6 +408,9 @@ void vrkb_type(VrKeyboard* k, int code, int mods) {
         // The Full keyboard: one event of a key held like a real one
         short vk = (short)(code - KB_CODE_VK);
         if (flags & KBF_FLAG_UP) {
+            if (k->texts && !isDown(k, vk)) {
+                return;   // it went down as text
+            }
             k->sink.key(k->sink.user, vk, KEY_ACTION_UP, modifierByte(mods));
             letKey(k, vk);
         } else {
