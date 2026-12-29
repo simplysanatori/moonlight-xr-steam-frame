@@ -552,6 +552,10 @@ int xrPictureCurved(XrCtx* ctx);
 // curved picture's path): curved, or with the 3D on flat too, since SteamVR
 // shows no quad layer seen by one eye only (XR_EYE_VISIBILITY_LEFT/RIGHT)
 int xrPictureProjected(XrCtx* ctx);
+// Native (lane detect-160), xr_fit.c: ctx->fit for the screen as it is, seen from an eye's view in the picture's own
+// space (xrPictureView), and its line for the Full stats or, with advice, the Graphs ("" with nothing to say)
+void xrFitLook(XrCtx* ctx, const struct Settings* s, const XrView* view);
+void xrFitText(const XrCtx* ctx, int advice, char* buf, size_t cap);
 // Whether the picture's swapchain is one picture wide with a stereo mode too: the 3D has images of its own
 int xrChainWhole(const XrCtx* ctx);
 void xrCurveMvp(XrFovf fov, XrPosef eye, XrPosef surface, float* mvp);

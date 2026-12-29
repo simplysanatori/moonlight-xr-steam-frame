@@ -7,7 +7,7 @@ add_library(mlxr_xrcore STATIC
   xr_bind.c xr_bindrun.c xr_scroll.c xr_padmouse.c xr_presence.c xr_hud.c xr_statswrist.c xr_wristkeys.c xr_wristglance.c xr_statsgraph.c xr_battery.c xr_perflog.c
   xr_heat.c xr_sysload.c xr_syssample.c xr_hostkeys.c xr_macroedit.c xr_cards.c xr_lightgun.c xr_padgyro.c xr_gyromouse.c xr_motionaim.c xr_onehand.c xr_abr.c xr_kofi.c xr_opentrack.c xr_dwell.c xr_access.c xr_assistclick.c xr_radial.c xr_eyecal.c
   xr_steamctl.c xr_settle.c xr_kbtext.c
-  xr_stream3d.c xr_ipd.c xr_split.c xr_diag.c xr_pairlook.c)
+  xr_stream3d.c xr_ipd.c xr_split.c xr_diag.c xr_pairlook.c xr_fitres.c)
 target_include_directories(mlxr_xrcore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mlxr_xrcore PUBLIC OpenXR::headers PRIVATE m ${CMAKE_DL_LIBS})
 set_target_properties(mlxr_xrcore PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)

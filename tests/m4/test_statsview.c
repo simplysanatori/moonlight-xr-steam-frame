@@ -6,6 +6,7 @@
 //   test_m4_statsview bench    also times the two drawings
 #include "check.h"
 #include "scene.h"
+#include "xr_fitres.h"
 
 #include "stb_image_write.h"
 
@@ -287,6 +288,14 @@ static void testText(void) {
         UiTextLine line[4];
         CHECK(ui_text_wrap(font, UI_WEIGHT_REGULAR, 15.0f, g.advice, STATS_GRAPH_COLS, line, 4) <= 2);
         g.keys = ~0;
+        ui_cv_clear(&cv);
+        textFits(ui_draw_stats_graphs(&cv, font, &g));
+    }
+    // Native (lane detect-160): and the resolution's, live, at its longest
+    for (int v = FIT_MORE; v <= FIT_FEWER; v++) {
+        UiTextLine line[4];
+        fitAdvice((FitVerdict)v, "1440p", 5120, 1440, g.advice, sizeof(g.advice));
+        CHECK(ui_text_wrap(font, UI_WEIGHT_REGULAR, 15.0f, g.advice, STATS_GRAPH_COLS, line, 4) <= 2);
         ui_cv_clear(&cv);
         textFits(ui_draw_stats_graphs(&cv, font, &g));
     }

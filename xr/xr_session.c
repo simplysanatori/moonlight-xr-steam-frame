@@ -2457,6 +2457,11 @@ typedef struct Host {
     DiagSample net;
     uint64_t diagFrames;
     int summaryW, summaryH, summaryRate, summary3d;
+    // Native (lane detect-160): the resolution looked at once a second at most, the screen it was for then, and
+    // whether that one has been logged
+    int64_t fitNs;
+    float fitKey[10];
+    int fitLogged;
 } Host;
 
 static void saveSettings(Host* h, const char* why) {
@@ -3133,6 +3138,55 @@ static void heatTick(Host* h, int64_t now, char* text, size_t cap) {
     }
 }
 
+// Native (lane detect-160): how the stream's resolution goes with the screen (xr_fitres.h): each second while the Full
+// stats or the Graphs are up, and once for the log when the screen has kept its size for a second
+static void fitFrame(Host* h, int64_t now) {
+    XrCtx* ctx = h->ctx;
+    if (now - h->fitNs < 1000000000LL) {
+        return;
+    }
+    h->fitNs = now;
+    if (!atomic_load(&g_streaming) || !ctx->videoShown || ctx->launcher != LAUNCHER_NONE || ctx->recommendedEyeWidth <= 0) {
+        memset(&ctx->fit, 0, sizeof(ctx->fit));
+        memset(h->fitKey, 0, sizeof(h->fitKey));
+        return;
+    }
+    const float key[10] = { ctx->screenWidth, (float)ctx->videoWidth, (float)ctx->videoHeight, (float)ctx->frameWidth,
+                            (float)ctx->frameHeight, (float)ctx->zoomPct, (float)ctx->split.live, (float)ctx->drawnEyes,
+                            xrPictureCurved(ctx) ? ctx->screenRadius : 0.0f, (float)roomEffective(ctx) };
+    int settled = memcmp(key, h->fitKey, sizeof(key)) == 0 && ctx->grabMode == GRAB_NONE && ctx->cogDragSlider < 0;
+    memcpy(h->fitKey, key, sizeof(key));
+    if (!settled) {
+        h->fitLogged = 0;
+    }
+    int seen = ctx->overlayVisible && (ctx->statsStyle == STATS_STYLE_FULL || ctx->statsStyle == STATS_STYLE_GRAPHS);
+    int log = settled && !h->fitLogged;
+    if (!seen && !log) {
+        return;
+    }
+    XrPosef pose;
+    float w, high;
+    XrViewLocateInfo li = { XR_TYPE_VIEW_LOCATE_INFO };
+    li.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+    li.displayTime = ctx->predictedDisplayTime;
+    xrPictureView(ctx, &pose, &w, &high, &li.space);
+    XrViewState vs = { XR_TYPE_VIEW_STATE };
+    XrView views[2] = { { XR_TYPE_VIEW }, { XR_TYPE_VIEW } };
+    uint32_t n = 0;
+    const XrViewStateFlags both = XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_VALID_BIT;
+    if (XR_FAILED(xrLocateViews(ctx->session, &li, &vs, 2, &n, views)) || n < 2 || (vs.viewStateFlags & both) != both) {
+        return;
+    }
+    xrFitLook(ctx, h->cfg->settings, &views[0]);
+    if (log && ctx->fit.ratio > 0.0f) {
+        h->fitLogged = 1;
+        char line[160];
+        xrFitText(ctx, 0, line, sizeof(line));
+        LOGEV("resolution: a %dx%d stream has %.2f pixels a side for each the headset shows on a screen %.2f m wide%s%s",
+              ctx->frameWidth, ctx->frameHeight, (double)ctx->fit.ratio, (double)w, line[0] ? ". " : "", line);
+    }
+}
+
 static void updateTexts(Host* h, int64_t now, uint64_t frames, uint64_t videoFrames) {
     XrCtx* ctx = h->ctx;
     time_t t = time(NULL);
@@ -3175,6 +3229,7 @@ static void updateTexts(Host* h, int64_t now, uint64_t frames, uint64_t videoFra
         }
     }
     perfRow(h, now, videoFrames);
+    fitFrame(h, now);
     if (!ctx->overlayVisible || now - h->statsNs < 1000000000LL) {
         return;
     }
@@ -3222,6 +3277,10 @@ static void updateTexts(Host* h, int64_t now, uint64_t frames, uint64_t videoFra
                      picW, picH, (videoFrames - h->statsVideo) / secs, video[0] ? ", " : "", video);
     h->statsFrames = frames;
     h->statsVideo = videoFrames;
+    // Native (lane detect-160): under the video's line, only when another resolution would do better
+    char fit[160];
+    xrFitText(ctx, 0, fit, sizeof(fit));
+    if (fit[0]) n += snprintf(h->statsText + n, sizeof(h->statsText) - (size_t)n, "%s\n", fit);
     // The app's line, one clause a line
     for (const char* p = app; *p && n < (int)sizeof(h->statsText) - 2; p++) {
         if (p[0] == ';' && p[1] == ' ') {

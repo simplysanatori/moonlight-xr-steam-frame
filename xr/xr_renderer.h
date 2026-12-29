@@ -489,6 +489,14 @@ typedef struct XrCtx {
     int chromaFromLuma;
     int layerFlagsLogged;
 
+    // Native (lane detect-160), xr_fit.c: the stream's pixels a side for each the headset shows on the screen (0 not
+    // looked at yet), the FitVerdict on it and the SETTINGS_RESOLUTION_PRESETS index to stream instead
+    struct XrFit {
+        float ratio;
+        int verdict;
+        int preset;
+    } fit;
+
     int videoWidth;
     int videoHeight;
     // Native (lane picture-160): the decoded frame the picture is of, the shape its Size is kept for where that is
