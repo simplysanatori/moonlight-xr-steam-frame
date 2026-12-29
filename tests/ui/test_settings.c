@@ -236,6 +236,19 @@ static void test_round_trip(void) {
         CHECK(active == 1);
         free(text);
     }
+    // a text as long as its setting holds comes back whole
+    for (int i = 0; i < n; i++) {
+        if (t[i].type != SET_STR) continue;
+        Settings s, back;
+        settings_defaults(&s);
+        settings_defaults(&back);
+        char* field = (char*)&s + t[i].offset;
+        for (size_t k = 0; k + 1 < t[i].scap; k++) field[k] = (char)('a' + k % 26);
+        char* text = settings_to_text(&s);
+        settings_from_text(&back, text, NULL);
+        CHECK(strcmp(settings_get_str(&back, &t[i]), field) == 0);
+        free(text);
+    }
     // random combinations through the text form
     for (unsigned seed = 1; seed <= 60; seed++) {
         Settings s, back;

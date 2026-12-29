@@ -889,12 +889,6 @@ static void value_text(const Settings* s, const SettingDesc* d, char* out, size_
     }
 }
 
-static void default_text(const SettingDesc* d, char* out, size_t cap) {
-    Settings tmp;
-    settings_defaults(&tmp);
-    value_text(&tmp, d, out, cap);
-}
-
 static void range_note(const SettingDesc* d, char* out, size_t cap) {
     out[0] = 0;
     if (d->type == SET_INT) {
@@ -935,6 +929,8 @@ char* settings_to_text(const Settings* s) {
                 "# To change a setting remove the '#' and edit the value; set it back to the\n"
                 "# default (or comment it out again) to follow the program's default.\n"
                 "# Unknown keys are ignored and are dropped the next time the program saves.\n");
+    Settings defaults;
+    settings_defaults(&defaults);
     const char* section = "";
     for (int i = 0; i < TABLE_COUNT; i++) {
         const SettingDesc* d = &TABLE[i];
@@ -942,9 +938,11 @@ char* settings_to_text(const Settings* s) {
             buf_add(&b, "\n[%s]\n", d->section);
             section = d->section;
         }
-        char val[UI_STR_MAX + 8], def[UI_STR_MAX + 8], range[512];
+        char val[256], def[256], range[512];
+        _Static_assert(sizeof s->split_two <= sizeof val && sizeof s->split_three <= sizeof val
+                       && sizeof s->split_wide <= sizeof val, "the longest texts fit");
         value_text(s, d, val, sizeof val);
-        default_text(d, def, sizeof def);
+        value_text(&defaults, d, def, sizeof def);
         range_note(d, range, sizeof range);
         buf_add(&b, "# %s%s (default %s)\n", d->doc, range, def[0] ? def : "empty");
         buf_add(&b, "%s%s = %s\n", settings_is_default(s, d) ? "#" : "", d->key, val);
