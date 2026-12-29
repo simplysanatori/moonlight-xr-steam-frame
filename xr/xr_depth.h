@@ -97,6 +97,9 @@ void xrStream3dInForce(const struct Settings* s, int* source, int* stereo);
 void xrStream3dFrame(XrCtx* ctx, const struct Settings* s);
 // The headset's 3D switch (ctx->stereoLive) into the settings, but for one a tag turned on. 1 when they changed.
 int xrStream3dStoreStereo(XrCtx* ctx, struct Settings* s);
+// The same, but for a switch the user didn't turn: the model gave up, or the heat guard stopped the 3D. A pair
+// from the PC picked after the model gave up is the user's again.
+int xrDepthStoreSwitch(XrCtx* ctx, struct Settings* s, int heatStopped);
 // And a source picked on the 3D tab: what the settings should hold for it (setting: what they hold now)
 int xrStream3dStoreSource(XrCtx* ctx, int source, int setting);
 // Native (1.3.3): the 3D tab's Depth model row, a depth_source naming a model

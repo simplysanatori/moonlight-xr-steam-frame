@@ -309,6 +309,11 @@ int xrStream3dStoreStereo(XrCtx* ctx, Settings* s) {
     return 1;
 }
 
+int xrDepthStoreSwitch(XrCtx* ctx, Settings* s, int heatStopped) {
+    // A model that gave up leaves DEPTH_MODE_OFF behind it (depthGaveUp)
+    return ctx->stereoMode != DEPTH_MODE_OFF && !heatStopped && xrStream3dStoreStereo(ctx, s);
+}
+
 int xrStream3dStoreSource(XrCtx* ctx, int source, int setting) {
     pthread_mutex_lock(&g_stream3dLock);
     int want = ctx != NULL && ctx->stream3dGen == g_stream3dGen ? stream3dKeepSource(&g_stream3d, source, setting) : source;

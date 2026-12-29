@@ -993,6 +993,16 @@ static void testStates(void) {
     CHECK(ctx->stereoLive == 0 && ctx->drawnEyes == 1);
     xrDepthStatsLine(ctx, line, sizeof(line));
     CHECK(strstr(line, "failed") != NULL);
+    // The setting stays as the user left it, and a pair from the PC picked after it has a switch of its own
+    Settings file;
+    settings_defaults(&file);
+    file.stereo = 1;
+    CHECK(xrDepthStoreSwitch(ctx, &file, 0) == 0 && file.stereo == 1);
+    CHECK(xrDepthSetSource(ctx, STEREO_SOURCE_SBS) == 1 && ctx->stereoLive == 1);
+    CHECK(xrDepthStoreSwitch(ctx, &file, 0) == 0 && file.stereo == 1);
+    setStereoLive(ctx, 0, "test");
+    CHECK(xrDepthStoreSwitch(ctx, &file, 1) == 0 && file.stereo == 1);   // the heat guard's doing
+    CHECK(xrDepthStoreSwitch(ctx, &file, 0) == 1 && file.stereo == 0);
     m6_ctx_free(ctx);
     // The depth thread never starts: the same
     fakeNullNext = 1;

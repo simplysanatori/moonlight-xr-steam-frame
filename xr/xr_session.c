@@ -2726,7 +2726,7 @@ static void dispatchInput(Host* h, XrUiEvents* ev) {
     if (h->heatStopped && ctx->stereoLive) {
         h->heatStopped = 0;
     }
-    if (ctx->stereoMode != DEPTH_MODE_OFF && !ctx->depthFailed && !h->heatStopped && xrStream3dStoreStereo(ctx, s)) {
+    if (xrDepthStoreSwitch(ctx, s, h->heatStopped)) {
         saveSettings(h, "3d switch");
     }
 }
