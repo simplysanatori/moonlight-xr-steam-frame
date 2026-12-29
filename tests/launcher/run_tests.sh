@@ -1102,7 +1102,9 @@ case " $* " in *" --stream-test-close "*)
     [ "$ST_MODE" = noclose ] && { say "end closed=no"; exit 1; }
     say "closing"; say "end closed=yes"; exit 0;;
 esac
-trap 'echo TERM >> "$ST_LOG"; say "error why=cancelled"; say "closing"; say "end closed=yes"; exit 1' TERM
+trap 'echo TERM >> "$ST_LOG"; [ -z "${ST_FREE:-}" ] || cp "$ST_FREE" "$ST_PC"
+      say "error why=cancelled"; say "closing"; say "end closed=${ST_CLOSED:-yes}"; exit 1' TERM
+[ -z "${ST_COG:-}" ] || sed -i 's/^motion_aim = .*/motion_aim = true/' "$MLXR_CONFIG_DIR/config.ini"
 say "start path=${ST_PATH:-wifi} hz=90 seconds=90"
 if [ "$ST_MODE" = busy ]; then say "error why=busy"; say "end closed=none"; exit 1; fi
 say "opening app=881448767"
@@ -1112,7 +1114,7 @@ P1="size=1920x1080 fps=90 codec=hevc kbps=40000 limit=good rx=89.9 dec=89.9 wors
 P2="size=2560x1440 fps=120 codec=av1 kbps=150000 limit=good rx=61.2 dec=61.2 worst=60 loss=0 ploss=0 rtt=3 jitter=0.4 decms=3 hostms=5 got=2500 rate_proven=0 bitrate_proven=0"
 case "$ST_MODE" in
 crash|noclose) kill -KILL $$;;
-wait) while :; do sleep 0.1; done;;
+wait) case "$*" in *"--host ${ST_HOST:-}"*) while :; do sleep 0.1; done;; esac;;
 none) say "none limit=${ST_LIMIT:-network}";;
 lost) say "error why=lost"; say "closing"; say "end closed=no"; exit 1;;
 *) say "result n=1 $P1"; say "pick kind=latency n=1 $P1"; say "pick kind=balanced n=1 $P1"; say "pick kind=picture n=2 $P2";;
@@ -1172,6 +1174,21 @@ out="$(ST_MODE=wait stest gaming-pc:cancel)"
 expect "stream test: Cancel tells the client to end" "$(cat "$ST_LOG")" "TERM"
 refute "stream test: a cancelled one shows no result" "$out" "result:"
 grep -q -- '--stream-test-close' "$ST_LOG" && fail "stream test: cancelled, closed twice" || ok "stream test: the client closed Desktop itself"
+# another PC's page during the clean-up: its turn comes when this one's Desktop is closed
+out="$(ST_MODE=wait ST_HOST=$HOSTID stest gaming-pc:cancel:then=laptop)"
+expect "stream test: the page is another PC's while the first one's Desktop closes" "$out" "second PC: name=laptop state=closing"
+expect "stream test: then nothing of the first PC is left on it" "$out" "then: name=laptop state= percent=0 message: $(printf '\nSELFTEST')"
+expect "stream test: and Start tests that PC" "$(tail -1 "$ST_LOG")" "--stream-test --host LAPTOP-UUID-0002 "
+out="$(ST_MODE=wait ST_HOST=$HOSTID ST_CLOSED=no stest gaming-pc:cancel:then=laptop)"
+expect "stream test: only that the first PC's Desktop may be open is said there" "$out" "then: name=laptop state= percent=0 message: Desktop may still be open on gaming-pc."
+# an app started while the test runs: the test ends first, and the check does not take its Desktop for another client's
+srvinfo $PERM_ALL true true SUNSHINE_SERVER_FREE 0 1 769; cp "$pf/serverinfo.xml" "$t/serverinfo.free"
+srvinfo $PERM_ALL true true SUNSHINE_SERVER_BUSY 881448767 1 769
+out="$(ST_MODE=wait ST_FREE="$t/serverinfo.free" ST_PC="$pf/serverinfo.xml" MLXR_LAUNCHER_PREFLIGHT=1 MLXR_LAUNCHER_PREFLIGHT_URL="$PFURL" \
+       stest "gaming-pc:plan=Assassin's Creed Origins")"
+expect "stream test: an app started meanwhile ends it before the PC is checked" "$out" "SELFTEST: plan: test ended"
+refute "stream test: its Desktop is not another client's" "$out" "already running"
+srvinfo $PERM_ALL true true SUNSHINE_SERVER_FREE 0 1 769
 out="$(ST_MODE=crash stest gaming-pc)"
 expect "stream test: a killed client's Desktop is closed" "$(tail -1 "$ST_LOG")" "--stream-test-close 881448767 --host $HOSTID"
 expect "stream test: and that is said" "$out" "message: The test stopped by itself."

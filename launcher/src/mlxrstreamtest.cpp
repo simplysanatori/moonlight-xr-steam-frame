@@ -66,9 +66,19 @@ void MlxrStreamTest::say(const QString& state, const QString& message)
     emit changed();
 }
 
+QString MlxrStreamTest::pcName() const
+{
+    return m_next ? m_next->name : m_name;
+}
+
 void MlxrStreamTest::setComputer(const NvComputer* computer)
 {
     if (m_proc) {
+        {
+            QReadLocker lock(&computer->lock);
+            m_next = computer->uuid == m_uuid ? nullptr : std::make_shared<NvComputer>(*computer);
+        }
+        emit changed();
         return;
     }
     QString error;
@@ -270,6 +280,18 @@ void MlxrStreamTest::finished(bool crashed)
         m_error = m_cancelled ? QStringLiteral("cancelled") : QStringLiteral("crashed");
     }
     qInfo().noquote() << "MLXR_STREAM_TEST: ended" << (crashed ? "by a signal" : "by itself") << m_error;
+    // The page is on another PC by now: only what may be left open on this one is said there
+    if (m_next) {
+        const std::shared_ptr<NvComputer> next = m_next;
+        const QString open = m_app ? tr("Desktop may still be open on %1.").arg(m_name) : QString();
+        m_next.reset();
+        m_app = 0;
+        setComputer(next.get());
+        if (!open.isEmpty()) {
+            say(QString(), open);
+        }
+        return;
+    }
     // PROPOSED text, all of it
     QString text;
     if (m_error == "busy") text = tr("An app is running on %1. Quit it, then test again.").arg(m_name);
@@ -389,16 +411,45 @@ void MlxrStreamTest::apply(int i)
     say("done", tr("Saved to the video settings."));
 }
 
-int MlxrStreamTest::selfTest(const NvComputer* computer, const QStringList& steps)
+int MlxrStreamTest::selfTest(const NvComputer* computer, const NvComputer* second, const QStringList& steps)
 {
     QTextStream out(stdout);
     setComputer(computer);
     QEventLoop loop;
     bool cancelled = !steps.contains("cancel");
+    QString app;
+    for (const QString& s : steps) {
+        if (s.startsWith("plan=")) {
+            app = s.mid(5);
+        }
+    }
+    bool planned = app.isEmpty();
+    // a stream started in the middle of the test, as an app's tile does
+    const auto plan = [&]() {
+        for (const NvApp& a : computer->appList) {
+            if (a.name == app) {
+                const MlxrHandoff::Plan p = MlxrHandoff::makePlan(*computer, a, *StreamingPreferences::get());
+                out << "SELFTEST: plan: test " << (m_proc ? "runs" : "ended") << ", hints: " << p.hints.join(" | ") << Qt::endl;
+                out << "SELFTEST: during: " << MlxrProfiles::get()->dumpCurrent() << Qt::endl;
+            }
+        }
+        cancel();
+        if (!m_proc) {
+            loop.quit();
+        }
+    };
     connect(this, &MlxrStreamTest::changed, &loop, [&]() {
         if (m_state == "testing" && m_percent > 0 && !cancelled) {
             cancelled = true;
             cancel();
+            if (second) {
+                setComputer(second);
+                out << "SELFTEST: second PC: name=" << pcName() << " state=" << m_state << Qt::endl;
+            }
+        }
+        if (m_state == "testing" && m_percent > 0 && !planned) {
+            planned = true;
+            QTimer::singleShot(0, &loop, plan);
         }
         if (!m_proc) {
             loop.quit();
@@ -407,6 +458,14 @@ int MlxrStreamTest::selfTest(const NvComputer* computer, const QStringList& step
     start();
     if (m_proc) {
         loop.exec();
+    }
+    if (second) {
+        out << "SELFTEST: then: name=" << pcName() << " state=" << m_state << " percent=" << m_percent << " message: "
+            << m_message << Qt::endl;
+        start();
+        if (m_proc) {
+            loop.exec();
+        }
     }
     out << "SELFTEST: state=" << m_state << " percent=" << m_percent << Qt::endl;
     out << "SELFTEST: message: " << m_message << Qt::endl;

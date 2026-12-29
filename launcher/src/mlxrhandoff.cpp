@@ -412,6 +412,7 @@ void setNextStart(const QString& mode)
 
 Plan makePlan(const NvComputer& c, const NvApp& app, const StreamingPreferences& p)
 {
+    MlxrStreamTest::get()->finishNow();   // before the check below asks the PC what runs there
     Plan plan;
     plan.program = clientPath();
     if (plan.program.isEmpty()) {
@@ -2310,12 +2311,19 @@ int selfTest(const QString& spec)
         fflush(stdout);
         _exit(0);
     }
-    // Native (lane streamtest-160): "streamtest:<PC>[:cancel][:apply=N]", see mlxrstreamtest.h
+    // Native (lane streamtest-160): "streamtest:<PC>[:cancel][:then=<PC>][:plan=<app>][:apply=N]", see mlxrstreamtest.h
     if (spec.startsWith("streamtest:")) {
         NvApp none;
         QString why;
         NvComputer* found = loadComputer(spec.section(':', 1, 1), &none, &why, false);
-        const int rc = found ? MlxrStreamTest::get()->selfTest(found, spec.split(':').mid(2)) : 20;
+        const QStringList steps = spec.split(':').mid(2);
+        const NvComputer* second = nullptr;
+        for (const QString& s : steps) {
+            if (s.startsWith("then=")) {
+                second = loadComputer(s.mid(5), &none, &why, false);
+            }
+        }
+        const int rc = found ? MlxrStreamTest::get()->selfTest(found, second, steps) : 20;
         fflush(stdout);
         fflush(stderr);
         _exit(rc);
