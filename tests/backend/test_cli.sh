@@ -85,9 +85,12 @@ echo "$out" | grep -q '^setting: adapter (from env)' || fail "probe-paths env wi
 echo "$out" | grep -Eq 'reason: chose Wi-Fi: Steam Frame Wireless Adapter not reachable \((no address of the PC known on this network|no adapter found: [^)]+)\)' || fail "probe-paths fallback reason: $out"
 echo "$out" | grep -q 'toast: Steam Frame Wireless Adapter not reachable: Using Wi-Fi$' || fail "probe-paths fallback toast: $out"
 "$cli" probe-paths --addr 127.0.0.2 >/dev/null 2>&1; [ $? != 0 ] || true
-# nothing answers (no saved PC, an address that can't): said once, exit 3
-out="$(MLXR_CONFIG_DIR="$t/cfg2" "$cli" probe-paths --addr 127.0.0.1:1 2>&1)"; [ $? = 3 ] || fail "probe-paths with no answer should exit 3: $out"
+# the saved PC on a port nobody listens on: none answered is said, once, and the network note after it (the loopback
+# counts as a VPN address here), exit 3
+cp -r "$MLXR_CONFIG_DIR" "$t/cfg2" && sed -i 's/^http_port *=.*/http_port = 1/' "$t/cfg2/hosts.ini"
+out="$(MLXR_CONFIG_DIR="$t/cfg2" "$cli" probe-paths fake-host --network home 2>&1)"; [ $? = 3 ] || fail "probe-paths with no answer should exit 3: $out"
 [ "$(echo "$out" | grep -c '^choice: none answered$')" = 1 ] || fail "probe-paths none answered: $out"
+echo "$out" | grep -q '^vpn: ' || fail "probe-paths note with no answer: $out"
 # unreachable host -> exit 3
 "$cli" serverinfo 127.0.0.2:1 >/dev/null 2>&1; [ $? = 3 ] || fail "unreachable should exit 3"
 echo ok
