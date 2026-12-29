@@ -1543,6 +1543,7 @@ static void testLook(void) {
     uint64_t fid = 0;
     frames(ctx, 1, &fid, 0);
     CHECK(ctx->depthModel != full);
+    waitReady(ctx, &fid);   // a change waits for the load in hand
     tagStart(&s, "Desktop", 0);
     tagFrame(ctx, &s);
     CHECK(xrDepthModelSource(ctx) == DEPTH_SOURCE_FULL && ctx->depthModelNext > 0);
