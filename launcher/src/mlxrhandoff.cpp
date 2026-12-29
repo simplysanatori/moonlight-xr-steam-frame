@@ -179,6 +179,18 @@ static bool steamVrRateCall(int hz, const QString& from, QString* vrcmd, QString
     return true;
 }
 
+// The rate this launcher run wrote last, or is writing in the background
+static int s_rateWritten = 0;
+static QPointer<QProcess> s_rateWriter;   // the one in the background
+
+// After a profile's stream SteamVR keeps the profile's rate, so the same profile again needs no change right before the VR
+// session. "<the app's own> <the profile's>" is kept here in the settings until a stream without a rate of its own needs the
+// app's own one. Any later write of the rate settles it.
+static QString rateBackKey()
+{
+    return "mlxr/rate_back_" + qEnvironmentVariable("SteamAppId").trimmed();
+}
+
 bool setSteamVrRefreshRate(int hz)
 {
     QString vrcmd;
@@ -186,6 +198,9 @@ bool setSteamVrRefreshRate(int hz)
     QProcessEnvironment env;
     if (!steamVrRateCall(hz, QString(), &vrcmd, &args, &env)) {
         return false;
+    }
+    if (s_rateWriter) {
+        s_rateWriter->waitForFinished(5000);   // this one is the last to write
     }
     QProcess p;
     p.setProcessEnvironment(env);
@@ -209,16 +224,71 @@ bool setSteamVrRefreshRate(int hz)
                                     .arg(hz).arg(p.exitCode()).arg(QString::fromUtf8(p.readAll()).simplified().left(200));
         return false;
     }
+    s_rateWritten = hz;
+    QSettings().remove(rateBackKey());
     qInfo().noquote() << QString("SteamVR refresh rate: %1 set to %2 Hz (vrcmd), the headset's rate for this app "
                                  "from its next VR session").arg(args.value(1)).arg(hz);
     return true;
 }
 
+// 0 when the app has none in steamvr.vrsettings, -1 when the file cannot be read
+static int steamVrRateNow()
+{
+    QString path = qEnvironmentVariable("MLXR_VRSETTINGS");
+    if (path.isEmpty()) {
+        path = QDir::homePath() + "/.config/openvr/config/steamvr.vrsettings";
+    }
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) {
+        return -1;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    if (!doc.isObject()) {
+        return -1;
+    }
+    return qMax(0, qRound(doc.object().value("steam.app." + qEnvironmentVariable("SteamAppId").trimmed()).toObject()
+                              .value("preferredRefreshRate").toDouble()));
+}
+
+int steamVrOwnRate()
+{
+    const QStringList kept = QSettings().value(rateBackKey()).toString().split(' ');
+    const int now = steamVrRateNow();
+    return now > 0 && now == kept.value(1).toInt() ? kept.value(0).toInt() : now;
+}
+
+static void setProfileRate(int hz, int page)
+{
+    // The page's own; else what SteamVR has for the app, or with none there the 90 packaging/install.sh gives it
+    const int own = steamVrOwnRate();
+    const int back = page > 0 ? page : own < 0 ? 0 : own == 0 ? 90 : own;
+    if (setSteamVrRefreshRate(hz) && back > 0 && back != hz) {
+        QSettings s;
+        s.setValue(rateBackKey(), QString("%1 %2").arg(back).arg(hz));
+        s.sync();   // also for the next launcher, when this one is killed
+    }
+}
+
+// Before a stream that leaves SteamVR's rate alone: the app's own, if a profile's is still there
+static void steamVrRateBack()
+{
+    const int back = QSettings().value(rateBackKey()).toString().section(' ', 0, 0).toInt();
+    if (back <= 0) {
+        return;
+    }
+    const int own = steamVrOwnRate();
+    if (own > 0 && own != back) {
+        qInfo().noquote() << QString("SteamVR refresh rate: %1 Hz was picked there since a profile's stream, left as it is").arg(own);
+        QSettings().remove(rateBackKey());
+        return;
+    }
+    setSteamVrRefreshRate(back);
+}
+
 void setSteamVrRefreshRateEarly(int hz, const QString& why)
 {
     // Once a rate per launcher run: the hand-off writes it again anyway
-    static int s_written = 0;
-    if (hz <= 0 || hz == s_written) {
+    if (hz <= 0 || hz == s_rateWritten) {
         return;
     }
     QString vrcmd;
@@ -228,17 +298,19 @@ void setSteamVrRefreshRateEarly(int hz, const QString& why)
     if (!steamVrRateCall(hz, from, &vrcmd, &args, &env)) {
         return;
     }
-    s_written = hz;
+    s_rateWritten = hz;
     QProcess* p = new QProcess(QCoreApplication::instance());
+    s_rateWriter = p;
     p->setProcessEnvironment(env);
     p->setProcessChannelMode(QProcess::MergedChannels);
     QObject::connect(p, &QProcess::finished, p, [p, hz, from, args](int code, QProcess::ExitStatus status) {
         if (status == QProcess::NormalExit && code == 0) {
             qInfo().noquote() << QString("SteamVR refresh rate%1: %2 set to %3 Hz (vrcmd), ahead of the next stream")
                                      .arg(from).arg(args.value(1)).arg(hz);
+            QSettings().remove(rateBackKey());
         }
         else {
-            s_written = 0;
+            s_rateWritten = 0;
             qWarning().noquote() << QString("SteamVR refresh rate%1: %2 Hz not set, vrcmd failed (exit %3): %4; the "
                                             "stream start sets it again")
                                         .arg(from).arg(hz).arg(code)
@@ -248,7 +320,7 @@ void setSteamVrRefreshRateEarly(int hz, const QString& why)
     });
     QObject::connect(p, &QProcess::errorOccurred, p, [p, hz, from](QProcess::ProcessError e) {
         if (e == QProcess::FailedToStart) {
-            s_written = 0;
+            s_rateWritten = 0;
             qWarning().noquote() << QString("SteamVR refresh rate%1: %2 Hz not set, vrcmd did not start (%3); the "
                                             "stream start sets it again").arg(from).arg(hz).arg(p->errorString());
             p->deleteLater();
@@ -340,6 +412,7 @@ void setNextStart(const QString& mode)
 
 Plan makePlan(const NvComputer& c, const NvApp& app, const StreamingPreferences& p)
 {
+    MlxrStreamTest::get()->finishNow();   // before the check below asks the PC what runs there
     Plan plan;
     plan.program = clientPath();
     if (plan.program.isEmpty()) {
@@ -377,6 +450,7 @@ Plan makePlan(const NvComputer& c, const NvApp& app, const StreamingPreferences&
     // Native (lane wave4-launcher): the PC's or the app's settings profile, if it has one, is in force from here until
     // the Plan is gone (mlxrprofiles.h); everything below reads the settings in force
     if (&p == StreamingPreferences::get()) {
+        plan.pageRefreshRate = steamVrRateFor(p.fps, MlxrPrefs::get()->matchHeadsetFps, MlxrPrefs::get()->refreshRate() > 0);
         plan.profile = MlxrProfiles::get()->beginLaunch(pcName, app.name);
         // Native (lane sbs-ipd): the VR client reads a tag such as [SBS] off the app's name, but not over a profile
         // on sbs or top-bottom
@@ -1652,7 +1726,15 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
     s_endedInTheater = false;
     // Native (lane refresh): before the VR client's session starts, so SteamVR runs it at that rate
     if (plan.steamVrRefreshRate > 0) {
-        setSteamVrRefreshRate(plan.steamVrRefreshRate);
+        if (plan.profile) {
+            setProfileRate(plan.steamVrRefreshRate, plan.pageRefreshRate);
+        }
+        else {
+            setSteamVrRefreshRate(plan.steamVrRefreshRate);
+        }
+    }
+    else {
+        steamVrRateBack();
     }
     // Lane clipseal: this stream's clipboard key, in this process's memory only, wiped when run() returns
     struct ClipKey {
@@ -1892,6 +1974,11 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
     }
     tail += proc.readAll();
     flatStreamResolution(plan.arguments, plan.flatVr, true);
+    // What the headset's cog changed in config.ini. With a profile in force Applied::end does this, once it has put
+    // the file back
+    if (!plan.profile) {
+        MlxrPrefs::get()->reloadAll();
+    }
     int crashSignal = 0;
     if (proc.exitStatus() == QProcess::CrashExit) {
         crashSignal = proc.exitCode();   // Qt gives the signal that ended it
@@ -2228,12 +2315,19 @@ int selfTest(const QString& spec)
         fflush(stdout);
         _exit(0);
     }
-    // Native (lane streamtest-160): "streamtest:<PC>[:cancel][:apply=N]", see mlxrstreamtest.h
+    // Native (lane streamtest-160): "streamtest:<PC>[:cancel][:then=<PC>][:plan=<app>][:wait=MS][:apply=N]", mlxrstreamtest.h
     if (spec.startsWith("streamtest:")) {
         NvApp none;
         QString why;
         NvComputer* found = loadComputer(spec.section(':', 1, 1), &none, &why, false);
-        const int rc = found ? MlxrStreamTest::get()->selfTest(found, spec.split(':').mid(2)) : 20;
+        const QStringList steps = spec.split(':').mid(2);
+        const NvComputer* second = nullptr;
+        for (const QString& s : steps) {
+            if (s.startsWith("then=")) {
+                second = loadComputer(s.mid(5), &none, &why, false);
+            }
+        }
+        const int rc = found ? MlxrStreamTest::get()->selfTest(found, second, steps) : 20;
         fflush(stdout);
         fflush(stderr);
         _exit(rc);
@@ -2301,6 +2395,9 @@ int selfTest(const QString& spec)
     }
     QTextStream(stdout) << "SELFTEST: started=" << (started.isEmpty() ? "no" : "yes") << " finished="
                         << (finished ? "yes" : "no") << " error=" << (err.isEmpty() ? "none" : err) << Qt::endl;
+    if (envSet("MLXR_LAUNCHER_TEST_AFTER")) {   // the settings after the stream
+        QTextStream(stdout) << "SELFTEST: after: " << MlxrProfiles::get()->dumpCurrent() << Qt::endl;
+    }
     // Leave without static destructors: a test hook, and some library thread (D-Bus) can hold exit up
     const int code = err.isEmpty() ? 0 : 1;
     fflush(stdout);

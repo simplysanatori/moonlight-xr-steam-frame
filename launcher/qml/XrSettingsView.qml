@@ -488,7 +488,9 @@ Flickable {
         var room = ["home_theater", "grand_cinema", "synthwave"].indexOf(MlxrPrefs.vr["vr.environment"]) >= 0
         if (room) return qsTr("Environment is a room")
         if (headLockIndex() !== 0) return qsTr("Head locked is on")
-        return MlxrPrefs.renderMode === 1 ? qsTr("3D is on") : ""
+        // as the headset has it: the depth model turned off makes no 3D (xr/xr_depth.c modeForSource)
+        var noModel = MlxrPrefs.stereoSource === "depth" && MlxrPrefs.vr["vr.depth_source"] === "off"
+        return MlxrPrefs.renderMode === 1 && !noModel ? qsTr("3D is on") : ""
     }
     function rayIndex() {
         return MlxrPrefs.vr["vr.show_ray"] === true ? 2 : (MlxrPrefs.vr["vr.pointer_dot"] === true ? 1 : 0)
@@ -1040,6 +1042,11 @@ Flickable {
         }
         console.warn("no row " + name)
         return null
+    }
+    // tests: whether a row can be pressed, and why not
+    function logRow(name) {
+        var r = rowNamed(name)
+        if (r) console.info("MLXR_SETTINGS_ROW: " + name + " enabled=" + r.enabled + " reason=" + r.reason)
     }
     function slide(name, value) {
         var r = rowNamed(name)

@@ -63,6 +63,12 @@ if [ "$(cat "$BUILD/.stamp" 2>/dev/null)" != "$STAMP" ]; then
     rm -rf "$BUILD/src"
     mkdir -p "$BUILD/src"
     rsync -a --exclude='.git*' --exclude=/libs "$SUB/" "$BUILD/src/"
+    # rsync keeps the submodule's file times. A file that an earlier patch set changed and this one does not is then older
+    # than its object, which make would keep: every file ever patched in this tree is compiled again
+    [ -f "$BUILD/.patched" ] || rm -rf "$BUILD/obj"   # a tree from before this list
+    { cat "$BUILD/.patched" 2>/dev/null || true; sed -n 's|^+++ b/\([^\t]*\).*|\1|p' launcher/patches/*.patch; } | sort -u > "$BUILD/.patched.new"
+    mv "$BUILD/.patched.new" "$BUILD/.patched"
+    while IFS= read -r f; do [ ! -e "$BUILD/src/$f" ] || touch "$BUILD/src/$f"; done < "$BUILD/.patched"
     cp launcher/src/* "$BUILD/src/app/streaming/"
     cp $BINDCORE "$BUILD/src/app/streaming/"   # lane wave2-bind-editor: xr_bind.c is pure C, so there is no second parser
     cp launcher/qml/*.qml "$BUILD/src/app/gui/"   # new pages (lane artemis-settings: XrSettingsView.qml)

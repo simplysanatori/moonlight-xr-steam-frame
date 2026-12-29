@@ -803,6 +803,8 @@ std::shared_ptr<MlxrProfiles::Applied> MlxrProfiles::beginLaunch(const QString& 
 
     StreamingPreferences* sp = StreamingPreferences::get();
     MlxrPrefs* mp = MlxrPrefs::get();
+    // The keys below are written from memory, also those the profile does not hold: memory has the file's values first
+    mp->reloadAll();
     for (const StreamField& f : kStreamFields) {
         a->before.insert(f.key, sp->property(f.key));
     }

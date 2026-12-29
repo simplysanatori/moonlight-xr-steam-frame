@@ -9,12 +9,10 @@
 
 #include <QDebug>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QEventLoop>
-#include <QFile>
 #include <QFileInfo>
 #include <QHash>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QProcess>
 #include <QReadLocker>
 #include <QTextStream>
@@ -41,20 +39,8 @@ int MlxrStreamTest::headsetRate(int fps, bool match, bool customRate)
     if (picked > 0) {
         return picked;
     }
-    QString path = qEnvironmentVariable("MLXR_VRSETTINGS");
-    if (path.isEmpty()) {
-        path = QDir::homePath() + "/.config/openvr/config/steamvr.vrsettings";
-    }
-    QFile f(path);
-    if (f.open(QIODevice::ReadOnly)) {
-        const QJsonObject app = QJsonDocument::fromJson(f.readAll()).object()
-                                    .value("steam.app." + qEnvironmentVariable("SteamAppId").trimmed()).toObject();
-        const int hz = qRound(app.value("preferredRefreshRate").toDouble());
-        if (hz >= 60) {
-            return qMin(hz, MlxrHandoff::kMaxHeadsetFps);
-        }
-    }
-    return 0;
+    const int hz = MlxrHandoff::steamVrOwnRate();
+    return hz >= 60 ? qMin(hz, MlxrHandoff::kMaxHeadsetFps) : 0;
 }
 
 // The settings object that has this property
@@ -81,9 +67,19 @@ void MlxrStreamTest::say(const QString& state, const QString& message)
     emit changed();
 }
 
+QString MlxrStreamTest::pcName() const
+{
+    return m_next ? m_next->name : m_name;
+}
+
 void MlxrStreamTest::setComputer(const NvComputer* computer)
 {
     if (m_proc) {
+        {
+            QReadLocker lock(&computer->lock);
+            m_next = computer->uuid == m_uuid ? nullptr : std::make_shared<NvComputer>(*computer);
+        }
+        emit changed();
         return;
     }
     QString error;
@@ -115,6 +111,7 @@ void MlxrStreamTest::start()
     m_percent = 0;
     m_app = 0;
     m_cancelled = false;
+    m_waited = false;
     m_error.clear();
     m_none.clear();
     m_path.clear();
@@ -152,7 +149,7 @@ void MlxrStreamTest::cancel()
 
 void MlxrStreamTest::finishNow()
 {
-    if (!m_proc) {
+    if (!m_proc || m_waited) {
         return;
     }
     cancel();
@@ -162,7 +159,10 @@ void MlxrStreamTest::finishNow()
             loop.quit();
         }
     });
-    QTimer::singleShot(30000, &loop, &QEventLoop::quit);   // the client's own limit for a PC that is gone is longer
+    QTimer::singleShot(m_waitMs, &loop, [&]() {   // the client's own limit for a PC that is gone is longer
+        m_waited = true;
+        loop.quit();
+    });
     loop.exec(QEventLoop::ExcludeUserInputEvents);
 }
 
@@ -285,6 +285,18 @@ void MlxrStreamTest::finished(bool crashed)
         m_error = m_cancelled ? QStringLiteral("cancelled") : QStringLiteral("crashed");
     }
     qInfo().noquote() << "MLXR_STREAM_TEST: ended" << (crashed ? "by a signal" : "by itself") << m_error;
+    // The page is on another PC by now: only what may be left open on this one is said there
+    if (m_next) {
+        const std::shared_ptr<NvComputer> next = m_next;
+        const QString open = m_app ? tr("Desktop may still be open on %1.").arg(m_name) : QString();
+        m_next.reset();
+        m_app = 0;
+        setComputer(next.get());
+        if (!open.isEmpty()) {
+            say(QString(), open);
+        }
+        return;
+    }
     // PROPOSED text, all of it
     QString text;
     if (m_error == "busy") text = tr("An app is running on %1. Quit it, then test again.").arg(m_name);
@@ -404,16 +416,52 @@ void MlxrStreamTest::apply(int i)
     say("done", tr("Saved to the video settings."));
 }
 
-int MlxrStreamTest::selfTest(const NvComputer* computer, const QStringList& steps)
+int MlxrStreamTest::selfTest(const NvComputer* computer, const NvComputer* second, const QStringList& steps)
 {
     QTextStream out(stdout);
     setComputer(computer);
     QEventLoop loop;
     bool cancelled = !steps.contains("cancel");
+    QString app;
+    for (const QString& s : steps) {
+        if (s.startsWith("plan=")) {
+            app = s.mid(5);
+        }
+        if (s.startsWith("wait=")) {
+            m_waitMs = s.mid(5).toInt();
+        }
+    }
+    bool planned = app.isEmpty();
+    // a stream started in the middle of the test, as an app's tile does
+    const auto plan = [&]() {
+        for (const NvApp& a : computer->appList) {
+            if (a.name == app) {
+                const MlxrHandoff::Plan p = MlxrHandoff::makePlan(*computer, a, *StreamingPreferences::get());
+                out << "SELFTEST: plan: test " << (m_proc ? "runs" : "ended") << ", hints: " << p.hints.join(" | ") << Qt::endl;
+                QElapsedTimer again;
+                again.start();
+                finishNow();   // as the stream itself does next
+                out << "SELFTEST: plan: the stream " << (again.elapsed() < m_waitMs / 2 ? "starts at once" : "waits again") << Qt::endl;
+                out << "SELFTEST: during: " << MlxrProfiles::get()->dumpCurrent() << Qt::endl;
+            }
+        }
+        cancel();
+        if (!m_proc) {
+            loop.quit();
+        }
+    };
     connect(this, &MlxrStreamTest::changed, &loop, [&]() {
         if (m_state == "testing" && m_percent > 0 && !cancelled) {
             cancelled = true;
             cancel();
+            if (second) {
+                setComputer(second);
+                out << "SELFTEST: second PC: name=" << pcName() << " state=" << m_state << Qt::endl;
+            }
+        }
+        if (m_state == "testing" && m_percent > 0 && !planned) {
+            planned = true;
+            QTimer::singleShot(0, &loop, plan);
         }
         if (!m_proc) {
             loop.quit();
@@ -422,6 +470,14 @@ int MlxrStreamTest::selfTest(const NvComputer* computer, const QStringList& step
     start();
     if (m_proc) {
         loop.exec();
+    }
+    if (second) {
+        out << "SELFTEST: then: name=" << pcName() << " state=" << m_state << " percent=" << m_percent << " message: "
+            << m_message << Qt::endl;
+        start();
+        if (m_proc) {
+            loop.exec();
+        }
     }
     out << "SELFTEST: state=" << m_state << " percent=" << m_percent << Qt::endl;
     out << "SELFTEST: message: " << m_message << Qt::endl;

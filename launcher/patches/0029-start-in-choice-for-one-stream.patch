@@ -1,0 +1,59 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: simplysanatori <149214925+simplysanatori@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 12:00:00 +0000
+Subject: [PATCH] Start in VR and Start in Flat only count for the stream they were picked for
+
+No to "Are you sure you want to quit", or a quit that fails, starts no stream: the choice goes with it,
+instead of sending the next app started within two minutes there.
+---
+ app/gui/AppView.qml   | 8 ++++++++
+ app/gui/QuitSegue.qml | 3 +++
+ 2 files changed, 11 insertions(+)
+
+diff --git a/app/gui/AppView.qml b/app/gui/AppView.qml
+index 02520c3..d61e23b 100644
+--- a/app/gui/AppView.qml
++++ b/app/gui/AppView.qml
+@@ -139,6 +139,12 @@ CenteredGridView {
+     function press() { currentItem.clicked() }
+     function toggleFavourite() { appModel.setAppFavourite(currentIndex, !currentItem.favourite) }
+     function acceptWake() { wakeDialog.accept() }
++    function startAppIn(mode) { currentItem.startIn(mode) }
++    function refuseQuit()
++    {
++        console.info("MLXR_LAUNCHER_QUIT: " + (quitAppDialog.visible ? quitAppDialog.text : "not asked"))
++        quitAppDialog.reject()
++    }
+ 
+     model: appModel
+ 
+@@ -531,6 +537,8 @@ CenteredGridView {
+         }
+ 
+         onAccepted: quitApp()
++        // Moonlight XR Native: a Start in VR or Start in Flat was for this stream, not for the next one
++        onRejected: MlxrPrefs.startNextIn("")
+     }
+ 
+     // Moonlight XR Native (lane library-160)
+diff --git a/app/gui/QuitSegue.qml b/app/gui/QuitSegue.qml
+index a356c05..ad08ba4 100644
+--- a/app/gui/QuitSegue.qml
++++ b/app/gui/QuitSegue.qml
+@@ -3,6 +3,7 @@ import QtQuick.Controls 2.2
+ 
+ import ComputerManager 1.0
+ import Session 1.0
++import MlxrPrefs 1.0
+ 
+ Item {
+     property string appName
+@@ -19,6 +20,8 @@ Item {
+             errorDialog.text = error
+             errorDialog.open()
+             console.error(error)
++            // Moonlight XR Native: no stream follows, so its Start in VR or Start in Flat goes too
++            MlxrPrefs.startNextIn("")
+         }
+ 
+         // If we're supposed to launch another game after this, do so now

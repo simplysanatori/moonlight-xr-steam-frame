@@ -520,9 +520,10 @@ networkPath_now="$(grep '^networkPath=' "$CONF")"
 
 # --- 3d2. Back up and Restore (launcher/src/mlxrbackup.cpp): one file in ~/Documents made from allow lists, checked
 # before anything is written, all or nothing
+split='-700 1200 -2400 0 0 0 900;700 1200 -2400 0 0 0 900'
 docs="$HOME/Documents"; dir="$MLXR_CONFIG_DIR"; rm -rf "$docs"
 cp "$CONF" "$t/conf.keep"; cp "$ini" "$t/ini.keep"; rm -f "$dir/bindings.ini" "$dir/flatvr.ini" "$dir/config.keep.ini"
-printf '[stream]\nhost = SECRET-HOST\napp = SECRET-APP\n\n[vr]\nopentrack_host = SECRET-ADDRESS\neye_calibration = SECRET-EYES\nnotices = important\n\n[debug]\nfile_log = verbose\n\n[screen]\ndistance_cm = 280\n' > "$dir/config.ini"
+printf '[stream]\nhost = SECRET-HOST\napp = SECRET-APP\n\n[vr]\nopentrack_host = SECRET-ADDRESS\neye_calibration = SECRET-EYES\nnotices = important\n\n[debug]\nfile_log = verbose\n\n[screen]\ndistance_cm = 280\nsplit = two\nsplit_two = %s\nsplit_three = auto -286 0 0 65\n\n[rooms]\nroom_4_brightness = 20\nroom_5_glow = true\nroom_6_seat = 2\n' "$split" > "$dir/config.ini"
 printf '[pointer]\nright.x = key:a\n' > "$dir/bindings.ini"
 mkdir -p "$t/crash"; echo SECRET-CRASH > "$t/crash/backup-test.crash"
 echo SECRET-DSN > "$dir/sentry.dsn"; echo SECRET-TOKEN > "$dir/token"; echo SECRET-LOG > "$dir/moonlight-xr.log"
@@ -539,6 +540,10 @@ for bad in SECRET certificate 'PRIVATE KEY' 'BEGIN CERT' gaming-pc 6E1F0C2A 198.
 done
 expect "backup: the launcher's settings" "$json" '"width": 2560'
 expect "backup: config.ini's keys" "$json" '"screen.distance_cm": "280"'
+expect "backup: a room's settings" "$json" '"rooms.room_4_brightness": "20"'
+expect "backup: every room's" "$json" '"rooms.room_6_seat": "2"'
+expect "backup: where the split screens are" "$json" '"screen.split_two": "'"$split"'"'
+expect "backup: also while none was moved" "$json" '"screen.split_three": "auto -286 0 0 65"'
 expect "backup: bindings.ini" "$json" 'right.x = key:a'
 expect "backup: the profiles" "$json" '"name": "Kept"'
 expect "backup: a profile's gamepad tuning, held to its range" "$json" '"vr.pad_deadzone_left": "30"'
@@ -580,6 +585,9 @@ tamper unknown-setting 'd["settings"]["certificate"]="x"'
 tamper unknown-key 'd["config"]["stream.host"]="x"'
 tamper unknown-part 'd["files"]={"../x":"y"}'
 tamper two-lines 'd["config"]["vr.notices"]="all\n[stream]\nhost = x"'
+tamper split-two-lines 'd["config"]["screen.split_two"]="0 1 2\n[stream]"'
+tamper split-words 'd["config"]["screen.split_two"]="0 1 2 three"'
+tamper split-too-long 'd["config"]["screen.split_two"]="1 "*100'
 tamper out-of-range 'd["settings"]["width"]=100000'
 tamper bad-profile 'd["profiles"][0]["values"]["nonsense"]=1'
 tamper look-name 'd["looks"]={"../x":{"glow":"true"}}'
@@ -605,8 +613,24 @@ grep -q '^width=2560$' "$CONF" && grep -q 'right.x = key:a' "$dir/bindings.ini" 
 [ "$(sed -n '/^\[screen.look.0000ab12\]$/,/^$/p' "$dir/config.ini" | grep -c '^picture_gamma = 80$\|^stereo_source = sbs$')" = 2 ] \
     && ! grep -q 'ffff0001' "$dir/config.ini" && ok "restore: the apps' looks are the backup's" || { fail "restore: looks"; cat "$dir/config.ini"; }
 refute "restore: a key the backup does not have is at its default again" "$(cat "$dir/config.ini")" "show_ray"
+expect "restore: where the split screens are" "$(cat "$dir/config.ini")" "split_two = $split"
+[ "$(sed -n '/^\[rooms\]$/,/^$/p' "$dir/config.ini" | grep -c '^room_4_brightness = 20$\|^room_5_glow = true$\|^room_6_seat = 2$')" = 3 ] \
+    && ok "restore: the rooms' settings" || { fail "restore: rooms"; cat "$dir/config.ini"; }
+if [ -n "${MLXR_SETTINGS_DUMP:-}" ] && [ -x "$MLXR_SETTINGS_DUMP" ]; then
+    expect "VR client reads the restored split" "$("$MLXR_SETTINGS_DUMP" "$dir/config.ini")" "screen.split_two = $split"
+fi
 grep -q '^opentrack_host = SECRET-ADDRESS$' "$dir/config.ini" && grep -q 'SECRET-LASTPC' "$CONF" && grep -q '^certificate=' "$CONF" \
     && ok "restore: what a backup does not hold is left alone" || fail "restore: touched what it does not hold"
+# a backup made where no app had a look and nothing was bound: neither is left after its restore
+rm -f "$docs"/*.json "$dir/bindings.ini"; printf '[vr]\nnotices = important\n' > "$dir/config.ini"
+file="$(pops 'backup' | sed -n 's/^SELFTEST: backup: //p')"
+refute "backup: no part for the bindings when there are none" "$(cat "$docs/$file")" '"bindings"'
+printf '[vr]\nnotices = off\n\n[screen.look.ffff0001]\nglow = true\n' > "$dir/config.ini"
+printf '[pointer]\nright.x = key:b\n' > "$dir/bindings.ini"
+expect "restore: a backup with no looks and no bindings" "$(pops "restore|$file")" "-> ok"
+expect "restore: its settings" "$(cat "$dir/config.ini")" "notices = important"
+refute "restore: the apps' looks are gone" "$(cat "$dir/config.ini")" "ffff0001"
+refute "restore: the bindings are the default ones again" "$(cat "$dir/bindings.ini" 2>/dev/null)" "right.x = key:b"
 pops 'remove|Kept' >/dev/null
 cp "$t/conf.keep" "$CONF"; cp "$t/ini.keep" "$ini"; rm -rf "$docs"; rm -f "$dir/bindings.ini" "$dir/sentry.dsn" "$dir/token" "$dir/moonlight-xr.log" "$t/crash/backup-test.crash"
 
@@ -711,6 +735,23 @@ out="$(pfplan "gaming-pc:Desktop")"
 expect "check: a resolution the PC does not list" "$out" "hint: 2560x1440 is not one of the resolutions gaming-pc lists (1920x1080)."
 expect "check: HEVC the PC does not have" "$out" "hint: Prefer HEVC is set, but gaming-pc does not advertise HEVC"
 setconf videocfg=0
+# HDR is the page's row (config.ini), not Moonlight Qt's switch, and the client asks for it with neither H.264 nor
+# software decoding forced
+cp "$ini" "$t/ini.hdr"; printf '[stream]\nhdr = true\n' > "$ini"
+HDRHINT="hint: HDR is on, but gaming-pc does not advertise a 10-bit codec (HEVC Main10 or AV1 10-bit), so it cannot send HDR."
+srvinfo "" "" "" SUNSHINE_SERVER_FREE 0 1 1
+expect "check: HDR the PC cannot send" "$(pfplan "gaming-pc:Desktop")" "$HDRHINT"
+setconf videocfg=1
+refute "check: H.264 forced, no HDR is asked for" "$(pfplan "gaming-pc:Desktop")" "HDR is on"
+setconf videocfg=0 videodec=2
+refute "check: software decoding, no HDR is asked for" "$(pfplan "gaming-pc:Desktop")" "HDR is on"
+setconf videodec=0
+srvinfo "" "" "" SUNSHINE_SERVER_FREE 0 1 769
+refute "check: a PC with a 10-bit codec" "$(pfplan "gaming-pc:Desktop")" "HDR is on"
+printf '[stream]\nhdr = false\n' > "$ini"; setconf hdr=true
+srvinfo "" "" "" SUNSHINE_SERVER_FREE 0 1 1
+refute "check: HDR off on the page" "$(pfplan "gaming-pc:Desktop")" "HDR is on"
+setconf hdr=false; cp "$t/ini.hdr" "$ini"
 # a PC that does not answer: no hints, the stream goes on; the switch and the environment turn it off; a dry run asks nothing
 out="$(PFU=http://127.0.0.1:9 pfplan "gaming-pc:Desktop")"
 refute "check: a PC that does not answer gives no hint" "$out" "SELFTEST: hint:"
@@ -912,6 +953,71 @@ FAKE_MODE=disc MLXR_NATIVE_CLIENT="$fake" selftest "gaming-pc:Desktop" >"$t/stdo
 [ $rc = 0 ] && expect "disconnect chord (exit 11) is not an error" "$(cat "$t/stdout")" "error=none" || fail "exit 11 gave $rc"
 FAKE_MODE=crash MLXR_NATIVE_CLIENT="$fake" selftest "gaming-pc:Desktop" >"$t/stdout"; rc=$?
 expect "crash reported" "$(cat "$t/stdout")" "crashed"
+# what the headset's cog wrote during a stream is in the launcher's memory after it, not only at its next start
+cat >"$t/cog-client.sh" <<'COG'
+#!/bin/bash
+sed -i 's/^motion_aim = .*/motion_aim = true/' "$MLXR_CONFIG_DIR/config.ini"
+COG
+chmod +x "$t/cog-client.sh"
+cp "$ini" "$t/ini.cog"; printf '[vr]\nmotion_aim = false\n' > "$ini"
+out="$(MLXR_LAUNCHER_TEST_AFTER=1 MLXR_NATIVE_CLIENT="$t/cog-client.sh" selftest "gaming-pc:Desktop")"
+expect "a setting changed in the headset is the pages' after the stream" "$(echo "$out" | grep 'SELFTEST: after:')" " vr.motion_aim=true"
+cp "$t/ini.cog" "$ini"
+# a profile's display rate stays in SteamVR after its stream (the same profile again then changes nothing right before the
+# VR session) and goes before the next stream without a rate of its own. This vrcmd writes the file it is read from, as
+# SteamVR does.
+cat >"$t/vrcmd-file" <<'VRCMD'
+#!/bin/bash
+echo "$*" >> "$FAKE_VRCMD_LOG"
+printf '{"%s":{"preferredRefreshRate":%s}}' "${2%.*}" "$3" > "$MLXR_VRSETTINGS"
+VRCMD
+printf '#!/bin/bash\nprintf \x27{"steam.app.%s":{"preferredRefreshRate":72}}\x27 > "$MLXR_VRSETTINGS"\n' $APPID > "$t/pick-client.sh"
+printf '#!/bin/bash\nkill -KILL $PPID\n' > "$t/kill-client.sh"
+chmod +x "$t/vrcmd-file" "$t/pick-client.sh" "$t/kill-client.sh"
+rates() { sed 's/.* //' "$FAKE_VRCMD_LOG" | tr '\n' ' '; }
+vrs() { printf '{"steam.app.%s":{"preferredRefreshRate":%s}}' $APPID "$1" > "$t/vrs"; }
+rated() { # command: the launcher with this SteamVR
+    : > "$FAKE_VRCMD_LOG"
+    SteamAppId=$APPID MLXR_VRCMD="$t/vrcmd-file" MLXR_VRSETTINGS="$t/vrs" "$@"
+}
+rstream() { MLXR_NATIVE_CLIENT="${1:-$fake}" rated selftest "gaming-pc:Desktop" >"$t/stdout"; }
+cp "$CONF" "$t/conf.rate"
+setconf fps=90 mdns=false; SECTION=mlxr setconf match_headset_fps=true custom_refresh_rate=
+pops 'set|fps|120~set|matchHeadsetFps|false~create|Fast~assign|gaming-pc||Fast' >/dev/null
+profile() { pops "assign|gaming-pc||$1" >/dev/null; }   # the PC's; none: the Settings page is on Match headset
+noted() { sed -n "s/^rate_back_$APPID=//p" "$CONF"; }
+vrs 144; rstream
+expect "a profile's rate: set for its stream" "[$(rates)]" "[120 ]"
+expect "a profile's rate: what SteamVR had is noted" "[$(noted)]" "[144 120]"
+cp "$t/vrs" "$t/vrs.first"; rstream
+expect "a profile's rate: the same profile again changes nothing in SteamVR" "$(cat "$t/vrs.first") [$(rates)]" ":120}} [120 ]"
+expect "a profile's rate: and what goes back is still SteamVR's own" "[$(noted)]" "[144 120]"
+profile ""
+printf '#!/bin/bash\necho "$*" >> "$FAKE_VRCMD_LOG"; exit 1\n' > "$t/vrcmd-broken"; chmod +x "$t/vrcmd-broken"
+: > "$FAKE_VRCMD_LOG"
+SteamAppId=$APPID MLXR_VRCMD="$t/vrcmd-broken" MLXR_VRSETTINGS="$t/vrs" MLXR_NATIVE_CLIENT="$fake" selftest "gaming-pc:Desktop" >"$t/stdout"
+expect "a profile's rate: one that could not go back stays noted" "[$(rates)][$(noted)]" "[144 ][144 120]"
+printf '#!/bin/bash\ncat "$MLXR_VRSETTINGS" > "$MLXR_VRSETTINGS.seen"\n' > "$t/see-client.sh"; chmod +x "$t/see-client.sh"
+rstream "$t/see-client.sh"
+expect "a profile's rate: the next stream without one has SteamVR's own from its start" "$(cat "$t/vrs.seen") [$(rates)]" ":144}} [144 ]"
+expect "a profile's rate: then nothing is noted" "[$(noted)]" "[]"
+rstream
+expect "no profile and Match headset: SteamVR's rate is left alone" "[$(rates)]" "[]"
+profile Fast
+vrs 120; rstream
+expect "a profile's rate: the same as SteamVR's, nothing to put back" "[$(rates)][$(noted)]" "[120 ][]"
+vrs 144; rstream "$t/pick-client.sh"; profile ""; rstream
+expect "a profile's rate: one picked in SteamVR since then stays" "[$(rates)][$(noted)]" "[][]"
+expect "a profile's rate: and that is logged" "$(cat "$t/stderr")" "72 Hz was picked there since a profile's stream"
+profile Fast
+SECTION=mlxr setconf match_headset_fps=false
+vrs 90; rstream; profile ""; rstream
+expect "a profile's rate: the page's own fixed one is back for the next stream" "[$(rates)][$(noted)]" "[90 ][]"
+SECTION=mlxr setconf match_headset_fps=true
+profile Fast; vrs 144; rstream "$t/kill-client.sh"; profile ""; rstream
+expect "a profile's rate: a killed launcher has noted it too" "[$(rates)][$(noted)]" "[144 ][]"
+pops 'remove|Fast' >/dev/null
+cp "$t/conf.rate" "$CONF"; cp "$t/ini.cog" "$ini"; rm -f "$MLXR_CRASH_DIR"/launcher-*
 # --- 4a. lane flatvr-140: VR and the flat window. The client is told it may switch (--flat-vr --mode-stdin), its
 # MLXR_MODE lines are read line by line, the flat window is docked in the theater (mlxr-frame-tools screen) and,
 # before VR again, back into the dashboard, then the client gets its answer on stdin. flatvr.ini can turn it off.
@@ -1046,7 +1152,9 @@ case " $* " in *" --stream-test-close "*)
     [ "$ST_MODE" = noclose ] && { say "end closed=no"; exit 1; }
     say "closing"; say "end closed=yes"; exit 0;;
 esac
-trap 'echo TERM >> "$ST_LOG"; say "error why=cancelled"; say "closing"; say "end closed=yes"; exit 1' TERM
+trap 'echo TERM >> "$ST_LOG"; sleep "${ST_SLOW:-0}"; [ -z "${ST_FREE:-}" ] || cp "$ST_FREE" "$ST_PC"
+      say "error why=cancelled"; say "closing"; say "end closed=${ST_CLOSED:-yes}"; exit 1' TERM
+[ -z "${ST_COG:-}" ] || sed -i 's/^motion_aim = .*/motion_aim = true/' "$MLXR_CONFIG_DIR/config.ini"
 say "start path=${ST_PATH:-wifi} hz=90 seconds=90"
 if [ "$ST_MODE" = busy ]; then say "error why=busy"; say "end closed=none"; exit 1; fi
 say "opening app=881448767"
@@ -1056,7 +1164,7 @@ P1="size=1920x1080 fps=90 codec=hevc kbps=40000 limit=good rx=89.9 dec=89.9 wors
 P2="size=2560x1440 fps=120 codec=av1 kbps=150000 limit=good rx=61.2 dec=61.2 worst=60 loss=0 ploss=0 rtt=3 jitter=0.4 decms=3 hostms=5 got=2500 rate_proven=0 bitrate_proven=0"
 case "$ST_MODE" in
 crash|noclose) kill -KILL $$;;
-wait) while :; do sleep 0.1; done;;
+wait) case "$*" in *"--host ${ST_HOST:-}"*) while :; do sleep 0.1; done;; esac;;
 none) say "none limit=${ST_LIMIT:-network}";;
 lost) say "error why=lost"; say "closing"; say "end closed=no"; exit 1;;
 *) say "result n=1 $P1"; say "pick kind=latency n=1 $P1"; say "pick kind=balanced n=1 $P1"; say "pick kind=picture n=2 $P2";;
@@ -1079,6 +1187,10 @@ out="$(SteamAppId=4242 MLXR_VRSETTINGS="$t/vrsettings" stest gaming-pc)"
 expect "stream test: the client gets the PC, the size and the headset's rate" "$(cat "$ST_LOG")" "--stream-test --host $HOSTID --mode 2560x1440x120 --headset-rate 120"
 [ "$(wc -l < "$ST_LOG")" = 1 ] && ok "stream test: one run, nothing to close after it" || fail "stream test: $(cat "$ST_LOG")"
 expect "stream test: done" "$out" "state=done percent=100"
+SECTION=mlxr setconf rate_back_4242='144 120'
+out="$(SteamAppId=4242 MLXR_VRSETTINGS="$t/vrsettings" stest gaming-pc)"
+expect "stream test: a profile's rate left in SteamVR is not the headset's" "$(cat "$ST_LOG")" "--headset-rate 144"
+sed -i '/^rate_back_4242=/d' "$CONF"
 expect "stream test: one try picked twice is shown once" "$out" "result: Lowest Latency · Balanced | 1920x1080, 90 Hz, HEVC, 40 Mbps | "
 expect "stream test: what was not proven is said" "$out" "result: Best Picture | 2560x1440, 120 Hz, AV1, 150 Mbps | Not proven: the PC only sent 61 fps and 2.5 Mbps."
 expect "stream test: nothing is changed without Apply" "$out" "after: width=2560 height=1440 fps=120 bitrateKbps=80000"
@@ -1116,6 +1228,32 @@ out="$(ST_MODE=wait stest gaming-pc:cancel)"
 expect "stream test: Cancel tells the client to end" "$(cat "$ST_LOG")" "TERM"
 refute "stream test: a cancelled one shows no result" "$out" "result:"
 grep -q -- '--stream-test-close' "$ST_LOG" && fail "stream test: cancelled, closed twice" || ok "stream test: the client closed Desktop itself"
+# another PC's page during the clean-up: its turn comes when this one's Desktop is closed
+out="$(ST_MODE=wait ST_HOST=$HOSTID stest gaming-pc:cancel:then=laptop)"
+expect "stream test: the page is another PC's while the first one's Desktop closes" "$out" "second PC: name=laptop state=closing"
+expect "stream test: then nothing of the first PC is left on it" "$out" "then: name=laptop state= percent=0 message: $(printf '\nSELFTEST')"
+expect "stream test: and Start tests that PC" "$(tail -1 "$ST_LOG")" "--stream-test --host LAPTOP-UUID-0002 "
+out="$(ST_MODE=wait ST_HOST=$HOSTID ST_CLOSED=no stest gaming-pc:cancel:then=laptop)"
+expect "stream test: only that the first PC's Desktop may be open is said there" "$out" "then: name=laptop state= percent=0 message: Desktop may still be open on gaming-pc."
+# an app started while the test runs: the test ends first, and the check does not take its Desktop for another client's
+srvinfo $PERM_ALL true true SUNSHINE_SERVER_FREE 0 1 769; cp "$pf/serverinfo.xml" "$t/serverinfo.free"
+srvinfo $PERM_ALL true true SUNSHINE_SERVER_BUSY 881448767 1 769
+out="$(ST_MODE=wait ST_FREE="$t/serverinfo.free" ST_PC="$pf/serverinfo.xml" MLXR_LAUNCHER_PREFLIGHT=1 MLXR_LAUNCHER_PREFLIGHT_URL="$PFURL" \
+       stest "gaming-pc:plan=Assassin's Creed Origins")"
+expect "stream test: an app started meanwhile ends it before the PC is checked" "$out" "SELFTEST: plan: test ended"
+refute "stream test: its Desktop is not another client's" "$out" "already running"
+out="$(ST_MODE=wait ST_SLOW=4 stest gaming-pc:plan=Desktop:wait=1000)"
+expect "stream test: a PC that does not close its Desktop in time does not hold the app back" "$out" "SELFTEST: plan: test runs"
+expect "stream test: and it is waited for once" "$out" "SELFTEST: plan: the stream starts at once"
+srvinfo $PERM_ALL true true SUNSHINE_SERVER_FREE 0 1 769
+# a profile made before a setting could be in one (1.5.0's) leaves it as config.ini has it, also when that changed
+# after the launcher read it
+cp "$MLXR_CONFIG_DIR/config.ini" "$t/ini.old"; printf '[vr]\nmotion_aim = false\n' > "$MLXR_CONFIG_DIR/config.ini"
+pops 'create|Old~assign|gaming-pc|Desktop|Old' >/dev/null
+sed -i '/motion_aim/d' "$CONF"
+out="$(ST_MODE=wait ST_COG=1 stest gaming-pc:plan=Desktop)"
+expect "profile: a setting it does not hold stays as the headset left it" "$(echo "$out" | grep 'SELFTEST: during:')" " vr.motion_aim=true"
+pops 'remove|Old' >/dev/null; cp "$t/ini.old" "$MLXR_CONFIG_DIR/config.ini"
 out="$(ST_MODE=crash stest gaming-pc)"
 expect "stream test: a killed client's Desktop is closed" "$(tail -1 "$ST_LOG")" "--stream-test-close 881448767 --host $HOSTID"
 expect "stream test: and that is said" "$out" "message: The test stopped by itself."
@@ -1671,6 +1809,26 @@ sys.exit(0 if full>900 and 0.15*full<part<0.5*full and e==f and h<g else 1)" "$a
     refute "Game Mode: never hidden (unmapped)" "$r" "flat window hidden"
     order="$(echo "$r" | grep -n "faded out for the stream\|VR client exited with 0\|faded back in\|exposed after" | cut -d: -f2- | sed 's/ - Qt Info//' | tr '\n' '|')"
     case "$order" in *"faded out for the stream"*"VR client exited with 0"*"faded back in"*"exposed after"*) ok "Game Mode: fade out, exit, fade in, exposed: in that order";; *) fail "Game Mode order: $order";; esac
+    # and the PCs are not asked for their state while the headset streams (the window never hides, so main.qml's stop for a
+    # hidden one does not come), only again after it. The PC is section 3e's.
+    cp "$CONF" "$t/conf.poll"; cp "$MLXR_CONFIG_DIR/hosts.ini" "$t/hosts.poll"
+    SECTION=hosts setconf '1\localaddress=127.0.0.1' "1\\localport=${PFURL##*:}"
+    srvinfo $PERM_ALL true true SUNSHINE_SERVER_FREE 0 1 769 '<HttpsPort>1</HttpsPort>'
+    cat >"$t/poll-client.sh" <<'POLL'
+#!/bin/bash
+n() { grep -c serverinfo "$POLL_PC/requests.log"; }
+n > "$POLL_PC/before"; sleep 1; echo MLXR_STREAMING; sleep 3
+n > "$POLL_PC/from"; sleep 7; n > "$POLL_PC/to"
+POLL
+    chmod +x "$t/poll-client.sh"; : > "$pf/requests.log"
+    POLL_PC="$pf" XDG_CURRENT_DESKTOP=gamescope SteamAppId= MLXR_LAUNCHER_HIDE_WINDOW=1 MLXR_LAUNCHER_FLAT_CHECK=0 MLXR_NATIVE_CLIENT="$t/poll-client.sh" \
+      MLXR_LAUNCHER_DEMO="gaming-pc:Desktop" MLXR_LAUNCHER_SCREENSHOT="$t/poll.png@18000" "$RUN" >"$t/poll.out" 2>&1
+    uiout "$t/poll.out" "Game Mode, no polling"
+    [ "$(cat "$pf/before")" -gt 0 ] && ok "Game Mode: the PC is polled before the stream" || fail "Game Mode: the PC was not polled at all"
+    expect "Game Mode: not during it" "[$(cat "$pf/to")]" "[$(cat "$pf/from")]"
+    [ "$(grep -c serverinfo "$pf/requests.log")" -gt "$(cat "$pf/to")" ] && ok "Game Mode: and again after it" || fail "Game Mode: no polling after the stream"
+    srvinfo $PERM_ALL true true SUNSHINE_SERVER_FREE 0 1 769
+    cp "$t/conf.poll" "$CONF"; cp "$t/hosts.poll" "$MLXR_CONFIG_DIR/hosts.ini"
     # 1.4.0 (Dev 5): while the client's flat window shows, the launcher's windows are unmapped (gamescope's focus and
     # keyboard stay on the client's window); on "to-vr" mapped again at opacity 0 before the client is answered,
     # nothing faded in meanwhile; at the end the stock return as before
@@ -2257,6 +2415,14 @@ PY
         printf '[vr]\nnotices = off\n' > "$hdini/config.ini"; rm -f "$hdini/config.keep.ini"
         expect "an older save: HDR brightness Auto" "$("$MLXR_SETTINGS_DUMP" "$hdini/config.ini")" "stream.hdr_white = 0"
     fi
+    # Split screen is greyed for 3D that shows, not for a depth model that is off
+    for c in 'off|depth|enabled=true reason=' 'zipdepth|depth|enabled=false reason=3D is on' 'off|sbs|enabled=false reason=3D is on'; do
+        IFS='|' read -r model source want <<< "$c"
+        printf '[vr]\ndepth_source = %s\n\n[3d]\nstereo = true\nstereo_source = %s\n' "$model" "$source" > "$hdini/config.ini"
+        MLXR_CONFIG_DIR="$hdini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
+            MLXR_LAUNCHER_INVOKE='logRow:screen.split' MLXR_LAUNCHER_SCREENSHOT="$t/sp.png@2500" "$RUN" >"$t/sp.out" 2>&1
+        expect "Split screen, 3D source $source, depth model $model" "$(grep MLXR_SETTINGS_ROW "$t/sp.out" | sed 's/$/|/')" "screen.split $want|"
+    done
     # read back: the switch starts off now, a click turns it on again
     MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=vr.pointer_sleep \
         MLXR_LAUNCHER_INVOKE='vrPick:headLockRow|1;vrPick:vr.depth_source|3;saveAll;setSearch:steadiness' MLXR_LAUNCHER_SCREENSHOT="$t/vrk2.png@3000" "$RUN" >"$t/vrk2.out" 2>&1
@@ -2378,6 +2544,11 @@ PY
               MLXR_LAUNCHER_SCREENSHOT="$SHOTS/wake-wait.png@3500,$SHOTS/wake-after.png@20000" "$RUN" > "$e2e/wake.out" 2>&1
           cp "$FAKE_LOG" "$e2e/wake.log"
           MLXR_LAUNCHER_WAKE=0 MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=apps:0 MLXR_LAUNCHER_INVOKE=logApps MLXR_LAUNCHER_SCREENSHOT="$e2e/wake2.png@2500" "$RUN" > "$e2e/wake2.out" 2>&1
+          # Desktop runs on the PC. Start in Flat for the other app, No to quitting Desktop, then Desktop as usual
+          MLXR_CONFIG_DIR="$e2e/native" "$CLI" launch fake-host 881448767 1920x1080x60; : > "$FAKE_LOG"
+          MLXR_LAUNCHER_WAKE=0 MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=apps:0 MLXR_LAUNCHER_INVOKE='select:0;startAppIn:flat;refuseQuit;select:1;startAppIn:' \
+              MLXR_LAUNCHER_SCREENSHOT="$e2e/no.png@5000" "$RUN" > "$e2e/no.out" 2>&1
+          cp "$FAKE_LOG" "$e2e/no.log"
         ) > "$e2e/steps" 2>&1
         exec 7>&-; kill "$FHPID" 2>/dev/null; wait "$FHPID" 2>/dev/null
         st="$(cat "$e2e/steps")"
@@ -2397,6 +2568,9 @@ PY
         expect "offline PC: the picked app starts once the PC answers" "$(cat "$e2e/wake.log")" "--host FAKE-HOST-UUID-0001 --app 1093255277 "
         [ "$(grep -c '^args: ' "$e2e/wake.log")" = 1 ] && ok "offline PC: and once only" || fail "offline PC: started $(grep -c '^args: ' "$e2e/wake.log") times"
         expect "offline PC: the app that streamed comes first next time" "$(cat "$e2e/wake2.out")" "apps=Steam Big Picture+|Desktop+ "
+        expect "Start in Flat: with another app running it asks first" "$(cat "$e2e/no.out")" "MLXR_LAUNCHER_QUIT: Are you sure you want to quit Desktop?"
+        expect "Start in Flat: No, then another app starts" "$(cat "$e2e/no.log")" "--host FAKE-HOST-UUID-0001 --app 881448767 "
+        refute "Start in Flat: and not in Flat" "$(cat "$e2e/no.log")" "--start"
     else
         echo "note: no MLXR_FAKE_HOST (tests/backend's backend_fake_host_main): the end-to-end On start and CLI checks are skipped"
     fi
