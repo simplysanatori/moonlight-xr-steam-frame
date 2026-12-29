@@ -101,6 +101,7 @@
 #include "../xr/xr_stream_prefs.h"
 #include "flat_spike.h"
 #include "stream_test_run.h"
+#include "ten_bit_start.h"
 #include "../ui/flatvr_mode.h"
 #include "../ui/flat_ui.h"
 #include "launcher.h"
@@ -1701,8 +1702,9 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
     // Native (lane hdr10): 10-bit asked for (the settings or MLXR_TEN_BIT, the GPU's check passed, hardware decoding,
     // no 10-bit failure this run); HDR also asks the PC to turn its display's HDR on (hdrMode), only when the PC can
     // send 10-bit and the codec is not forced to H.264
-    int tenBitMode = stream_ten_bit_mode(g_settings.ten_bit, g_settings.hdr, getenv("MLXR_TEN_BIT"), g_args.swDecode,
-                                         mlxr_vkimp_ten_bit_ready(), mlxr_vkimp_ten_bit_has_failed());
+    static const TenBitGpu tenBitGpu = { mlxr_vkimp_ten_bit_wait, mlxr_vkimp_ten_bit_ready, mlxr_vkimp_ten_bit_has_failed };
+    int tenBitMode = tenBitAtLaunch(&tenBitGpu, g_settings.ten_bit, g_settings.hdr, getenv("MLXR_TEN_BIT"),
+                                    g_args.swDecode, &g_workerQuit);
     int pcHas10 = (comp->server_codec_mode_support & SCM_MASK_10BIT) != 0;
     lp.hdr = tenBitMode == 2 && pcHas10 && !(g_args.h264Only || g_settings.codec == 3);
     if (g_settings.ten_bit || g_settings.hdr || getenv("MLXR_TEN_BIT"))
