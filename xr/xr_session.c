@@ -1559,6 +1559,8 @@ static void recordWarp(XrCtx* ctx, Video* vd, MlxrPasses* passes, VkCommandBuffe
         // Never: only a stereo chain warps two eyes, and its own image is two
         dd.eyes = curve->pics;
     }
+    // The headset's PC or app list comes up over the 3D with a split wanted: its one picture wide chain holds one eye
+    dd.eyes = warpEyesFit(dd.eyes, curve != NULL, vd->width, vd->picW);
     xrGpuTimeBegin(ctx, GPU_WARP);
     // Eye 0's rect: the picture's size (native, PLAN 4.3: one eye's half of
     // a full size host-rendered pair, else the frame's)

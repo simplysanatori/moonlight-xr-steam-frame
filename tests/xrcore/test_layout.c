@@ -2007,7 +2007,18 @@ static void cutOff(void) {
     CHECK(!cornerCutOff(0.5f, 0.5f, 3.2f, 1.8f, 0.36f, &corner));
 }
 
+// The eyes a warp may draw: never past the right edge of the image they go into
+static void testTheEyesFit(void) {
+    CHECK(warpEyesFit(2, 0, 6880, 3440) == 2);   // double wide: a half an eye
+    CHECK(warpEyesFit(2, 0, 3440, 3440) == 1);   // one picture wide (a split is wanted), the list over the 3D
+    CHECK(warpEyesFit(2, 0, 3840, 1920) == 2);   // a full size SBS pair's: one eye's picture twice
+    CHECK(warpEyesFit(2, 0, 1920, 1920) == 1);   // a full size Top-bottom pair's
+    CHECK(warpEyesFit(2, 1, 3440, 3440) == 2);   // an image an eye of the app's own
+    CHECK(warpEyesFit(1, 0, 3440, 3440) == 1 && warpEyesFit(1, 1, 3440, 3440) == 1);
+}
+
 int main(void) {
+    testTheEyesFit();
     cutOff();
     testTheCrop();
     testTheAspectWidth();
