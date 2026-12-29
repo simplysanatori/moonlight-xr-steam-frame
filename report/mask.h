@@ -27,7 +27,8 @@ void mlxr_masker_free(MlxrMasker* m);
 void mlxr_masker_add_name(MlxrMasker* m, const char* name);
 // The user name: masked as a whole word, same case only, as <user>
 void mlxr_masker_add_user(MlxrMasker* m, const char* user);
-// A Wi-Fi network name: masked anywhere as <ssid> (three characters or more)
+// A Wi-Fi network name: masked anywhere as <ssid>, inside a longer word too (three characters or more). The one
+// rule that takes more than the script's, which wants a whole word
 void mlxr_masker_add_ssid(MlxrMasker* m, const char* ssid);
 
 // Pass 1 over one file's text (a new string to free, NULL when out of memory)

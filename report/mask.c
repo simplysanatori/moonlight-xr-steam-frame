@@ -1105,6 +1105,13 @@ char* mlxr_mask_text(MlxrMasker* m, const char* text) {
         free(cur);
         cur = n;
     }
+    // The adapter's ID before the networks' names: one named "frame" would leave it as <ssid>_1A2B3C4D
+    if (cur) {
+        char* n = scan(m, cur, strlen(cur), m_frameid);
+        free(cur);
+        cur = n;
+    }
+    // Inside other words too, unlike the script: "MyNet-5G" must not leave MyNet, even if "frames" then becomes <ssid>s
     for (int i = 0; cur && i < m->nssids; i++) {
         if (count_cp(m->ssids[i]) < 3) continue;
         char* n = replace_all(cur, m->ssids[i], "<ssid>");

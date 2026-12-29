@@ -45,8 +45,10 @@ static void testPresses(void) {
     scpAdd(&s, 2, 0x28de, 0x1304, 1);
     CHECK(host(1, pressed(A_FLAG, 200)).buttonFlags == A_FLAG);
     CHECK(host(2, pressed(A_FLAG, 200)).buttonFlags == A_FLAG);
+    CHECK(!scpSilent(&s, 1) && !scpSilent(&s, 2));
     // The pointer takes it with A and the trigger down: the PC lets go, and neither is a click
     CHECK(gate(1, 1, &point) == 1);
+    CHECK(scpSilent(&s, 2) && !scpSilent(&s, 1) && !scpSilent(&s, 9)); // its touchpads with it
     CHECK(scpTakeChanged(&s) == 1 && scpTakeChanged(&s) == 0);
     CHECK(point.buttonFlags == 0 && point.rightTrigger == 0);
     PadOutPacket h = host(2, pressed(A_FLAG, 200));
@@ -60,7 +62,7 @@ static void testPresses(void) {
     CHECK(point.rightTrigger == 255 && h.rightTrigger == 0);
     // Gamepad mode with the trigger still pulled: not a shot until it is let go
     CHECK(gate(0, 1, &point) == 0 && scpTakeChanged(&s) == 1);
-    CHECK(point.rightTrigger == 0);
+    CHECK(point.rightTrigger == 0 && !scpSilent(&s, 2));
     h = host(2, pressed(B_FLAG, 255));
     CHECK(h.rightTrigger == 0 && h.buttonFlags == B_FLAG);
     host(2, pressed(0, 0));
@@ -89,6 +91,7 @@ static void testCopies(void) {
     CHECK(host(1, pressed(A_FLAG, 0)).buttonFlags == 0);
     CHECK(host(2, pressed(A_FLAG, 0)).buttonFlags == 0);
     CHECK(host(3, pressed(A_FLAG, 0)).buttonFlags == 0);
+    CHECK(scpSilent(&s, 1) && scpSilent(&s, 2) && scpSilent(&s, 3));
     // Steam Input took the pad over: only the copy moves, and the pointer reads that
     host(1, pressed(0, 0));
     host(2, pressed(0, 0));
@@ -101,6 +104,7 @@ static void testCopies(void) {
     scpAdd(&s, 4, 0x045e, 0x0b12, 0);
     CHECK(host(3, pressed(A_FLAG, 0)).buttonFlags == A_FLAG);
     CHECK(host(2, pressed(A_FLAG, 0)).buttonFlags == 0);
+    CHECK(scpSilent(&s, 2) && !scpSilent(&s, 3));
     // A virtual pad alone is nobody's Steam Controller
     scpInit(&s);
     scpAdd(&s, 3, 0x28de, 0x11ff, 0);

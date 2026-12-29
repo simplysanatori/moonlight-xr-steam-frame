@@ -34,6 +34,7 @@
 #include <cmath>
 #include <csignal>
 #include <cstdarg>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -188,6 +189,7 @@ struct Win {
     int (*lookup)(XKeyEvent*, char*, int, KeySym*, XComposeStatus*) = nullptr;
     int (*refresh)(XMappingEvent*) = nullptr;
     int (*close)(Display*) = nullptr;
+    int fd = -1;   // the connection, for what waits on it
     struct Down { int code; bool isChar; } down[256] = {};   // route keys: what went as a key, by its keycode
 
     bool open(std::string& why) {
@@ -209,6 +211,7 @@ struct Win {
             refresh = (int (*)(XMappingEvent*))dlsym(lib, "XRefreshKeyboardMapping");
             close = (int (*)(Display*))dlsym(lib, "XCloseDisplay");
         }
+        auto connection = lib ? (int (*)(Display*))dlsym(lib, "XConnectionNumber") : nullptr;
         if (!openDisplay || !root || !make || !atom || !change || !name || !select || !map || !handler || !pending || !next
                 || !lookup || !refresh || !close) {
             why = "no libX11";
@@ -232,11 +235,13 @@ struct Win {
         select(dpy, win, KeyPressMask | KeyReleaseMask | FocusChangeMask | StructureNotifyMask);
         map(dpy, win);
         pending(dpy);
+        if (connection) fd = connection(dpy);
         return true;
     }
     void shut() {
         if (dpy) close(dpy);   // the window with it
         dpy = nullptr;
+        fd = -1;
     }
     static const Atom XA_CARDINAL_ = 6;   // Xatom.h's XA_CARDINAL
 };
@@ -303,7 +308,7 @@ struct Opening {
             return;
         }
         if (d.code) return;   // a repeat: the PC makes its own
-        d.code = vk ? vk : (unsigned char)t[0];
+        d.code = vk ? vk : (unsigned char)chordChar(t[0], k.state);
         d.isChar = !vk;
         events++;
         say("%s %d 1 %d", d.isChar ? "char" : "key", d.code, mods);
@@ -363,7 +368,8 @@ struct Opening {
 
     // own: off the queue this route's text comes on
     void event(const vr::VREvent_t& ev, bool own, const char* queue) {
-        const vr::VREvent_Keyboard_t& k = ev.data.keyboard;
+        vr::VREvent_Keyboard_t k;   // a copy: VREvent_t is packed to 4 bytes on Linux, its 64 bit members are not aligned
+        std::memcpy(&k, (const char*)&ev + offsetof(vr::VREvent_t, data), sizeof k);
         const char* name = nullptr;
         switch (ev.eventType) {
             case vr::VREvent_KeyboardCharInput: {
@@ -448,11 +454,11 @@ struct Opening {
     }
 };
 
-// Whether the client has let go of us
-bool letGo() {
-    struct pollfd p = { STDIN_FILENO, POLLIN, 0 };
+// Whether the client has let go of us. Waits ms for it, or for something on xfd
+bool letGo(int ms = 5, int xfd = -1) {
+    struct pollfd p[2] = { { STDIN_FILENO, POLLIN, 0 }, { xfd, POLLIN, 0 } };
     char c;
-    return poll(&p, 1, 5) > 0 && read(STDIN_FILENO, &c, 1) <= 0;
+    return poll(p, 2, ms) > 0 && p[0].revents && read(STDIN_FILENO, &c, 1) <= 0;
 }
 
 int probeAll(Vr& vr, const std::string& noVr) {
@@ -619,6 +625,10 @@ int stateMods(unsigned s) {
     return (s & ShiftMask ? 1 : 0) | (s & ControlMask ? 2 : 0) | (s & Mod1Mask ? 4 : 0) | (s & Mod4Mask ? 8 : 0);
 }
 
+char chordChar(char c, unsigned s) {
+    return (s & LockMask) && !(s & ShiftMask) && c >= 'A' && c <= 'Z' ? (char)(c + 32) : c;
+}
+
 int run(const std::vector<std::string>& args) {
     std::string route = args.empty() ? "" : args[0];
     if (route != "overlay" && route != "app" && route != "window" && route != "keys" && route != "probe") {
@@ -661,7 +671,8 @@ int run(const std::vector<std::string>& args) {
             bool gone = false;
             double at = nowS();
             // Let go of: straight to closing it. A step may wait on Steam for the dashboard, and the client stops us soon
-            while (o.open && !(gone = letGo())) o.step();
+            // Full Keyboard doesn't say that it closed, so this may go on for the whole stream. Keys wake it at once
+            while (o.open && !(gone = letGo(o.win.fd < 0 || o.dash.armed ? 15 : 50, o.win.fd))) o.step();
             // Closed as it opened, another keyboard may be in its place: then it is over once that one has gone too
             double last = nowS(), wait = last - at < 1.5 ? 1.0 : 0.0;
             for (bool said = false; !gone && nowS() - last < wait; gone = letGo()) {

@@ -11,7 +11,7 @@ unset LD_LIBRARY_PATH
 command -v python3 >/dev/null || { echo "no python3: tools/bug-report.sh cannot run here"; exit 77; }
 t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
 mkdir -p "$t/logs" "$t/cfg" "$t/out1" "$t/out2" "$t/bin" "$t/home-tester/.local/share/Steam/logs" \
-         "$t/home-tester/.config/Moonlight Game Streaming Project"
+         "$t/home-tester/.config/Moonlight Game Streaming Project" "$t/home-tester/.config/Moonlight XR Native"
 printf "x vrserver 2.18.2 startup with PID=1, config=/home/someone/.config\n" > "$t/home-tester/.local/share/Steam/logs/vrserver.txt"
 # the tools both ask, made to answer the same here
 printf '#!/bin/sh\n[ "$1" = dev ] && printf "phy#0\\n\\tInterface wlan0\\n\\t\\tssid Example Home Net\\n"\nexit 0\n' > "$t/bin/iw"
@@ -81,6 +81,9 @@ for i in $(seq 1 30); do echo "$i vrtiming 11.1 ms frame, host test-pc-name"; do
 printf '[6E1F0C2A-3B4D-4E5F-8A9B-0C1D2E3F4A5B]\nname = test-pc-name\n[0E1F0C2A-3B4D-4E5F-8A9B-0C1D2E3F4A5B]\nname = "saved-pc-only"\naddress = 192.168.1.10\n' > "$t/cfg/hosts.ini"
 printf '# a comment\n[stream]\nhost = 192.168.1.10\nbitrate_kbps = 50000\nresolution = 2560x1440\ncodec = hevc\nfps = 90.5\nlast_server_name = test-pc-name\n[bad section!]\n[vr]\nstats = true\nkeyboard_layout = compact\ngain = -12\nwhat = has space\n[debug]\nfile_log = verbose\n' > "$t/cfg/config.ini"
 printf '[hosts]\n1\\hostname=launcher-only-pc\n2\\hostname=ab\nsize=2\n' > "$t/home-tester/.config/Moonlight Game Streaming Project/Moonlight.conf"
+# a PC added in the flat launcher, never streamed to and off: only its own settings know the name
+printf '[hosts]\n1\\hostname=native-only-pc\n2\\hostname="Den; Upstairs"\n3\\hostname=Bob\\"s \\\\ Cellar\nsize=3\n' > "$t/home-tester/.config/Moonlight XR Native/Moonlight XR Native.conf"
+printf '00:00:01 - Qt Info: "native-only-pc" is now offline\n00:00:02 - Qt Info: Sent WoL packet to Den; Upstairs via 192.168.1.255:9\n00:00:03 - Qt Info: "Bob\\"s \\\\ Cellar" is now offline\n00:00:04 - Qt Info: Sent WoL packet to Bob"s \\ Cellar via 192.168.1.255:9\n' > "$t/logs/moonlight-launcher.log"
 ray_row='1000000000,0,0xf,0.0000,0.0000,0.0000'
 for o in out1 out2; do
     printf 't_ns,to_head,head_flags,hx,hy,hz\nold-row-not-wanted\n' > "$t/$o/ray-20260101-000000.csv"
@@ -89,7 +92,7 @@ for o in out1 out2; do
     printf 'The picture froze on test-pc-name at 192.168.1.10\n' > "$t/$o/report-20261101-100000.txt"
     touch -d '2026-11-01 10:00:00' "$t/$o/report-20261101-100000.txt"
 done
-run_env=(env PATH="$t/bin:$PATH" HOME="$t/home-tester" MLXR_LOG_DIR="$t/logs" MLXR_CONFIG_DIR="$t/cfg" MLXR_EXTRA_NAMES="a-test-box-name")
+run_env=(env -u XDG_CONFIG_HOME -u MLXR_LAUNCHER_PROFILE PATH="$t/bin:$PATH" HOME="$t/home-tester" MLXR_LOG_DIR="$t/logs" MLXR_CONFIG_DIR="$t/cfg" MLXR_EXTRA_NAMES="a-test-box-name")
 "${run_env[@]}" REPORT_DIR="$t/out1" "$ROOT/tools/bug-report.sh" > "$t/script.out" 2>&1 || { cat "$t/script.out"; echo "bug-report.sh failed"; exit 1; }
 "${run_env[@]}" REPORT_DIR="$t/out2" "$cli" report zip > "$t/native.out" 2>&1 || { cat "$t/native.out"; echo "mlxr-cli report zip failed"; exit 1; }
 grep -q '^wrote ' "$t/native.out" || { cat "$t/native.out"; echo "no 'wrote' line"; exit 1; }
@@ -110,7 +113,7 @@ for f in $(ls "$t/x-out1"); do
     fi
 done
 # and the masking itself did its work (the same list the script's own test checks)
-for s in 192.168.1.10 test-pc-name other-pc-name a-test-box-name saved-pc-only launcher-only-pc "Robin's" 'Example Home Net' 6E1F0C2A someone@example.com /home/someone 76561198012345678 parity-headset-x quiet-pc-7 lab-box-12; do
+for s in 192.168.1.10 test-pc-name other-pc-name a-test-box-name saved-pc-only launcher-only-pc native-only-pc Upstairs Cellar "Robin's" 'Example Home Net' 6E1F0C2A someone@example.com /home/someone 76561198012345678 parity-headset-x quiet-pc-7 lab-box-12; do
     grep -rqF -- "$s" "$t/x-out2" && { echo "not masked: $s"; fail=1; }
 done
 [ $fail = 0 ] && echo "native zip = bug-report.sh zip ($(ls "$t/x-out1" | wc -l) files)" || exit 1

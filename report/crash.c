@@ -528,10 +528,19 @@ void mlxr_crash_pending_path(const char* dir, const char* part, char* out, size_
     snprintf(out, cap, "%s/%s-pending", d, part);
 }
 
+// The crashed run's log beside its pending report: <part>-pending.log, a second name for the file, so it is still that
+// run's when the log is rotated before the report is answered
+static void drop_pending(const char* pending) {
+    char kept[620];
+    snprintf(kept, sizeof kept, "%s.log", pending);
+    unlink(kept);
+    unlink(pending);
+}
+
 void mlxr_crash_pending_done(const char* dir, const char* part) {
     char p[600];
     mlxr_crash_pending_path(dir, part, p, sizeof p);
-    unlink(p);
+    drop_pending(p);
 }
 
 static char* slurp(const char* path, size_t* n) {
@@ -685,6 +694,10 @@ int mlxr_crash_take(const char* dir, const char* part, const char* log_path) {
             struct stat st;
             long long end = -1;
             if (log_path && stat(log_path, &st) == 0) end = (long long)st.st_size;
+            char kept[620];
+            snprintf(kept, sizeof kept, "%s.log", pending);
+            unlink(kept);
+            if (end >= 0 && link(log_path, kept) == 0) log_path = kept;   // on another file system: the path as it is
             fputs(m, f);
             if (m[0] && m[strlen(m) - 1] != '\n') fputc('\n', f);
             fprintf(f, "taken=%lld\nlog_path=%s\nlog_end=%lld\nevent_id=%s\nfold_key=%s\ncount=%d\nfirst=%lld\noffered=%d\n",
@@ -702,7 +715,7 @@ int mlxr_crash_take(const char* dir, const char* part, const char* log_path) {
     struct stat ps;
     if (stat(pending, &ps) != 0) return 0;
     if (time(NULL) - ps.st_mtime > 7 * 24 * 3600) {
-        unlink(pending);
+        drop_pending(pending);
         return 0;
     }
     return 1;
@@ -719,7 +732,7 @@ int mlxr_crash_offer(const char* dir, const char* part) {
     int offered = atoi(v);
     if (offered >= 2) {
         free(t);
-        unlink(p);
+        drop_pending(p);
         return 0;
     }
     // rewrite offered= (the line is in the head, before maps:)

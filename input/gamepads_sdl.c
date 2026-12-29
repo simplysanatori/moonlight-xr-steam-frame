@@ -54,6 +54,7 @@ static struct {
     SDL_JoystickID keptId;
     unsigned keptMask;
     int scPads;              // native (lane steam-controller): Steam Controllers open (sc_pad.h)
+    int openPads;            // controllers this thread has open, those included
 } g;
 
 static pthread_mutex_t g_hookLock = PTHREAD_MUTEX_INITIALIZER;
@@ -386,6 +387,7 @@ static void deviceAdded(int index) {
         SDL_GameControllerClose(c);
         return;
     }
+    g.openPads++;
     if (framePad) {
         if (g.nFramePads < (int)(sizeof(g.framePads) / sizeof(g.framePads[0]))) g.framePads[g.nFramePads++] = id;
     }
@@ -409,7 +411,9 @@ static void deviceRemoved(SDL_JoystickID id) {
     gpRemove(gamepadsGlobal(), id);
     sensorForget(id);
     SDL_GameController* c = SDL_GameControllerFromInstanceID(id);
-    if (c) SDL_GameControllerClose(c);
+    if (!c) return;
+    SDL_GameControllerClose(c);
+    if (g.openPads > 0) g.openPads--;
 }
 
 static int containsFrame(const char* name) {
@@ -494,6 +498,7 @@ static void scChanged(void) {
         if (!SDL_IsGameController(i) || !SDL_GameControllerFromInstanceID(id) || isFramePad(id)) continue;
         scSensors(id);
         sendState(id);
+        if (scpSilent(scPadGlobal(), id)) gpTouchesLetGo(gamepadsGlobal(), id);
     }
 }
 
@@ -553,16 +558,17 @@ static void* run(void* arg) {
         // taken off the queue (SDL_JOYAXISMOTION .. 0x6FF)
         int windowPumps = atomic_load(&g.windowPumps);
         atomic_store(&g.pumpAck, windowPumps);
+        int waitMs = gpWaitMs(g.openPads, ticking, windowPumps, g.scPads);
         int got;
-        if (windowPumps) {
-            got = SDL_PeepEvents(&ev, 1, SDL_GETEVENT, SDL_JOYAXISMOTION, 0x6FF) > 0;
+        if (windowPumps || g.openPads <= 0) {
+            got = windowPumps ? SDL_PeepEvents(&ev, 1, SDL_GETEVENT, SDL_JOYAXISMOTION, 0x6FF) > 0 : SDL_PollEvent(&ev);
             if (!got) {
-                struct timespec ts = { 0, (ticking ? PADMOUSE_TICK_MS : 4) * 1000000L };
+                struct timespec ts = { 0, waitMs * 1000000L };
                 nanosleep(&ts, NULL);
             }
         }
         else {
-            got = SDL_WaitEventTimeout(&ev, ticking ? PADMOUSE_TICK_MS : g.scPads ? 20 : 250);
+            got = SDL_WaitEventTimeout(&ev, waitMs);
         }
         while (got) {
             flatPadLog(&ev); // Native (1.4.0, Dev build): in Flat only
@@ -611,6 +617,7 @@ static void* run(void* arg) {
             case SDL_CONTROLLERTOUCHPADDOWN:
             case SDL_CONTROLLERTOUCHPADUP:
             case SDL_CONTROLLERTOUCHPADMOTION:
+                if (g.scPads && scpSilent(scPadGlobal(), ev.ctouchpad.which)) break;
                 { // native (1.6.0): every touchpad; the core sends the PC the first and picks the mouse's
                     int et = ev.type == SDL_CONTROLLERTOUCHPADDOWN ? LI_TOUCH_EVENT_DOWN
                            : ev.type == SDL_CONTROLLERTOUCHPADUP ? LI_TOUCH_EVENT_UP : LI_TOUCH_EVENT_MOVE;
@@ -622,7 +629,7 @@ static void* run(void* arg) {
             // mapping calls it misc2, which SDL2's API has no name for); the core takes it from that controller only
             case SDL_JOYBUTTONDOWN:
             case SDL_JOYBUTTONUP:
-                if (ev.jbutton.button == 16)
+                if (ev.jbutton.button == 16 && !(g.scPads && scpSilent(scPadGlobal(), ev.jbutton.which)))
                     gpTrackpadClick(gamepadsGlobal(), ev.jbutton.which, ev.type == SDL_JOYBUTTONDOWN);
                 break;
 #endif

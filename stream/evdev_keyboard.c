@@ -125,6 +125,10 @@ static void scan(void) {
 }
 
 static void setGrab(Dev* dv, int on) {
+    if (!on && dv->grabbed == -1) { // a pause: one more try after it
+        dv->grabbed = 0;
+        return;
+    }
     if (dv->grabbed == on) return;
     if (ioctl(dv->fd, EVIOCGRAB, on ? 1 : 0) == 0) {
         dv->grabbed = on;

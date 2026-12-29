@@ -201,6 +201,14 @@ int main(void) {
     CHECK(grabCalls == 1 && evmouse_grabbed(0) == -1);
     CHECK(nrec == 1 && rec[0].a == 2);
     nrec = 0;
+    // a pause gives it another try: whoever held it may have let go
+    evmouse_set_active(0);
+    pump();
+    CHECK(grabCalls == 1 && evmouse_grabbed(0) == 0);
+    grabFail = 0;
+    evmouse_set_active(1);
+    pump();
+    CHECK(grabCalls == 2 && evmouse_grabbed(0) == 1);
     close(p2[1]);
     evmouse_set_active(0);
     pump();

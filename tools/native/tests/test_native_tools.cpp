@@ -874,6 +874,8 @@ static void testVrtiming() {
     CHECK(lines.back().compare(0, 50, "# SteamVR cumulative for pid 4242 over the run: pr") == 0 && lines.back().find("frames with depth 0") != std::string::npos, "cumulative line");
     std::vector<vrtiming::Sample> win = {{1, 2, 1, 0, 1, 2.5f, 11.1f, 2.0f, 2}, {2, 1, 0, 3, 4, 3.5f, 22.2f, 0.0f, 3}};
     CHECK_EQ(vrtiming::rowText("12:34:56", win), "12:34:56      2      1       1       3      1      0     1      0    3.00    16.65/22.20       2.00/2.00     2.50", "row text");
+    CHECK(vrtiming::nextRow(100, 100) == 101 && vrtiming::nextRow(100, 100.2) == 101 && vrtiming::nextRow(100, 101) == 101, "a row a second, late or not");
+    CHECK(vrtiming::nextRow(100, 700) == 701 && vrtiming::nextRow(100, 101.25) == 102.25, "after a stretch with no frames, not one a look until it has caught up");
     Run noLib = runTool("MLXR_OPENVR_LIB=/nonexistent/lib.so", "vrtiming 1");
     CHECK(noLib.code == 1, "no library: exit 1");
 }
@@ -1041,6 +1043,9 @@ static void testSteamKeyboard() {
               && steamkb::keysymKey(0xFFEB) == 0x5B && steamkb::keysymKey(0xFF08) == 0x08 && steamkb::keysymKey('a') == 0, "keys that type nothing");
     CHECK(steamkb::stateMods(0) == 0 && steamkb::stateMods(1 | 4) == 3 && steamkb::stateMods(8 | 64) == 12 && steamkb::stateMods(2 | 16) == 0,
           "Shift, Ctrl, Alt and Win of an event, and no locks");
+    // X's state: 1 Shift, 2 Caps Lock, 4 Ctrl
+    CHECK(steamkb::chordChar('C', 2 | 4) == 'c' && steamkb::chordChar('C', 1 | 2 | 4) == 'C' && steamkb::chordChar('C', 4) == 'C'
+              && steamkb::chordChar('c', 2 | 4) == 'c' && steamkb::chordChar('!', 2 | 4) == '!', "Ctrl+C with Caps Lock on");
 
     // The dashboard Steam brings up with its keyboard
     steamkb::DashWatch w;
@@ -1070,6 +1075,11 @@ static void testSteamKeyboard() {
                       && calls.find("steam steam://open/keyboard") != std::string::npos, "through Steam");
             keys = kbRun("keys", env, code, calls, "sleep 0.5");
             CHECK(keys.find("dash") == std::string::npos && srv.expressions.size() == 1, "none came up: nothing closed");
+            // 4 s of looking for the dashboard, then 2 with nothing to look for: it was 200 looks a second
+            keys = kbRun("keys", env, code, calls, "sleep 6");
+            size_t at = calls.find("looks ");
+            int looks = at == std::string::npos ? -1 : std::atoi(calls.c_str() + at + 6);
+            CHECK(looks > 0 && looks < 450, "it rests while there is nothing to do");
         }
     }
     std::string got = kbRun("overlay", "FAKE_KB=t61,tc3,ta9,t1b5b44,done", code, calls);

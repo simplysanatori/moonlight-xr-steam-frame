@@ -75,6 +75,17 @@ static void test_scrubber(void) {
     free(texts[1]);
     mlxr_masker_free(m);
 
+    // a network named like a word of ours: the headset's adapter ID is masked all the same. And a network's name goes
+    // wherever it stands, inside a longer one that isn't in the list too
+    m = mlxr_masker_new("");
+    mlxr_masker_add_ssid(m, "frame");
+    mlxr_masker_add_ssid(m, "MyNet");
+    char* w[1] = { strdup("adapter frame_1A2B3C4D, Wi-Fi (frame, 5 GHz)\nsaw MyNet-5G and MyNet_guest and OldMyNet2\n") };
+    CHECK(mlxr_mask_files(m, w, 1) == 0);
+    CHECK(!HAS(w[0], "1A2B3C4D") && HAS(w[0], "_<id>") && HAS(w[0], "Wi-Fi (<ssid>, 5 GHz)") && !HAS(w[0], "MyNet"));
+    free(w[0]);
+    mlxr_masker_free(m);
+
     // a name learned from one line ("host <name> answers") is masked on every other line too
     m = mlxr_masker_new("");
     char* l[1] = { strdup("host quiet-box answers\napp list of quiet-box: 3 apps\n") };
@@ -121,6 +132,42 @@ static int envelope_ok(const char* env, size_t len, int* items) {
         (*items)++;
     }
     return p == env + len || (p == env + len - 1 && *p == '\n');
+}
+
+// PCs added in the flat launcher and never streamed to are only in its own settings file
+static void test_launcher_names(void) {
+    char base[700], dir[900], xdg[900];
+    snprintf(base, sizeof base, "%s/names", g_tmp);
+    MlxrReportDirs d;
+    dirs_for(&d, base);
+    snprintf(dir, sizeof dir, "%s/.config/Moonlight XR Native", d.home);
+    mkdirp(dir);
+    write_file(dir, "Moonlight XR Native.conf", "[General]\nwidth=2560\n\n[hosts]\n1\\hostname=SLEEPY-PC\n1\\uuid=x\n2\\hostname=Bob\\\"s Den\n"
+                                                "3\\hostname=\"Attic\\\\Old; PC\"\nsize=3\n\n[hostsbackup]\n1\\hostname=\"Living Room; PC\"\nsize=1\n");
+    snprintf(xdg, sizeof xdg, "%s/xdg", base);
+    snprintf(dir, sizeof dir, "%s/Other Profile", xdg);
+    mkdirp(dir);
+    write_file(dir, "Other Profile.conf", "[hosts]\n1\\hostname=profile-pc\nsize=1\n");
+    snprintf(dir, sizeof dir, "%s/Moonlight Game Streaming Project", xdg);
+    mkdirp(dir);
+    write_file(dir, "Moonlight.conf", "[hosts]\n1\\hostname=stock-pc\nsize=1\n");
+    for (int k = 0; k < 2; k++) {
+        if (k) {
+            setenv("XDG_CONFIG_HOME", xdg, 1);
+            setenv("MLXR_LAUNCHER_PROFILE", "Other Profile", 1);
+        }
+        MlxrMasker* m = mlxr_machine_masker(&d, NULL, 0);
+        char* t[1] = { strdup("\"SLEEPY-PC\" is now offline\nSent WoL packet to Living Room; PC via x\n\"profile-pc\" is now offline\n"
+                              "\"Bob\\\"s Den\" is now offline\nSent WoL packet to Bob\"s Den via x\nSent WoL packet to Attic\\Old; PC via x\n"
+                              "\"stock-pc\" is now offline\n") };
+        CHECK(m && mlxr_mask_files(m, t, 1) == 0);
+        CHECK(!HAS(t[0], "SLEEPY-PC") && !HAS(t[0], "Living Room") && (k == 0 || (!HAS(t[0], "profile-pc") && !HAS(t[0], "stock-pc"))));
+        CHECK(!HAS(t[0], "Den") && !HAS(t[0], "Attic"));   // as they are, and as Qt writes them
+        free(t[0]);
+        mlxr_masker_free(m);
+    }
+    unsetenv("XDG_CONFIG_HOME");
+    unsetenv("MLXR_LAUNCHER_PROFILE");
 }
 
 static void test_reports(void) {
@@ -503,6 +550,10 @@ static void child_killed(void) {
     mlxr_crash_start(g_cdir, "vr", "9.9.9");
     raise(SIGKILL);
 }
+static void child_launcher_killed(void) {
+    mlxr_crash_start(g_cdir, "launcher", "9.9.9");
+    raise(SIGKILL);
+}
 static void child_watched(void) {
     setenv("MLXR_CRASH_ALIVE_MS", "50", 1);
     mlxr_crash_start(g_cdir, "vr", "9.9.9");
@@ -625,6 +676,39 @@ static void test_crash_review(void) {
     char pending[900];
     mlxr_crash_pending_path(g_cdir, "vr", pending, sizeof pending);
     CHECK(access(pending, F_OK) != 0);
+
+    // offered again after the logs moved on (Steam closed the launcher with the offer up): still the crashed run's log
+    char kept[900];
+    snprintf(kept, sizeof kept, "%s/launcher-pending.log", g_cdir);
+    snprintf(logp, sizeof logp, "%s/moonlight-launcher.log.1", d.log_dir);
+    mlxr_crash_pending_path(g_cdir, "launcher", pending, sizeof pending);
+    for (int i = 0; i < 3; i++) {
+        write_file(d.log_dir, "moonlight-launcher.log.1", "12:00:00.000 I RUN ONE\n");
+        run_child(child_launcher_killed, NULL);
+        CHECK(mlxr_crash_take(g_cdir, "launcher", logp) == 1);
+        write_file(d.log_dir, "moonlight-launcher.log", "12:00:00.000 I RUN TWO, longer than the one before it\n");
+        char next[900];
+        snprintf(next, sizeof next, "%s/moonlight-launcher.log", d.log_dir);
+        CHECK(rename(next, logp) == 0);
+        CHECK(mlxr_crash_take(g_cdir, "launcher", logp) == 1);
+        MlxrReportRequest lq = { MLXR_REPORT_CRASH, "", "launcher", NULL, NULL, g_cdir };
+        CHECK(mlxr_report_build(&lq, &d, &r, err, sizeof err) == 0);
+        CHECK(HAS(r.log_txt, "RUN ONE") && !HAS(r.log_txt, "RUN TWO") && !strcmp(r.log_name, "moonlight-launcher.log"));
+        mlxr_report_free(&r);
+        CHECK(access(kept, F_OK) == 0);
+        // and it goes with the report: answered, offered twice, a week old
+        if (i == 0) mlxr_crash_pending_done(g_cdir, "launcher");
+        else if (i == 1) {
+            CHECK(mlxr_crash_offer(g_cdir, "launcher") == 1 && mlxr_crash_offer(g_cdir, "launcher") == 1);
+            CHECK(mlxr_crash_offer(g_cdir, "launcher") == 0);
+        }
+        else {
+            struct timespec old[2] = { { time(NULL) - 8 * 24 * 3600, 0 }, { time(NULL) - 8 * 24 * 3600, 0 } };
+            CHECK(utimensat(AT_FDCWD, pending, old, 0) == 0);
+            CHECK(mlxr_crash_take(g_cdir, "launcher", logp) == 0);
+        }
+        CHECK(access(pending, F_OK) != 0 && access(kept, F_OK) != 0);
+    }
 
     // muted offers: two Don't Send answers, or Don't Ask Again
     mlxr_state_set(g_cdir, "dont-send", 0);
@@ -767,7 +851,47 @@ static void test_send(void) {
     f = fopen(p, "w");
     if (f) { fputs(back, f); fclose(f); }
     int sent = 0;
-    CHECK(mlxr_report_queue_send(&d, &o, &sent) == MLXR_SEND_RATE_LIMITED && sent == 1 && mlxr_report_queue_count(&d) == 4);
+    CHECK(mlxr_report_queue_send(&d, &o, &sent) == MLXR_SEND_OK && sent == 1 && mlxr_report_queue_count(&d) == 4);
+    CHECK(o.wait_minutes == 0);
+    // the reference is the one that went, not the next one's
+    f = fopen(p, "r");
+    char last[256] = "", id[40] = "";
+    while (f && fgets(last, sizeof last, f)) sscanf(last, "%*s %*s %39s", id);
+    if (f) fclose(f);
+    CHECK(strlen(o.ref) == 8 && !strncmp(o.ref, id, 8) && !strcmp(o.event_id, id));
+    // pressed again at once: none can go, and it says so
+    CHECK(mlxr_report_queue_send(&d, &o, &sent) == MLXR_SEND_RATE_LIMITED && sent == 0 && o.wait_minutes == 1);
+    CHECK(mlxr_report_queue_count(&d) == 4);
+    // the same words kept twice: one goes, the other is dropped, and the reference is the one that went
+    snprintf(base, sizeof base, "%s/send-twice", g_tmp);
+    dirs_for(&d, base);
+    rq.note = "said twice";
+    answer_with(7, 0, 0);
+    for (int i = 0; i < 2; i++) {
+        CHECK(mlxr_report_build(&rq, &d, &r, err, sizeof err) == 0);
+        CHECK(mlxr_report_send(&r, &d, &o) == MLXR_SEND_OFFLINE && mlxr_report_queue_count(&d) == i + 1);
+        mlxr_report_free(&r);
+    }
+    answer_with(0, 200, 0);
+    CHECK(mlxr_report_queue_send(&d, &o, &sent) == MLXR_SEND_OK && sent == 1 && mlxr_report_queue_count(&d) == 0);
+    snprintf(p, sizeof p, "%s/sent.log", d.out_dir);
+    f = fopen(p, "r");
+    CHECK(f && fscanf(f, "%*s %*s %39s", id) == 1);
+    if (f) fclose(f);
+    CHECK(!strcmp(o.event_id, id) && !strncmp(o.ref, id, 8));
+    // kept, then sent as a report of its own: the kept one is dropped, with the reference of the one that went
+    unlink(p);
+    rq.note = "said again";
+    answer_with(7, 0, 0);
+    CHECK(mlxr_report_build(&rq, &d, &r, err, sizeof err) == 0);
+    CHECK(mlxr_report_send(&r, &d, &o) == MLXR_SEND_OFFLINE);
+    mlxr_report_free(&r);
+    answer_with(0, 200, 0);
+    CHECK(mlxr_report_build(&rq, &d, &r, err, sizeof err) == 0);
+    CHECK(mlxr_report_send(&r, &d, &o) == MLXR_SEND_OK && mlxr_report_queue_count(&d) == 1);
+    CHECK(mlxr_report_queue_send(&d, &o, &sent) == MLXR_SEND_OK && sent == 0 && mlxr_report_queue_count(&d) == 0);
+    CHECK(!strcmp(o.event_id, r.event_id) && !strncmp(o.ref, r.event_id, 8));
+    mlxr_report_free(&r);
     mlxr_send_test_answer = NULL;
     unsetenv("MLXR_CRASH_DIR");
 #endif
@@ -804,7 +928,10 @@ int main(void) {
     snprintf(g_tmp, sizeof g_tmp, "%s/mlxr-report-XXXXXX", t && *t ? t : "/tmp");
     if (!mkdtemp(g_tmp)) return 2;
     setenv("PATH", "/nonexistent", 1);   // no iw, nmcli or vulkaninfo: the test machine's networks stay out
+    unsetenv("XDG_CONFIG_HOME");   // and its launcher's settings
+    unsetenv("MLXR_LAUNCHER_PROFILE");
     test_scrubber();
+    test_launcher_names();
     test_reports();
     test_crash_round_trip();
     test_crash_review();

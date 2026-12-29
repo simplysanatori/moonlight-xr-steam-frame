@@ -523,11 +523,16 @@ int gpAdd(Gamepads* g, int id, const GpInfo* info) {
         say(g, 'W', "gamepad: duplicate add for id %d (%s), ignored", id, info->name);
         goto done;
     }
+    GpSlot* own = NULL; // the slot this pad left: it dropped out and its copy stayed
     if (info->serial[0]) {
         for (int i = 0; i < GP_MAX; i++) {
-            const GpSlot* o = &g->slot[i];
+            GpSlot* o = &g->slot[i];
             if (o->used && !strcmp(o->info.serial, info->serial) && o->info.vendor == info->vendor
                 && o->info.product == info->product) {
+                if (o->virtualOnly && !info->mirror) {
+                    own = o;
+                    continue;
+                }
                 say(g, 'I', "gamepad: %s (guid %s, serial %s) is the same pad as #%d (%s), skipped",
                     info->name, info->guid, info->serial, o->number, o->info.name);
                 goto done;
@@ -538,7 +543,7 @@ int gpAdd(Gamepads* g, int id, const GpInfo* info) {
     // whichever SDL lists first (a pad of its own, the Frame's in the flat window, is neither)
     for (int i = 0; i < GP_MAX && !info->alone; i++) {
         GpSlot* o = &g->slot[i];
-        if (!o->used || o->hasMirror || o->info.alone) continue;
+        if (!o->used || o->hasMirror || o->info.alone || (own && o != own)) continue;
         if (info->mirror && !o->virtualOnly) {
             o->src[1] = (GpSource){ id, {0} };
             o->hasMirror = 1;
@@ -555,6 +560,11 @@ int gpAdd(Gamepads* g, int id, const GpInfo* info) {
             o->hasMirror = 1;
             o->virtualOnly = 0;
             if (!o->announced) o->info = *info; // else the host keeps what it was told
+            memcpy(o->info.serial, info->serial, sizeof(o->info.serial)); // but the slot knows the pad again by these
+            o->info.vendor = info->vendor;
+            o->info.product = info->product;
+            memset(o->sensorHz, 0, sizeof(o->sensorHz)); // the copy has none: the ones asked for start on the pad
+            applySensors(g, o);
             merge(o);
             say(g, 'I', "gamepad: %s (guid %s) is the real pad of #%d, whose Steam Input copy is merged into it",
                 info->name, info->guid, o->number);
@@ -652,7 +662,7 @@ void gpRemove(Gamepads* g, int id) {
             cancelTouches(g, s);
             trackpadRelease(&s->tp, &g->pmSink);
             s->tp.clickDown = 0;
-            memset(s->motionHz, 0, sizeof(s->motionHz));
+            // and may be back (its serial stays, for gpAdd to know it), when the host doesn't ask for its sensors again
             memset(s->sensorHz, 0, sizeof(s->sensorHz));
             memset(s->haveMotion, 0, sizeof(s->haveMotion));
             s->haveBattery = 0;
@@ -923,12 +933,14 @@ void gpTouchOn(Gamepads* g, int id, int touchpad, int eventType, uint32_t finger
             trackpadTouch(&s->tp, finger, trackpadEvent(eventType), x, y, s->info.type == LI_CTYPE_STEAM ? 1.0f : 0.5f,
                           nowNs(g), &g->pmSink);
         } else if (touchpad == 0) { // the one the host is told of
+            int known = eventType == LI_TOUCH_EVENT_DOWN || finger >= 32 || (s->touchDown & 1u << finger);
             if (finger < 32) {
                 if (eventType == LI_TOUCH_EVENT_DOWN) s->touchDown |= 1u << finger;
                 else if (eventType == LI_TOUCH_EVENT_UP || eventType == LI_TOUCH_EVENT_CANCEL)
                     s->touchDown &= ~(1u << finger);
             }
-            if (g->extra.touch)
+            // A finger that went down while the pad wasn't the host's, or was cancelled, stays unheard until it is lifted
+            if (known && g->extra.touch)
                 g->extra.touch(g->extra.user, (uint8_t)s->number, (uint8_t)eventType, finger, x, y, pressure);
         }
     }
@@ -947,6 +959,19 @@ void gpTrackpadClick(Gamepads* g, int id, int down) {
     if (s && which == 0 && trackpadOn(g, s) && trackpadIndex(s) == 1 && s->info.vendor == 0x28de
         && s->info.product >= 0x1302 && s->info.product <= 0x1305)
         trackpadClick(&s->tp, down, live(g) && s->announced, nowNs(g), &g->pmSink);
+    pthread_mutex_unlock(&g->lock);
+}
+
+void gpTouchesLetGo(Gamepads* g, int id) {
+    pthread_mutex_lock(&g->lock);
+    int which = 0;
+    GpSlot* s = find(g, id, &which);
+    if (s && which == 0) {
+        cancelTouches(g, s);
+        trackpadRelease(&s->tp, &g->pmSink);
+        s->tp.clickDown = 0;
+        s->touching = 0;
+    }
     pthread_mutex_unlock(&g->lock);
 }
 
@@ -990,6 +1015,12 @@ int gpWantsTick(Gamepads* g) {
                 && (padMouseWantsTick(&g->slot[i].pm) || trackpadWantsTick(&g->slot[i].tp));
     pthread_mutex_unlock(&g->lock);
     return want;
+}
+
+int gpWaitMs(int open, int ticking, int windowPumps, int steamControllers) {
+    if (ticking) return PADMOUSE_TICK_MS;
+    if (open <= 0) return GP_NO_PAD_MS;
+    return windowPumps ? 4 : steamControllers ? 20 : 250;
 }
 
 void gpTick(Gamepads* g) {

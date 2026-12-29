@@ -26,6 +26,10 @@ struct Sample {
 // The window's row (without the time): the printf of vrtiming.py's per-second line after the clock.
 std::string rowText(const std::string& clock, const std::vector<Sample>& win);
 
+// When the row after this one is due, on a clock in seconds. A row's lateness is made up for, but not seconds with no
+// frames to write (the headset asleep, no scene): those rows would come four a second
+inline double nextRow(double due, double now) { return now > due + 1.0 ? now + 1.0 : due + 1.0; }
+
 int run(const std::vector<std::string>& args);
 
 }  // namespace vrtiming

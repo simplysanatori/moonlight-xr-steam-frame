@@ -27,6 +27,7 @@ cat > "$t/logs/moonlight.log.tmpl" <<'LOG'
 12:34:56.805 I keyboard Robin's Notebook K2 grabbed for the host
 12:34:56.806 I gamepad #2 arrived: Robin's DualSense (VID/PID 054c/0ce6)
 12:34:56.807 I network path: learned address of launcher-only-pc
+12:34:56.808 I "native-only-pc" is now offline, "profile-only-pc" is now offline
 HOME=/home/someone
 XDG_RUNTIME_DIR=/run/user/1000
 MLXR_VERBOSE=1
@@ -40,12 +41,16 @@ printf '[6E1F0C2A-3B4D-4E5F-8A9B-0C1D2E3F4A5B]\nname = test-pc-name\n[0E1F0C2A-3
 printf '# a comment about the host\n[stream]\nhost = 192.168.1.10\napp = My Game\nbitrate_kbps = 50000\nresolution = 2560x1440\ncodec = hevc\nlast_server_name = test-pc-name\nunique_id = 0123456789abcdef\nprivate_key = 0123\nsave_path = /home/someone/x\nssid = Example Home Net\n[vr]\nstats = true\nkeyboard_layout = compact\nmac_addr = 02:f0:2c:5d:a5:10\ncert = x.pem\n[debug]\nfile_log = verbose\n' > "$t/cfg/config.ini"
 mkdir -p "$t/home-tester/.config/Moonlight Game Streaming Project"
 printf '[hosts]\n1\\hostname=launcher-only-pc\nsize=1\n' > "$t/home-tester/.config/Moonlight Game Streaming Project/Moonlight.conf"
+mkdir -p "$t/home-tester/.config/Moonlight XR Native" "$t/xdg/Other Profile"
+printf '[hosts]\n1\\hostname=native-only-pc\nsize=1\n' > "$t/home-tester/.config/Moonlight XR Native/Moonlight XR Native.conf"
+printf '[hostsbackup]\n1\\hostname=profile-only-pc\nsize=1\n' > "$t/xdg/Other Profile/Other Profile.conf"
 # the ray recorder's file (MLXR_RAY_DEBUG): an old one and a newer one, the newer is bundled, header once
 ray_row='1000000000,0,0xf,0.0000,0.0000,0.0000,0.00000,0.00000,0.00000,1.00000,3,1,0xf,1,-0.2500,-0.3000,-0.3000'
 printf 't_ns,to_head,head_flags,hx,hy,hz\nold-row-not-wanted\n' > "$t/out/ray-20260101-000000.csv"
 touch -d '2026-01-01 00:00:00' "$t/out/ray-20260101-000000.csv"
 { printf 't_ns,to_head,head_flags,hx,hy,hz\n'; for i in 1 2 3; do echo "$ray_row"; done; } > "$t/out/ray-20261029-120000.csv"
 HOME="$t/home-tester" MLXR_LOG_DIR="$t/logs" MLXR_CONFIG_DIR="$t/cfg" MLXR_EXTRA_NAMES="test-box-name" REPORT_DIR="$t/out" \
+    XDG_CONFIG_HOME="$t/xdg" MLXR_LAUNCHER_PROFILE="Other Profile" \
     "$ROOT/tools/bug-report.sh" > "$t/stdout" 2>&1 || { cat "$t/stdout"; echo "bug-report.sh failed"; exit 1; }
 zip="$(ls "$t"/out/*.zip)"
 python3 -I -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); [sys.stdout.write("== "+n+"\n"+z.read(n).decode()+"\n") for n in z.namelist()]' "$zip" > "$t/all.txt"
@@ -56,7 +61,7 @@ printf 'VERSION\nconfig.ini\nmoonlight.log\nray.csv\nsystem.txt\n' | sort > "$t/
 diff "$t/want.txt" "$t/files.txt" > /dev/null || { echo "unexpected file list:"; cat "$t/files.txt"; fail=1; }
 grep -qiE 'hosts\.ini|\.pem|\.key|uniqueid|servercerts|\.conf|kernel\.txt|SUMMARY' "$t/files.txt" && { echo "forbidden file in the zip"; fail=1; }
 # nothing identifying in any file
-for s in 192.168.1.10 10.35.50 100.64.0.5 203.0.113.50 10.0.0.5 fe80::1c2d 2001:db8 02:f0:2c 06:5a:5c test-pc-name other-pc-name test-box-name saved-pc-only Saved-PC-Only launcher-only-pc "Robin's" \
+for s in 192.168.1.10 10.35.50 100.64.0.5 203.0.113.50 10.0.0.5 fe80::1c2d 2001:db8 02:f0:2c 06:5a:5c test-pc-name other-pc-name test-box-name saved-pc-only Saved-PC-Only launcher-only-pc native-only-pc profile-only-pc "Robin's" \
          'Example Home Net' 1A2B3C4D 0123456789abcdef deadbeefdeadbeef 6E1F0C2A someone@example.com userdata/1234/ AB:CD:EF MIIBsz 'BEGIN CERT' \
          'private_key' 'My Game' /home/someone /home/steamos /run/user/1000 76561198012345678 'HOME=' 'XDG_RUNTIME_DIR' 'last_server_name' 'save_path' 'unique_id' 'mac_addr' 'cert =' 'comment about'; do
     grep -qF -- "$s" "$t/all.txt" && { echo "not masked: $s"; fail=1; }

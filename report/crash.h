@@ -72,7 +72,8 @@ void mlxr_crash_note_child_end(const char* dir, const char* part, int signal, in
 long mlxr_crash_oom_kills(void);
 
 // A run of <part> that did not end cleanly becomes <dir>/<part>-pending (with log_end, the size of
-// log_path now, so the report reads that run's lines and not the next's; NULL for none). Returns 1
+// log_path now, so the report reads that run's lines and not the next's; NULL for none). The log is
+// kept as <part>-pending.log for as long as the report waits, whatever becomes of log_path. Returns 1
 // when there is a pending report (new or left from before), 0 when none. A marker whose process
 // still runs is left alone.
 int mlxr_crash_take(const char* dir, const char* part, const char* log_path);

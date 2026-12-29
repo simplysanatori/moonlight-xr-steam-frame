@@ -726,6 +726,81 @@ static void testMotionMirror(void) {
     gpDestroy(&g);
 }
 
+// The real pad drops out and comes back (a new id, the same serial) while Steam's copy stays listed
+static void testMirrorReturn(void) {
+    Gamepads g;
+    reset(&g);
+    GpInfo real = dualsense("DualSense", "X"), copy = xbox("Steam Virtual Gamepad", "");
+    copy.vendor = 0x28de;
+    copy.product = 0x11ff;
+    copy.mirror = 1;
+    CHECK(gpAdd(&g, 20, &real) == 0);
+    CHECK(gpAdd(&g, 21, &copy) == 0);
+    gpStreamStart(&g);
+    gpSetActive(&g, 1);
+    gpMotionState(&g, 0, LI_MOTION_TYPE_GYRO, 250);
+    gpRemove(&g, 20);
+    // in between a look at the desktop: the copy has no sensor to switch
+    gpSetActive(&g, 0);
+    gpSetActive(&g, 1);
+    int arrivals = 0;
+    for (int i = 0; i < eventCount; i++) arrivals += events[i].kind == 1;
+    CHECK(gpAdd(&g, 22, &real) == 0);
+    for (int i = 0; i < eventCount; i++) arrivals -= events[i].kind == 1;
+    CHECK(arrivals == 0); // the host never lost it
+    PadOutPacket pk = pkt(A_FLAG, 0, 0);
+    gpState(&g, 22, &pk);
+    CHECK(events[eventCount - 1].kind == 2 && events[eventCount - 1].pk.buttonFlags == A_FLAG);
+    // the host asked for the gyroscope once, at the arrival
+    CHECK(sensCount > 0 && sensLog[sensCount - 1].id == 22 && sensLog[sensCount - 1].type == LI_MOTION_TYPE_GYRO && sensLog[sensCount - 1].hz == 250);
+    gpMotion(&g, 22, LI_MOTION_TYPE_GYRO, 1, 1, 1, 100);
+    gpTouch(&g, 22, LI_TOUCH_EVENT_DOWN, 0, 0.5f, 0.5f, 1.0f);
+    CHECK(countExtras(1) == 1 && countExtras(3) == 1);
+    CHECK(gpAdd(&g, 23, &real) == -1); // and the same pad twice is still one
+    gpDestroy(&g);
+}
+
+// Two pads that drop out and come back in the other order: each is its own player again, whichever of a pad and
+// its copy the host was told of first
+static void testMirrorReturnTwo(void) {
+    GpInfo x = dualsense("DualSense", "X"), y = dualsense("DualSense", "Y"), z = dualsense("DualSense", "Z");
+    GpInfo copy = xbox("Steam Virtual Gamepad", "");
+    copy.vendor = 0x28de;
+    copy.product = 0x11ff;
+    copy.mirror = 1;
+    for (int copyFirst = 0; copyFirst < 2; copyFirst++) {
+        Gamepads g;
+        reset(&g);
+        gpStreamStart(&g);
+        gpSetActive(&g, 1);
+        if (copyFirst) {
+            CHECK(gpAdd(&g, 21, &copy) == 0 && gpAdd(&g, 31, &copy) == 1);
+            CHECK(gpAdd(&g, 20, &x) == 0 && gpAdd(&g, 30, &y) == 1);
+        } else {
+            CHECK(gpAdd(&g, 20, &x) == 0 && gpAdd(&g, 21, &copy) == 0);
+            CHECK(gpAdd(&g, 30, &y) == 1 && gpAdd(&g, 31, &copy) == 1);
+            gpMotionState(&g, 1, LI_MOTION_TYPE_GYRO, 250); // the host was told of the copy's caps otherwise: no gyro
+        }
+        gpRemove(&g, 20);
+        gpRemove(&g, 30);
+        sensCount = 0;
+        CHECK(gpAdd(&g, 32, &y) == 1);
+        CHECK(gpAdd(&g, 22, &x) == 0);
+        if (!copyFirst) CHECK(sensCount == 1 && sensLog[0].id == 32 && sensLog[0].hz == 250);
+        int n = eventCount;
+        PadOutPacket pk = pkt(A_FLAG, 0, 0);
+        gpState(&g, 32, &pk);
+        gpState(&g, 31, &pk); // and Steam's echo of it
+        CHECK(eventCount == n + 1 && events[n].number == 1 && events[n].pk.buttonFlags == A_FLAG);
+        CHECK(gpAdd(&g, 33, &y) == -1); // the same pad twice is still one
+        // Another pad that takes the copy of one that is away doesn't keep that one out
+        gpRemove(&g, 22);
+        CHECK(gpAdd(&g, 40, &z) == 0);
+        CHECK(gpAdd(&g, 23, &x) == 2);
+        gpDestroy(&g);
+    }
+}
+
 static void testBatteryTouchLed(void) {
     uint8_t st, pct;
     CHECK(gpBatteryFromPowerLevel(-1, &st, &pct) && st == LI_BATTERY_STATE_UNKNOWN && pct == LI_BATTERY_PERCENTAGE_UNKNOWN);
@@ -774,6 +849,9 @@ static void testBatteryTouchLed(void) {
     gpTouch(&g, 10, LI_TOUCH_EVENT_MOVE, 1, 0.5f, 0.5f, 1.0f); // unfocused: dropped
     CHECK(countExtras(3) == 5);
     gpSetActive(&g, 1);
+    gpTouch(&g, 10, LI_TOUCH_EVENT_MOVE, 1, 0.6f, 0.5f, 1.0f); // cancelled and still on the pad: not the host's any more
+    gpTouch(&g, 10, LI_TOUCH_EVENT_UP, 1, 0.6f, 0.5f, 0.0f);
+    CHECK(countExtras(3) == 5);
 
     // LED: a pad with one gets the host's colour while it is on the host
     CHECK(gpSetLed(&g, 0, 1, 2, 3) == 1);
@@ -1642,11 +1720,38 @@ static void test_trackpad(void) {
     gpTrackpadClick(&g, 20, 1); // the tap's button goes up first
     gpTrackpadClick(&g, 20, 0);
     CHECK(pmCountOf(PM_BUTTON) == 4 && countExtras(3) == 2);
+
+    // it becomes the pointer with a finger on each pad and the right one pressed: the PC lets go of all of it
+    gpTouchOn(&g, 20, 0, LI_TOUCH_EVENT_DOWN, 0, 0.5f, 0.5f, 1.0f);
+    gpTouchOn(&g, 20, 1, LI_TOUCH_EVENT_DOWN, 0, 0.5f, 0.5f, 1.0f);
+    gpTrackpadClick(&g, 20, 1);
+    pmClear();
+    gpTouchesLetGo(&g, 20);
+    CHECK(countExtras(3) == 4 && extras[extraCount - 1].type == LI_TOUCH_EVENT_CANCEL_ALL && pmCountOf(PM_BUTTON) == 1);
+    gpTouchesLetGo(&g, 20);
+    CHECK(countExtras(3) == 4 && pmCountOf(PM_BUTTON) == 1);
+    // and a gamepad again with both still down: neither says anything until it is put down anew
+    gpTouchOn(&g, 20, 0, LI_TOUCH_EVENT_MOVE, 0, 0.9f, 0.5f, 1.0f);
+    gpTouchOn(&g, 20, 0, LI_TOUCH_EVENT_UP, 0, 0.9f, 0.5f, 0.0f);
+    gpTouchOn(&g, 20, 1, LI_TOUCH_EVENT_MOVE, 0, 0.9f, 0.5f, 1.0f);
+    gpTouchOn(&g, 20, 1, LI_TOUCH_EVENT_UP, 0, 0.9f, 0.5f, 0.0f);
+    gpTrackpadClick(&g, 20, 0);
+    CHECK(countExtras(3) == 4 && pmCountOf(PM_BUTTON) == 1 && pmCountOf(PM_MOVE) == 0);
+    gpTouchOn(&g, 20, 0, LI_TOUCH_EVENT_DOWN, 0, 0.5f, 0.5f, 1.0f);
+    CHECK(countExtras(3) == 5);
     gpDestroy(&g);
+}
+
+// The pad thread's wait: the ones with a pad open as they always were
+static void testWait(void) {
+    CHECK(gpWaitMs(1, 0, 0, 0) == 250 && gpWaitMs(2, 0, 0, 1) == 20 && gpWaitMs(1, 0, 1, 1) == 4);
+    CHECK(gpWaitMs(1, 1, 0, 0) == PADMOUSE_TICK_MS && gpWaitMs(1, 1, 1, 1) == PADMOUSE_TICK_MS);
+    CHECK(gpWaitMs(0, 0, 0, 0) == GP_NO_PAD_MS && gpWaitMs(0, 0, 1, 0) == GP_NO_PAD_MS);
 }
 
 int main(void) {
     testStickOptions();
+    testWait();
     testArrivalAndState();
     testNumbersAndMask();
     testDedup();
@@ -1659,6 +1764,8 @@ int main(void) {
     testMotionFlow();
     testMotionGating();
     testMotionMirror();
+    testMirrorReturn();
+    testMirrorReturnTwo();
     testBatteryTouchLed();
     testPadMouseConstants();
     testPadMouse();

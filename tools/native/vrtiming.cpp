@@ -50,7 +50,7 @@ static_assert(sizeof(CumulativeStats) == 112, "Compositor_CumulativeStats layout
 
 double now() {
     struct timespec ts;
-    clock_gettime(CLOCK_REALTIME, &ts);
+    clock_gettime(CLOCK_MONOTONIC, &ts);
     return ts.tv_sec + ts.tv_nsec * 1e-9;
 }
 
@@ -171,7 +171,7 @@ int run(const std::vector<std::string>& args) {
                                  f.m_nNumVSyncsToFirstView});
         }
         if (now() >= tNext && !win.empty()) {
-            tNext += 1.0;
+            tNext = nextRow(tNext, now());
             uint32_t nowPid = cumulative().m_nPid;
             if (nowPid != pid) { pid = nowPid; say("# " + strftimeNow("%H:%M:%S") + " scene app now pid " + std::to_string(pid)); }
             say(rowText(strftimeNow("%H:%M:%S"), win));

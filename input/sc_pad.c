@@ -144,6 +144,14 @@ int scpSensor(ScPad* s, int id, int gyro, float x, float y, float z, uint64_t us
     return keep;
 }
 
+int scpSilent(ScPad* s, int id) {
+    pthread_mutex_lock(&s->lock);
+    ScPadDevice* d = find(s, id);
+    int silent = d && s->gate.pointer && ours(s, d);
+    pthread_mutex_unlock(&s->lock);
+    return silent;
+}
+
 int scpWantsSensors(ScPad* s, int id) {
     pthread_mutex_lock(&s->lock);
     ScPadDevice* d = find(s, id);

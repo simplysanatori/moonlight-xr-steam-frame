@@ -325,6 +325,7 @@ MlxrSendResult mlxr_report_queue_send(const MlxrReportDirs* d, MlxrSendOutcome* 
     char q[700];
     queue_dir(d, q, sizeof q);
     MlxrSendResult res = MLXR_SEND_OK;
+    char went[40] = "";   // the last one sent
     for (int i = 0; i < n; i++) {
         char dir[800], p[900];
         snprintf(dir, sizeof dir, "%s/%s", q, items[i].id);
@@ -339,13 +340,18 @@ MlxrSendResult mlxr_report_queue_send(const MlxrReportDirs* d, MlxrSendOutcome* 
         Sends s;
         char before[40] = "";
         if (sent_scan(d, hash, before, &s)) {   // it went after all
+            fill_ref(out, before);
             rm_tree(dir);
             continue;
         }
         int wait = local_wait_minutes(&s);
         if (wait > 0) {
-            out->wait_minutes = wait;
             snprintf(out->log, sizeof out->log, "our own limit: one send in %d s, %d a day", SEND_GAP_S, SENDS_A_DAY);
+            if (went[0]) {   // this press did send: that is its answer, the rest wait for the next one
+                fill_ref(out, went);
+                return out->result = MLXR_SEND_OK;
+            }
+            out->wait_minutes = wait;
             return out->result = MLXR_SEND_RATE_LIMITED;
         }
         snprintf(p, sizeof p, "%s/envelope", dir);
@@ -363,6 +369,7 @@ MlxrSendResult mlxr_report_queue_send(const MlxrReportDirs* d, MlxrSendOutcome* 
             sent_add(d, kind[0] ? kind : "problem", items[i].id, hash[0] ? hash : items[i].id);
             rm_tree(dir);
             if (sent) (*sent)++;
+            snprintf(went, sizeof went, "%s", items[i].id);
         }
         else if (res == MLXR_SEND_REJECTED) {
             if (queue_to_zip(d, dir, kind[0] ? kind : "problem", out->saved, sizeof out->saved) != 0) out->saved[0] = 0;
@@ -374,5 +381,6 @@ MlxrSendResult mlxr_report_queue_send(const MlxrReportDirs* d, MlxrSendOutcome* 
             return out->result = res;
         }
     }
+    if (went[0] && res == MLXR_SEND_OK) fill_ref(out, went);   // not that of one dropped after it
     return out->result = res;
 }
