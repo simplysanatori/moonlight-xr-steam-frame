@@ -14,7 +14,7 @@ static float clampUnit(float v) {
 void padStick(float x, float y, float deadzone, int* outX, int* outY) {
     x = clampUnit(x);
     y = clampUnit(y);
-    if (sqrtf(x * x + y * y) <= deadzone) {
+    if (!(sqrtf(x * x + y * y) > deadzone)) {   // not a number is a stick at rest
         *outX = 0;
         *outY = 0;
         return;
