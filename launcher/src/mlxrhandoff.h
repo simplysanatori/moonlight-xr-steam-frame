@@ -37,6 +37,8 @@ struct Plan {
     // run() sets as SteamVR's per-app preferredRefreshRate before the client starts; 0 leaves it
     // ("Match headset", a custom rate, 30 or 60 fps)
     int steamVrRefreshRate = 0;
+    // The Settings page's own fixed rate, 0 for none: SteamVR's again once a profile's stream has ended
+    int pageRefreshRate = 0;
     // Native (lane wave4-launcher): the settings profile in force for this stream (mlxrprofiles.h); the settings
     // go back when the last copy of the Plan is gone. Null for the Default.
     std::shared_ptr<MlxrProfiles::Applied> profile;
@@ -161,6 +163,13 @@ bool setSteamVrRefreshRate(int hz);
 // asked for it. A rate already written by this launcher run is not written again; the hand-off still writes
 // it before the client starts (a profile may pick another one). Not before the event loop runs.
 void setSteamVrRefreshRateEarly(int hz, const QString& why);
+// The app's own rate in steamvr.vrsettings (MLXR_VRSETTINGS: another file, tests): 0 when it has none there, -1 when the
+// file cannot be read
+int steamVrRateNow();
+// The rate a settings profile's stream took the place of goes back into SteamVR. run() does it when that stream has
+// ended; the launcher's start does it (in the background) after a launcher that was killed during one. A rate picked in
+// SteamVR meanwhile stays.
+void steamVrRateBack(bool launcherStart);
 
 // Moonlight XR Native (lane launcher2): the default video bitrate in hand-off mode is
 // twice stock's getDefaultBitrate for the same resolution and frame rate (stock's resolution

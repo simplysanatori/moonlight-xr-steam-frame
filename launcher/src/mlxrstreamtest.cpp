@@ -10,11 +10,8 @@
 #include <QDebug>
 #include <QDir>
 #include <QEventLoop>
-#include <QFile>
 #include <QFileInfo>
 #include <QHash>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QProcess>
 #include <QReadLocker>
 #include <QTextStream>
@@ -41,20 +38,8 @@ int MlxrStreamTest::headsetRate(int fps, bool match, bool customRate)
     if (picked > 0) {
         return picked;
     }
-    QString path = qEnvironmentVariable("MLXR_VRSETTINGS");
-    if (path.isEmpty()) {
-        path = QDir::homePath() + "/.config/openvr/config/steamvr.vrsettings";
-    }
-    QFile f(path);
-    if (f.open(QIODevice::ReadOnly)) {
-        const QJsonObject app = QJsonDocument::fromJson(f.readAll()).object()
-                                    .value("steam.app." + qEnvironmentVariable("SteamAppId").trimmed()).toObject();
-        const int hz = qRound(app.value("preferredRefreshRate").toDouble());
-        if (hz >= 60) {
-            return qMin(hz, MlxrHandoff::kMaxHeadsetFps);
-        }
-    }
-    return 0;
+    const int hz = MlxrHandoff::steamVrRateNow();
+    return hz >= 60 ? qMin(hz, MlxrHandoff::kMaxHeadsetFps) : 0;
 }
 
 // The settings object that has this property

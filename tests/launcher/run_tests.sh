@@ -922,6 +922,52 @@ cp "$ini" "$t/ini.cog"; printf '[vr]\nmotion_aim = false\n' > "$ini"
 out="$(MLXR_LAUNCHER_TEST_AFTER=1 MLXR_NATIVE_CLIENT="$t/cog-client.sh" selftest "gaming-pc:Desktop")"
 expect "a setting changed in the headset is the pages' after the stream" "$(echo "$out" | grep 'SELFTEST: after:')" " vr.motion_aim=true"
 cp "$t/ini.cog" "$ini"
+# a profile's display rate is SteamVR's for its stream only. This vrcmd writes the file it is read from, as SteamVR does.
+cat >"$t/vrcmd-file" <<'VRCMD'
+#!/bin/bash
+echo "$*" >> "$FAKE_VRCMD_LOG"
+printf '{"%s":{"preferredRefreshRate":%s}}' "${2%.*}" "$3" > "$MLXR_VRSETTINGS"
+VRCMD
+printf '#!/bin/bash\nprintf \x27{"steam.app.%s":{"preferredRefreshRate":72}}\x27 > "$MLXR_VRSETTINGS"\n' $APPID > "$t/pick-client.sh"
+printf '#!/bin/bash\nkill -KILL $PPID\n' > "$t/kill-client.sh"
+chmod +x "$t/vrcmd-file" "$t/pick-client.sh" "$t/kill-client.sh"
+rates() { sed 's/.* //' "$FAKE_VRCMD_LOG" | tr '\n' ' '; }
+vrs() { printf '{"steam.app.%s":{"preferredRefreshRate":%s}}' $APPID "$1" > "$t/vrs"; }
+rated() { # command: the launcher with this SteamVR
+    : > "$FAKE_VRCMD_LOG"
+    SteamAppId=$APPID MLXR_VRCMD="$t/vrcmd-file" MLXR_VRSETTINGS="$t/vrs" "$@"
+}
+rstream() { MLXR_NATIVE_CLIENT="${1:-$fake}" rated selftest "gaming-pc:Desktop" >"$t/stdout"; }
+cp "$CONF" "$t/conf.rate"
+setconf fps=90 mdns=false; SECTION=mlxr setconf match_headset_fps=true custom_refresh_rate=
+pops 'set|fps|120~set|matchHeadsetFps|false~create|Fast~assign|gaming-pc||Fast' >/dev/null
+vrs 144; rstream
+expect "a profile's rate: set for its stream, then SteamVR's own again" "[$(rates)]" "[120 144 ]"
+grep -q '^rate_back_' "$CONF" && fail "a profile's rate: still noted after it went back" || ok "a profile's rate: nothing is left to put back"
+vrs 120; rstream
+expect "a profile's rate: the same as SteamVR's, nothing to put back" "[$(rates)]" "[120 ]"
+vrs 144; rstream "$t/pick-client.sh"
+expect "a profile's rate: one picked in SteamVR during the stream stays" "[$(rates)]" "[120 ]"
+expect "a profile's rate: and that is logged" "$(cat "$t/stderr")" "72 Hz was picked there during a profile's stream"
+SECTION=mlxr setconf match_headset_fps=false
+vrs 90; rstream
+expect "a profile's rate: the page's own fixed one is back after it" "[$(rates)]" "[120 90 ]"
+SECTION=mlxr setconf match_headset_fps=true
+vrs 144; rstream "$t/kill-client.sh"
+grep -q "^rate_back_$APPID=144 120\$" "$CONF" && ok "a profile's rate: a killed launcher has noted what goes back" || fail "a profile's rate: $(grep rate_back "$CONF")"
+rstream   # the start puts it back, then the stream has the profile's
+expect "a profile's rate: the next stream after that" "[$(rates)]" "120 144 ]"
+grep -q ':144}' "$t/vrs" && ok "a profile's rate: SteamVR has its own again" || fail "a profile's rate: SteamVR is left with $(cat "$t/vrs")"
+if [ -n "$SHOTS" ]; then
+    vrs 144; rstream "$t/kill-client.sh"
+    MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_SCREENSHOT="$t/rate.png@2500" rated "$RUN" >"$t/rate.out" 2>&1
+    expect "a profile's rate: the next start puts it back" "[$(rates)]" "[144 ]"
+    grep -q '^rate_back_' "$CONF" && fail "a profile's rate: noted after the start" || ok "a profile's rate: and once only"
+fi
+pops 'remove|Fast' >/dev/null
+vrs 144; rstream
+expect "no profile and Match headset: SteamVR's rate is left alone" "[$(rates)]" "[]"
+cp "$t/conf.rate" "$CONF"; cp "$t/ini.cog" "$ini"; rm -f "$MLXR_CRASH_DIR"/launcher-*
 # --- 4a. lane flatvr-140: VR and the flat window. The client is told it may switch (--flat-vr --mode-stdin), its
 # MLXR_MODE lines are read line by line, the flat window is docked in the theater (mlxr-frame-tools screen) and,
 # before VR again, back into the dashboard, then the client gets its answer on stdin. flatvr.ini can turn it off.
