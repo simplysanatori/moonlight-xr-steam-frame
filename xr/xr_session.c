@@ -79,6 +79,7 @@ static unsigned g_releaseSerial, g_releaseDone;
 static atomic_int g_streaming;
 // Native (lane wristglance-160): when this stream started, 0 with none. A reconnect leaves it: the stream is on.
 static _Atomic int64_t g_playStartNs;
+static int64_t g_padStartOver; // native (lane ft-aim): padStartKept of the VR run before
 static atomic_int g_lowerOffer; // native (lane streaming-160): xr_app_offer_lower_bitrate
 static char g_notices[4][160];
 static int g_noticeCount;
@@ -3433,6 +3434,7 @@ int xr_app_run(const XrAppConfig* cfg) {
     mlxr_slow_init(&host.slow);
     xrDefaultPlacement(&host.distance, &host.quadWidth, &host.curvature);
     xrCtxDefaults(ctx, cfg->videoWidth, cfg->videoHeight, cfg->fps);
+    ctx->padStart.over = g_padStartOver;
     sysSampleNone(&ctx->sysNow);
     heatStart(&host);
 
@@ -4504,6 +4506,7 @@ fail:;
     else {
         xr_vk_destroy(&vk);
     }
+    g_padStartOver = padStartKept(&ctx->padStart, ctx->padMode);
     free(ctx);
     return rc;
 }

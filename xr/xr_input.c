@@ -8366,8 +8366,8 @@ static void padStartFrame(XrCtx* ctx) {
     for (int h = 0; h < HAND_COUNT; h++) {
         ready = ready && ctx->profileKind[h] == PROFILE_CONTROLLER && !ctx->steam.hand[h].on;
     }
-    int go = padStartStep(&ctx->padStart, ctx->padStartMode, ctx->motion.on || ctx->motion.setting, ctx->streaming,
-                          ready && controlsNeutral(ctx), ctx->padMode);
+    int go = padStartStep(&ctx->padStart, ctx->padStartMode, ctx->motion.on || ctx->motion.setting,
+                          ctx->streaming ? ctx->playStartNs : 0, ready && controlsNeutral(ctx), ctx->padMode);
     if (go != 0) {
         setPadMode(ctx, go > 0, go > 0 ? "the settings" : "the stream's end");
     }

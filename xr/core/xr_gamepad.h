@@ -201,15 +201,19 @@ int padToggleStep(PadToggle* t, int menu, int grip, int64_t nowNs, int* startOk)
 #define PAD_START_COUNT 2
 
 typedef struct {
-    int done; // this stream has had its start, or its mode was changed before that came
-    int ours; // the gamepad mode that is on is the one the start turned on
+    int64_t over; // the stream that has had its start, or had its mode changed before that came
+    int ours;     // the gamepad mode that is on is the one the start turned on
 } PadStart;
 
-// One frame. motion is [vr] motion_aim, which starts a stream its own way and has the shortcut for itself;
-// ready is the picture up, nothing over it, both controllers there with every control let go; padMode is the
-// mode now. Returns 1 to go to gamepad mode, once a stream, and -1 to go back to the pointer as a stream ends
-// in the mode the start turned on, since the headset's own list of apps needs a pointer. Else 0.
-int padStartStep(PadStart* s, int setting, int motion, int streaming, int ready, int padMode);
+// One frame. motion is [vr] motion_aim, which starts a session its own way and has the shortcut for itself;
+// stream is when the stream started, which tells it from any other, or 0 with none; ready is the picture up,
+// nothing over it, both controllers there with every control let go; padMode is the mode now. Returns 1 to go to
+// gamepad mode, once a stream, and -1 to go back to the pointer as a stream ends in the mode the start turned
+// on, since the headset's own list of apps needs a pointer. Else 0.
+int padStartStep(PadStart* s, int setting, int motion, int64_t stream, int ready, int padMode);
+// PadStart.over for the next session, as Switch to Flat ends one in the middle of a stream: a pointer gone back to
+// stays, and gamepad mode, which every session starts without, is started again.
+int64_t padStartKept(const PadStart* s, int padMode);
 
 // The Guide button on the Frame controllers, which have none: the left View
 // button (Back) and the right Menu button (Start) held together for

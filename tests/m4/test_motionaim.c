@@ -501,18 +501,36 @@ static void keysHoldAim(void) {
 }
 
 // Native (lane ft-aim): [vr] controllers_start = gamepad, through the same way in as the shortcut
+static void stream(int on) {   // as xr_session.c says one started or ended
+    c->playStartNs = on ? nowT : 0;
+    c->streaming = on;
+}
+
 static void newStream(int gamepad, int aim) {
     rest();
     setUp(aim);
-    c->streaming = 0;
+    stream(0);
     step();
     c->videoShown = 0;
     st.controllers_start = gamepad;
     xrApplySettings(c, &st);
     memset(&c->notices, 0, sizeof(c->notices));
-    c->streaming = 1;
+    stream(1);
     hold(5);
     CHECK(!c->padMode);   // no picture yet
+}
+
+// A session has an XrCtx of its own, and xr_app_run hands it padStartKept's of the one before. Its first frame has
+// not been told of the stream yet
+static void toFlatAndBack(void) {
+    int64_t kept = padStartKept(&c->padStart, c->padMode), started = c->playStartNs;
+    memset(&c->padStart, 0, sizeof(c->padStart));
+    c->padMode = 0;
+    c->padStart.over = kept;
+    c->playStartNs = c->streaming = 0;
+    step();
+    c->playStartNs = started;
+    c->streaming = 1;
 }
 
 static void startsAsGamepad(void) {
@@ -548,6 +566,19 @@ static void startsAsGamepad(void) {
     xrApplySettings(c, &st);
     hold(20);
     CHECK(!c->padMode);
+    // nor Switch to Flat and back, which is a new session in the same stream
+    toFlatAndBack();
+    hold(20);
+    CHECK(!c->padMode);
+    // which has gamepad mode again where that was left on
+    shortcut();
+    CHECK(c->padMode);
+    toFlatAndBack();
+    CHECK(!c->padMode);
+    hold(20);
+    CHECK(c->padMode);
+    shortcut();
+    CHECK(!c->padMode);
     // The shortcut used before the picture is the user's own word
     newStream(PAD_START_GAMEPAD, 0);
     shortcut();
@@ -557,21 +588,21 @@ static void startsAsGamepad(void) {
     hold(20);
     CHECK(!c->padMode);
     // The next stream starts in it again. The headset's own list between the two has a pointer
-    c->streaming = 0;
+    stream(0);
     hold(3);
-    c->streaming = 1;
+    stream(1);
     hold(3);
     CHECK(c->padMode);
-    c->streaming = 0;
+    stream(0);
     hold(3);
     CHECK(!c->padMode);
     // but gamepad mode the user turned on stays as it is
     c->padStartMode = PAD_START_POINTER;
-    c->streaming = 1;
+    stream(1);
     hold(3);
     shortcut();
     CHECK(c->padMode);
-    c->streaming = 0;
+    stream(0);
     hold(3);
     CHECK(c->padMode);
     // Motion aim has its own start, and its shortcut never ends up in the gamepad
