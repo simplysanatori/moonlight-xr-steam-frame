@@ -1,6 +1,7 @@
 // Native (1.4.0): the flat window's rules with no window or GPU (ui/flat_ui.h): which keys go to the PC as keys and
 // which as text, the text's cleaning, the guard against a physical keyboard's keys sent twice. GPLv3.
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -76,6 +77,83 @@ static void testCursor(void) {
     CHECK(flatui_cursor_shown(0, 960, 942, 0, 138, 1920, 804) == 1);   // the bar below
     CHECK(flatui_cursor_shown(1, 960, 540, 0, 138, 1920, 804) == 1);   // the Quick Menu open: shown
     CHECK(flatui_cursor_shown(0, -1, -1, 0, 138, 1920, 804) == 1);     // not over the window yet
+}
+
+static void testButtonsUp(void) {
+    // Left and right went down over the picture, the Quick Menu opened, left comes up on the card: the PC's up, once
+    unsigned held = 1u << 1 | 1u << 3;
+    int up[4] = { 0, 1, 0, 0 };
+    CHECK(flatui_buttons_up(&held, up) == 1u << 1 && held == 1u << 3);
+    CHECK(flatui_buttons_up(&held, up) == 0 && held == 1u << 3);
+    // The menu's own click (never the PC's), and nothing up
+    int all[4] = { 1, 1, 1, 1 }, none[4] = { 0 };
+    CHECK(flatui_buttons_up(&held, none) == 0);
+    CHECK(flatui_buttons_up(&held, all) == 1u << 3 && held == 0);
+    CHECK(flatui_buttons_up(&held, all) == 0);
+}
+
+static void testClear(void) {
+    CHECK(!flatui_clear_due(1, 1920, 804, 0, 0, 1920, 804));       // the stream's shape: the picture is all of it
+    CHECK(flatui_clear_due(1, 1920, 1080, 0, 138, 1920, 804));     // bars above and below
+    CHECK(flatui_clear_due(1, 1920, 1080, 240, 0, 1440, 1080));    // left and right
+    CHECK(flatui_clear_due(1, 1920, 1080, 0, 0, 1920, 1079));      // one row (rounding down leaves no offset)
+    CHECK(flatui_clear_due(1, 1921, 1080, 0, 0, 1920, 1080));
+    CHECK(flatui_clear_due(0, 1920, 804, 0, 0, 1920, 804));        // no picture yet
+}
+
+static void testDrawDue(void) {
+    FlatUiDrawn last, now;
+    memset(&last, 0, sizeof(last));
+    last.planes[0] = 0x1234;
+    last.picture = 2;
+    last.w = 1920;
+    last.h = 1080;
+    last.dim = 1.0f;
+    memcpy(&now, &last, sizeof(now));
+    CHECK(!flatui_draw_due(&last, &now, 0, 0));
+    CHECK(!flatui_draw_due(&last, &now, 0, FLATUI_KEEP_MS - 1));
+    CHECK(flatui_draw_due(&last, &now, 1, 0));                    // a new picture, an overlay's drawing, the window
+    CHECK(flatui_draw_due(&last, &now, 0, FLATUI_KEEP_MS));       // once a second whatever happens
+    CHECK(flatui_draw_due(&last, &now, 0, -1));
+    // Anything of what is shown: every byte counts, but for HDR's two measured numbers
+    int missed = 0;
+    for (size_t i = 0; i < offsetof(FlatUiDrawn, peak); i++) {
+        ((unsigned char*)&now)[i] ^= 1;
+        if (!flatui_draw_due(&last, &now, 0, 0)) missed++;
+        ((unsigned char*)&now)[i] ^= 1;
+    }
+    CHECK(missed == 0 && !flatui_draw_due(&last, &now, 0, 0));
+    now.box[3].shown = 1;                                         // the toast comes
+    CHECK(flatui_draw_due(&last, &now, 0, 0));
+    memcpy(&last, &now, sizeof(last));
+    CHECK(!flatui_draw_due(&last, &now, 0, 0));
+    now.box[3].shown = 0;                                         // and goes, with no drawing of its own
+    CHECK(flatui_draw_due(&last, &now, 0, 0));
+    // HDR: the peak and the PC's white as each picture's measurement moves them, no second drawing of the same picture;
+    // a scene cut, the first measurement and a slow drift that adds up are drawn
+    last.peak = now.peak = 1000.0f;
+    last.white = now.white = 400.0f;
+    memcpy(&last, &now, sizeof(last));
+    now.peak = 1004.0f;
+    CHECK(!flatui_draw_due(&last, &now, 0, 0));
+    now.peak = 940.0f;
+    now.white = 405.0f;
+    CHECK(!flatui_draw_due(&last, &now, 0, 0) && flatui_draw_due(&last, &now, 1, 0));
+    CHECK(flatui_draw_due(&last, &now, 0, FLATUI_KEEP_MS));
+    now.white = 340.0f;
+    CHECK(flatui_draw_due(&last, &now, 0, 0));
+    now.white = 400.0f;
+    now.peak = 200.0f;
+    CHECK(flatui_draw_due(&last, &now, 0, 0));
+    last.peak = 0.0f;
+    CHECK(flatui_draw_due(&last, &now, 0, 0));
+    for (last.peak = now.peak = 1000.0f; now.peak < 1200.0f && !flatui_draw_due(&last, &now, 0, 0);) now.peak += 5.0f;
+    CHECK(now.peak > 1050.0f && now.peak < 1150.0f);
+    // The HDR rows of the Picture page draw at once, however small the step
+    memcpy(&last, &now, sizeof(last));
+    now.look.hdrWhite += 5;
+    now.white *= 1.02f;
+    CHECK(flatui_draw_due(&last, &now, 0, 0));
 }
 
 static void testPace(void) {
@@ -535,6 +613,13 @@ static void testKeyboardLayout(void) {
     int esc = keyOf(0, 0x1B);
     CHECK(flatui_kb_move(0, esc, -1, 0) == esc && flatui_kb_move(0, esc, 0, -1) == esc);
     CHECK(flatui_kb_move(0, q, 0, 0) == q && flatui_kb_move(0, -1, 1, 0) == -1);
+    // The focus kept over a change of the map ("Send to PC" on Korean is QWERTY): not on a key the map hasn't
+    CHECK(flatui_kb_focus(KB_MAP_KOREAN, KBF_HANGUL_KEY) == KBF_HANGUL_KEY);
+    int from = flatui_kb_focus(KB_MAP_QWERTY, KBF_HANGUL_KEY);
+    CHECK(from == q && flatui_kb_move(KB_MAP_QWERTY, from, 1, 0) == w);
+    CHECK(flatui_kb_move(KB_MAP_QWERTY, KBF_HANGUL_KEY, 1, 0) == KBF_HANGUL_KEY);   // what it was stuck on
+    CHECK(flatui_kb_focus(KB_MAP_KOREAN, KBF_ISO_KEY) == q && flatui_kb_focus(KB_MAP_AZERTY, KBF_ISO_KEY) == KBF_ISO_KEY);
+    CHECK(flatui_kb_focus(0, -1) == q && flatui_kb_focus(0, esc) == esc);
     // Every key is reached from Q by the D-pad (no key the pad can't get to)
     for (int map = 0; map < KB_MAP_COUNT; map++) {
         int n = kbfKeyCountFor(map), seen[KBF_KEY_COUNT_MAX] = { 0 }, queue[KBF_KEY_COUNT_MAX], qh = 0, qt = 0;
@@ -960,6 +1045,9 @@ int main(void) {
     testText();
     testPhysicalKeyboardGuard();
     testCursor();
+    testButtonsUp();
+    testClear();
+    testDrawDue();
     testPace();
     testMenuChord();
     testMenuNavigation();

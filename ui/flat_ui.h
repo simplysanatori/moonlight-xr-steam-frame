@@ -64,6 +64,13 @@ int flatui_key_plan(FlatUiKeys* k, int vk, int down, int mods, FlatUiKeyOut out[
 // (fx, fy, fw, fh), where the PC draws its own, unless the Quick Menu is open; over the letterbox bars and the menu it
 // shows
 int flatui_cursor_shown(int menuOpen, int x, int y, int fx, int fy, int fw, int fh);
+// The buttons the PC has down (*held, bit 1 << button for 1..3) that came up over the menu or the keyboard, which take
+// the pointer: the PC gets these ups all the same. Returns them, and takes them out of *held.
+unsigned flatui_buttons_up(unsigned* held, const int up[4]);
+
+// Whether the window's image (ww x wh) must be cleared before the picture is drawn at (x, y, w, h): none yet (have 0),
+// or some of the window is left beside it
+int flatui_clear_due(int have, int ww, int wh, int x, int y, int w, int h);
 
 // ---- pacing ---------------------------------------------------------------------------------------------------
 // The flat loop draws once per refresh of the window's display (gamescope's WSI overrides FIFO, so a present doesn't
@@ -238,6 +245,34 @@ typedef struct FlatUiPicture {
 } FlatUiPicture;
 void flatui_picture_of(const struct Settings* s, FlatUiPicture* out);
 
+// ---- what the window shows ------------------------------------------------------------------------------------
+// All that goes into the window's image but the picture's and the overlays' own pixels. Compared as bytes: zeroed
+// (memset) before it is filled.
+#define FLATUI_BOXES 4
+#define FLATUI_KEEP_MS 1000
+#define FLATUI_NITS_SAME 0.10f
+typedef struct FlatUiDrawn {
+    uint64_t planes[3];                  // the picture's images
+    int picture;                         // 0 none, else its kind + 1
+    int videoW, videoH, texW, texH;
+    unsigned colour;
+    float hdr[2];                        // black level, saturation
+    int x, y, w, h;                      // the picture in the window
+    float dim;                           // under the Quick Menu's card
+    FlatUiPicture look;
+    struct {
+        int shown, blend, x, y, w, h;
+    } box[FLATUI_BOXES];                 // the overlays
+    // HDR: the scene's peak and the PC's white in nits, 0 none. Last, compared on their own: each new picture's
+    // measurement moves them a little just after it is drawn, and that alone would draw every picture twice. Less than
+    // FLATUI_NITS_SAME waits for the next picture; a scene cut's jump doesn't.
+    float peak, white;
+} FlatUiDrawn;
+// Whether this refresh is drawn and presented; if not the window keeps its last image. `must`: a new picture, an
+// overlay's new drawing, or anything of the window's own. Else when `now` isn't what the last present had (`last`), and
+// FLATUI_KEEP_MS after it (sinceMs) all the same.
+int flatui_draw_due(const FlatUiDrawn* last, const FlatUiDrawn* now, int must, int64_t sinceMs);
+
 // ---- the keyboard -------------------------------------------------------------------------------------------------
 // The headset's Full keyboard (xr/core/xr_kbfull.h: its keys, its key maps, its modifier rules) over the lower part
 // of the flat window, the picture above it as it was. Its layout key is Hide here. Keys are the Full keyboard's
@@ -255,6 +290,8 @@ int flatui_kb_key_at(const FlatUiKbLayout* l, int map, int x, int y);
 int flatui_kb_move(int map, int from, int dx, int dy);
 // Where the D-pad starts: Q's key
 int flatui_kb_first(int map);
+// The key the focus is on as this map has it: `key` itself, or Q's where the map has no such key
+int flatui_kb_focus(int map, int key);
 // The Hide key (the Full keyboard's layout key)
 int flatui_kb_is_hide(int key);
 

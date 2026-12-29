@@ -2,6 +2,7 @@
 #include "flat_ui.h"
 
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -262,6 +263,25 @@ int flatui_cursor_shown(int menuOpen, int x, int y, int fx, int fy, int fw, int 
     if (x < 0 || y < 0) return 1;
     int over = x >= fx && y >= fy && x < fx + fw && y < fy + fh;
     return !over;
+}
+
+unsigned flatui_buttons_up(unsigned* held, const int up[4]) {
+    unsigned out = 0;
+    for (int b = 1; b <= 3; b++)
+        if (up[b]) out |= *held & (1u << b);
+    *held &= ~out;
+    return out;
+}
+
+int flatui_clear_due(int have, int ww, int wh, int x, int y, int w, int h) {
+    return !have || x > 0 || y > 0 || x + w < ww || y + h < wh;
+}
+
+static int nitsMoved(float a, float b) { return fabsf(a - b) > FLATUI_NITS_SAME * fmaxf(a, b); }
+
+int flatui_draw_due(const FlatUiDrawn* last, const FlatUiDrawn* now, int must, int64_t sinceMs) {
+    return must || sinceMs < 0 || sinceMs >= FLATUI_KEEP_MS || memcmp(last, now, offsetof(FlatUiDrawn, peak)) != 0
+           || nitsMoved(last->peak, now->peak) || nitsMoved(last->white, now->white);
 }
 
 int64_t flatui_pace_next(int64_t last, int64_t now, int hz) {
@@ -823,6 +843,13 @@ int flatui_kb_first(int map) {
     (void)map;
     int k = kbfFindVk(0x51);
     return k >= 0 ? k : 0;
+}
+
+int flatui_kb_focus(int map, int key) {
+    if (key < 0 || key >= kbfKeyCountFor(map)) return flatui_kb_first(map);
+    float r[4];
+    kbfKeyRectFor(map, key, r);
+    return r[2] > r[0] ? key : flatui_kb_first(map);
 }
 
 int flatui_kb_is_hide(int key) {

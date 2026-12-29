@@ -652,6 +652,8 @@ int xrBindLoad(XrCtx* ctx, const char* path);
 // The host app the stream shows (its name as the app list has it, "" none),
 // whose [app "Name"] lines go over the modes'
 void xrBindSetApp(XrCtx* ctx, const char* app);
+// After the last frame: everything the bindings hold let go, the keys' ups in ctx->bindKeys
+void xrBindLetGoAll(XrCtx* ctx);
 // For the tests: the bindings' part of a frame as xrUpdateInput runs it, off
 // ctx->padSeen, the triggers (triggerDown, triggerSwallowed) and the mode,
 // with the ray on the picture. In gamepad mode *pad comes in as padMapGrips

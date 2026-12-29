@@ -2405,6 +2405,7 @@ typedef struct Host {
     float distance, quadWidth, curvature; // the preference's placement
     char statsText[1536]; // Native: was 512, which cut the last lines off once the app, perf and depth lines grew
     int64_t statsNs;
+    uint64_t statsFrames, statsVideo;   // the run's frames and pictures then
     char clockText[32];
     time_t clockAt;       // the second clockText was written in (0: not yet)
     // Native (lane wave3-hud): the headset battery (read every 30 s), the stream's figures a second at a time
@@ -3165,7 +3166,6 @@ static void updateTexts(Host* h, int64_t now, uint64_t frames, uint64_t videoFra
     if (!ctx->overlayVisible || now - h->statsNs < 1000000000LL) {
         return;
     }
-    static uint64_t lastFrames, lastVideo;
     double secs = h->statsNs > 0 ? (now - h->statsNs) / 1e9 : 1.0;
     h->statsNs = now;
     metricsEnsure(h);
@@ -3191,8 +3191,8 @@ static void updateTexts(Host* h, int64_t now, uint64_t frames, uint64_t videoFra
                 snprintf(h->statsText + used, sizeof(h->statsText) - used, "\n%s", heat);
             }
         }
-        lastFrames = frames;
-        lastVideo = videoFrames;
+        h->statsFrames = frames;
+        h->statsVideo = videoFrames;
         return;
     }
     char app[768] = "";
@@ -3206,10 +3206,10 @@ static void updateTexts(Host* h, int64_t now, uint64_t frames, uint64_t videoFra
     int picW, picH;
     xrPictureFull(ctx, &picW, &picH);   // the PC's picture, before the crop
     int n = snprintf(h->statsText, sizeof(h->statsText), "Display %.0f Hz, %.0f fps\n%s%sVideo %dx%d, %.0f fps%s%s\n",
-                     xrGetDisplayRate(ctx), (frames - lastFrames) / secs, heat, heat[0] ? "\n" : "",
-                     picW, picH, (videoFrames - lastVideo) / secs, video[0] ? ", " : "", video);
-    lastFrames = frames;
-    lastVideo = videoFrames;
+                     xrGetDisplayRate(ctx), (frames - h->statsFrames) / secs, heat, heat[0] ? "\n" : "",
+                     picW, picH, (videoFrames - h->statsVideo) / secs, video[0] ? ", " : "", video);
+    h->statsFrames = frames;
+    h->statsVideo = videoFrames;
     // The app's line, one clause a line
     for (const char* p = app; *p && n < (int)sizeof(h->statsText) - 2; p++) {
         if (p[0] == ';' && p[1] == ' ') {
@@ -3234,6 +3234,23 @@ static void updateTexts(Host* h, int64_t now, uint64_t frames, uint64_t videoFra
     if (comp[0] && n < (int)sizeof(h->statsText) - 2) {
         snprintf(h->statsText + n, sizeof(h->statsText) - (size_t)n, "\n%s", comp);
     }
+}
+
+// After the last frame: the buttons and the bindings' keys the PC has down go up. A session that ends while the stream
+// goes on (Switch to Flat) can go in one poll of the events, with no frame unfocused that lets them go.
+static void inputLetGo(Host* h) {
+    XrCtx* ctx = h->ctx;
+    const XrAppHooks* hk = &h->cfg->hooks;
+    for (int i = 0; i < XR_BIND_MOUSE_BUTTONS; i++) {
+        if ((h->heldButtons & (1 << i)) && hk->button) hk->button(hk->user, xrBindHostButton(i), 0);
+    }
+    h->heldButtons = 0;
+    xrBindLetGoAll(ctx);
+    for (int i = 0; i < ctx->bindKeyCount; i++) {
+        const XrBindKey* k = &ctx->bindKeys[i];
+        if (!k->down && hk->bindKey) hk->bindKey(hk->user, k->vk, k->mods, 0);
+    }
+    ctx->bindKeyCount = 0;
 }
 
 // ---- the click (upstream XrClickSound) -------------------------------------------
@@ -4391,6 +4408,7 @@ int xr_app_run(const XrAppConfig* cfg) {
         }
     }
     flatwin_set_idle_input(NULL, NULL);   // native (lane fullkb): what it held is let go
+    inputLetGo(&host);
     g_vrInputCtx = NULL;
     rc = 0;
     // Native (lane flatvr-140): the session ended for a switch to the flat window (a quit asked meanwhile wins)

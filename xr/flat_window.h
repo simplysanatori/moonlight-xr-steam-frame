@@ -26,6 +26,7 @@ typedef struct FlatWinEvents {
     int closeAsked;          // the window's close button, or SDL_QUIT
     int resized;
     int focus;               // -1 no change, 0 lost, 1 gained
+    int window;              // anything of the window itself (shown, uncovered, focus, size): it is drawn again
     int mouseMoved;          // the pointer moved over the window (x, y below)
     int x, y;                // the pointer's last position, window pixels, moves and buttons alike (laser or corrected)
     int buttonDown[4];       // left, middle, right (1..3) went down this frame

@@ -96,6 +96,9 @@ void xrStream3dStart(const struct Settings* s, const char* app, int profileSets)
 void xrStream3dEnd(void);
 // The 3D source and switch in force with these settings
 void xrStream3dInForce(const struct Settings* s, int* source, int* stereo);
+// The picture the screen's Size is kept at for a decoded frame of frameW x frameH: one eye's of a full size pair, its
+// 3D on or off (xrDepthPairShape without a session, for the flat window)
+void xrStream3dPictureSize(const struct Settings* s, int frameW, int frameH, int* w, int* h);
 // Once a frame, before xrDepthFrame: takes a start or an end into the context
 void xrStream3dFrame(XrCtx* ctx, const struct Settings* s);
 // The headset's 3D switch (ctx->stereoLive) into the settings, but for one a tag turned on. 1 when they changed.

@@ -305,6 +305,16 @@ void xrStream3dInForce(const Settings* s, int* source, int* stereo) {
     pthread_mutex_unlock(&g_stream3dLock);
 }
 
+void xrStream3dPictureSize(const Settings* s, int frameW, int frameH, int* w, int* h) {
+    int source = s->stereo_source, full = s->sbs_full, stereo = s->stereo;
+    pthread_mutex_lock(&g_stream3dLock);
+    stream3dInForce(&g_stream3d, &source, &full, &stereo);
+    pthread_mutex_unlock(&g_stream3dLock);
+    *w = frameW;
+    *h = frameH;
+    if (source != STEREO_SOURCE_DEPTH) sbsPictureSize(source, full, frameW, frameH, w, h);
+}
+
 int xrStream3dStoreStereo(XrCtx* ctx, Settings* s) {
     int want = s->stereo;
     pthread_mutex_lock(&g_stream3dLock);

@@ -528,6 +528,7 @@ void flatwin_pump(FlatWinEvents* ev) {
         case SDL_WINDOWEVENT: {
             const char* n = eventName(e.window.event);
             if (n) MLOG_I("flat: window %s", n);
+            ev->window = 1;
             if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_RESIZED) ev->resized = 1;
             if (e.window.event == SDL_WINDOWEVENT_CLOSE) ev->closeAsked = 1;
             if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) ev->focus = 1;

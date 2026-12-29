@@ -3259,6 +3259,7 @@ int main(int argc, char** argv) {
         if (fvRun.flat) fvSay("to-flat");
         cpuCoresPresenter(fvRun.flat);
         rc = fvRun.flat ? xr_flat_run(&cfg) : xr_app_run(&cfg);
+        if (!fvRun.flat) releaseAllInput(); // a macro's key or a lit Ctrl: the stream goes on in Flat, which has neither
         g_fvCapable = g_fvCapable && xr_app_flat_capable();
         if (!g_fvCapable && !fvRun.flat) break;
         MlxrFlatVrNotice fvn = MLXR_FV_NOTICE_NONE;

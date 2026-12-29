@@ -2383,6 +2383,17 @@ static void test_screen_size_held(void) {
     CHECK(file_int(t, "width_cm") == 800 && file_int(t, "size_cm") == 400);
     CHECK(strstr(strstr(t, "[screen.c2ea1e91]"), "\nwidth_cm = 600\n") != NULL);
     free(t);
+    // A save with a full-size 3840x1080 pair up: at one eye's 1920x1080 a 6 m screen stays (the whole frame is 32:9,
+    // where the most is 4 m)
+    settings_defaults(&s);
+    settings_from_text(&s, "[screen]\nwidth_cm = 600\n", NULL);
+    settings_screen_picture(&s, 1920, 1080);
+    int ew, eh;
+    sbsPictureSize(STEREO_SOURCE_SBS, 1, 3840, 1080, &ew, &eh);
+    settings_screen_picture_now(&s, ew, eh);
+    CHECK(s.screen_width_cm == 600);
+    settings_screen_picture_now(&s, 3840, 1080);
+    CHECK(s.screen_width_cm == 400);
 }
 
 // Native (lane wave3-visual): Background dim, the void's colour, 3D Eye Balance and (issue #7) Glow spread

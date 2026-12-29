@@ -37,6 +37,8 @@ _Static_assert(SDL_CONTROLLER_BUTTON_DPAD_LEFT == FLATUI_BTN_LEFT && SDL_CONTROL
 #define FLAT_TOAST_MS 4000
 enum { FLAT_R_TOAST = 0, FLAT_R_MENU, FLAT_R_KB, FLAT_R_STATS, FLAT_REGIONS };
 #define FLAT_DIM 0.35f          // the picture under the Quick Menu
+#define FLAT_FIRST_PRESENTS 30  // drawn on every refresh whatever changed, past the one that makes the window opaque: after
+                                // VR it is mapped already, so no event of its own asks for another
 #define FLAT_SPANS 160          // copies a region may take (a rounded card's corners left out)
 #define FLAT_KB_RECTS 4         // the keyboard's parts drawn again at a time (more: all of it)
 
@@ -910,14 +912,18 @@ static void flatAsk(FlatUi* u, int i) {
 }
 
 // After the frame's fence: the worker's finished drawings into the staging buffer (the keyboard's parts only), for
-// this layout
-static void flatLand(FlatUi* u) {
-    if (!g_fw.running) return;
+// this layout. 1 when any did: it goes into its image this frame or never (nUp), so the frame is drawn
+static int flatLand(FlatUi* u) {
+    if (!g_fw.running) return 0;
+    int landed = 0;
     pthread_mutex_lock(&g_fw.lock);
     for (int i = 0; i < FLAT_REGIONS; i++) {
         FlatRegion* r = &u->r[i];
         FlatWorkRegion* wr = &g_fw.r[i];
         r->nUp = r->upFull = 0;
+        // The keyboard hidden: its parts wait for it to show again (landed now they would never go up into its image,
+        // and nothing would ask for them again)
+        if (i == FLAT_R_KB && u->menu.page != FLATUI_KEYBOARD) continue;
         if (!wr->hasDone || wr->busy || wr->gen != u->gen || wr->w != r->w || wr->h != r->h || !r->px) continue;
         if (i == FLAT_R_KB) {
             int full = wr->doneFull || !r->valid || u->kbI.layout == VK_IMAGE_LAYOUT_UNDEFINED;
@@ -958,11 +964,13 @@ static void flatLand(FlatUi* u) {
             }
         }
         r->valid = 1;
+        landed = 1;
         wr->hasDone = 0;
         wr->doneFull = 0;
         wr->nDone = 0;
     }
     pthread_mutex_unlock(&g_fw.lock);
+    return landed;
 }
 
 // "4 drawings, 3.1 ms avg, 9.0 max, landed within 14 ms; keyboard 3 parts, 1 whole" for the 5 s line; cleared
@@ -1145,7 +1153,7 @@ static void flatSetMenu(FlatUi* u, int page, int sel, const char* why) {
     flatui_menu_set_page(&u->menu, page, sel, gamepadsSdlButtons());
     u->hover = -1;
     if (page == FLATUI_KEYBOARD) {
-        if (u->kbFocus < 0 || u->kbFocus >= kbfKeyCountFor(flatKbMap(u))) u->kbFocus = flatui_kb_first(flatKbMap(u));
+        u->kbFocus = flatui_kb_focus(flatKbMap(u), u->kbFocus);
         u->r[FLAT_R_KB].dirty = 1;
     }
     flatMenuPlace(u);
@@ -1155,6 +1163,14 @@ static void flatSetMenu(FlatUi* u, int page, int sel, const char* why) {
           page == FLATUI_QUICK && !was ? " opened" : "", why);
 }
 
+// The real widths a save writes are at the picture shown now, as VR shows it: one eye's of a full size pair
+static void flatPictureNow(const FlatUi* u, Settings* s) {
+    if (u->picW <= 0 || u->picH <= 0) return;
+    int w, h;
+    xrStream3dPictureSize(s, u->picW, u->picH, &w, &h);
+    settings_screen_picture_now(s, w, h);
+}
+
 // The Stats row's choice: the headset's setting, in config.ini at once
 static void flatStatsStep(FlatUi* u, int dir) {
     Settings* s = u->cfg ? u->cfg->settings : NULL;
@@ -1162,7 +1178,7 @@ static void flatStatsStep(FlatUi* u, int dir) {
     int c = flatui_stats_step(flatui_stats_choice(s->stats, s->stats_style), dir);
     flatui_stats_set(c, &s->stats, &s->stats_style);
     // as the headset's own save: the real widths written are at the picture shown now
-    if (u->picW > 0 && u->picH > 0) settings_screen_picture_now(s, u->picW, u->picH);
+    flatPictureNow(u, s);
     settings_look_keep(s);   // native (lane perapp-160): with a look in force the change is the app's
     int r = settings_save(s, u->cfg->settingsPath);
     LOGEV("flat: stats %s from the Quick Menu (config.ini %s)", c == 0 ? "off" : c == 1 ? "full" : c == 2 ? "compact" : "minimal",
@@ -1180,7 +1196,7 @@ static void flatPicSave(FlatUi* u, const char* why) {
     Settings* s = u->cfg ? u->cfg->settings : NULL;
     u->picSaveAtMs = 0;
     if (!s) return;
-    if (u->picW > 0 && u->picH > 0) settings_screen_picture_now(s, u->picW, u->picH);
+    flatPictureNow(u, s);
     settings_look_keep(s);   // native (lane perapp-160): with a look in force the change is the app's
     int r = settings_save(s, u->cfg->settingsPath);
     LOGEV("flat: picture settings %s (config.ini %s): brightness %d, contrast %d, gamma %d, saturation %d, sharpen %d, "
@@ -1234,6 +1250,7 @@ static int flatChoose(FlatUi* u, const XrAppConfig* cfg, int row, XrUiEvents* ev
             // The keyboard types into a field of its own (and SteamVR's keyboard too); Enter sends it
             flatSetMenu(u, FLATUI_KEYBOARD, 0, "(Send to PC: waiting for text)");
             xrHostComposeStart(&u->compose);
+            u->kbFocus = flatui_kb_focus(flatKbMap(u), u->kbFocus); // Korean is QWERTY now, with no Hangul key
             flatKbMods(u);
         }
         else {
@@ -1736,6 +1753,42 @@ static void flatThreadCpus(char* out, size_t cap) {
     fclose(f);
 }
 
+// What this frame would show, for flatui_draw_due
+static void flatDrawnOf(const FlatUi* u, int have, const MlxrVideo* mv, const VkRect2D* fit, float dim,
+                        const FlatUiPicture* look, FlatUiDrawn* d) {
+    memset(d, 0, sizeof(*d));
+    if (have) {
+        for (int i = 0; i < 3; i++) d->planes[i] = (uint64_t)(uintptr_t)mv->planes[i];
+        d->picture = (int)mv->kind + 1;
+        d->videoW = (int)mv->width;
+        d->videoH = (int)mv->height;
+        d->texW = (int)mv->texWidth;
+        d->texH = (int)mv->texHeight;
+        d->colour = mv->colour;
+        d->hdr[0] = mv->hdrBlack;
+        d->hdr[1] = mv->hdrSaturationLess1;
+        d->peak = mv->hdrPeak;
+        d->white = mv->hdrWhite;
+        d->x = fit->offset.x;
+        d->y = fit->offset.y;
+        d->w = (int)fit->extent.width;
+        d->h = (int)fit->extent.height;
+        d->dim = dim;
+        d->look = *look;
+    }
+    _Static_assert(FLAT_REGIONS <= FLATUI_BOXES, "an overlay has no box");
+    for (int i = 0; i < FLAT_REGIONS; i++) {
+        const FlatRegion* r = &u->r[i];
+        if (!r->on || !r->valid) continue;
+        d->box[i].shown = 1;
+        d->box[i].blend = r->blend;
+        d->box[i].x = r->x;
+        d->box[i].y = r->y;
+        d->box[i].w = r->w;
+        d->box[i].h = r->h;
+    }
+}
+
 int xr_flat_run(const XrAppConfig* cfg) {
     signal(SIGINT, onSignal);
     signal(SIGTERM, onSignal);
@@ -1769,6 +1822,9 @@ int xr_flat_run(const XrAppConfig* cfg) {
 
     int rc = 1;
     uint64_t frames = 0;
+    // The swapchain's image a refresh with nothing to draw kept for the next one (`acquired` signalled, not waited on)
+    uint32_t idx = 0;
+    int holding = 0;
     FlatWin w;
     memset(&w, 0, sizeof(w));
     FlatUi u;
@@ -1829,7 +1885,10 @@ int xr_flat_run(const XrAppConfig* cfg) {
     const char* pacingEnv = getenv("MLXR_VIDEO_PACING");
     MlxrPaceMode paceMode = mlxr_pace_mode_parse(pacingEnv);
     int64_t start = flatNowMs(), lastStats = start;
-    uint64_t presents = 0, newPictures = 0;
+    uint64_t presents = 0, newPictures = 0, kept = 0;
+    FlatUiDrawn drawn; // the last present's
+    memset(&drawn, 0, sizeof(drawn));
+    int64_t drawnAt = start;
     int shown = 0, faded = 0, exitAsked = 0;
     // Tests and the headset probe: MLXR_TEST_FLAT_RESIZE=WxH,WxH,... resizes the window every 2 s once the picture
     // shows (a fullscreen window leaves fullscreen first; MLXR_FLAT_FULLSCREEN=0 starts it as a plain window)
@@ -1930,6 +1989,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
             resizeAt = now + 2000;
         }
         if (we.resized) w.stale = 1;
+        if (we.window) forceRedraw = 1; // uncovered, shown again: whatever the compositor kept of it
         if (we.focus >= 0) LOGEV("flat: window focus %s (sound and input stay on)", we.focus ? "gained" : "lost");
         // Native (1.4.0, lane fullkb): no key release comes once the focus has gone, so a Ctrl or Alt held from the
         // window (Full Keyboard's) would stay down on the PC: everything the window holds there is let go
@@ -1953,6 +2013,11 @@ int xr_flat_run(const XrAppConfig* cfg) {
         int switched = 0;
         // The click assist is for the PC's mouse only: the keyboard and the Quick Menu forget it
         if ((kbPointer || listOpen) && u.clickAssist && (u.click.presses || u.click.pinned)) flatclick_reset(&u.click);
+        if (kbPointer || listOpen) { // a button the PC got down still gets its up
+            unsigned ups = flatui_buttons_up(&u.pcButtons, we.buttonUp);
+            for (int bn = 1; bn <= 3; bn++)
+                if ((ups & (1u << bn)) && cfg->hooks.button) cfg->hooks.button(cfg->hooks.user, bn, 0);
+        }
         if (kbPointer) {
             // Native (1.4.0): the keyboard: the key under the pointer has the focus, a click presses it (down with
             // the button, up with its release, wherever that is)
@@ -1970,11 +2035,6 @@ int xr_flat_run(const XrAppConfig* cfg) {
                 u.kbMouseHeld = 0;
                 flatKbRelease(&u, nowNs());
             }
-            for (int bn = 1; bn <= 3; bn++) // a button the PC got down still gets its up
-                if (we.buttonUp[bn] && (u.pcButtons & (1u << bn)) && cfg->hooks.button) {
-                    u.pcButtons &= ~(1u << bn);
-                    cfg->hooks.button(cfg->hooks.user, bn, 0);
-                }
         }
         else if (listOpen) {
             // The mouse on the card: the row under it lit, a click chooses it; a click off the card closes it
@@ -2099,7 +2159,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
         part[FLATUI_T_EVENTS] += (double)(nowNs() - tEv) / 1e6;
 
         // ---- this frame's GPU work
-        if (w.stale || !w.swapchain) {
+        if ((w.stale && !holding) || !w.swapchain) { // (a kept image is drawn and presented first)
             int sr = flatwin_swapchain(vk, &w);
             if (sr < 0) break;
             if (sr > 0) {
@@ -2141,15 +2201,14 @@ int xr_flat_run(const XrAppConfig* cfg) {
         if (vd->imp) mlxr_vkimp_poll(vd->imp);
         int64_t tAcq = nowNs();
         part[FLATUI_T_FENCE] = (double)(tAcq - tFence) / 1e6;
-        uint32_t idx = 0;
-        VkResult ar;
-        if (acquireTimeouts > 0 && frames >= 30) {
+        VkResult ar = VK_SUCCESS;
+        if (acquireTimeouts > 0 && frames >= 30 && !holding) {
             acquireTimeouts--; // tests (MLXR_TEST_FLAT_ACQUIRE_TIMEOUTS): as a compositor that holds every image
             struct timespec ts = { 0, 100000000L };
             nanosleep(&ts, NULL);
             ar = VK_TIMEOUT;
         }
-        else {
+        else if (!holding) {
             ar = vkAcquireNextImageKHR(vk->device, w.swapchain, 1000000000ull, acquired, VK_NULL_HANDLE, &idx);
         }
         int64_t tRec = nowNs();
@@ -2179,29 +2238,15 @@ int xr_flat_run(const XrAppConfig* cfg) {
             w.stale = 1;
             continue;
         }
+        holding = 1;
         if (idx >= w.count) {
             LOGE("flat: swapchain image %u of %u", idx, w.count);
             break;
         }
         if (ar == VK_SUBOPTIMAL_KHR) w.stale = 1;
-        vkResetFences(vk->device, 1, &fence);
-        vkResetCommandBuffer(cmd, 0);
-        VkCommandBufferBeginInfo bi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
-        bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-        vkBeginCommandBuffer(cmd, &bi);
-        VkImage img = w.images[idx];
-        xr_vk_image_barrier(cmd, img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
-                            VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-        // (the source stage is the acquire semaphore's wait stage, so the transition waits for the present engine)
-        VkClearColorValue black = { { 0, 0, 0, 1 } };
-        VkImageSubresourceRange range = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        vkCmdClearColorImage(cmd, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
-        xr_vk_image_barrier(cmd, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                            VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-                            VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
 
-        // The picture: a new hardware frame, a new software frame, or the one held (always drawn: the swapchain
-        // image was cleared)
+        // The picture: a new hardware frame, a new software frame, or the one held (the swapchain image has none of it).
+        // An image is there by now: what is taken here is drawn and presented
         int64_t tVid = nowNs();
         flatHdrPush(&u, cfg); // native (lane qmpic): HDR's look as the settings have it, before a frame is read
         HwVideo* hv = hw_video_current();
@@ -2252,13 +2297,15 @@ int xr_flat_run(const XrAppConfig* cfg) {
             }
         }
         AVFrame* f = cfg->video ? frame_slot_take(cfg->video) : NULL;
-        if (!have && f && swPlanes(vk, vd, f) == 0) {
-            swUploadRaw(vd, cmd, f);
+        int swNew = !have && f && swPlanes(vk, vd, f) == 0;
+        if (swNew) {
             newPictures++;
             u.pictures++;
             have = 2;
         }
-        av_frame_free(&f);
+        else {
+            av_frame_free(&f);
+        }
         if (!have && vd->swValid) have = 2;
         if (have == 2) {
             mv.kind = MLXR_VIDEO_YUV420P;
@@ -2270,42 +2317,20 @@ int xr_flat_run(const XrAppConfig* cfg) {
             mv.chroma = MLXR_CHROMA_LEFT;
         }
         part[FLATUI_T_VIDEO] = (double)(nowNs() - tVid) / 1e6;
-        if (have) {
-            fit = flatFit(w.extent, (int)mv.width, (int)mv.height);
-            if (himg) mlxr_vkimp_cmd_acquire(vd->imp, cmd, himg, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
-            if (himg && hwNew) hdrPeakMeasure(vk, vd, cmd, &mv); // native (lane hdr10)
-            MlxrTarget tg;
-            memset(&tg, 0, sizeof(tg));
-            tg.view = w.views[idx];
-            tg.format = w.format;
-            tg.rect = fit;
-            MlxrWarpParams wp;
-            memset(&wp, 0, sizeof(wp));
-            wp.video = mv;
-            // Dimmed under the Quick Menu's card (native, lane qmpic: not under the Picture page's, which shows what it
-            // changes)
-            wp.tint[0] = wp.tint[1] = wp.tint[2] =
-                u.menu.page != FLATUI_CLOSED && u.menu.page != FLATUI_KEYBOARD && u.menu.page != FLATUI_PICTURE ? FLAT_DIM
-                                                                                                                : 1.0f;
-            wp.srcInset = -1.0f;
-            // Native (lane qmpic): the headset's picture grade and sharpening, live from the settings (the Picture
-            // page's or the headset's)
-            FlatUiPicture pic;
-            flatPicture(&u, cfg, &pic);
-            wp.gradeOn = pic.gradeOn;
-            memcpy(wp.grade, pic.grade, sizeof(wp.grade));
-            wp.sharpen = sharpenFor(pic.sharpen);
-            mlxr_pass_warp(g_core.passes, cmd, &tg, &wp);
-            if (himg) mlxr_vkimp_cmd_release(vd->imp, cmd, himg, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
-            if (hwNew) newPictures++;
-            if (hwNew) u.pictures++;
-            forceRedraw = 0;
-        }
-        (void)forceRedraw;
+        if (have) fit = flatFit(w.extent, (int)mv.width, (int)mv.height);
+        // Dimmed under the Quick Menu's card (native, lane qmpic: not under the Picture page's, which shows what it
+        // changes)
+        float dim = u.menu.page != FLATUI_CLOSED && u.menu.page != FLATUI_KEYBOARD && u.menu.page != FLATUI_PICTURE ? FLAT_DIM
+                                                                                                                    : 1.0f;
+        // Native (lane qmpic): the headset's picture grade and sharpening, live from the settings (the Picture page's or
+        // the headset's)
+        FlatUiPicture pic;
+        memset(&pic, 0, sizeof(pic));
+        if (have) flatPicture(&u, cfg, &pic);
 
-        // The overlay boxes, copied over the picture: the worker's finished drawings landed, new ones asked for
+        // The overlay boxes: the worker's finished drawings landed, new ones asked for
         int64_t tUi = nowNs();
-        flatLand(&u);
+        int landed = flatLand(&u);
         u.r[FLAT_R_TOAST].on = u.toast[0] && now < u.toastUntilMs && u.r[FLAT_R_TOAST].w > 0;
         u.r[FLAT_R_MENU].on = u.menu.page != FLATUI_CLOSED && u.menu.page != FLATUI_KEYBOARD && u.r[FLAT_R_MENU].w > 0;
         u.r[FLAT_R_KB].on = u.menu.page == FLATUI_KEYBOARD && u.r[FLAT_R_KB].w > 0 && u.kbI.view;
@@ -2320,6 +2345,72 @@ int xr_flat_run(const XrAppConfig* cfg) {
             }
             if (i != FLAT_R_KB && i != FLAT_R_STATS && !r->blend && r->valid && r->nSpans > 0) anyOverlay = 1;
         }
+        part[FLATUI_T_UI] = (double)(nowNs() - tUi) / 1e6;
+
+        // A refresh with nothing new to show leaves the window as it is: no GPU work, no present, the image kept for the
+        // next one
+        FlatUiDrawn next;
+        flatDrawnOf(&u, have, &mv, &fit, dim, &pic, &next);
+        int must = hwNew || swNew || landed || forceRedraw || w.stale || frames < FLAT_FIRST_PRESENTS || !shown;
+        u.presents++; // the Stats box's: the refreshes the window kept up with
+        if (!flatui_draw_due(&drawn, &next, must, now - drawnAt)) {
+            kept++;
+            goto turned;
+        }
+        memcpy(&drawn, &next, sizeof(drawn));
+        drawnAt = now;
+        vkResetFences(vk->device, 1, &fence);
+        vkResetCommandBuffer(cmd, 0);
+        VkCommandBufferBeginInfo bi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+        bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        vkBeginCommandBuffer(cmd, &bi);
+        if (swNew) swUploadRaw(vd, cmd, f);
+        av_frame_free(&f);
+        // The window's image: black where the picture leaves any of it, else not cleared (the warp writes every pixel of
+        // its rectangle, but draws nothing at all when its pipeline can't be made)
+        int clear = flatui_clear_due(have, (int)w.extent.width, (int)w.extent.height, fit.offset.x, fit.offset.y,
+                                     (int)fit.extent.width, (int)fit.extent.height)
+                    || mlxr_passes_warm(g_core.passes, MLXR_PASS_WARP, mv.kind, w.format, VK_FORMAT_UNDEFINED) != 0;
+        VkImage img = w.images[idx];
+        // (the source stage is the acquire semaphore's wait stage, so the transition waits for the present engine)
+        xr_vk_image_barrier(cmd, img, VK_IMAGE_LAYOUT_UNDEFINED,
+                            clear ? VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0,
+                            clear ? VK_ACCESS_TRANSFER_WRITE_BIT : VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                            VK_PIPELINE_STAGE_TRANSFER_BIT,
+                            clear ? VK_PIPELINE_STAGE_TRANSFER_BIT : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+        if (clear) {
+            VkClearColorValue black = { { 0, 0, 0, 1 } };
+            VkImageSubresourceRange range = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+            vkCmdClearColorImage(cmd, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
+            xr_vk_image_barrier(cmd, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+        }
+        if (have) {
+            if (himg) mlxr_vkimp_cmd_acquire(vd->imp, cmd, himg, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+            if (himg && hwNew) hdrPeakMeasure(vk, vd, cmd, &mv); // native (lane hdr10)
+            MlxrTarget tg;
+            memset(&tg, 0, sizeof(tg));
+            tg.view = w.views[idx];
+            tg.format = w.format;
+            tg.rect = fit;
+            MlxrWarpParams wp;
+            memset(&wp, 0, sizeof(wp));
+            wp.video = mv;
+            wp.tint[0] = wp.tint[1] = wp.tint[2] = dim;
+            wp.srcInset = -1.0f;
+            wp.gradeOn = pic.gradeOn;
+            memcpy(wp.grade, pic.grade, sizeof(wp.grade));
+            wp.sharpen = sharpenFor(pic.sharpen);
+            mlxr_pass_warp(g_core.passes, cmd, &tg, &wp);
+            if (himg) mlxr_vkimp_cmd_release(vd->imp, cmd, himg, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+            if (hwNew) newPictures++;
+            if (hwNew) u.pictures++;
+            forceRedraw = 0;
+        }
+
+        // The overlay boxes, over the picture
+        tUi = nowNs();
         // The stats box over the picture (under the keyboard), the picture showing through it: its box (the spans'
         // bounds) goes up when a new drawing landed, and only the box is blended
         if (u.r[FLAT_R_STATS].on && u.r[FLAT_R_STATS].valid && u.r[FLAT_R_STATS].nSpans > 0) {
@@ -2348,7 +2439,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
             flatOvDraw(cmd, u.staging, &u.menuI, r, &all, r->nUp > 0 ? 1 : 0, w.views[idx], w.format, 0, 0, r->w, r->h);
             r->nUp = 0;
         }
-        part[FLATUI_T_UI] = (double)(nowNs() - tUi) / 1e6;
+        part[FLATUI_T_UI] += (double)(nowNs() - tUi) / 1e6;
         VkImageLayout layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         if (anyOverlay) {
             xr_vk_image_barrier(cmd, img, layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
@@ -2404,6 +2495,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
             LOGE("flat: vkQueueSubmit failed");
             break;
         }
+        holding = 0;
         // The held frame: a new one replaces it (the old one goes back to the decoder once the GPU is past it)
         if (hwNew) {
             if (vd->heldValid) mlxr_vkimp_frame_done_timeline(vd->imp, &vd->held, vd->timeline, vd->heldValue);
@@ -2447,7 +2539,6 @@ int xr_flat_run(const XrAppConfig* cfg) {
         }
         frames++;
         presents++;
-        u.presents++;
         // Opaque only once a frame is in it (gamescope shows the newest opaque window)
         if (!faded && frames >= 2) {
             flatwin_fade(1);
@@ -2462,14 +2553,15 @@ int xr_flat_run(const XrAppConfig* cfg) {
             // No stream yet (the PC still starting): the window is up; Last Used follows it
             cfg->hooks.presenterShown(cfg->hooks.user, 1);
         }
+turned:
         if (now - lastStats >= 5000) {
             unsigned keys, texts;
             flatwin_take_input_counts(&keys, &texts);
-            LOGEV("flat: %.1f presents/s, %.1f new pictures/s, %ux%u window, picture %dx%d at %d,%d %ux%u; %u key and %u "
-                  "text events",
+            LOGEV("flat: %.1f presents/s, %.1f new pictures/s, %.1f refreshes/s with nothing new, %ux%u window, picture %dx%d "
+                  "at %d,%d %ux%u; %u key and %u text events",
                   presents * 1000.0 / (double)(now - lastStats), newPictures * 1000.0 / (double)(now - lastStats),
-                  w.extent.width, w.extent.height, pw, ph, fit.offset.x, fit.offset.y, fit.extent.width,
-                  fit.extent.height, keys, texts);
+                  kept * 1000.0 / (double)(now - lastStats), w.extent.width, w.extent.height, pw, ph, fit.offset.x,
+                  fit.offset.y, fit.extent.width, fit.extent.height, keys, texts);
             // Native (lane flat-perf): where the time went, the laser thread's SteamVR reads, the overlays' worker, and
             // this thread's CPUs (Use all CPU cores, MLXR_CPU_FLAT)
             char tt[1024], wt[256], cpus[64] = "?";
@@ -2493,7 +2585,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
                 if (appLat[0]) LOGEV("flat: latency (stream): %s", appLat);
             }
             kbUploadsFull = kbUploadsParts = 0;
-            presents = newPictures = 0;
+            presents = newPictures = kept = 0;
             lastStats = now;
         }
     }
@@ -2508,6 +2600,14 @@ done:
     gamepadsSdlSetFlatButtonHook(NULL, NULL);
     gamepadsSdlFlatWindow(0); // VR has the Frame's controllers: their pad leaves the PC at rest first
     flatmode_restore();       // gamescope's X screen back to what it was (the launcher's window wants 1920x1080)
+    if (holding) { // the kept image's semaphore, waited on so it can go
+        VkPipelineStageFlags stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+        VkSubmitInfo si = { VK_STRUCTURE_TYPE_SUBMIT_INFO };
+        si.waitSemaphoreCount = 1;
+        si.pWaitSemaphores = &acquired;
+        si.pWaitDstStageMask = &stage;
+        vkQueueSubmit(vk->queue, 1, &si, VK_NULL_HANDLE);
+    }
     vkDeviceWaitIdle(vk->device);
     if (vd->imp) mlxr_vkimp_poll(vd->imp);
     flatwin_drop_swapchain(vk, &w);
