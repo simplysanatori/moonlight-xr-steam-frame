@@ -13,7 +13,8 @@
 //   load      Lighter rooms under load (displayFrameEnded): judged with no
 //             rate asked for (Match headset), with SteamVR having refused it or
 //             left the display elsewhere, without the extension; not out of
-//             focus, nor with a request still on its way
+//             focus, nor with a request still on its way. SteamVR's half rate
+//             reduces the rooms and leaves the depth rate and the display alone
 //   settings  the 3D tab's rows through config.ini and back: depth_source
 //             (zipdepth, off, a missing model), the
 //             remembered switch, presets, the depth and convergence tracks,
@@ -540,6 +541,67 @@ static void loadFrom(XrCtx* ctx, int reduced) {
     ctx->roomPressure = 0;
     ctx->roomWait = (QualityWait){ 0 };
     rateBudgetStart(&ctx->rateBudget, nowNs(), 0);
+}
+
+// A window of whole frames, as xrWaitFrame paces them
+static void pacedWindow(XrCtx* ctx, int64_t stepNs, int64_t periodNs, float gpuMs) {
+    int count = (int)(RATE_WINDOW_NS / stepNs);
+    if (ctx->lastDisplayTime == 0) ctx->lastDisplayTime = stepNs;
+    for (int i = 0; i < count; i++) {
+        XrFrameState state = { .type = XR_TYPE_FRAME_STATE, .predictedDisplayTime = ctx->lastDisplayTime + stepNs,
+                               .predictedDisplayPeriod = periodNs };
+        displayFrameBegun(ctx, &state);
+        rateBudgetGpu(&ctx->rateBudget, (int64_t)(gpuMs * 1e6));
+        if (i == count - 1) ctx->rateBudget.startNs = nowNs() - RATE_WINDOW_NS;
+        displayFrameEnded(ctx);
+    }
+}
+
+static float requestedHz;
+static XRAPI_ATTR XrResult XRAPI_CALL fakeRequestRate(XrSession session, float hz) {
+    (void)session;
+    requestedHz = hz;
+    return XR_SUCCESS;
+}
+
+// 144 Hz picked and accepted, with the 3D on
+static XrCtx* on144(void) {
+    static const float RATES[4] = { 72.0f, 90.0f, 120.0f, 144.0f };
+    XrCtx* ctx = newCtx(0, 1);
+    memcpy(ctx->displayRates, RATES, sizeof(RATES));
+    ctx->displayRateCount = 4;
+    ctx->pfnRequestDisplayRefreshRate = fakeRequestRate;
+    requestedHz = 0.0f;
+    ctx->roomAuto = 1;
+    ctx->refreshRateSupported = 1;
+    ctx->streamFps = 144;
+    ctx->rateAsked = ctx->displayRate = 144.0f;
+    ctx->rateConfirmed = 1;
+    ctx->rateWarpOn = 1;
+    loadFrom(ctx, 0);
+    return ctx;
+}
+
+static void testHalfRate(void) {
+    const int64_t P144 = 6944444;
+    // Quick work at SteamVR's half rate, which can be one set there: fewer depth maps don't bring 144 back
+    XrCtx* ctx = on144();
+    for (int i = 0; i < 2 * RATE_OVER_WINDOWS; i++) pacedWindow(ctx, 2 * P144, 2 * P144, 5.0f);
+    CHECK(ctx->roomReduced == 1);
+    CHECK(ctx->depthGov.target == DEPTH_RATE_DEFAULT && ctx->depthGov.failedTarget == 0);
+    // Refreshes missed at the display's own period are still a GPU kept busy
+    for (int i = 0; i < RATE_OVER_WINDOWS; i++) pacedWindow(ctx, 2 * P144, P144, 5.0f);
+    CHECK(ctx->depthGov.target == DEPTH_RATE_DEFAULT / 2);
+    CHECK(requestedHz == 0.0f);
+    m6_ctx_free(ctx);
+    // With a PC pair there is no depth rate to spend first: nor does the display step down
+    ctx = on144();
+    ctx->stereoMode = DEPTH_MODE_SBS;
+    for (int i = 0; i < 2 * RATE_OVER_WINDOWS; i++) pacedWindow(ctx, 2 * P144, 2 * P144, 5.0f);
+    CHECK(ctx->roomReduced == 1 && requestedHz == 0.0f);
+    for (int i = 0; i < RATE_OVER_WINDOWS; i++) pacedWindow(ctx, 2 * P144, P144, 5.0f);
+    CHECK_NEAR(requestedHz, 120.0f, 0.01);
+    m6_ctx_free(ctx);
 }
 
 static void testLoad(void) {
@@ -1966,7 +2028,10 @@ int main(int argc, char** argv) {
     int all = strcmp(group, "all") == 0;
     if (all || !strcmp(group, "pipeline")) testPipeline();
     if (all || !strcmp(group, "governor")) testGovernor();
-    if (all || !strcmp(group, "load")) testLoad();
+    if (all || !strcmp(group, "load")) {
+        testLoad();
+        testHalfRate();
+    }
     if (all || !strcmp(group, "settings")) testSettings();
     if (all || !strcmp(group, "states")) testStates();
     if (all || !strcmp(group, "still")) testStill();

@@ -455,8 +455,10 @@ void displayFrameBegun(XrCtx* ctx, const XrFrameState* state) {
     // more than one refresh
     if (ctx->lastDisplayTime != 0 && ctx->sessionState == XR_SESSION_STATE_FOCUSED) {
         XrTime step = state->predictedDisplayTime - ctx->lastDisplayTime;
-        rateBudgetMissed(&ctx->rateBudget,
-                         rateMissed(step, state->predictedDisplayPeriod, xrGetDisplayRate(ctx)));
+        long missed = rateMissed(step, state->predictedDisplayPeriod, 0.0f);
+        rateBudgetMissed(&ctx->rateBudget, missed);
+        rateBudgetHalved(&ctx->rateBudget, rateMissed(step, state->predictedDisplayPeriod,
+                                                      xrGetDisplayRate(ctx)) - missed);
     }
     ctx->lastDisplayTime = state->predictedDisplayTime;
 }
@@ -657,7 +659,7 @@ void displayFrameEnded(XrCtx* ctx) {
     if (verdict == RATE_WINDOW_FILLING) {
         return;
     }
-    roomWindow(ctx, verdict);
+    roomWindow(ctx, rateRoomVerdict(&ctx->rateBudget, verdict));
     // The depth model's rate and the display's are only spent on holding a
     // rate that was asked for
     if (!onAsked) {

@@ -330,20 +330,47 @@ static void testMissedAtHalfRate(void) {
     CHECK(rateMissed(2 * P144, 2 * P144, 90.0f) == 0);
     CHECK(rateMissed(2 * P144, 2 * P144, 0.0f) == 0);
     CHECK(rateMissed(P144, 0, 144.0f) == 0);
-    // Half pace with a quick GPU is not a held window
+    CHECK(rateMissed(0, P144, 144.0f) == 0);
+}
+
+// A window of frames a step apart with quick work, as displayFrameBegun counts them on a 144 Hz display
+static int feedPaced(RateBudget* b, int64_t* now, int64_t stepNs, int64_t periodNs, float gpuMs) {
+    int verdict = RATE_WINDOW_FILLING;
+    while (verdict == RATE_WINDOW_FILLING) {
+        rateBudgetCpu(b, 900000L);
+        rateBudgetGpu(b, (int64_t)(gpuMs * 1e6));
+        long missed = rateMissed(stepNs, periodNs, 0.0f);
+        rateBudgetMissed(b, missed);
+        rateBudgetHalved(b, rateMissed(stepNs, periodNs, 144.0f) - missed);
+        *now += stepNs;
+        verdict = rateBudgetTick(b, *now, 144.0f);
+    }
+    return verdict;
+}
+
+static void testHalfRateIsTheRoomsAlone(void) {
+    const int64_t P144 = 6944444;
     RateBudget b;
     int64_t now = 0;
     rateBudgetStart(&b, now, 0);
-    int verdict = RATE_WINDOW_FILLING;
-    while (verdict == RATE_WINDOW_FILLING) {
-        rateBudgetCpu(&b, 900000L);
-        rateBudgetGpu(&b, 5500000L);
-        rateBudgetMissed(&b, rateMissed(2 * P144, 2 * P144, 144.0f));
-        now += 2 * P144;
-        verdict = rateBudgetTick(&b, now, 144.0f);
+    // SteamVR's half rate with quick work: not held for the rooms, held for the depth and the display, however long
+    for (int i = 0; i < 2 * RATE_OVER_WINDOWS; i++) {
+        int verdict = feedPaced(&b, &now, 2 * P144, 2 * P144, 5.5f);
+        CHECK(verdict == RATE_WINDOW_HELD && rateRoomVerdict(&b, verdict) == RATE_WINDOW_SLIPPING);
+        CHECK(b.lastMissed == b.lastFrames);
     }
-    CHECK(verdict == RATE_WINDOW_SLIPPING);
-    CHECK_NEAR(b.frameMs, 13.89, 0.01);
+    CHECK_NEAR(b.frameMs, 5.5, 0.01);
+    CHECK_NEAR(b.paceMs, 13.89, 0.01);
+    // Work over the display's period is slow for all of them at half rate too
+    CHECK(feedPaced(&b, &now, 2 * P144, 2 * P144, 8.0f) == RATE_WINDOW_SLIPPING);
+    // and so are refreshes missed at the display's own period, a GPU kept busy
+    int verdict = feedPaced(&b, &now, 2 * P144, P144, 5.5f);
+    CHECK(verdict == RATE_WINDOW_SLIPPING && rateRoomVerdict(&b, verdict) == RATE_WINDOW_SLIPPING);
+    // Full rate again
+    verdict = feedPaced(&b, &now, P144, P144, 5.5f);
+    CHECK(verdict == RATE_WINDOW_HELD && rateRoomVerdict(&b, verdict) == RATE_WINDOW_HELD);
+    CHECK(b.lastMissed == 0);
+    CHECK(rateRoomVerdict(&b, RATE_WINDOW_SETTLING) == RATE_WINDOW_SETTLING);
 }
 
 static void testBudgetCountsABusyGpuByItsPace(void) {
@@ -1345,6 +1372,7 @@ int main(void) {
     testBudgetAddsTheRoom();
     testBudgetCountsMissedRefreshes();
     testMissedAtHalfRate();
+    testHalfRateIsTheRoomsAlone();
     testBudgetCountsABusyGpuByItsPace();
     testBudgetWithNothingMeasured();
     testTheFirstRateIsNoNews();
