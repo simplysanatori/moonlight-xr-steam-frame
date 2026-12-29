@@ -68,7 +68,8 @@ static float fakeFloat(XrCtx* ctx, XrAction a, int h) {
     if (h < 0 || h > 1) return 0.0f;
     return a == ctx->triggerAction ? hand[h].trigger : (a == ctx->grabAction ? hand[h].grip : 0.0f);
 }
-static int fakeBool(XrCtx* ctx, XrAction a, int h) { (void)ctx; (void)a; (void)h; return 0; }
+static int leftView;   // the left View button
+static int fakeBool(XrCtx* ctx, XrAction a, int h) { return h == 0 && a == ctx->menuAction && leftView; }
 static XrVector2f fakeVec2(XrCtx* ctx, XrAction a, int h) {
     XrVector2f z = { 0, 0 };
     return h >= 0 && h < 2 && a == ctx->scrollAction ? hand[h].stick : z;
@@ -105,6 +106,7 @@ static void setUp(Scene* s, float width, float away, float y) {
     c->rightClickAction = (XrAction)FAKE(0x405);
     c->middleClickAction = (XrAction)FAKE(0x406);
     c->toggleAction = (XrAction)FAKE(0x407);
+    c->menuAction = (XrAction)FAKE(0x408);
     c->jointTracking = 0;
     c->locateSpace = fakeLocate;
     c->poseActive = fakePoseActive;
@@ -1154,6 +1156,82 @@ static const XrCompositionLayerQuad* cogQuad(Scene* s) {
     return NULL;
 }
 
+// The mode shortcut, left View and left grip in either order, does not take the menu along; nor does a squeeze
+static void settingsLeftAlone(Scene* s) {
+    XrCtx* c = s->ctx;
+    for (int i = 0; i < 6; i++) {   // View first, together, the grip first, on a menu over its button and on a moved one
+        setUp(s, 3.6f, 3.0f, 0.0f);
+        c->padShortcut = PAD_SHORTCUT_MENU_GRIP;
+        c->padButtonReady = 1;
+        openCog(c);
+        hand[0].pose = aimAt(LEFT, cogPoint(c, 0.3f, 0.6f));
+        hand[1].pose = aimAt(RIGHT, (Vec3){ 3.0f, 2.5f, -0.5f });
+        steps(s, 20);
+        if (i >= 3) {
+            hand[0].grip = 1.0f;
+            steps(s, 3);
+            hand[0].pose = aimAt(LEFT, (Vec3){ -2.0f, 0.4f, -2.0f });
+            steps(s, 10);
+            hand[0].grip = 0.0f;
+            steps(s, 5);
+            CHECK(c->cogMoved);
+        }
+        XrPosef was = c->cogPose;
+        float wasW = c->cogW;
+        int wasMoved = c->cogMoved;
+        Vec3 at = cogPoint(c, 0.3f, 0.6f);
+        hand[0].pose = aimAt(LEFT, at);
+        steps(s, 5);
+        leftView = i % 3 != 2;
+        hand[0].grip = i % 3 != 0;
+        steps(s, i % 3 == 0 ? 20 : 1);
+        for (int k = 0; k < 12; k++) {   // the hand turns as it presses, 0.1 s of it
+            at.x -= 0.03f;
+            hand[0].pose = aimAt(LEFT, at);
+            step(s);
+        }
+        CHECK((c->grabMode == GRAB_COGMOVE) == (i % 3 == 2));
+        leftView = 1;
+        hand[0].grip = 1.0f;
+        for (int k = 0; k < 90; k++) {   // over half a second
+            step(s);
+            CHECK(c->grabMode == GRAB_NONE && c->cogMoved == wasMoved && (!c->cogOpen || sameAs(&was, &c->cogPose)));
+        }
+        CHECK(c->padMode && !c->cogOpen);
+        leftView = 0;
+        hand[0].grip = 0.0f;
+        steps(s, 5);
+        setPadMode(c, 0, "the test");
+        steps(s, 5);
+        // The screen somewhere else, the menu is over its button there, or still where it was put
+        c->screenPose.position.x += 1.5f;
+        openCog(c);
+        CHECK(fabsf(c->cogPose.position.x - was.position.x - (wasMoved ? 0.0f : 1.5f)) < 1e-3f);
+        CHECK(!wasMoved || c->cogW == wasW);
+        c->cogOpen = 0;
+        steps(s, 3);
+    }
+
+    // A squeeze and the turn of the hand that comes with it
+    setUp(s, 3.6f, 3.0f, 0.0f);
+    openCog(c);
+    XrPosef home = c->cogPose;
+    Vec3 at = cogPoint(c, 0.4f, 0.4f);
+    hand[1].pose = aimAt(RIGHT, at);
+    steps(s, 20);
+    grip(1);
+    steps(s, 5);
+    at.x += 0.02f * c->cogW;
+    hand[1].pose = aimAt(RIGHT, at);
+    steps(s, 10);
+    CHECK(c->grabMode == GRAB_COGMOVE && !c->cogMoved && c->cogPose.position.x > home.position.x + 0.01f * c->cogW);
+    grip(0);
+    steps(s, 5);
+    CHECK(c->grabMode == GRAB_NONE && !c->cogMoved && sameAs(&home, &c->cogPose));
+    c->cogOpen = 0;
+    steps(s, 3);
+}
+
 // The right grip bound to a key: how often the key went down on the PC since it was asked last
 static int gripKeys(XrCtx* c) {
     int n = 0;
@@ -1267,7 +1345,7 @@ static void settingsCarried(Scene* s) {
     c->poseDirty = 0;
     grip(1);
     steps(s, 3);
-    CHECK(c->grabMode == GRAB_COGMOVE && c->grabHand == 1 && c->cogMoved);
+    CHECK(c->grabMode == GRAB_COGMOVE && c->grabHand == 1 && !c->cogMoved);   // not before it goes anywhere
     CHECK(sameAs(&home, &c->cogPose) || fabsf(c->cogPose.position.x - home.position.x) < 1e-4f);
     memset(&beam, 0, sizeof(beam));
     for (int i = 1; i <= 40; i++) {
@@ -1424,6 +1502,7 @@ int main(void) {
     roomPick(s);
     sliderPanelGone(s);
     settingsCarried(s);
+    settingsLeftAlone(s);
     settingsGripBound(s);
     scene_free(s);
     return checksDone("m4 grabpath");

@@ -1602,6 +1602,8 @@ typedef struct XrCtx {
     float cogScale;
     float cogHomeW;
     int cogHead;
+    int cogWasMoved;      // cogMoved and cogScale as the hold found them
+    float cogWasScale;
 
     int kbButtonReady;
     int kbOpen;

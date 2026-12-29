@@ -1613,6 +1613,24 @@ static void swallowTrigger(XrCtx* ctx, int src) {
     }
 }
 
+// Native (lane ft-aim): the mode shortcut has the left grip, with View
+static int shortcutHasGrip(const XrCtx* ctx, int h) {
+    return h == HAND_LEFT && !ctx->padStartOk;
+}
+
+// Native (lane ft-aim): whether the settings have been carried anywhere. A squeeze that turns the hand a degree or
+// two is no carry, and leaves them over their button
+#define COG_CARRY_FRAC 0.05f    // of the panel's width
+#define COG_CARRY_COS 0.99905f  // half of 5 degrees
+static int cogCarried(const XrCtx* ctx) {
+    const XrQuaternionf* a = &ctx->cogPose.orientation;
+    const XrQuaternionf* b = &ctx->grabScreen.orientation;
+    Vec3 d = { ctx->cogPose.position.x - ctx->grabScreen.position.x, ctx->cogPose.position.y - ctx->grabScreen.position.y,
+               ctx->cogPose.position.z - ctx->grabScreen.position.z };
+    return sqrtf(vecDot(d, d)) > COG_CARRY_FRAC * ctx->grabWidth || ctx->grabGrow != 1.0f
+            || fabsf(a->x * b->x + a->y * b->y + a->z * b->z + a->w * b->w) < COG_CARRY_COS;
+}
+
 static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* grab, int hand,
                       int hover, int corner, int offPicture, float height, int curved,
                       const XrVector2f* sticks) {
@@ -1634,7 +1652,9 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         // keep reporting where the hand's own ray has dropped out
         int stillThere = valid[ctx->grabHand]
                 || (ctx->grabByGaze && pinchTracked(ctx, ctx->grabHand));
-        if (!stillHeld || !stillThere) {
+        // Native (lane ft-aim): View joining the grip makes it the mode shortcut's, which carries nothing
+        int shortcut = ctx->grabMode == GRAB_COGMOVE && shortcutHasGrip(ctx, ctx->grabHand);
+        if (!stillHeld || !stillThere || shortcut) {
             // Persist where it ended up, not every frame of the drag. The
             // keyboard's place is the session's, not a preference.
             if (ctx->grabMode != GRAB_KBMOVE && ctx->grabMode != GRAB_STATSMOVE
@@ -1661,6 +1681,13 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
             }
             else if (ctx->grabMode == GRAB_COGMOVE) {
                 sayGrabPush(ctx, &ctx->cogPose);
+                if (shortcut || !ctx->cogMoved) {
+                    ctx->cogMoved = ctx->cogWasMoved;
+                    ctx->cogScale = ctx->cogWasScale;
+                    ctx->cogPose = ctx->cogMovedPose = ctx->grabScreen;
+                    ctx->cogW = ctx->grabWidth;
+                    ctx->cogH = ctx->grabHeight;
+                }
             }
             ctx->grabMode = GRAB_NONE;
             ctx->grabByGaze = 0;
@@ -1691,7 +1718,7 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         // Native (lane ft-aim): the settings, as Moonlight XR's: by a grip, with no trigger held, since that is a
         // row's or a slider's. A trigger never takes hold of it
         int cogGrab = hover == HOVER_COGPANEL && hand >= 0 && hand < HAND_COUNT && ctx->gripEdge[hand] && ctx->cogOpen
-                && !xrEyeCalUp(ctx) && ctx->cogDragSlider < 0 && !ctx->triggerDown[HAND_LEFT]
+                && !xrEyeCalUp(ctx) && !shortcutHasGrip(ctx, hand) && ctx->cogDragSlider < 0 && !ctx->triggerDown[HAND_LEFT]
                 && !ctx->triggerDown[HAND_RIGHT];
         int winGrab = kbBar || statsGrab || keysGrab || cogGrab;
         if (!winGrab && roomStyle > 0 && (hover != HOVER_CORNER || !roomResizable(roomStyle))) {
@@ -1781,8 +1808,8 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
                 ctx->cogScale = 1.0f;
                 ctx->cogHomeW = ctx->cogW;
             }
-            ctx->cogMoved = 1;
-            ctx->cogMovedPose = ctx->cogPose;
+            ctx->cogMoved = ctx->cogWasMoved = moved;
+            ctx->cogWasScale = ctx->cogScale;
             ctx->cogHead = headAimCanAct(ctx);
             return;
         }
@@ -1918,7 +1945,9 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         }
         if (cog) {
             ctx->cogMovedPose = *kb;
-            ctx->cogPose = cogPanelPose(ctx, &ctx->cogW, &ctx->cogH);
+            ctx->cogMoved |= cogCarried(ctx);
+            ctx->cogW = ctx->cogHomeW * ctx->cogScale;
+            ctx->cogH = ctx->cogW * (float)COG_TEX_H / (float)COG_TEX_W;
             return;
         }
         if (keys) {
@@ -4213,7 +4242,7 @@ static void updateCogPanel(XrCtx* ctx, InputFrame* f) {
     f->hand = -1;
     int face = ctx->cogTab;
     ctx->cogPointV = -1.0f;   // native (lane a11y-2): where the pointer is, for the Accessibility footer
-    if (ctx->cogMoved && ctx->cogHead != headAimCanAct(ctx)) {
+    if ((ctx->cogMoved || ctx->grabMode == GRAB_COGMOVE) && ctx->cogHead != headAimCanAct(ctx)) {
         // Native (lane ft-aim): the head lock came on or went under a panel somebody moved, and its place means
         // another one now
         ctx->grabMode = ctx->grabMode == GRAB_COGMOVE ? GRAB_NONE : ctx->grabMode;
