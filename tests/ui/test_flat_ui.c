@@ -1,6 +1,7 @@
 // Native (1.4.0): the flat window's rules with no window or GPU (ui/flat_ui.h): which keys go to the PC as keys and
 // which as text, the text's cleaning, the guard against a physical keyboard's keys sent twice. GPLv3.
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -114,9 +115,9 @@ static void testDrawDue(void) {
     CHECK(flatui_draw_due(&last, &now, 1, 0));                    // a new picture, an overlay's drawing, the window
     CHECK(flatui_draw_due(&last, &now, 0, FLATUI_KEEP_MS));       // once a second whatever happens
     CHECK(flatui_draw_due(&last, &now, 0, -1));
-    // Anything of what is shown: every byte counts
+    // Anything of what is shown: every byte counts, but for HDR's two measured numbers
     int missed = 0;
-    for (size_t i = 0; i < sizeof(now); i++) {
+    for (size_t i = 0; i < offsetof(FlatUiDrawn, peak); i++) {
         ((unsigned char*)&now)[i] ^= 1;
         if (!flatui_draw_due(&last, &now, 0, 0)) missed++;
         ((unsigned char*)&now)[i] ^= 1;
@@ -127,6 +128,31 @@ static void testDrawDue(void) {
     memcpy(&last, &now, sizeof(last));
     CHECK(!flatui_draw_due(&last, &now, 0, 0));
     now.box[3].shown = 0;                                         // and goes, with no drawing of its own
+    CHECK(flatui_draw_due(&last, &now, 0, 0));
+    // HDR: the peak and the PC's white as each picture's measurement moves them, no second drawing of the same picture;
+    // a scene cut, the first measurement and a slow drift that adds up are drawn
+    last.peak = now.peak = 1000.0f;
+    last.white = now.white = 400.0f;
+    memcpy(&last, &now, sizeof(last));
+    now.peak = 1004.0f;
+    CHECK(!flatui_draw_due(&last, &now, 0, 0));
+    now.peak = 940.0f;
+    now.white = 405.0f;
+    CHECK(!flatui_draw_due(&last, &now, 0, 0) && flatui_draw_due(&last, &now, 1, 0));
+    CHECK(flatui_draw_due(&last, &now, 0, FLATUI_KEEP_MS));
+    now.white = 340.0f;
+    CHECK(flatui_draw_due(&last, &now, 0, 0));
+    now.white = 400.0f;
+    now.peak = 200.0f;
+    CHECK(flatui_draw_due(&last, &now, 0, 0));
+    last.peak = 0.0f;
+    CHECK(flatui_draw_due(&last, &now, 0, 0));
+    for (last.peak = now.peak = 1000.0f; now.peak < 1200.0f && !flatui_draw_due(&last, &now, 0, 0);) now.peak += 5.0f;
+    CHECK(now.peak > 1050.0f && now.peak < 1150.0f);
+    // The HDR rows of the Picture page draw at once, however small the step
+    memcpy(&last, &now, sizeof(last));
+    now.look.hdrWhite += 5;
+    now.white *= 1.02f;
     CHECK(flatui_draw_due(&last, &now, 0, 0));
 }
 

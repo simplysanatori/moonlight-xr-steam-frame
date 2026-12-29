@@ -250,18 +250,23 @@ void flatui_picture_of(const struct Settings* s, FlatUiPicture* out);
 // (memset) before it is filled.
 #define FLATUI_BOXES 4
 #define FLATUI_KEEP_MS 1000
+#define FLATUI_NITS_SAME 0.10f
 typedef struct FlatUiDrawn {
     uint64_t planes[3];                  // the picture's images
     int picture;                         // 0 none, else its kind + 1
     int videoW, videoH, texW, texH;
     unsigned colour;
-    float hdr[4];                        // the scene's peak, white, black level, saturation
+    float hdr[2];                        // black level, saturation
     int x, y, w, h;                      // the picture in the window
     float dim;                           // under the Quick Menu's card
     FlatUiPicture look;
     struct {
         int shown, blend, x, y, w, h;
     } box[FLATUI_BOXES];                 // the overlays
+    // HDR: the scene's peak and the PC's white in nits, 0 none. Last, compared on their own: each new picture's
+    // measurement moves them a little just after it is drawn, and that alone would draw every picture twice. Less than
+    // FLATUI_NITS_SAME waits for the next picture; a scene cut's jump doesn't.
+    float peak, white;
 } FlatUiDrawn;
 // Whether this refresh is drawn and presented; if not the window keeps its last image. `must`: a new picture, an
 // overlay's new drawing, or anything of the window's own. Else when `now` isn't what the last present had (`last`), and

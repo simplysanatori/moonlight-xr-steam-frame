@@ -1763,10 +1763,10 @@ static void flatDrawnOf(const FlatUi* u, int have, const MlxrVideo* mv, const Vk
         d->texW = (int)mv->texWidth;
         d->texH = (int)mv->texHeight;
         d->colour = mv->colour;
-        d->hdr[0] = mv->hdrPeak;
-        d->hdr[1] = mv->hdrWhite;
-        d->hdr[2] = mv->hdrBlack;
-        d->hdr[3] = mv->hdrSaturationLess1;
+        d->hdr[0] = mv->hdrBlack;
+        d->hdr[1] = mv->hdrSaturationLess1;
+        d->peak = mv->hdrPeak;
+        d->white = mv->hdrWhite;
         d->x = fit->offset.x;
         d->y = fit->offset.y;
         d->w = (int)fit->extent.width;
