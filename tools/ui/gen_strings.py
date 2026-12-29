@@ -250,8 +250,10 @@ MAP = [
     ("vr_report_note_hint", SAME),
     # upstream describes what is sent; here the note is saved on the Frame
     ("vr_report_sends", DRIFT),
-    # upstream's own is "Send"; here the button is "Save", which upstream has too
-    ("bug_report_send_direct", "xrl_save"),
+    # upstream "Send", here "Save". Upstream has a "Save" too, but the sheet's explanations are English and name its
+    # buttons, so Save and Send stay English until those are translated (upstream's Chinese Send is "send report" too,
+    # which a suggestion isn't)
+    ("bug_report_send_direct", DRIFT),
     ("native_report_zip", NATIVE),
     ("native_report_zip_done", NATIVE),
     ("native_report_zip_fail", NATIVE),
@@ -268,8 +270,8 @@ MAP = [
     ("native_report_crash_gpu", NATIVE),
     ("native_report_dont_send", NATIVE),
     ("native_report_close", "vr_kofi_close"),
-    ("native_report_save_crash", "xrl_save"),
-    ("native_report_upload", "bug_report_send_direct"),
+    ("native_report_save_crash", NATIVE),
+    ("native_report_upload", NATIVE),
     ("native_report_see", NATIVE),
     ("native_report_back", "title_settings_back"),
     ("native_report_goes_send", NATIVE),
