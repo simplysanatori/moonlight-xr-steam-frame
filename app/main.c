@@ -1598,11 +1598,6 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
         g_rcFatal = 1;
         return -1;
     }
-    if (quitFirst && comp->current_game != 0 && comp->current_game != appId) {
-        MLOG_I("ending app %d on %s before starting %d", comp->current_game, n->hosts.v[pc].name, appId);
-        mlxr_server_quit_app(s, &err);
-        mlxr_server_get_info(s, true, comp, NULL, &err);
-    }
     mlxr_launch_params lp;
     mlxr_launch_params_init_ll(&lp);
     int w = 0, h = 0, fps = 0;
@@ -1734,6 +1729,12 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
                mlxr_vkimp_ten_bit_has_failed() ? ", failed earlier this run" : "", g_args.swDecode ? "software" : "hardware",
                pcHas10 ? "lists" : "does not list", lp.hdr ? "; HDR asked for (hdrMode=1)" : "");
     if (!reconnect && startCancelled()) return 1; // while the waits above ran
+    if (quitFirst && comp->current_game != 0 && comp->current_game != appId) {
+        MLOG_I("ending app %d on %s before starting %d", comp->current_game, n->hosts.v[pc].name, appId);
+        mlxr_server_quit_app(s, &err);
+        mlxr_server_get_info(s, true, comp, NULL, &err);
+        if (startCancelled()) return 1; // the PC can take seconds to end it
+    }
     free(n->rtsp);
     n->rtsp = NULL;
     if (mlxr_server_launch_or_resume(s, comp, appId, &lp, &n->rtsp, &err) != MLXR_OK) {
