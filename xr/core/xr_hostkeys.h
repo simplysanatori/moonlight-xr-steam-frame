@@ -160,7 +160,7 @@ typedef struct {
     // The modifiers this run holds down, and the other keys it put down and
     // has not let go
     int heldMods;
-    int downKeys[4];
+    int downKeys[XR_HOST_STEPS];
     int downCount;
     int aborting;
     // a run started over one that still held keys: they come up first

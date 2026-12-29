@@ -501,7 +501,7 @@ int xrHostRunStart(XrHostRun* r, const XrHostSeq* seq) {
     // Whatever the last run still holds is let go before this one starts: its
     // keys are carried over and come up first
     int heldMods = r->active ? r->heldMods : 0;
-    int downKeys[4] = { 0, 0, 0, 0 };
+    int downKeys[XR_HOST_STEPS];
     int downCount = r->active ? r->downCount : 0;
     for (int i = 0; i < downCount; i++) {
         downKeys[i] = r->downKeys[i];
@@ -583,7 +583,7 @@ int xrHostRunStep(XrHostRun* r, long long nowNs, XrHostEmit* e) {
                 emit(e, XR_HOST_EMIT_HOLD, 0, bit);
                 return 1;
             }
-            if (r->downCount < 4) {
+            if (r->downCount < XR_HOST_STEPS) {
                 r->downKeys[r->downCount++] = st->vk;
             }
             emit(e, XR_HOST_EMIT_DOWN, st->vk, r->heldMods);

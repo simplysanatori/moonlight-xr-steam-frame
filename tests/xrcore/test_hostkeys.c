@@ -269,6 +269,11 @@ static void testRun(void) {
     CHECK(e[3].kind == XR_HOST_EMIT_UP && e[3].vk == 0x44);
     CHECK(e[4].kind == XR_HOST_EMIT_LET && e[5].kind == XR_HOST_EMIT_LET && (e[4].mods | e[5].mods) == (KBF_LWIN | KBF_LSHIFT));
 
+    // however many it leaves down
+    play("X = down:a down:b down:c down:d down:e down:f", e, t, &n, 11 * MS);
+    CHECK(n == 12);
+    for (int i = 0; i < 6; i++) CHECK(e[6 + i].kind == XR_HOST_EMIT_UP && e[6 + i].vk == 0x46 - i);
+
     // aborted half way: everything held comes up and the rest is skipped
     XrMacros m;
     xrMacrosParse(&m, "X = down:ctrl, down:c, wait:5000, v");
