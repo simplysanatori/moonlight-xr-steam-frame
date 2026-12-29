@@ -912,6 +912,16 @@ FAKE_MODE=disc MLXR_NATIVE_CLIENT="$fake" selftest "gaming-pc:Desktop" >"$t/stdo
 [ $rc = 0 ] && expect "disconnect chord (exit 11) is not an error" "$(cat "$t/stdout")" "error=none" || fail "exit 11 gave $rc"
 FAKE_MODE=crash MLXR_NATIVE_CLIENT="$fake" selftest "gaming-pc:Desktop" >"$t/stdout"; rc=$?
 expect "crash reported" "$(cat "$t/stdout")" "crashed"
+# what the headset's cog wrote during a stream is in the launcher's memory after it, not only at its next start
+cat >"$t/cog-client.sh" <<'COG'
+#!/bin/bash
+sed -i 's/^motion_aim = .*/motion_aim = true/' "$MLXR_CONFIG_DIR/config.ini"
+COG
+chmod +x "$t/cog-client.sh"
+cp "$ini" "$t/ini.cog"; printf '[vr]\nmotion_aim = false\n' > "$ini"
+out="$(MLXR_LAUNCHER_TEST_AFTER=1 MLXR_NATIVE_CLIENT="$t/cog-client.sh" selftest "gaming-pc:Desktop")"
+expect "a setting changed in the headset is the pages' after the stream" "$(echo "$out" | grep 'SELFTEST: after:')" " vr.motion_aim=true"
+cp "$t/ini.cog" "$ini"
 # --- 4a. lane flatvr-140: VR and the flat window. The client is told it may switch (--flat-vr --mode-stdin), its
 # MLXR_MODE lines are read line by line, the flat window is docked in the theater (mlxr-frame-tools screen) and,
 # before VR again, back into the dashboard, then the client gets its answer on stdin. flatvr.ini can turn it off.

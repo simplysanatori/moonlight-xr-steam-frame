@@ -1892,6 +1892,11 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
     }
     tail += proc.readAll();
     flatStreamResolution(plan.arguments, plan.flatVr, true);
+    // What the headset's cog changed in config.ini. With a profile in force Applied::end does this, once it has put
+    // the file back
+    if (!plan.profile) {
+        MlxrPrefs::get()->reloadAll();
+    }
     int crashSignal = 0;
     if (proc.exitStatus() == QProcess::CrashExit) {
         crashSignal = proc.exitCode();   // Qt gives the signal that ended it
@@ -2301,6 +2306,9 @@ int selfTest(const QString& spec)
     }
     QTextStream(stdout) << "SELFTEST: started=" << (started.isEmpty() ? "no" : "yes") << " finished="
                         << (finished ? "yes" : "no") << " error=" << (err.isEmpty() ? "none" : err) << Qt::endl;
+    if (envSet("MLXR_LAUNCHER_TEST_AFTER")) {   // the settings after the stream
+        QTextStream(stdout) << "SELFTEST: after: " << MlxrProfiles::get()->dumpCurrent() << Qt::endl;
+    }
     // Leave without static destructors: a test hook, and some library thread (D-Bus) can hold exit up
     const int code = err.isEmpty() ? 0 : 1;
     fflush(stdout);
