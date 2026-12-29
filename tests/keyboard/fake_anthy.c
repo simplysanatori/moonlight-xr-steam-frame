@@ -7,6 +7,10 @@
 #include <string.h>
 #include <unistd.h>
 
+// As xr_kanaconv.c has them: a call through a pointer of another type is one -fsanitize=undefined stops at
+typedef struct { int segments; } AnthyConvStat;
+typedef struct { int candidates, len; } AnthySegmentStat;
+
 struct ctx { char at[128][5]; int n, seg[128], segs; };
 static struct ctx the;
 static int inits;
@@ -60,13 +64,13 @@ void anthy_resize_segment(void* p, int n, int by) {
     cut(c, n + 1, at + c->seg[n]);
 }
 
-int anthy_get_stat(void* p, int* segs) { *segs = ((struct ctx*)p)->segs; return 0; }
+int anthy_get_stat(void* p, AnthyConvStat* st) { st->segments = ((struct ctx*)p)->segs; return 0; }
 
-int anthy_get_segment_stat(void* p, int n, int* st) {
+int anthy_get_segment_stat(void* p, int n, AnthySegmentStat* st) {
     struct ctx* c = p;
     if (n < 0 || n >= c->segs) return -1;
-    st[0] = 2;
-    st[1] = c->seg[n];
+    st->candidates = 2;
+    st->len = c->seg[n];
     return 0;
 }
 
