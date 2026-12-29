@@ -521,9 +521,10 @@ networkPath_now="$(grep '^networkPath=' "$CONF")"
 # --- 3d2. Back up and Restore (launcher/src/mlxrbackup.cpp): one file in ~/Documents made from allow lists, checked
 # before anything is written, all or nothing
 split='-700 1200 -2400 0 0 0 900;700 1200 -2400 0 0 0 900'
+window='-120 -450 -550 150 -393 0 750'
 docs="$HOME/Documents"; dir="$MLXR_CONFIG_DIR"; rm -rf "$docs"
 cp "$CONF" "$t/conf.keep"; cp "$ini" "$t/ini.keep"; rm -f "$dir/bindings.ini" "$dir/flatvr.ini" "$dir/config.keep.ini"
-printf '[stream]\nhost = SECRET-HOST\napp = SECRET-APP\n\n[vr]\nopentrack_host = SECRET-ADDRESS\neye_calibration = SECRET-EYES\nnotices = important\n\n[debug]\nfile_log = verbose\n\n[screen]\ndistance_cm = 280\nsplit = two\nsplit_two = %s\nsplit_three = auto -286 0 0 65\n\n[rooms]\nroom_4_brightness = 20\nroom_5_glow = true\nroom_6_seat = 2\n' "$split" > "$dir/config.ini"
+printf '[stream]\nhost = SECRET-HOST\napp = SECRET-APP\n\n[vr]\nopentrack_host = SECRET-ADDRESS\neye_calibration = SECRET-EYES\nnotices = important\npassthrough_window = true\npassthrough_window_place = %s\n\n[debug]\nfile_log = verbose\n\n[screen]\ndistance_cm = 280\nsplit = two\nsplit_two = %s\nsplit_three = auto -286 0 0 65\n\n[rooms]\nroom_4_brightness = 20\nroom_5_glow = true\nroom_6_seat = 2\n' "$window" "$split" > "$dir/config.ini"
 printf '[pointer]\nright.x = key:a\n' > "$dir/bindings.ini"
 mkdir -p "$t/crash"; echo SECRET-CRASH > "$t/crash/backup-test.crash"
 echo SECRET-DSN > "$dir/sentry.dsn"; echo SECRET-TOKEN > "$dir/token"; echo SECRET-LOG > "$dir/moonlight-xr.log"
@@ -543,6 +544,8 @@ expect "backup: config.ini's keys" "$json" '"screen.distance_cm": "280"'
 expect "backup: a room's settings" "$json" '"rooms.room_4_brightness": "20"'
 expect "backup: every room's" "$json" '"rooms.room_6_seat": "2"'
 expect "backup: where the split screens are" "$json" '"screen.split_two": "'"$split"'"'
+expect "backup: the passthrough window" "$json" '"vr.passthrough_window": "true"'
+expect "backup: where the passthrough window is" "$json" '"vr.passthrough_window_place": "'"$window"'"'
 expect "backup: also while none was moved" "$json" '"screen.split_three": "auto -286 0 0 65"'
 expect "backup: bindings.ini" "$json" 'right.x = key:a'
 expect "backup: the profiles" "$json" '"name": "Kept"'
@@ -588,6 +591,9 @@ tamper two-lines 'd["config"]["vr.notices"]="all\n[stream]\nhost = x"'
 tamper split-two-lines 'd["config"]["screen.split_two"]="0 1 2\n[stream]"'
 tamper split-words 'd["config"]["screen.split_two"]="0 1 2 three"'
 tamper split-too-long 'd["config"]["screen.split_two"]="1 "*100'
+tamper window-words 'd["config"]["vr.passthrough_window_place"]="0 1 2 three"'
+tamper window-two-lines 'd["config"]["vr.passthrough_window_place"]="0 1 2\n[stream]"'
+tamper window-too-long 'd["config"]["vr.passthrough_window_place"]="1 "*40'
 tamper out-of-range 'd["settings"]["width"]=100000'
 tamper bad-profile 'd["profiles"][0]["values"]["nonsense"]=1'
 tamper look-name 'd["looks"]={"../x":{"glow":"true"}}'
@@ -614,6 +620,7 @@ grep -q '^width=2560$' "$CONF" && grep -q 'right.x = key:a' "$dir/bindings.ini" 
     && ! grep -q 'ffff0001' "$dir/config.ini" && ok "restore: the apps' looks are the backup's" || { fail "restore: looks"; cat "$dir/config.ini"; }
 refute "restore: a key the backup does not have is at its default again" "$(cat "$dir/config.ini")" "show_ray"
 expect "restore: where the split screens are" "$(cat "$dir/config.ini")" "split_two = $split"
+expect "restore: where the passthrough window is" "$(cat "$dir/config.ini")" "passthrough_window_place = $window"
 [ "$(sed -n '/^\[rooms\]$/,/^$/p' "$dir/config.ini" | grep -c '^room_4_brightness = 20$\|^room_5_glow = true$\|^room_6_seat = 2$')" = 3 ] \
     && ok "restore: the rooms' settings" || { fail "restore: rooms"; cat "$dir/config.ini"; }
 if [ -n "${MLXR_SETTINGS_DUMP:-}" ] && [ -x "$MLXR_SETTINGS_DUMP" ]; then
@@ -798,7 +805,7 @@ if [ -n "${MLXR_SETTINGS_DUMP:-}" ] && [ -x "$MLXR_SETTINGS_DUMP" ]; then
     left="stream.host stream.app vr.hand_hint_seen display.cog_tab display.zoom_x display.zoom_y screen.height_cm
           screen.azimuth_deg screen.tilt_deg screen.rotate_deg screen.back_distance_cm screen.back_height_cm
           screen.back_azimuth_deg screen.back_tilt_deg screen.back_rotate_deg screen.back_curve screen.back_width_cm
-          vr.eye_calibration screen.split_two screen.split_three screen.split_wide"
+          vr.eye_calibration screen.split_two screen.split_three screen.split_wide vr.passthrough_window_place"
     for k in $(cut -d' ' -f1 "$t/client-table"); do
         case "$k" in debug.*|rooms.*) continue;; esac
         case " $(echo $own $left) " in *" $k "*) continue;; esac
@@ -1324,7 +1331,7 @@ if [ -n "$SHOTS" ]; then
     ini="$MLXR_CONFIG_DIR/config.ini"
     printf '# Moonlight XR settings\n[display]\n# Display tab: show performance stats [true | false] (default false)\n#stats = false\nglow = true\n\n[3d]\nseparation = 9\nstereo = false\n' > "$ini"
     cp "$ini" "$t/ini.before"
-    MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=statsRow,flipRow,noticesRow,scrollSpeedRow,doffRow,idleRow,controllerModelRow,stereoSourceRow,sbsFullRow,3d.swap_eyes,vr.env_res_auto,idrCapRow,padCardRow,firstRunRow,pathFailoverRow,failoverBurstRow \
+    MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=statsRow,flipRow,noticesRow,scrollSpeedRow,doffRow,idleRow,controllerModelRow,stereoSourceRow,sbsFullRow,3d.swap_eyes,vr.env_res_auto,vr.passthrough_window,idrCapRow,padCardRow,firstRunRow,pathFailoverRow,failoverBurstRow \
         MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-clicked.png@3000" "$RUN" >"$t/ui6.out" 2>&1
     grep -q "no clickable" "$t/ui6.out" && fail "click hook: $(grep 'no clickable' "$t/ui6.out")"
     grep -q '^stats = true$' "$ini" && ok "stats overlay row writes [display] stats = true" || { fail "stats not written"; cat "$ini"; }
@@ -1341,6 +1348,7 @@ if [ -n "$SHOTS" ]; then
     # lane depth3d-160: Swap eyes, live once the source is SBS, and Lighter rooms under load
     sed -n '/^\[3d\]/,/^\[/p' "$ini" | grep -q '^swap_eyes = true$' && ok "Swap eyes switch writes [3d] swap_eyes = true" || { fail "swap_eyes not written"; cat "$ini"; }
     sed -n '/^\[vr\]/,/^\[/p' "$ini" | grep -q '^env_res_auto = true$' && ok "Lighter rooms switch writes [vr] env_res_auto = true" || { fail "env_res_auto not written"; cat "$ini"; }
+    sed -n '/^\[vr\]/,/^\[/p' "$ini" | grep -q '^passthrough_window = true$' && ok "Passthrough window switch writes [vr] passthrough_window = true" || { fail "passthrough_window not written"; cat "$ini"; }
     # lane wave1-burst: the full-frame request cap steps 500 ms to 1000 ms
     grep -A4 '^\[stream\]' "$ini" | grep -q '^rfi_idr_ms = 1000$' && ok "full-frame request row steps 500 ms to 1000 ms and writes [stream] rfi_idr_ms" || { fail "rfi_idr_ms not written"; cat "$ini"; }
     # lane wave3-cards: the gamepad card's row steps Auto to On, the controls card's switch (on: not shown yet) turns off

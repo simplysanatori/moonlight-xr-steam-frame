@@ -27,6 +27,18 @@ foreach(g leaks timing glow curve supersample frame_models model_kind eye_images
   set_tests_properties(m5_world_${g} PROPERTIES SKIP_RETURN_CODE 77)   # 77: no Vulkan device
 endforeach()
 
+# Native (lane pass-160): the passthrough window through the session's own frame, on plain images for swapchains
+add_executable(test_m5_passwin test_passwin.c)
+target_link_libraries(test_m5_passwin PRIVATE m5_gpu m4_scene mlxr_xr mlxr_stream)
+target_compile_options(test_m5_passwin PRIVATE -Werror)
+foreach(f CreateSwapchain DestroySwapchain EnumerateSwapchainImages AcquireSwapchainImage WaitSwapchainImage
+          ReleaseSwapchainImage LocateViews LocateSpace)
+  target_link_options(test_m5_passwin PRIVATE -Wl,--wrap=xr${f})
+endforeach()
+mlxr_link_openxr(test_m5_passwin)
+add_test(NAME m5_passwin COMMAND test_m5_passwin)
+set_tests_properties(m5_passwin PROPERTIES SKIP_RETURN_CODE 77)
+
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/world_snapshot.c)
   add_executable(mlxr-world-snapshot world_snapshot.c)
   target_link_libraries(mlxr-world-snapshot PRIVATE m5_gpu m4_scene)

@@ -50,6 +50,8 @@
 #define HOVER_WRISTKEYS 26
 // Native (lane diag-160): the keys under the Graphs stats
 #define HOVER_STATSKEYS 27
+// Native (lane pass-160): the passthrough window, a grip takes it
+#define HOVER_PASSWIN 28
 // How far past each edge that reaches, as a fraction of the screen
 #define HALO_FRAC 0.5f
 
@@ -266,6 +268,7 @@ typedef struct CogState {
     int split;          // [screen] split is not off
     int perAppOff;      // native (lane perapp-160): Remember per app is off
     int steamKbWhy;     // native (lane steamkb-160): COG_LIVE, or why Steam's keyboard can't be chosen (COG_DEAD_)
+    int passWinWhy;     // native (lane pass-160): the same for the passthrough window
 } CogState;
 // Why a row can do nothing. COG_LIVE for one that can, and for every row of
 // the Accessibility tab, which has rules of its own (xr_access.h).
@@ -290,6 +293,9 @@ typedef struct CogState {
 #define COG_DEAD_NO_STEAMVR 16  // the runtime is another one, or its OpenVR can't be had
 #define COG_DEAD_KB_HEAD 18     // the head or the eyes point, and only ours can be typed on with them
 #define COG_DEAD_NEEDS_PAIR 19  // native (lane depth3d-160): only for a pair the PC drew
+// Native (lane pass-160): the passthrough window
+#define COG_DEAD_ALL_PASSTHROUGH 20  // the passthrough environment is up
+#define COG_DEAD_NO_PASSTHROUGH 21   // the runtime has none
 int cogRowWhy(const CogState* state, int tab, int row);
 // What keeps the split from showing, whatever its mode: COG_LIVE for nothing
 int cogSplitWhy(const CogState* state);

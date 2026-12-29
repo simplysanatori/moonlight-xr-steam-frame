@@ -131,6 +131,7 @@ typedef enum MlxrPassId {
     MLXR_PASS_WARP_FADE,
     MLXR_PASS_SUPERSAMPLE_FADE,
     MLXR_PASS_PANEL_FADE,
+    MLXR_PASS_PANEL_ERASE,  // native (lane pass-160): and that one taking away what is under it, colour and alpha
     MLXR_PASS_COUNT
 } MlxrPassId;
 
@@ -434,6 +435,7 @@ typedef struct MlxrPanelParams {
     float holeU, holeV;
     float feather;         // native (lane picture-160): as MlxrWarpParams', at the surface's edges; no hole with it
     float corner;          // native (lane looks-160): as MlxrWarpParams', of the surface; no hole with it either
+    int erase;             // native (lane pass-160): 1 leaves the target see-through where the surface is opaque
 } MlxrPanelParams;
 void mlxr_pass_panel(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, const MlxrPanelParams* pp);
 

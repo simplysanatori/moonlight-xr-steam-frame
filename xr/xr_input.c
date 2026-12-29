@@ -1183,6 +1183,7 @@ static void recentreHeldSplit(XrCtx* ctx, float yaw) {
 // there it is the placement waiting behind the room that comes round.
 static void screenAhead(XrCtx* ctx) {
     ctx->grabMode = GRAB_NONE;
+    xrPassWinRecentre(ctx, 0.0f);
     if (!ctx->placementValid) {
         // Nothing placed yet, and the first frame places it ahead anyway
         LOGI("recentred before the screen was placed");
@@ -1628,11 +1629,13 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         // keep reporting where the hand's own ray has dropped out
         int stillThere = valid[ctx->grabHand]
                 || (ctx->grabByGaze && pinchTracked(ctx, ctx->grabHand));
+        // Native (lane pass-160): switched off, or into passthrough, in the hand
+        stillThere &= ctx->grabMode != GRAB_PASSMOVE || xrPassWinShows(ctx);
         if (!stillHeld || !stillThere) {
             // Persist where it ended up, not every frame of the drag. The
             // keyboard's place is the session's, not a preference.
             if (ctx->grabMode != GRAB_KBMOVE && ctx->grabMode != GRAB_STATSMOVE
-                    && ctx->grabMode != GRAB_KEYSMOVE) {
+                    && ctx->grabMode != GRAB_KEYSMOVE && ctx->grabMode != GRAB_PASSMOVE) {
                 ctx->poseDirty = 1;
             }
             if (ctx->grabMode == GRAB_MOVE) {
@@ -1652,6 +1655,9 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
             }
             else if (ctx->grabMode == GRAB_KEYSMOVE) {
                 sayGrabPush(ctx, &ctx->keysPose);
+            }
+            else if (ctx->grabMode == GRAB_PASSMOVE) {
+                sayGrabPush(ctx, &ctx->passWinSeen);   // (kept by xrPassWinSave)
             }
             ctx->grabMode = GRAB_NONE;
             ctx->grabByGaze = 0;
@@ -1679,7 +1685,9 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         // Native (lane pckeys-160): the PC Keys sheet left open, the same way (its trigger is its cells')
         int keysGrab = hover == HOVER_WRISTKEYS && hand >= 0 && hand < HAND_COUNT && ctx->gripEdge[hand]
                 && keysFloatUp(ctx);
-        int winGrab = kbBar || statsGrab || keysGrab;
+        // Native (lane pass-160): the passthrough window, the same way, and nothing by the trigger
+        int passGrab = !statsGrab && hover == HOVER_PASSWIN && hand >= 0 && hand < HAND_COUNT && ctx->gripEdge[hand];
+        int winGrab = kbBar || statsGrab || keysGrab || passGrab;
         if (!winGrab && roomStyle > 0 && (hover != HOVER_CORNER || !roomResizable(roomStyle))) {
             return;
         }
@@ -1704,7 +1712,7 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         // edge here and stays the PC's drag. Gamepad mode, the eyes and the stats window as before.
         // Native (lane laser-mouse): and the free mouse's left button, in every mode
         int mouse = hand == SRC_MOUSE;
-        int onHandle = !statsGrab && !keysGrab && (mouse || (hand < HAND_COUNT && !ctx->padMode))
+        int onHandle = !statsGrab && !keysGrab && !passGrab && (mouse || (hand < HAND_COUNT && !ctx->padMode))
                 && (hover == HOVER_BAR || hover == HOVER_CORNER);
         int byTrigger = ctx->triggerEdge[hand] && (offPicture || kbBar || onHandle)
                 && (mouse || lightgunTriggerMayGrab(&ctx->lightgun, hover == HOVER_BAR || kbBar));
@@ -1723,9 +1731,12 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         int mover = hand;
         ctx->grabByGaze = hand == SRC_GAZE;
         // What is held: the picture, or the keyboard when its bar is
-        XrPosef heldPose = kbBar ? ctx->kbPose : statsGrab ? ctx->statsPose : keysGrab ? ctx->keysPose : ctx->screenPose;
-        float heldW = kbBar ? ctx->kbW : statsGrab ? ctx->statsW : keysGrab ? ctx->keysW : ctx->screenWidth;
-        float heldH = kbBar ? ctx->kbH : statsGrab ? ctx->statsH : keysGrab ? ctx->keysH : height;
+        XrPosef heldPose = kbBar ? ctx->kbPose : statsGrab ? ctx->statsPose : keysGrab ? ctx->keysPose
+                : passGrab ? ctx->passWinSeen : ctx->screenPose;
+        float heldW = kbBar ? ctx->kbW : statsGrab ? ctx->statsW : keysGrab ? ctx->keysW
+                : passGrab ? ctx->passWin.width : ctx->screenWidth;
+        float heldH = kbBar ? ctx->kbH : statsGrab ? ctx->statsH : keysGrab ? ctx->keysH
+                : passGrab ? passwinHeight(&ctx->passWin) : height;
         float heldR = winGrab ? 0.0f : ctx->screenRadius;
         int heldCurved = winGrab ? 0 : curved;
         if (ctx->grabByGaze) {
@@ -1762,6 +1773,11 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
             }
             ctx->keysMoved = 1;
             ctx->keysMovedPose = ctx->keysPose;
+            return;
+        }
+        if (passGrab) {
+            ctx->grabMode = GRAB_PASSMOVE;
+            grabPushStart(ctx, &heldPose, awayFromHead(ctx, &heldPose));
             return;
         }
         if (statsGrab) {
@@ -1830,14 +1846,16 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
     }
 
     int h = ctx->grabHand;
-    if (ctx->grabMode == GRAB_KBMOVE || ctx->grabMode == GRAB_STATSMOVE || ctx->grabMode == GRAB_KEYSMOVE) {
+    if (ctx->grabMode == GRAB_KBMOVE || ctx->grabMode == GRAB_STATSMOVE || ctx->grabMode == GRAB_KEYSMOVE
+            || ctx->grabMode == GRAB_PASSMOVE) {
         int keys = ctx->grabMode == GRAB_KEYSMOVE;   // native (lane pckeys-160)
         // (The stats window is carried the same way, by a grip anywhere on it.)
         // The keyboard goes where the hand takes it, turn and all: the rigid
         // attach the picture's bar uses for where it goes, but with the
         // hand's turn carried to which way it faces too, so it can be laid
         // at an angle. The eyes can only slide it.
-        XrPosef* kb = keys ? &ctx->keysPose : ctx->grabMode == GRAB_STATSMOVE ? &ctx->statsPose : &ctx->kbPose;
+        XrPosef* kb = keys ? &ctx->keysPose : ctx->grabMode == GRAB_STATSMOVE ? &ctx->statsPose
+                : ctx->grabMode == GRAB_PASSMOVE ? &ctx->passWinSeen : &ctx->kbPose;
         if (ctx->grabByGaze) {
             Vec3 travel = vecSub(gazeHandPos(ctx, aims, h), ctx->grabHandStart);
             Vec3 carry = gazeDragCarry(ctx, &ctx->grabRamp, travel, ctx->lastInputNs);
@@ -1867,6 +1885,14 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         ctx->grabTurn = wrapAngle(ctx->grabTurn + turnBy);
         ctx->grabTilt = wrapAngle(ctx->grabTilt + tiltBy);
         kb->orientation = turnHeld(kb->orientation, ctx->grabTurn, ctx->grabTilt);
+        if (ctx->grabMode == GRAB_PASSMOVE) {
+            // Native (lane pass-160): an opening is as large as it is, however far off
+            float width = ctx->passWin.width * grabGrowStep(grabHoldingStick(ctx, sticks), dt);
+            width = fminf(PASSWIN_WIDTH_MAX_M, fmaxf(PASSWIN_WIDTH_MIN_M, width));
+            ctx->grabGrow *= width / ctx->passWin.width;
+            ctx->passWin.width = width;
+            return;
+        }
         // Native (owner's request): the holding stick east and west resizes
         // it about its middle, for the session
         int stats = ctx->grabMode == GRAB_STATSMOVE;
@@ -2059,6 +2085,9 @@ static Vec3 furniturePoint(XrCtx* ctx, int hover, float u, float v, XrPosef scre
     }
     if (hover == HOVER_COGPANEL) {
         return screenPoint(u, v, ctx->cogPose, ctx->cogW, ctx->cogH, 0.0f, 0);
+    }
+    if (hover == HOVER_PASSWIN) {
+        return screenPoint(u, v, ctx->passWinSeen, ctx->passWin.width, passwinHeight(&ctx->passWin), 0.0f, 0);
     }
     if (hover == HOVER_KBPANEL || hover == HOVER_KBBAR) {
         return screenPoint(u, v, ctx->kbPose, ctx->kbW, ctx->kbH, 0.0f, 0);
@@ -2671,6 +2700,37 @@ static int keysHover(XrCtx* ctx, InputFrame* f, int h) {
     return 1;
 }
 
+// Native (lane pass-160): the passthrough window, behind everything of ours. It stands in the local space, and the
+// rays are in the screen's frame.
+static void passWinHover(XrCtx* ctx, InputFrame* f, int h) {
+    if (h >= HAND_COUNT || (f->hovers[h] != HOVER_NONE && f->hovers[h] != HOVER_HALO) || f->onStats[h]
+            || !xrPassWinShows(ctx) || panelUp(ctx)) {
+        return;
+    }
+    XrPosef at = ctx->passWin.pose;
+    float u, v;
+    int back = 0;
+    if (!intoFrame(&f->xform, &at)
+            || !screenProjectTwoSided(f->aimPoses[h], at, ctx->passWin.width, passwinHeight(&ctx->passWin), 0.0f, 0, &u,
+                                      &v, &back)
+            || u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f) {
+        return;
+    }
+    ctx->passWinSeen = at;
+    f->hovers[h] = HOVER_PASSWIN;
+    f->hitU[h] = u;
+    f->hitV[h] = v;
+}
+
+// While it is held, where the hand has it, back in the local space
+static void passWinCarry(XrCtx* ctx, const InputFrame* f) {
+    if (ctx->grabMode != GRAB_PASSMOVE || (f->xform.toHead && !f->xform.ok)) {
+        return;
+    }
+    ctx->passWin.pose = f->xform.toHead ? poseFromFrame(f->xform.head, ctx->passWinSeen) : ctx->passWinSeen;
+    ctx->passWinDirty = 1;
+}
+
 // Where a source's ray lands: the keyboard, the picture and its furniture, or
 // in a room the picture and the stand in
 static void hoverSource(XrCtx* ctx, InputFrame* f, int h) {
@@ -2755,6 +2815,7 @@ static void hoverSource(XrCtx* ctx, InputFrame* f, int h) {
             }
         }
     }
+    passWinHover(ctx, f, h);
 }
 
 // Native, for the tests: what one ray (in the local space, screen world
@@ -2826,6 +2887,7 @@ int xrGrabStepSticks(XrCtx* ctx, XrPosef aim, int trigger, int grip, XrVector2f 
             || f.hitV[HAND_RIGHT] < 0.0f || f.hitV[HAND_RIGHT] > 1.0f;
     applyGrab(ctx, f.aimPoses, f.aimValid, f.grab, hover == HOVER_NONE ? -1 : HAND_RIGHT,
               hover, f.corners[HAND_RIGHT], offPicture, f.height, f.curved, f.stick);
+    passWinCarry(ctx, &f);
     return hover;
 }
 
@@ -3677,7 +3739,8 @@ static void pickPointingSource(XrCtx* ctx, InputFrame* f) {
         int h = order[i];
         in->order[i] = h;
         in->hover[h] = f->hovers[h] == HOVER_NONE ? PICK_OFF
-                : (f->hovers[h] == HOVER_HALO ? PICK_NEAR : PICK_ON);
+                // Native (lane pass-160): a hand resting over the passthrough window takes nothing from the other
+                : (f->hovers[h] == HOVER_HALO || f->hovers[h] == HOVER_PASSWIN ? PICK_NEAR : PICK_ON);
         in->valid[h] = f->aimValid[h];
         // The hand holding the 3D button keeps the pointer too
         in->holds[h] = (f->hovers[h] == HOVER_SCREEN && ctx->triggerDown[h])
@@ -4985,7 +5048,7 @@ static void dismissKeyboard(XrCtx* ctx, InputFrame* f) {
             }
             // The halo is the invisible fringe around the picture, so it reads
             // as empty space too
-            if (f->hovers[h] == HOVER_NONE || f->hovers[h] == HOVER_HALO) {
+            if (f->hovers[h] == HOVER_NONE || f->hovers[h] == HOVER_HALO || f->hovers[h] == HOVER_PASSWIN) {
                 ctx->kbOpen = 0;
                 swallowTrigger(ctx, h);
                 LOGI("keyboard closed");
@@ -5020,6 +5083,7 @@ enum {
     BEAM_BY_SCREEN,      // the picture (sendPointer)
     BEAM_BY_ROOM,        // the free beam into the room (beamIntoRoom)
     BEAM_BY_KEYSMOVE,    // the PC Keys sheet held
+    BEAM_BY_PASSMOVE,    // the passthrough window held
 };
 
 static const char* beamByName(int by) {
@@ -5031,6 +5095,7 @@ static const char* beamByName(int by) {
         case BEAM_BY_SCREEN: return "the picture";
         case BEAM_BY_ROOM: return "the free beam";
         case BEAM_BY_KEYSMOVE: return "the held PC Keys sheet";
+        case BEAM_BY_PASSMOVE: return "the held passthrough window";
         default: return "nothing this frame";
     }
 }
@@ -5060,7 +5125,7 @@ const char* xrHoverKindName(int hover) {
         [HOVER_STATS] = "the stats window", [HOVER_HOSTBUTTON] = "the Host button",
         [HOVER_HOST] = "the Host sheet", [HOVER_HEREBUTTON] = "Bring here",
         [HOVER_STEREOPICK] = "the 3D menu", [HOVER_WRISTKEYS] = "the PC Keys sheet",
-        [HOVER_STATSKEYS] = "the keys under the stats",
+        [HOVER_STATSKEYS] = "the keys under the stats", [HOVER_PASSWIN] = "the passthrough window",
     };
     if (hover < 0 || hover >= (int)(sizeof(names) / sizeof(names[0])) || names[hover] == NULL) {
         return "something unnamed";
@@ -5110,6 +5175,12 @@ static void beamToHandle(XrCtx* ctx, InputFrame* f) {
         if (ctx->grabMode == GRAB_KEYSMOVE) {
             beamFrom(ctx, f, ctx->grabHand, BEAM_BY_KEYSMOVE);
             ctx->beamEnd = ctx->keysPose.position;
+            ctx->beamVisible = 1;
+            return;
+        }
+        if (ctx->grabMode == GRAB_PASSMOVE) {
+            beamFrom(ctx, f, ctx->grabHand, BEAM_BY_PASSMOVE);
+            ctx->beamEnd = ctx->passWinSeen.position;
             ctx->beamVisible = 1;
             return;
         }
@@ -5364,6 +5435,7 @@ void xrKeyboardToggle(XrCtx* ctx, const char* from) {
 static void bindRecentre(XrCtx* ctx) {
     int placed = ctx->placementValid;
     screenAhead(ctx);
+    xrPassWinRecentre(ctx, xrPassWinHeading(ctx));   // native (lane pass-160)
     if (!placed) {
         return;
     }
@@ -5442,6 +5514,19 @@ static void bindAppCommand(XrCtx* ctx, int code, float* out) {
             }
             else {
                 LOGI("passthrough from a binding: this runtime has none");
+            }
+            break;
+        case XR_BIND_APP_PASSWINDOW:
+            // Saved as the Room tab's row is, and dead where that is
+            if (!cogRowLive(ctx, COG_TAB_ROOM, COG_ROOM_ROW_PASSWIN)) {
+                LOGI("passthrough window from a binding: not here (%s)",
+                     ctx->alphaBlendSupported ? "passthrough is on" : "this runtime has no passthrough");
+            }
+            else if (out != NULL && out[IN_SETTING] < 0.0f) {
+                cogApplyCell(ctx, COG_TAB_ROOM, COG_ROOM_ROW_PASSWIN, !ctx->passWinOn, out);
+            }
+            else {
+                cogApplyOption(ctx, COG_OPTION_PASSWIN, !ctx->passWinOn);
             }
             break;
         default:
@@ -5623,7 +5708,7 @@ static void bindPointerStep(XrCtx* ctx, const InputFrame* f, float* out) {
     // controllers; Menu reaches the bindings only once it cannot be that
     xrPointerBackStep(ctx, &down, f->now, out);
     if (ctx->grabMode != GRAB_NONE || ctx->statsOver || f->hover == HOVER_BAR
-            || f->hover == HOVER_CORNER || f->hover == HOVER_KBBAR
+            || f->hover == HOVER_CORNER || f->hover == HOVER_KBBAR || f->hover == HOVER_PASSWIN
             || (f->hover == HOVER_WRISTKEYS && ctx->pcKeysPosition == PC_KEYS_FLOAT)) {
         // Native (lane onehand-160): the other controller's grip is its own, wherever the pointing one is
         for (int h = 0; h < HAND_COUNT; h++) {
@@ -6261,7 +6346,7 @@ static void updateButtons(XrCtx* ctx, InputFrame* f, int hit) {
     // picture (the room, the margin round it, the bar under it) can be a right click, and a shot
     // pulses the controller
     {
-        int clear = f->hover == HOVER_NONE || f->hover == HOVER_HALO || f->hover == HOVER_BAR;
+        int clear = f->hover == HOVER_NONE || f->hover == HOVER_HALO || f->hover == HOVER_BAR || f->hover == HOVER_PASSWIN;
         ctx->buttonsDown = lightgunButtons(&ctx->lightgunReload, &ctx->lightgun, mask, hit, clear,
                                            ctx->buttonsDown);
         if (lightgunRecoilDue(&ctx->lightgun, &ctx->lightgunReload, prevButtons, ctx->buttonsDown)) {
@@ -6327,7 +6412,7 @@ static void updateScroll(XrCtx* ctx, InputFrame* f, int hit) {
         }
     }
     int offPicture = !sleepOn(ctx) && !xrSteamKbUp(ctx)
-            && (f->hover == HOVER_NONE || f->hover == HOVER_HALO);
+            && (f->hover == HOVER_NONE || f->hover == HOVER_HALO || f->hover == HOVER_PASSWIN);
     int v = 0, side = 0;
     if (hit || offPicture) {
         scrollAccStep(&ctx->scroll, clampUnit(x), clampUnit(y), f->dt,
@@ -7907,6 +7992,7 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
     grabSticks(ctx, &f, sticks);
     applyGrab(ctx, f.aimPoses, f.aimValid, f.grab, f.hand, f.hover, ctx->hoverCorner,
               offPicture, f.height, f.curved, sticks);
+    passWinCarry(ctx, &f);   // native (lane pass-160)
     f.screenPose = ctx->screenPose;
     f.height = xrScreenHeight(ctx);
     f.radius = ctx->screenRadius;
@@ -7985,6 +8071,7 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
             || f.hover == HOVER_KBPANEL || f.hover == HOVER_KBBAR || f.hover == HOVER_EXITBUTTON
             || f.hover == HOVER_EXITPROMPT || f.hover == HOVER_STEREOBUTTON
             || f.hover == HOVER_STEREOPICK || f.hover == HOVER_WRISTKEYS || f.hover == HOVER_STATSKEYS
+            || f.hover == HOVER_PASSWIN
             || f.hover == HOVER_RAYBUTTON || f.hover == HOVER_AIMBUTTON
             || f.hover == HOVER_PADBUTTON || f.hover == HOVER_REPORT || f.hover == HOVER_KOFI
             || f.hover == HOVER_HOSTBUTTON || f.hover == HOVER_HOST || f.hover == HOVER_HEREBUTTON)

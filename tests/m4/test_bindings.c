@@ -502,6 +502,40 @@ static void passthroughShortcut(void) {
     }
 }
 
+// app:passwindow: the passthrough window on and off, as the Room tab's row and saved as that is, in both modes; nothing
+// where the row is greyed
+static void passWindowShortcut(void) {
+    writeFile("[pointer]\nright.x = app:passwindow\n[gamepad]\nright.x = app:passwindow\n");
+    for (int pad = 0; pad < 2; pad++) {
+        Scene* sc = scene_new();
+        XrCtx* c = sc->ctx;
+        CHECK(xrBindLoad(c, g_path) == 0);
+        c->padMode = pad;
+        c->alphaBlendSupported = 1;
+        for (int i = 0; i < 4; i++) {
+            if (i == 2) xrGoToEnvironment(c, ENV_CELL_HOME_THEATER);
+            rest(c);
+            frame(c);
+            c->padSeen[HAND_RIGHT].faceX = 1;
+            frame(c);
+            CHECK(c->passWinOn == !(i & 1) && g_out[IN_SETTING] == (float)SETTING_PASSWIN
+                  && g_out[IN_SETTING_VALUE] == (float)!(i & 1));
+            frame(c);
+            CHECK(c->passWinOn == !(i & 1) && g_out[IN_SETTING] < 0.0f);
+        }
+        xrGoToEnvironment(c, ENV_CELL_PASSTHROUGH);
+        c->passthrough = 1;
+        pressX(c);
+        CHECK(!c->passWinOn);
+        xrGoToEnvironment(c, ENV_CELL_VOID);
+        c->passthrough = 0;
+        c->alphaBlendSupported = 0;
+        pressX(c);
+        CHECK(!c->passWinOn);
+        scene_free(sc);
+    }
+}
+
 int main(void) {
     snprintf(g_dir, sizeof(g_dir), "/tmp/mlxr-bind-XXXXXX");
     if (mkdtemp(g_dir) == NULL) {
@@ -517,6 +551,7 @@ int main(void) {
     hostAndBringHere();
     zoomActions();
     passthroughShortcut();
+    passWindowShortcut();
     fileWithErrors();
     unlink(g_path);
     rmdir(g_dir);

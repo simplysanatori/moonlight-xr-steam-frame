@@ -389,6 +389,10 @@
     X(ROW_SWAP_EYES, "native_row_swap_eyes", "Swap eyes") \
     X(ONLY_FOR_PAIR, "native_only_for_pair", "only with SBS or Top-bottom") \
     X(ROW_LIGHTER_ROOMS, "native_row_lighter_rooms", "Lighter rooms under load") \
+    /* native (lane pass-160): the Passthrough window row and why it is greyed (PROPOSED text) */ \
+    X(ROW_PASSWIN, "native_row_passthrough_window", "Passthrough window") \
+    X(PASSTHROUGH_IS_ON, "native_passthrough_is_on", "passthrough is already on") \
+    X(NO_PASSTHROUGH, "native_no_passthrough", "no passthrough on this headset") \
     X(NATIVE_EXIT_APP, "native_exit_app", "Quit Moonlight XR for Frame?") \
     X(NATIVE_PAIR_LATER, "native_pair_later", "Pair with mlxr-cli") \
     X(NATIVE_NOT_PAIRED, "native_not_paired", "%s is not paired: Pair with mlxr-cli") \

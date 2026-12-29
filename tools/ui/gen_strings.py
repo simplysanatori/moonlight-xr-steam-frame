@@ -392,6 +392,9 @@ MAP = [
     ("native_row_swap_eyes", NATIVE),
     ("native_only_for_pair", NATIVE),
     ("native_row_lighter_rooms", NATIVE),
+    ("native_row_passthrough_window", NATIVE),  # native (lane pass-160): the Passthrough window row
+    ("native_passthrough_is_on", NATIVE),
+    ("native_no_passthrough", NATIVE),
     ("native_tile_later", NATIVE),
     ("native_dot", NATIVE),
     ("native_ray", "vr_panel_ray"),

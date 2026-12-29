@@ -868,13 +868,22 @@ void renderRoom(XrCtx* ctx) {
         mlxr_barrier(cmd, images[eye], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
                      VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     }
+    // Native (lane pass-160): with the passthrough window in it, all in one rendering an eye
+    int window = ctx->passWinHost == PASSWIN_HOST_ROOM;
     int depth = xrEyesWorldDepth(ctx, &tg);
-    if (depth) {
-        xrRoomRecord(ctx, cmd, &tg, ctx->roomViews);
+    if (window) {
+        xrPassWinRecord(ctx, cmd, &tg, ctx->roomViews, 1, ctx->modelsInRoom);
+        ctx->passWinDrawn |= 1 << PASSWIN_HOST_ROOM;
+    }
+    else {
+        ctx->passWinDrawn &= ~(1 << PASSWIN_HOST_ROOM);
+        if (depth) {
+            xrRoomRecord(ctx, cmd, &tg, ctx->roomViews);
+        }
     }
     xrGpuTimeEnd(ctx, GPU_ROOM);
     // Native: the models in the room's own layer rather than a second one
-    if (ctx->modelsInRoom && depth) {
+    if (ctx->modelsInRoom && depth && !window) {
         xrModelRecordOver(ctx, cmd, &tg, ctx->roomViews);
     }
     ctx->roomAcquired = (1 << ROOM_EYES) - 1;

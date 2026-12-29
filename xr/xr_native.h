@@ -106,6 +106,7 @@
 #define SETTING_LIGHTER_ROOMS 88
 // Native (lane onehand-160): the Controls tab's Pointing controller, [vr] point_hand (POINT_HAND_)
 #define SETTING_POINT_HAND 89
+#define SETTING_PASSWIN 90   // native (lane pass-160): the Room tab's Passthrough window, [vr] passthrough_window: 0 Off, 1 On
 // Not upstream's: the knob's name for xr_display.c's log lines
 #define PROP_REFRESH "the refresh knob"
 
@@ -146,6 +147,19 @@ XrQuaternionf xrSplitFacing(const XrCtx* ctx);
 int xrSplitMoved(XrCtx* ctx);
 void xrSplitFromSettings(XrCtx* ctx, const Settings* s);
 int xrSplitSave(XrCtx* ctx, Settings* s);
+
+// ---- the passthrough window, lane pass-160 (xr_passwin.c) -------------------
+void xrPassWinFromSettings(XrCtx* ctx, const Settings* s);
+int xrPassWinSave(XrCtx* ctx, Settings* s);
+// Whether it shows now, in whichever layer, and why its row can do nothing (COG_LIVE, COG_DEAD_)
+int xrPassWinShows(XrCtx* ctx);
+int xrPassWinWhy(const XrCtx* ctx);
+void xrPassWinSet(XrCtx* ctx, int on);
+// Turned about the seat as the screen is when it is brought round to a heading of yaw radians (before the screen is),
+// so it stays beside it; and back to where it starts, at the size it starts at (the Room tab's Reset)
+void xrPassWinRecentre(XrCtx* ctx, float yaw);
+float xrPassWinHeading(const XrCtx* ctx);   // the head's, in the local space
+void xrPassWinReset(XrCtx* ctx);
 
 // The curve the panel or the preference asks for (xr_ui.c): what is stored,
 // whether or not the launcher's flat list has the picture's place now

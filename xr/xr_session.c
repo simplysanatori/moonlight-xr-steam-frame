@@ -1110,6 +1110,11 @@ static uint64_t curveStateKey(XrCtx* ctx, const XrCurve* cv, XrPosef picturePose
     MIX(ctx->glowDrawnLevel); MIX(ctx->glowDrawnShape.scaleX); MIX(ctx->glowDrawnShape.scaleY);
     MIX(ctx->glowEasedNs); // native (issue #7): the glow, drawn again
     MIX(ctx->zoomPct); MIX(ctx->zoomX); MIX(ctx->zoomY); MIX(ctx->launcher);
+    // Native (lane pass-160): the passthrough window in it
+    MIX(ctx->passWinHost); MIX(ctx->passWin.width);
+    MIX(ctx->passWin.pose.position.x); MIX(ctx->passWin.pose.position.y); MIX(ctx->passWin.pose.position.z);
+    MIX(ctx->passWin.pose.orientation.x); MIX(ctx->passWin.pose.orientation.y);
+    MIX(ctx->passWin.pose.orientation.z); MIX(ctx->passWin.pose.orientation.w);
     int glow = xrWorldGlowShown(ctx), roomOn = roomEffective(ctx), reduced = xrRoomReduced(ctx);
     MIX(glow); MIX(roomOn); MIX(reduced);
     // Native (lane splitcurve-160): each of a split's screens, in their order
@@ -1167,7 +1172,8 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
     // frame, xrWorldPlanLayers) are world locked, so the layer is drawn in the
     // local space; a head locked picture is placed there from where the head
     // is at the frame's time
-    int world = ctx->roomInPicture || ctx->modelsInPicture;
+    int window = ctx->passWinHost == PASSWIN_HOST_PICTURE; // native (lane pass-160)
+    int world = ctx->roomInPicture || ctx->modelsInPicture || window;
     XrPosef picturePose = ctx->screenPose;
     if (world && space != ctx->localSpace) {
         XrSpaceLocation head = { XR_TYPE_SPACE_LOCATION };
@@ -1249,6 +1255,7 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
         }
         tg.clearColor[3] = backdrop[3];
     }
+    if (window) tg.clearColor[3] = 1.0f; // the void is opaque but for the passthrough window
     // The glow and the picture read the picture's pose off the context; a head
     // locked one put in the local space above stands in for it while they draw
     XrPosef heldPose = ctx->screenPose;
@@ -1385,6 +1392,12 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
             if (!onepass) xrEyesBarrier(cmd, &et);
             et.clear = 0;
         }
+        // Native (lane pass-160): the opening, in the room or the void and the glow, under the picture
+        if (window) {
+            xrPassWinCut(ctx, cmd, &et, views);
+            if (!onepass) xrEyesBarrier(cmd, &et);
+            et.clear = 0;
+        }
         for (int k = 0; k < surfaces; k++) {
             if (k > 0) {
                 if (!onepass) xrEyesBarrier(cmd, &et);
@@ -1409,7 +1422,9 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
     g_gpu144.drawn++;
     cv->layer.type = XR_TYPE_COMPOSITION_LAYER_PROJECTION;
     // Opaque with the room behind the picture, as the room's own layer was
-    cv->layer.layerFlags = ctx->roomInPicture ? 0 : XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+    cv->layer.layerFlags = ctx->roomInPicture && !window ? 0 : XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+    ctx->passWinDrawn &= ~(1 << PASSWIN_HOST_PICTURE);
+    ctx->passWinDrawn |= window << PASSWIN_HOST_PICTURE;
     cv->layer.space = space;
     cv->layer.viewCount = 2;
     cv->layer.views = cv->eyes;
@@ -2611,6 +2626,9 @@ static void dispatchInput(Host* h, XrUiEvents* ev) {
     }
     if (xrSplitSave(ctx, s)) {
         saveSettings(h, "split screen placement");   // native (lane screens-160)
+    }
+    if (xrPassWinSave(ctx, s)) {
+        saveSettings(h, "passthrough window placement");   // native (lane pass-160)
     }
     int pick = (int)in[IN_PICKER_PICK];
     if (pick >= 0 && pick < ctx->pickerCells) {
@@ -4108,7 +4126,8 @@ int xr_app_run(const XrAppConfig* cfg) {
             if (roomEffective(ctx) > 0 && !ctx->passthrough && !ctx->roomInPicture) {
                 renderRoom(ctx);
             }
-            if (ctx->everRendered && !ctx->modelsInPicture && !ctx->modelsInRoom) {
+            if ((ctx->everRendered && !ctx->modelsInPicture && !ctx->modelsInRoom)
+                    || ctx->passWinHost == PASSWIN_HOST_BACKDROP) {
                 renderControllerModels(ctx);
             }
         }

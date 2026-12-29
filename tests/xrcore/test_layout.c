@@ -588,7 +588,7 @@ static void testThePresetAccent(void) {
 // bands apart and every cell drawn inside its own band, clear of the reset
 // button where there is one and with a gap between neighbouring thumbs
 static void testTheRowsFit(void) {
-    static const int COUNTS[COG_TAB_COUNT] = { 12, 9, 20, 13, 18, 5, 0 };
+    static const int COUNTS[COG_TAB_COUNT] = { 12, 10, 20, 13, 18, 5, 0 };
     static const int RESET[COG_TAB_COUNT] = { 1, 1, 1, 1, 0, 0, 0 };
     for (int tab = 0; tab < COG_TAB_COUNT; tab++) {
         CHECK(cogTabRowCount(tab) == COUNTS[tab]);
@@ -621,6 +621,7 @@ static void testTheRowsFit(void) {
         { COG_TAB_ROOM, 5, COG_OPTION_ROOM_LIGHT, 2 },
         { COG_TAB_ROOM, 7, COG_OPTION_SEAT, 2 },   // native (lane seat-rows)
         { COG_TAB_ROOM, 8, COG_OPTION_LIGHTER_ROOMS, 2 },   // native (lane depth3d-160)
+        { COG_TAB_ROOM, 9, COG_OPTION_PASSWIN, 2 },   // native (lane pass-160)
         { COG_TAB_3D, 11, COG_OPTION_STEADY_DEPTH, 2 },
         { COG_TAB_3D, 12, COG_OPTION_SWAP_EYES, 2 },
         { COG_TAB_PICTURE, 4, COG_OPTION_SHARPEN, 3 },
@@ -710,7 +711,7 @@ static void testWhichRowsAreLive(void) {
     for (int tab = 0; tab < COG_TAB_COUNT; tab++) {
         CHECK(cogResetLive(&s, tab) == cogTabHasReset(tab));
         for (int row = 0; row < cogTabRowCount(tab); row++) {
-            int why = tab == COG_TAB_ROOM && row >= 4 ? COG_DEAD_ONLY_IN_ROOM
+            int why = tab == COG_TAB_ROOM && row >= 4 && row != COG_ROOM_ROW_PASSWIN ? COG_DEAD_ONLY_IN_ROOM
                     : tab == COG_TAB_CONTROLS && row >= 10 && row <= 12 ? COG_DEAD_HEAD_LOCK
                     : tab == COG_TAB_3D && row == COG_ROW3D_SWAP ? COG_DEAD_NEEDS_PAIR   // native (lane depth3d-160)
                     // native (lane hdr10): HDR's tracks only with HDR on
@@ -810,6 +811,15 @@ static void testWhichRowsAreLive(void) {
     s.steamKbWhy = COG_DEAD_NO_STEAMVR;
     CHECK(cogRowWhy(&s, COG_TAB_CONTROLS, COG_CONTROLS_ROW_KEYBOARD) == COG_DEAD_NO_STEAMVR);
     CHECK(cogRowWhy(&s, COG_TAB_CONTROLS, COG_CONTROLS_ROW_MOTION_AIM) == COG_LIVE);
+    // Native (lane pass-160): the passthrough window's own, in a room and in the void
+    for (int room = 0; room < 2; room++) {
+        s = VOID_;
+        s.inRoom = room;
+        s.passWinWhy = COG_DEAD_ALL_PASSTHROUGH;
+        CHECK(cogRowWhy(&s, COG_TAB_ROOM, COG_ROOM_ROW_PASSWIN) == COG_DEAD_ALL_PASSTHROUGH);
+        CHECK(cogRowWhy(&s, COG_TAB_ROOM, COG_ROOM_ROW_BG_DIM) == COG_LIVE);
+        CHECK(cogRowWhy(&s, COG_TAB_ROOM, COG_ROOM_ROW_LIGHTER) == (room ? COG_LIVE : COG_DEAD_ONLY_IN_ROOM));
+    }
     // 3D off, and the PC's own pair
     s = VOID_;
     s.stereoOk = 0;

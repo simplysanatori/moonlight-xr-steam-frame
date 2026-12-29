@@ -367,6 +367,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     ctx->hotspotOff = s->hotspot_off != 0;   // native (lane flatfix2)
     ctx->vrRateRestart = s->vr_rate_restart != 0;   // native (lane vrrate)
     xrSplitFromSettings(ctx, s);   // native (lane screens-160)
+    xrPassWinFromSettings(ctx, s);   // native (lane pass-160)
     ctx->tenBitOn = s->ten_bit != 0;   // native (lane hdr10)
     ctx->hdrOn = s->hdr != 0;
     ctx->hdrWhite = settings_hdr_white_nits(s->hdr_white);
@@ -533,6 +534,7 @@ void xrSettingsFromCtx(XrCtx* ctx, Settings* s) {
     s->supersampling = ctx->supersampleMode;
     s->picture_filter = ctx->pictureFilter;
     s->env_res_auto = ctx->roomAuto;
+    s->passthrough_window = ctx->passWinOn;   // native (lane pass-160)
     s->steady_depth = ctx->depthSteady;   // native (lane depth3d-160)
     s->swap_eyes = ctx->swapEyes;
     s->chroma_from_luma = ctx->chromaFromLuma;
@@ -649,6 +651,7 @@ int xrStoreSetting(XrCtx* ctx, Settings* s, int setting, int value) {
     case SETTING_STEADY_DEPTH: s->steady_depth = value != 0; break;   // native (lane depth3d-160)
     case SETTING_SWAP_EYES: s->swap_eyes = value != 0; break;
     case SETTING_LIGHTER_ROOMS: s->env_res_auto = value != 0; break;
+    case SETTING_PASSWIN: s->passthrough_window = value != 0; break;   // native (lane pass-160)
     case SETTING_AMBILIGHT: s->glow = value != 0; break;
     case SETTING_ROOM_LIGHT: s->screen_light = value != 0; break;
     case SETTING_HEAD_LOCK:

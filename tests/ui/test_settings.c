@@ -1702,6 +1702,17 @@ static void test_stats_style(void) {
     free(text);
     settings_from_text(&s, "[vr]\npoint_hand = both\n", &info);
     CHECK(info.bad == 1 && s.point_hand == 2);
+    // native (lane pass-160): the passthrough window and where it was left
+    settings_defaults(&s);
+    CHECK(!s.passthrough_window && s.passthrough_window_place[0] == 0 && settings_option_cell(&s, &t, COG_OPTION_PASSWIN) == 0);
+    settings_from_text(&s, "[vr]\npassthrough_window = true\npassthrough_window_place = 120 -450 -550 -300 -393 0 750\n", &info);
+    CHECK(info.bad == 0 && info.unknown == 0 && s.passthrough_window && settings_option_cell(&s, &t, COG_OPTION_PASSWIN) == 1);
+    CHECK(strcmp(s.passthrough_window_place, "120 -450 -550 -300 -393 0 750") == 0 && !s.passthrough && s.environment == 0);
+    text = settings_to_text(&s);
+    settings_defaults(&back);
+    settings_from_text(&back, text, NULL);
+    CHECK(settings_equal(&back, &s));
+    free(text);
 }
 
 // The Head locked row's third cell, the leash, the per app switch and the

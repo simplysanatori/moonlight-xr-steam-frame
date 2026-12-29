@@ -264,7 +264,8 @@ Flickable {
                      "zoomreset": qsTr("Zoom back to the whole picture"),
                      "lookhold": bindPage.mode === 2 ? qsTr("Hold to bring the hand back") : qsTr("Hold to pause head-look"),
                      "aimfine": qsTr("Hold for finer motion aim"),
-                     "passthrough": qsTr("Passthrough on or off") }
+                     "passthrough": qsTr("Passthrough on or off"),
+                     "passwindow": qsTr("Passthrough window on or off") }
         }
         var m = maps[kind]
         return m && m[value] !== undefined ? m[value] : value

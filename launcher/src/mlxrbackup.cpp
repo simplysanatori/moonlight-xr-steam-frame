@@ -117,6 +117,7 @@ const char* const kIniKeys[] = {
     "rooms.room_4_screen", "rooms.room_4_seat", "rooms.room_5_brightness", "rooms.room_5_glow", "rooms.room_5_light",
     "rooms.room_5_screen", "rooms.room_5_seat", "rooms.room_6_brightness", "rooms.room_6_glow", "rooms.room_6_light",
     "rooms.room_6_screen", "rooms.room_6_seat", "screen.split_two", "screen.split_three", "screen.split_wide",
+    "vr.passthrough_window_place",
 };
 
 QStringList iniIds()
@@ -141,10 +142,13 @@ bool iniValueOk(const QString& v)
 }
 
 // The same for one key: where the split screens are is a line of numbers (xr/core/xr_split.h splitFormat and
-// splitFormatAuto, SPLIT_TEXT_MAX)
+// splitFormatAuto, SPLIT_TEXT_MAX), and where the passthrough window is another (xr_passwin.h, PASSWIN_TEXT_MAX)
 bool iniValueOk(const QString& id, const QString& v)
 {
-    static const QRegularExpression split("\\A(auto)?[0-9 ;-]*\\z");
+    static const QRegularExpression split("\\A(auto)?[0-9 ;-]*\\z"), place("\\A[0-9 -]{0,63}\\z");
+    if (id == "vr.passthrough_window_place") {
+        return place.match(v).hasMatch();
+    }
     return id.startsWith("screen.split_") ? v.size() < 200 && split.match(v).hasMatch() : iniValueOk(v);
 }
 

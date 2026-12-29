@@ -356,6 +356,7 @@ These rows change the headset's own settings in `config.ini`, the same ones its 
 | Room detail (UI) | Low, Standard, High, Ultra | Standard | `[vr] env_res` |
 | Lighter rooms under load (UI) | on, off | off. The cog's Room tab has it too. | `[vr] env_res_auto` |
 | Screen light, Glow, Glow level, Glow spread (UI) | on, off; 0 to 100 %; 10 to 100 % | on, off, 50 %, 50 %. Glow level and Glow spread are greyed with the glow off. | `[display] screen_light`, `glow`, `glow_level`, `glow_spread` |
+| Passthrough window (UI) | on, off | off. See [Passthrough window](#passthrough-window). The cog's Room tab has it too. Greyed when the environment is passthrough. | `[vr] passthrough_window` |
 | Screen distance, Screen size, Screen curve (UI) | 20 to 800 cm; 80 to 800 cm wide; 0 to 100 % | 300 cm, 300 cm, 0 % | `[screen] distance_cm`, `width_cm`, `curve` |
 | Crop left, Crop right, Crop top, Crop bottom (UI) | 0 to 25 % | 0 %. The screen takes the shape of what's left. | `[screen] crop_left`, `crop_right`, `crop_top`, `crop_bottom` |
 | Edge fade (UI) | 0 to 100 % | 0 %, off | `[screen] edge_fade` |
@@ -445,7 +446,7 @@ The bar is not drawn all the time. Its buttons and the move pill appear only whi
 - Point either controller just below the picture. The buttons appear, the one under the ray grows a little, and a press lands on it. The whole row counts as the bar, gaps and all, so the buttons stay up while the ray moves along it and the pointer stays with that controller even when the other one is pointing at the picture.
 - With **Ray** on Off (no beam and no dot), a faint beam shows only while the controller points into that strip, so the bar can still be found. Anywhere else nothing extra is drawn. With a menu open the faint beam and the dot show, so the menu can still be aimed at.
 - In gamepad mode the controllers are not pointers, so there is nothing to point at the bar with: switch back to pointer mode first (see [Switching between the modes](#switching-between-the-modes)).
-- Most of the bar can also go on a controller button without the bar: `app:cog`, `app:keyboard`, `app:gamepad`, `app:host`, `app:3d` and `app:ray` in `bindings.ini` ([Changing the buttons](#changing-the-buttons)). Exit, Environment, Head aim, the bar's Bring here switch and the move pill have no binding. Three more actions are not on the bar: `app:recentre` turns the screen round to where you face, `app:bringhere` puts the screen where you look (the Screen tab's Bring here cell, not the bar's Desk switch), and `app:passthrough` switches passthrough on and off ([Rooms and passthrough](#rooms-and-passthrough)).
+- Most of the bar can also go on a controller button without the bar: `app:cog`, `app:keyboard`, `app:gamepad`, `app:host`, `app:3d` and `app:ray` in `bindings.ini` ([Changing the buttons](#changing-the-buttons)). Exit, Environment, Head aim, the bar's Bring here switch and the move pill have no binding. Four more actions are not on the bar: `app:recentre` turns the screen round to where you face, `app:bringhere` puts the screen where you look (the Screen tab's Bring here cell, not the bar's Desk switch), `app:passthrough` switches passthrough on and off ([Rooms and passthrough](#rooms-and-passthrough)), and `app:passwindow` does the same for the [passthrough window](#passthrough-window).
 
 ### The first-run card
 
@@ -509,8 +510,9 @@ The Room tab is always there, in a room, in the void and in passthrough.
 | Light level | 0 to 100 % | 75 %. How much the screen lights the room. Per room. Greyed "only in a room" outside one. |
 | Seat | Home Theater: Left, Middle, Right. Grand Cinema: Front, Back | Middle in Home Theater, Back in Grand Cinema. Where you sit. Per room. Synthwave has no seats. |
 | Lighter rooms under load | Off, On | Off. Draws the room at three quarters of its width and height while the headset can't keep up, and full again once it can. The streamed picture keeps its resolution. Shared by all rooms. Greyed "only in a room" outside one. |
+| Passthrough window | Off, On | Off. An opening onto the real room, so you can see your keyboard. See [Passthrough window](#passthrough-window). Greyed "passthrough is already on" in passthrough. |
 
-**Reset** puts Background dim, Glow level and Glow spread back, and not the void's colour, which only the file has (or the launcher's Settings page: **Void colour**, under UI settings, next to **Background dim**; press a row to step it).
+**Reset** puts Background dim, Glow level and Glow spread back. With the passthrough window on, it also puts that low in front of you again, at the size it started with. It leaves the void's colour alone, which only the file has (or the launcher's Settings page: **Void colour**, under UI settings, next to **Background dim**; press a row to step it).
 
 ### Picture
 
@@ -850,7 +852,7 @@ right.grip = key:R             ; the right grip presses R instead of RB
 pointer.right.trigger = mouse:left
 ```
 
-An action is `key:` (a key, with `ctrl+`, `shift+`, `alt+`, `win+` in front), `mouse:left|right|middle|x1|x2`, `wheel:up|down|left|right`, `pad:` (a gamepad button, gamepad mode only), `stick:` (what a whole thumbstick does: `scroll`, `mouse`, `wasd`, `arrows`, `dpad`) or `app:keyboard|ray|recentre|cog|3d|gamepad|bringhere|host|zoomin|zoomout|zoomreset|lookhold|aimfine|passthrough` (`zoomin`, `zoomout` and `zoomreset` are [Zoom and pan](#zoom-and-pan); `lookhold` pauses head-look while held; `aimfine` and `lookhold` are the grips of [Motion aim](#motion-aim); `passthrough` is in [Rooms and passthrough](#rooms-and-passthrough)). A line that is not right is left out: `moonlight.log` says which line and why, and the headset shows "bindings.ini: N errors, see log". The mode switch shortcuts, the disconnect chord, the right Menu with the right grip (pointer mode's way back to the controllers) and the grips' grab over the bar and corners cannot be changed. `[onehand]` is the controller that doesn't point ([Pointing controller](#pointing-controller)). The full list is in the file itself. The flat launcher's **Controller bindings** page edits the same file ([BINDINGS.md](BINDINGS.md)). The headset reads the file when a stream starts, so a change takes effect at the next stream start.
+An action is `key:` (a key, with `ctrl+`, `shift+`, `alt+`, `win+` in front), `mouse:left|right|middle|x1|x2`, `wheel:up|down|left|right`, `pad:` (a gamepad button, gamepad mode only), `stick:` (what a whole thumbstick does: `scroll`, `mouse`, `wasd`, `arrows`, `dpad`) or `app:keyboard|ray|recentre|cog|3d|gamepad|bringhere|host|zoomin|zoomout|zoomreset|lookhold|aimfine|passthrough|passwindow` (`zoomin`, `zoomout` and `zoomreset` are [Zoom and pan](#zoom-and-pan); `lookhold` pauses head-look while held; `aimfine` and `lookhold` are the grips of [Motion aim](#motion-aim); `passthrough` and `passwindow` are in [Rooms and passthrough](#rooms-and-passthrough)). A line that is not right is left out: `moonlight.log` says which line and why, and the headset shows "bindings.ini: N errors, see log". The mode switch shortcuts, the disconnect chord, the right Menu with the right grip (pointer mode's way back to the controllers) and the grips' grab over the bar and corners cannot be changed. `[onehand]` is the controller that doesn't point ([Pointing controller](#pointing-controller)). The full list is in the file itself. The flat launcher's **Controller bindings** page edits the same file ([BINDINGS.md](BINDINGS.md)). The headset reads the file when a stream starts, so a change takes effect at the next stream start.
 
 ### Switching between the modes
 
@@ -874,6 +876,7 @@ The headset shows "Gamepad mode" or "Pointer mode". In gamepad mode the menus cl
 | Recentre | Press d-pad up in pointer mode (`app:recentre`), or use SteamVR's recentre. The screen turns to where you face and keeps its distance, size and curve. |
 | Move the headset keyboard | Grip or trigger on the keyboard's bar. The thumbstick pushes and pulls it the same way. The other hand's thumbstick turns and tilts it. |
 | Move the stats window | Grip anywhere on it and drag. The other hand's thumbstick turns and tilts it. Past 8 m (in a large room) it moves faster and keeps its size in your view, and it can go back as far as it hung. Reset outside a room, a recentre, or a room coming up or going away puts it and a moved keyboard back by the screen. |
+| Move or resize the passthrough window | Grip anywhere on it and drag. While holding it, the thumbstick moves it farther or closer (up, down) and makes it bigger or smaller (right, left). The other hand's thumbstick turns and tilts it. See [Passthrough window](#passthrough-window). |
 | Reset | Screen tab, Reset. |
 
 ### Follow and comfort
@@ -932,6 +935,18 @@ The choice is remembered. Inside a room the bar's move pill does nothing, and ro
 For a quick look at the real room, bind `app:passthrough` to a controller button ([Changing the buttons](#changing-the-buttons)). It has no button until you give it one. A press switches passthrough on, and the next press brings back the room or the void you were in. It works in pointer mode, gamepad mode and motion aim. It does not change your choice in the picker, so the app still starts with that.
 
 In passthrough you can already see your controllers, so the controller models and the glow are off: drawing them over the cameras adds GPU load and can cause stutter, ghosting or glitches. On the Controls tab, **Show controllers** is greyed with "off in passthrough". Pressing it asks "Controllers in Passthrough?", and turning **Glow** on asks "Glow in Passthrough?". **I Understand** draws them in passthrough too and the headset remembers your answer (`passthrough_controllers_ok`, `passthrough_glow_ok` in `config.ini`); **Cancel** changes nothing. The void and the rooms are not affected. The Settings page in the flat window asks the same questions.
+
+### Passthrough window
+
+**Passthrough window** on the cog's Room tab opens a hole with soft edges in the void or the room, and through it you see the real world. Use it to see your keyboard without leaving the void. It starts 60 cm wide, low in front of you, where a keyboard would be. The flat window's Settings page has the switch too, and `app:passwindow` puts it on a controller button ([Changing the buttons](#changing-the-buttons)).
+
+- In pointer mode, with the menu closed, hold a **grip** on it to move it. The thumbstick of that hand moves it farther or closer (up, down) and makes it bigger or smaller (right, left), from 20 cm to 3 m wide. The other hand's thumbstick turns and tilts it. The trigger does nothing on it.
+- It stays where you put it in the room, also with the screen locked to your head. A recentre brings it round with the screen. The place and the size are kept for the next stream.
+- The screen, the menus and the controllers are always in front of it. In a room, you see through the furniture where the window is.
+- It works with a flat or curved screen, with 3D, with Split screen and with the glow. In passthrough the row is greyed, because you already see everything.
+- With it on in the void, a flat screen costs the headset some extra GPU work, since the void is then drawn. With a curved screen, 3D or a room it costs next to nothing.
+
+In `config.ini` it is `[vr] passthrough_window`, and `passthrough_window_place` is where you left it. Delete that line to start it over.
 
 ## 3D
 
@@ -1556,6 +1571,8 @@ A crash waits in `~/.local/state/moonlight-xr` until you answer the offer, for 7
 | `[vr] pointer` | `true`, `false` | `true`. `false` turns the controllers' pointer off, so only the switch to gamepad mode is read. |
 | `[vr] env_res` | `low`, `standard`, `high`, `ultra` | `standard`. How sharp the rooms are drawn: `low` is half the headset's recommended size, `ultra` the largest the runtime allows. Read when a room is built, so it applies from the next stream. |
 | `[vr] env_res_auto` | `true`, `false` | `false`. The Room tab's Lighter rooms under load row. |
+| `[vr] passthrough_window` | `true`, `false` | `false`. The Room tab's Passthrough window row. |
+| `[vr] passthrough_window_place` | seven numbers | Written by the headset: where the passthrough window is (x, y and z in millimetres; turn, tilt and roll in tenths of a degree) and its width in millimetres, 200 to 3000. Empty is low in front of you. |
 | `[debug] depth_rate` | 5 to 45 | 20. The most depth maps made per second in 3D. Lower saves the CPU; the picture still follows the video. |
 | `[debug] depth_threads` | 1 to 4 | 2. CPU threads the depth model runs on. 3 makes each depth map a few milliseconds sooner (up to about 10) and uses another core. `MLXR_DEPTH_THREADS` overrides it. Read when the model starts. |
 | `[3d] edge_sharpness`, `motion_reset`, `depth_scale`, `depth_global`, `steady_depth` | see [3D](#edges) | 0, 0, 100, 100, `false` |

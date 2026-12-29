@@ -120,7 +120,7 @@ enum { MOD_VERTEX, MOD_WARP, MOD_WARP_NV12, MOD_UPSAMPLE, MOD_UPSAMPLE_NV12, MOD
        MOD_BLIT, MOD_WARP_RGBA, MOD_UPSAMPLE_RGBA, MOD_DOWNSCALE_RGBA, MOD_COUNT };
 
 enum { PL_VIDEO, PL_VIDEO_NV12, PL_TEX, PL_ROOM, PL_NONE, PL_MODEL_TEX, PL_COUNT };
-enum { BLEND_NONE, BLEND_CONSTANT, BLEND_PREMUL };
+enum { BLEND_NONE, BLEND_CONSTANT, BLEND_PREMUL, BLEND_ERASE };
 enum { VERTS_NONE, VERTS_ROOM, VERTS_MODEL, VERTS_MODEL_TEX };
 
 typedef struct {
@@ -183,6 +183,7 @@ static const PassDesc kPasses[MLXR_PASS_COUNT] = {
     [MLXR_PASS_WARP_FADE] = {MOD_VERTEX, MOD_WARP, MOD_WARP_NV12, PL_VIDEO, BLEND_NONE, 0, VERTS_NONE},
     [MLXR_PASS_SUPERSAMPLE_FADE] = {MOD_VERTEX, MOD_SUPERSAMPLE, -1, PL_TEX, BLEND_NONE, 0, VERTS_NONE},
     [MLXR_PASS_PANEL_FADE] = {MOD_PANEL_V, MOD_PANEL_F, -1, PL_TEX, BLEND_PREMUL, 0, VERTS_NONE},
+    [MLXR_PASS_PANEL_ERASE] = {MOD_PANEL_V, MOD_PANEL_F, -1, PL_TEX, BLEND_ERASE, 0, VERTS_NONE},
 };
 
 static int isSrgb(VkFormat f) {
@@ -530,7 +531,7 @@ static VkPipeline buildPipeline(MlxrPasses* p, int pass, int kind, VkFormat colo
 
     VkBool32 outLinear = isSrgb(color) ? VK_TRUE : VK_FALSE;
     // Native (lane picture-160): and EDGE_FADE (common.glsl)
-    VkBool32 consts[2] = {outLinear, pass >= MLXR_PASS_WARP_FADE && pass <= MLXR_PASS_PANEL_FADE};
+    VkBool32 consts[2] = {outLinear, pass >= MLXR_PASS_WARP_FADE && pass <= MLXR_PASS_PANEL_ERASE};
     VkSpecializationMapEntry me[2] = {{0, 0, sizeof(VkBool32)}, {1, sizeof(VkBool32), sizeof(VkBool32)}};
     VkSpecializationInfo spec = {2, me, sizeof(consts), consts};
     VkPipelineShaderStageCreateInfo st[2] = {
@@ -601,9 +602,10 @@ static VkPipeline buildPipeline(MlxrPasses* p, int pass, int kind, VkFormat colo
         cba.srcColorBlendFactor = cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_CONSTANT_ALPHA;
         cba.dstColorBlendFactor = cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA;
         cba.colorBlendOp = cba.alphaBlendOp = VK_BLEND_OP_ADD;
-    } else if (d->blend == BLEND_PREMUL) {
+    } else if (d->blend == BLEND_PREMUL || d->blend == BLEND_ERASE) {
         cba.blendEnable = VK_TRUE;
-        cba.srcColorBlendFactor = cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        cba.srcColorBlendFactor = cba.srcAlphaBlendFactor = d->blend == BLEND_ERASE ? VK_BLEND_FACTOR_ZERO
+                                                                                    : VK_BLEND_FACTOR_ONE;
         cba.dstColorBlendFactor = cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
         cba.colorBlendOp = cba.alphaBlendOp = VK_BLEND_OP_ADD;
     }
@@ -1313,8 +1315,9 @@ static void panelDraws(MlxrPasses* p, VkCommandBuffer cmd, VkPipelineLayout layo
 void mlxr_pass_panel(MlxrPasses* p, VkCommandBuffer cmd, const MlxrTarget* t, const MlxrPanelParams* pp) {
     // Native (lane gpu-144): chained, into the rendering left open (whose depth the pipeline names)
     VkFormat depth = beginOrJoin(p, cmd, t, 0, VK_NULL_HANDLE, VK_FORMAT_UNDEFINED, t->clear, 0);
-    VkPipeline pipe = pipelineAt(p, pp->feather > 0.0f || pp->corner > 0.0f ? MLXR_PASS_PANEL_FADE : MLXR_PASS_PANEL, 0,
-                                 t->format, depth, 1);
+    int pass = pp->erase ? MLXR_PASS_PANEL_ERASE
+                         : pp->feather > 0.0f || pp->corner > 0.0f ? MLXR_PASS_PANEL_FADE : MLXR_PASS_PANEL;
+    VkPipeline pipe = pipelineAt(p, pass, 0, t->format, depth, 1);
     if (!pipe) {
         endUnlessChained(p, cmd, t);
         return;

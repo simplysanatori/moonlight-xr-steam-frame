@@ -352,6 +352,7 @@ CogState ui_cog_state(const UiView* v) {
         .seatRows = settings_room_seat_rows(v->room_env),   // native (lane seat-rows)
         .seatSides = v->room_env == ENV_ID_HOME_THEATER,   // native (lane sofa-seat)
         .steamKbWhy = v->steam_kb_why,   // native (lane steamkb-160)
+        .passWinWhy = v->passwin_why,   // native (lane pass-160)
     };
     return state;
 }

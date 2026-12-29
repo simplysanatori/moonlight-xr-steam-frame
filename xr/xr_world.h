@@ -170,6 +170,15 @@ int xrRoomFsrSwitch(void);
 // pictureProjected: the picture's own projection layer goes up this frame.
 // Decided after updateControllerModels and before anything draws.
 void xrWorldPlanLayers(XrCtx* ctx, int pictureProjected);
+// 0 with MLXR_ONE_PROJECTION=0
+int xrOneProjection(void);
+// Native (lane pass-160): the passthrough window (xr_passwin.c). The layer it goes in, decided with the others;
+// taken out of what an image has so far, in the next pass or the chain that is open; and a whole layer image
+// with it, for a flat picture: the room or the void's colour, the glow, the opening, the models
+void xrPassWinPlan(XrCtx* ctx, int pictureProjected);
+void xrPassWinCut(XrCtx* ctx, VkCommandBuffer cmd, const XrEyeTargets* target, const XrView* views);
+void xrPassWinRecord(XrCtx* ctx, VkCommandBuffer cmd, const XrEyeTargets* target, const XrView* views, int room,
+                     int models);
 // The room as the background of another layer's image, clearing it, from that
 // layer's views; 1 if it drew
 int xrRoomRecordInto(XrCtx* ctx, VkCommandBuffer cmd, const XrEyeTargets* target, const XrView* views);

@@ -81,6 +81,7 @@ static void testNames(void) {
         "pad:dpad_left", "stick:scroll", "stick:wasd", "stick:pad_right", "app:keyboard",
         "app:ray", "app:recentre", "app:cog", "app:3d", "app:gamepad", "app:bringhere", "app:host",
         "app:zoomin", "app:zoomout", "app:zoomreset", "app:lookhold", "app:aimfine", "app:passthrough",
+        "app:passwindow",
     };
     for (size_t i = 0; i < sizeof(TEXTS) / sizeof(TEXTS[0]); i++) {
         XrBindAction a, b;

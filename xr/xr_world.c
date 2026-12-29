@@ -725,15 +725,22 @@ static void loadControllerModel(XrCtx* ctx, int want) {
     }
 }
 
-void xrWorldPlanLayers(XrCtx* ctx, int pictureProjected) {
+int xrOneProjection(void) {
     // MLXR_ONE_PROJECTION=0 puts back a layer for each, for diagnosis only
     static int one = -1;
-    static int ownPassthrough = -1;
     if (one < 0) {
         const char* e = getenv("MLXR_ONE_PROJECTION");
         one = !(e != NULL && *e == '0');
+    }
+    return one;
+}
+
+void xrWorldPlanLayers(XrCtx* ctx, int pictureProjected) {
+    int one = xrOneProjection();
+    static int ownPassthrough = -1;
+    if (ownPassthrough < 0) {
         // And passthrough's own transparent layer kept under the picture's
-        e = getenv("MLXR_PASSTHROUGH_OWN_LAYER");
+        const char* e = getenv("MLXR_PASSTHROUGH_OWN_LAYER");
         ownPassthrough = e != NULL && *e == '1';
         if (!one || ownPassthrough) {
             LOGW("projection layers: one a frame %s, passthrough's own layer %s (environment)", one ? "on" : "off",
@@ -745,7 +752,10 @@ void xrWorldPlanLayers(XrCtx* ctx, int pictureProjected) {
             | (ctx->passthroughInPicture << 3);
     ctx->roomInPicture = one && pictureProjected && room;
     ctx->modelsInPicture = one && pictureProjected && ctx->modelsShowing;
-    ctx->modelsInRoom = one && !pictureProjected && room && ctx->modelsShowing;
+    xrPassWinPlan(ctx, pictureProjected);
+    // (the passthrough window's own layer, up while a room is not ready, has them too)
+    ctx->modelsInRoom = one && !pictureProjected && room && ctx->modelsShowing
+            && ctx->passWinHost != PASSWIN_HOST_BACKDROP;
     // Native (lane wave3-visual): passthrough's layer, which is also the void's
     // colour when it has one
     float backdrop[4];
@@ -996,6 +1006,10 @@ int xrGlowHoleOn(void) {
 static void glowHole(XrCtx* ctx, float picW, float picH, float radius, float spanU, float glowH,
                      MlxrPanelParams* pp) {
     pp->holeU = pp->holeV = 0.0f;
+    // Native (lane pass-160): under a picture that is a quad, turned to the head apart from this layer, all of it
+    if (ctx->passWinHost == PASSWIN_HOST_ROOM || ctx->passWinHost == PASSWIN_HOST_BACKDROP) {
+        return;
+    }
     xrPictureOpaque(ctx, picW, picH, &picW, &picH);   // native (lane picture-160)
     if (xrGlowHoleOn() && glowHoleFor(picW, picH, radius, spanU, glowH, &pp->holeU, &pp->holeV)
             && pp->segments < 64) {

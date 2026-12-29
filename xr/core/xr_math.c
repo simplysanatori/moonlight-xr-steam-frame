@@ -70,6 +70,32 @@ XrPosef poseInFrame(XrPosef frame, XrPosef pose) {
     return out;
 }
 
+XrPosef poseFromFrame(XrPosef frame, XrPosef pose) {
+    Vec3 r = quatRotate(frame.orientation, (Vec3){ pose.position.x, pose.position.y, pose.position.z });
+    XrPosef out;
+    out.orientation = quatNorm(quatMul(frame.orientation, pose.orientation));
+    out.position.x = frame.position.x + r.x;
+    out.position.y = frame.position.y + r.y;
+    out.position.z = frame.position.z + r.z;
+    return out;
+}
+
+void quatAngles(XrQuaternionf q, float* yaw, float* tilt, float* turn) {
+    Vec3 back = quatRotate(q, (Vec3){ 0, 0, 1 });
+    float s = fminf(1.0f, fmaxf(-1.0f, -back.y));
+    *tilt = asinf(s);
+    *yaw = atan2f(back.x, back.z);
+    XrQuaternionf level = quatMul(axisAngleQuat((Vec3){ 0, 1, 0 }, *yaw), axisAngleQuat((Vec3){ 1, 0, 0 }, *tilt));
+    XrQuaternionf rest = quatMul(quatConj(level), q);
+    float t = 2.0f * atan2f(rest.z, rest.w);
+    *turn = t > (float)M_PI ? t - 2.0f * (float)M_PI : t < -(float)M_PI ? t + 2.0f * (float)M_PI : t;
+}
+
+XrQuaternionf quatFromAngles(float yaw, float tilt, float turn) {
+    return quatNorm(quatMul(quatMul(axisAngleQuat((Vec3){ 0, 1, 0 }, yaw), axisAngleQuat((Vec3){ 1, 0, 0 }, tilt)),
+                            axisAngleQuat((Vec3){ 0, 0, 1 }, turn)));
+}
+
 // Where a screen goes when the headset is recentred: round the vertical through
 // the origin until it is straight ahead, square to the viewer. A turn about
 // that axis leaves its distance and height alone, and taking the yaw off the

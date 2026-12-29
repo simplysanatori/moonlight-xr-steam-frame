@@ -69,6 +69,7 @@
 #include "xr_eyecal.h"
 #include "xr_ipd.h"   // native (lane sbs-ipd)
 #include "xr_split.h"   // native (lane screens-160)
+#include "xr_passwin.h"   // native (lane pass-160)
 #include "auxbutton.h"
 #include "xr_clickhold.h"
 #include "xr_pressfix.h"
@@ -242,6 +243,7 @@ static inline float nativePointerTunable(const char* env, float def) {
 // Native (owner's request): the stats window held by a grip, in place and turn
 #define GRAB_STATSMOVE 4
 #define GRAB_KEYSMOVE 5   // native (lane pckeys-160): the floating PC Keys sheet, by a grip anywhere on it
+#define GRAB_PASSMOVE 6   // native (lane pass-160): the passthrough window, the same way
 
 // Widened along with the grid so a cell stays about the size it was at three
 // columns: five of them now
@@ -1514,6 +1516,17 @@ typedef struct XrCtx {
     // Native (lane pass-160): the cell app:passthrough goes back to, the last one before passthrough; 0
     // (passthrough's own) for none yet, which is the void
     int envBack;
+    // The passthrough window (xr_passwin.c): [vr] passthrough_window and its place, moved since it was kept; the
+    // layer it is cut out of this frame (PASSWIN_HOST_), a bit for each of those whose newest image has it, and the
+    // part of the models' images it was drawn into
+    int passWinOn;
+    PassWin passWin;
+    int passWinDirty;
+    XrPosef passWinSeen;   // where the input pass has it, in the screen's frame
+    int passWinHost;
+    int passWinDrawn;
+    int passWinDrawWidth;
+    int passWinDrawHeight;
 
     int cogButtonReady;
     int cogThumbReady;

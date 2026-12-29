@@ -184,6 +184,8 @@ typedef struct Settings {
     // (Show controllers is greyed, "off in passthrough") and no glow; the void and the rooms are not affected.
     int passthrough_controllers_ok;
     int passthrough_glow_ok;
+    int passthrough_window;           // native (lane pass-160): an opening onto the real world in the void or a room
+    char passthrough_window_place[64];   // where it was left (xr_passwin.h passwinFormat, PASSWIN_TEXT_MAX), "" as it starts
     int environment;       // 0 auto (void, or passthrough when passthrough is on), 1 passthrough, 2 void, 3 theater, 4 grand cinema, 5 synthwave
     int depth_source;      // 0 ZipDepth Full (the default), 1 off (flat), 2..6 test patterns, 7 ZipDepth Light, 8 EdgePad
     int env_res;           // ENV_RES_LOW..ULTRA
