@@ -1555,6 +1555,15 @@ static const char* vrRateAppName(int appId) {
     return name;
 }
 
+// Disconnect or Exit before the PC is asked for the app: its stop is queued. Or the app is quitting
+static int startCancelled(void) {
+    pthread_mutex_lock(&g_lock);
+    int gone = g_launch.state != LAUNCH_STARTING || atomic_load(&g_workerQuit);
+    pthread_mutex_unlock(&g_lock);
+    if (gone) MLOG_I("the start was cancelled before the app was asked for: not starting it");
+    return gone;
+}
+
 // reconnect: the same app again after a drop (stream/reconnect.h): the host's running session is resumed
 // and never launched anew, the net toast stays quiet, and a refusal sets g_rcFatal
 static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect) {
@@ -1724,6 +1733,7 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
                mlxr_vkimp_ten_bit_ready() ? "ready" : "not ready",
                mlxr_vkimp_ten_bit_has_failed() ? ", failed earlier this run" : "", g_args.swDecode ? "software" : "hardware",
                pcHas10 ? "lists" : "does not list", lp.hdr ? "; HDR asked for (hdrMode=1)" : "");
+    if (!reconnect && startCancelled()) return 1; // while the waits above ran
     free(n->rtsp);
     n->rtsp = NULL;
     if (mlxr_server_launch_or_resume(s, comp, appId, &lp, &n->rtsp, &err) != MLXR_OK) {
@@ -2216,15 +2226,6 @@ static void presenceTickWorker(int streaming) {
     }
 }
 
-// Disconnect or Exit while the PC and app the command line named are still being looked for: its stop is queued
-static int autostartCancelled(void) {
-    pthread_mutex_lock(&g_lock);
-    int gone = g_launch.state != LAUNCH_STARTING;
-    pthread_mutex_unlock(&g_lock);
-    if (gone) MLOG_I("the start was cancelled before the app was asked for: not starting it");
-    return gone;
-}
-
 // --host/--app: the PC and app the command line named. 1 when the app is about to start.
 static int autostart(Net* n) {
     int pc = -1;
@@ -2256,11 +2257,11 @@ static int autostart(Net* n) {
     for (int attempt = 0; !s && attempt < (g_args.wake ? 12 : 1) && !atomic_load(&g_workerQuit); attempt++) {
         if (attempt) {
             sleep(5);
-            if (autostartCancelled()) return 0;
+            if (startCancelled()) return 0;
         }
         s = connectChosen(n, pc, override);
     }
-    if (autostartCancelled()) return 0;
+    if (startCancelled()) return 0;
     if (!s) {
         MLOG_E("host %s is unreachable (is the PC on? try --wake)", n->hosts.v[pc].name);
         pthread_mutex_lock(&g_lock);
@@ -2271,7 +2272,7 @@ static int autostart(Net* n) {
     }
     LaunchApp apps[LAUNCH_MAX_APPS];
     int na = fetchApps(n, pc, apps, LAUNCH_MAX_APPS);
-    if (autostartCancelled()) return 0;
+    if (startCancelled()) return 0;
     const char* want = g_args.app ? g_args.app : "Desktop";
     char* end = NULL;
     long asNum = strtol(want, &end, 10);
@@ -2386,9 +2387,11 @@ static void* worker(void* arg) {
             atomic_store(&g_vrRateAsk, 0);
             g_underSaid = 0;
             g_endedSay = 0;
-            int ok = n->haveId && launchStream(n, c.pc, c.appId, c.quitFirst, 0) == 0;
+            int res = n->haveId ? launchStream(n, c.pc, c.appId, c.quitFirst, 0) : -1;
+            int ok = res == 0;
             if (ok) hostAppStart(n, c.pc, c.appId); // native (1.3.4)
             else xrStreamIdentityEnd();   // native (lane perapp-160): back in the list, whose look is the general one
+            if (res > 0) break;           // cancelled: the queued stop does the rest
             if (ok) {
                 // A stream begun by the user: the idle clock starts now
                 pthread_mutex_lock(&g_presLock);
