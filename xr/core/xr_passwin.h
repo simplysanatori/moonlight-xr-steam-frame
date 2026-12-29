@@ -51,6 +51,7 @@ typedef struct {
     int oneProjection;     // 0 with MLXR_ONE_PROJECTION=0
     int pictureProjected;
     int roomDrawn;         // a room is picked and ready to draw
+    int noPicture;         // none has come yet, and the models' two images are not made
 } PassWinAsk;
 
 // Whether it shows, wherever: the glow behind a flat picture has to know before the layers are decided

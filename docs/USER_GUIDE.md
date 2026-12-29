@@ -944,7 +944,7 @@ In passthrough you can already see your controllers, so the controller models an
 - It stays where you put it in the room, also with the screen locked to your head. A recentre brings it round with the screen, also while it is off. In one of the app's rooms `app:recentre` moves neither (the Room tab's Reset puts the window in front of you again), and SteamVR's recentre turns the whole room. The place and the size are kept for the next stream.
 - The screen, the menus and the controllers are always in front of it. In a room, you see through the furniture where the window is.
 - It works with a flat or curved screen, with 3D, with Split screen and with the glow. In passthrough the row is greyed, because you already see everything.
-- With it on in the void, a flat screen costs the headset some extra GPU work, since the void is then drawn. With a curved screen, 3D or a room it costs next to nothing.
+- While it is on, the headset's cameras run, as they do in passthrough. With a flat screen in the void the headset also draws one more layer.
 
 In `config.ini` it is `[vr] passthrough_window`, and `passthrough_window_place` is where you left it. Delete that line to start it over.
 

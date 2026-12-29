@@ -56,7 +56,12 @@ static void text(void) {
 static void hosts(void) {
     PassWinAsk a = { .on = 1, .canBlend = 1, .oneProjection = 1 };
     CHECK(passwinHost(&a) == PASSWIN_HOST_BACKDROP);
+    // No layer of its own is made before there is a picture; the ones that are up have it
+    a.noPicture = 1;
+    CHECK(passwinHost(&a) == PASSWIN_HOST_NONE);
     a.roomDrawn = 1;
+    CHECK(passwinHost(&a) == PASSWIN_HOST_ROOM);
+    a.noPicture = 0;
     CHECK(passwinHost(&a) == PASSWIN_HOST_ROOM);
     // With both, the room is in the picture's layer
     a.pictureProjected = 1;

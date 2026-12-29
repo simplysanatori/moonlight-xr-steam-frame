@@ -65,5 +65,9 @@ int passwinHost(const PassWinAsk* a) {
     if (!passwinShows(a)) {
         return PASSWIN_HOST_NONE;
     }
-    return a->pictureProjected ? PASSWIN_HOST_PICTURE : a->roomDrawn ? PASSWIN_HOST_ROOM : PASSWIN_HOST_BACKDROP;
+    if (a->pictureProjected || a->roomDrawn) {
+        return a->pictureProjected ? PASSWIN_HOST_PICTURE : PASSWIN_HOST_ROOM;
+    }
+    // A curved or 3D picture would have two images made for nothing, for the moment before it comes
+    return a->noPicture ? PASSWIN_HOST_NONE : PASSWIN_HOST_BACKDROP;
 }

@@ -19,6 +19,7 @@ static PassWinAsk askNow(XrCtx* ctx) {
     a.passthrough = ctx->passthrough;
     a.oneProjection = xrOneProjection();
     a.roomDrawn = roomEffective(ctx) > 0 && ctx->roomReady;
+    a.noPicture = !ctx->videoShown && ctx->launcher == LAUNCHER_NONE && !ctx->modelPassReady;
     return a;
 }
 

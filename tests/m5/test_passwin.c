@@ -133,7 +133,7 @@ static void frame(void) {
     c->gpuSerial = gpu.serial + 1;
     xrWorldFrameBegin(c);
     if (c->videoShown) xrWorldVideoFrame(c, &video.video);
-    int projected = xrPictureProjected(c);
+    int projected = xrPictureProjected(c) && c->videoShown;
     xrWorldPlanLayers(c, projected);
     if (roomEffective(c) > 0 && !c->passthrough && !c->roomInPicture) renderRoom(c);
     if ((c->everRendered && !c->modelsInPicture && !c->modelsInRoom) || c->passWinHost == PASSWIN_HOST_BACKDROP) {
@@ -515,9 +515,27 @@ int main(void) {
     curve.h = 720;
     curve.valid = 1;
 
+    // Before the first picture the window has no layer of its own made for it, which a curved one would never use
+    c->videoShown = 0;
+    c->passWinOn = 1;
+    curveIs(0.6f);
+    frames(4);
+    CHECK(c->passWinHost == PASSWIN_HOST_NONE && c->modelSwapchain[0] == XR_NULL_HANDLE);
+    CHECK(fout.blend == XR_ENVIRONMENT_BLEND_MODE_OPAQUE);
+    c->videoShown = 1;
+    frames(4);
+    CHECK(c->passWinHost == PASSWIN_HOST_PICTURE && c->modelSwapchain[0] == XR_NULL_HANDLE);
+    CHECK(fout.blend == XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND);
+    curveIs(0.0f);
+
     // The void. A flat picture is a quad of its own over the window's layer
     runCase("the void, flat", PASSWIN_HOST_BACKDROP, BLACK, 2);
     CHECK(pictureQuadAt() >= 0);
+    // With its images there, it stays up between two pictures
+    c->videoShown = 0;
+    frames(2);
+    CHECK(c->passWinHost == PASSWIN_HOST_BACKDROP && fout.blend == XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND);
+    c->videoShown = 1;
     curveIs(0.6f);
     Seen n = runCase("the void, curved", PASSWIN_HOST_PICTURE, BLACK, 0);
     CHECK(n.under > 200);
