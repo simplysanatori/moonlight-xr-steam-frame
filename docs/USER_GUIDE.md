@@ -1045,8 +1045,10 @@ Hold **Start** on a Bluetooth or USB gamepad for a second and the gamepad become
 | Right stick | Scrolls (up and down, or sideways, whichever way you lean) |
 | A, B, X | Left, right and middle click |
 | LB, RB | Back and forward (the mouse's side buttons) |
-| Y | Show or hide the headset keyboard |
+| Y | Show or hide the headset keyboard, or in Flat the flat window's |
 | D-pad | The arrow keys |
+
+In Flat the keyboard has the gamepad while it's open: the D-pad or the left stick moves over the keys and A presses. Y or B hides it, and the gamepad is a mouse again.
 
 Everything the PC had down is let go when the mode ends, when the stream goes out of focus (the dashboard, taking the headset off) and when the stream ends; the gamepad is a gamepad again after any of them. `pad_mouse_chord` in `config.ini` (or **Gamepad as mouse** on the launcher's Settings page) picks the chord: Start held, Start and Back held, or off. `pad_mouse_scroll` picks the scrolling stick (the other one points). The notice follows the **Notices** setting and is left out when that is **Off**.
 
@@ -1272,7 +1274,7 @@ Press **Start+Select+L1+R1** on a controller: Moonlight's disconnect chord opens
 
 #### The keyboard
 
-The headset's Full keyboard, with the letters **Moonlight XR keyboard layout** chose (the PC must be on the matching Windows layout). The picture stays where it is and shows through the keyboard, and the pointer over the picture is still the PC's. Point and click a key, or move with the D-pad or the left stick and press A. Every key goes to the PC as a real key press. Shift, Ctrl, Alt and Win light for the next key (hold one to keep it down, tap it again to let go); Caps toggles. **Hide** (or B) puts it away; Start+Select+L1+R1 opens the Quick Menu. With the laser pointing at the window (no grip), the right controller's **Y** shows or hides it too.
+The headset's Full keyboard, with the letters **Moonlight XR keyboard layout** chose (the PC must be on the matching Windows layout). The picture stays where it is and shows through the keyboard, and the pointer over the picture is still the PC's. Point and click a key, or move with the D-pad or the left stick and press A. Every key goes to the PC as a real key press. Shift, Ctrl, Alt and Win light for the next key (hold one to keep it down, tap it again to let go); Caps toggles. **Hide** (or B) puts it away; Start+Select+L1+R1 opens the Quick Menu. With the laser pointing at the window (no grip), the right controller's **Y** shows or hides it too. So does **Y** on [a gamepad that is the PC's mouse](#a-gamepad-as-the-pcs-mouse).
 
 ### Mouse, controllers and keyboard in Flat
 

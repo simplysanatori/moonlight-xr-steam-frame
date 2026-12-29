@@ -90,6 +90,9 @@ static void testButtonsUp(void) {
     CHECK(flatui_buttons_up(&held, none) == 0);
     CHECK(flatui_buttons_up(&held, all) == 1u << 3 && held == 0);
     CHECK(flatui_buttons_up(&held, all) == 0);
+    // Y on a gamepad that is the mouse: the keyboard and back, and nothing over a menu
+    CHECK(flatui_kb_toggle(FLATUI_CLOSED) == FLATUI_KEYBOARD && flatui_kb_toggle(FLATUI_KEYBOARD) == FLATUI_CLOSED);
+    CHECK(flatui_kb_toggle(FLATUI_QUICK) == -1 && flatui_kb_toggle(FLATUI_PICTURE) == -1);
     // The laser's thumbstick wheel, and reversed
     CHECK(flatui_wheel(2, 0) == 240 && flatui_wheel(-1, 0) == -120 && flatui_wheel(2, 1) == -240 && flatui_wheel(-1, 1) == 120);
 }

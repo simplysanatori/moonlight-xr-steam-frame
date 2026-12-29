@@ -621,6 +621,10 @@ static void push(Gamepads* g, GpSlot* s, void (**fire)(void*), void** fireUser, 
     const PadOutPacket* pk = &s->cur;
     if (trackpadOn(g, s) && trackpadIndex(s) == 0)
         trackpadClick(&s->tp, pk->buttonFlags & TOUCHPAD_FLAG, live(g) && s->announced, nowNs(g), &g->pmSink);
+    if (!live(g) && s->pm.waiting && !tick) {
+        PadMouseIn in = { pk->buttonFlags, 0, 0, 0, 0 };
+        padMouseStep(&s->pm, &in, 1, nowNs(g), &g->pmSink); // Y alone, for Flat's keyboard
+    }
     if (!live(g) || !s->announced) return;
     int64_t now = nowNs(g);
     // The Frame's own pad (flat window) is not a physical pad in use: VR's gamepad mode and its arbitration ignore it
@@ -711,6 +715,7 @@ void gpState(Gamepads* g, int id, const PadOutPacket* pk) {
 // wanted or menuHold may have changed (lock held)
 static void applyActive(Gamepads* g) {
     int active = g->wanted && !g->menuHold;
+    int wait = g->wanted && g->menuHold == GP_HOLD_KEYBOARD; // the pads that are mice are again after it
     if (g->active != active) {
         g->active = active;
         if (g->streaming) {
@@ -718,11 +723,13 @@ static void applyActive(Gamepads* g) {
                 GpSlot* s = &g->slot[i];
                 if (!s->used) continue;
                 if (active) {
+                    s->pm.waiting = 0;
                     if (!s->announced) announce(g, s);
-                    else if (!s->latched && memcmp(&s->cur, &s->sent, sizeof(s->cur)) != 0) sendPacket(g, s, &s->cur);
+                    else if (!s->pm.on && !s->latched && memcmp(&s->cur, &s->sent, sizeof(s->cur)) != 0) sendPacket(g, s, &s->cur);
                 } else if (s->announced) {
                     // Focus lost: nothing stays pressed or rumbling on the host
-                    padMouseRelease(&s->pm, &g->pmSink);
+                    if (wait && s->pm.on) padMousePause(&s->pm, s->cur.buttonFlags, &g->pmSink);
+                    else padMouseRelease(&s->pm, &g->pmSink);
                     trackpadRelease(&s->tp, &g->pmSink);
                     if (!s->haveSent || !isRest(&s->sent)) sendRest(g, s);
                     stopRumble(g, s);
@@ -732,6 +739,9 @@ static void applyActive(Gamepads* g) {
             }
         }
     }
+    // Nothing to be a mouse again after: the focus went, or a menu took the keyboard's place
+    for (int i = 0; i < GP_MAX && !active && !wait; i++)
+        if (g->slot[i].used && g->slot[i].pm.waiting) padMouseRelease(&g->slot[i].pm, &g->pmSink);
 }
 
 void gpSetActive(Gamepads* g, int active) {
@@ -743,7 +753,7 @@ void gpSetActive(Gamepads* g, int active) {
 
 void gpSetMenuHold(Gamepads* g, int hold) {
     pthread_mutex_lock(&g->lock);
-    g->menuHold = hold != 0;
+    g->menuHold = hold;
     applyActive(g);
     pthread_mutex_unlock(&g->lock);
 }

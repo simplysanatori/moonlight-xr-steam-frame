@@ -1140,16 +1140,14 @@ static void flatSetMenu(FlatUi* u, int page, int sel, const char* why) {
     if (page == u->menu.page && page != FLATUI_QUICK) return;
     int was = u->menu.page;
     // While it is open the controller and the keys drive the menu, not the PC (as Artemis's dialog takes it)
-    if (page && !was) {
-        gamepadsSetMenuHold(1);
-        flatKeysRelease(u);
-    }
+    if (page) gamepadsSetMenuHold(page == FLATUI_KEYBOARD ? GP_HOLD_KEYBOARD : GP_HOLD_MENU);
+    if (page && !was) flatKeysRelease(u);
     if (was == FLATUI_KEYBOARD && page != FLATUI_KEYBOARD) flatKbLetGo(u);
     if (was == FLATUI_PICTURE && page != FLATUI_PICTURE) {
         u->picDrag = -1;
         if (u->picSaveAtMs) flatPicSave(u, "(the Picture page left)");
     }
-    if (!page && was) gamepadsSetMenuHold(0);
+    if (!page && was) gamepadsSetMenuHold(GP_HOLD_NONE);
     flatui_menu_set_page(&u->menu, page, sel, gamepadsSdlButtons());
     u->hover = -1;
     if (page == FLATUI_KEYBOARD) {
@@ -1412,6 +1410,9 @@ static void flatClickInit(FlatUi* u) {
 static FlatPadKb g_padKb;          // the pad thread's
 static int g_padKbButton = FLATPADKB_Y;
 static atomic_int g_padKbToggles;
+static atomic_int g_pmKbToggles;   // native (lane mouse-160): Y on a gamepad that is the PC's mouse
+
+void xr_app_flat_toggle_keyboard(void) { atomic_fetch_add(&g_pmKbToggles, 1); }
 
 static const char* flatPadButtonName(int b) {
     return b == FLATPADKB_A ? "A" : b == FLATPADKB_B ? "B" : b == FLATPADKB_X ? "X" : b == FLATPADKB_Y ? "Y" : "none";
@@ -1453,6 +1454,7 @@ static void flatPadKbStart(void) {
     }
     memset(&g_padKb, 0, sizeof(g_padKb));
     atomic_store(&g_padKbToggles, 0);
+    atomic_store(&g_pmKbToggles, 0);
     if (g_padKbButton < 0) {
         LOGEV("flat: the pad's keyboard button off (MLXR_FLAT_KB_BUTTON=%s)", e);
         gamepadsSdlSetFlatButtonHook(NULL, NULL);
@@ -1471,6 +1473,10 @@ static void flatPadKbTake(FlatUi* u) {
         char why[48];
         snprintf(why, sizeof(why), "(the pad's %s)", flatPadButtonName(g_padKbButton));
         flatSetMenu(u, u->menu.page == FLATUI_KEYBOARD ? FLATUI_CLOSED : FLATUI_KEYBOARD, 0, why);
+    }
+    for (int n = atomic_exchange(&g_pmKbToggles, 0); n > 0; n--) {
+        int page = flatui_kb_toggle(u->menu.page);
+        if (page >= 0) flatSetMenu(u, page, 0, "(Y on the gamepad that is the mouse)");
     }
 }
 

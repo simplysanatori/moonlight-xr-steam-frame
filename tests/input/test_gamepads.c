@@ -1015,7 +1015,7 @@ static void* worker(void* arg) {
         switch (w->which) {
         case 0: { PadOutPacket p = pkt(i & 1 ? A_FLAG : B_FLAG, i & 255, i); gpState(w->g, 1, &p); break; }
         case 1: gpRumble(w->g, 0, (unsigned short)i, 0); gpRumbleTriggers(w->g, 1, 1, 2); break;
-        case 2: gpSetActive(w->g, i & 1); gpSetMenuHold(w->g, i >> 1 & 1); break;
+        case 2: gpSetActive(w->g, i & 1); gpSetMenuHold(w->g, (i >> 1) % 3); break;
         case 3: gpClaimFramePad(w->g); gpAnnouncedMask(w->g); gpReleaseFramePad(w->g); break;
         case 5:
             gpMotionState(w->g, 0, (unsigned char)(1 + (i & 1)), (unsigned short)(i & 1 ? 250 : 0));
@@ -1326,6 +1326,100 @@ static void testPadMouse(void) {
     gpTick(&g);
     CHECK(gpIsPadMouse(&g, 0));
     gamepadsSetPadMouse(PAD_MOUSE_CHORD_START_HOLD, PAD_MOUSE_SCROLL_RIGHT);
+    gpDestroy(&g);
+}
+
+// Native (lane mouse-160): Y on a pad that is a mouse shows Flat's keyboard, which then has the pad (GP_HOLD_KEYBOARD):
+// the PC gets nothing from it meanwhile, Y hides the keyboard, and it is a mouse again with no chord held anew
+static void testPadMouseKeyboard(void) {
+    Gamepads g;
+    padMouseSetup(&g);
+    GpInfo a = xbox("Pad A", "");
+    gpAdd(&g, 1, &a);
+    gpStreamStart(&g);
+    gpSetActive(&g, 1);
+    holdStart(&g, 1);
+    CHECK(gpIsPadMouse(&g, 0));
+    eventCount = 0;
+    pmClear();
+    PadOutPacket p = pkt(A_FLAG | Y_FLAG, 0, 0);
+    gpState(&g, 1, &p);
+    CHECK(pmHeard(PM_BUTTON, BUTTON_LEFT, 1) && pmCountOf(PM_KEYBOARD) == 1);
+    gpSetMenuHold(&g, GP_HOLD_KEYBOARD);   // what is down is let go, and the Y that did it is not another
+    CHECK(pmHeard(PM_BUTTON, BUTTON_LEFT, 0) && gpIsPadMouse(&g, 0) && !gpWantsTick(&g));
+    pmClear();
+    p = pkt(0, 0, 20000);
+    gpState(&g, 1, &p);
+    fakeNow += 100 * NS_MS;
+    gpTick(&g);
+    p = pkt(A_FLAG | DOWN_FLAG, 0, 20000);
+    gpState(&g, 1, &p);
+    gpSetActive(&g, 1);
+    CHECK(pmCount == 0 && eventCount == 0);
+    // Start held for a second is nobody's meanwhile
+    holdStart(&g, 1);
+    CHECK(pmCount == 0 && gpIsPadMouse(&g, 0));
+    p = pkt(Y_FLAG, 0, 0);
+    gpState(&g, 1, &p);
+    p.leftStickX = 9000;
+    gpState(&g, 1, &p);                    // still held: once
+    CHECK(pmCount == 1 && pmCountOf(PM_KEYBOARD) == 1);
+    // hidden again with Y and B still down: a mouse at once, and neither does anything
+    p = pkt(Y_FLAG | B_FLAG, 0, 0);
+    gpState(&g, 1, &p);
+    pmClear();
+    gpSetMenuHold(&g, GP_HOLD_NONE);
+    CHECK(gpIsPadMouse(&g, 0) && gpWantsTick(&g));
+    gpTick(&g);
+    CHECK(pmCount == 0 && eventCount == 0);
+    p = pkt(0, 0, 32767);
+    gpState(&g, 1, &p);
+    fakeNow += 100 * NS_MS;
+    gpTick(&g);
+    CHECK(pmDx > 50);
+    p = pkt(B_FLAG, 0, 0);
+    gpState(&g, 1, &p);
+    CHECK(pmHeard(PM_BUTTON, BUTTON_RIGHT, 1) && eventCount == 0);
+    // a menu from the keyboard, and the focus gone behind it, end the mode as ever
+    for (int focus = 0; focus < 2; focus++) {
+        if (!gpIsPadMouse(&g, 0)) holdStart(&g, 1);
+        CHECK(gpIsPadMouse(&g, 0));
+        gpSetMenuHold(&g, GP_HOLD_KEYBOARD);
+        if (focus) gpSetActive(&g, 0);
+        else gpSetMenuHold(&g, GP_HOLD_MENU);
+        CHECK(!gpIsPadMouse(&g, 0));
+        pmClear();
+        eventCount = 0;
+        p = pkt(Y_FLAG, 0, 0);
+        gpState(&g, 1, &p);
+        gpSetMenuHold(&g, GP_HOLD_NONE);
+        gpSetActive(&g, 1);
+        CHECK(pmCount == 0 && eventCount == 1 && events[0].pk.buttonFlags == Y_FLAG);
+        p = pkt(0, 0, 0);
+        gpState(&g, 1, &p);
+    }
+    // a pad that is no mouse, with Start held half a second as the keyboard comes up: a pad again after it
+    p = pkt(PLAY_FLAG, 0, 0);
+    gpState(&g, 1, &p);
+    fakeNow += 500 * NS_MS;
+    gpSetMenuHold(&g, GP_HOLD_KEYBOARD);
+    fakeNow += 600 * NS_MS;
+    gpSetMenuHold(&g, GP_HOLD_NONE);
+    gpTick(&g);
+    CHECK(!gpIsPadMouse(&g, 0));
+    // gone, and the stream over, while it waits
+    p = pkt(0, 0, 0);
+    gpState(&g, 1, &p);
+    holdStart(&g, 1);
+    gpSetMenuHold(&g, GP_HOLD_KEYBOARD);
+    gpStreamStop(&g);
+    CHECK(!gpIsPadMouse(&g, 0));
+    gpStreamStart(&g);
+    gpSetMenuHold(&g, GP_HOLD_NONE);
+    pmClear();
+    p = pkt(0, 0, 32767);
+    gpState(&g, 1, &p);
+    CHECK(pmCount == 0 && events[eventCount - 1].pk.leftStickX == 32767);
     gpDestroy(&g);
 }
 
@@ -1860,6 +1954,7 @@ int main(void) {
     testBatteryTouchLed();
     testPadMouseConstants();
     testPadMouse();
+    testPadMouseKeyboard();
     testPadMouseTwoPads();
     testFlipPhysical();
     testArbitration();

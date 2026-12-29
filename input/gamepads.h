@@ -165,7 +165,7 @@ typedef struct Gamepads {
 
     GpSlot slot[GP_MAX];
     int wanted;     // gpSetActive's word: focused, streaming, connected
-    int menuHold;   // native (1.6.0): gpSetMenuHold's
+    int menuHold;   // native (1.6.0): gpSetMenuHold's (GP_HOLD_)
     int active;     // wanted and not held: pads go to the host
     int streaming;  // a connection exists (between xrPadBridgeStart and Stop)
     int frameNumber; // the number gamepad mode's pad holds, -1 for none
@@ -215,8 +215,11 @@ void gpState(Gamepads* g, int id, const PadOutPacket* pk);
 // Focused and streaming: pads reach the host (arrival first). Inactive: every
 // pad is put at rest on the host, nothing more is sent, rumble is stopped.
 void gpSetActive(Gamepads* g, int active);
-// Native (1.6.0): the flat window's menu or keyboard has the pads while hold is 1: inactive, whatever gpSetActive says
+// Native (1.6.0): the flat window's menu or keyboard has the pads while hold isn't 0: inactive, whatever gpSetActive says
 // meanwhile (a pointer moved over the picture, a stream that came back). At 0 gpSetActive's last word holds again.
+// Native (lane mouse-160): a pad that is a mouse stops being one for a menu, as when the focus goes. The keyboard it only
+// waits for: Y on that pad is still heard (the sink's keyboard, to hide it), and at 0 the pad is a mouse again.
+enum { GP_HOLD_NONE = 0, GP_HOLD_MENU, GP_HOLD_KEYBOARD };
 void gpSetMenuHold(Gamepads* g, int hold);
 // A connection begins / ends. The end takes every announced pad out of the
 // host first; a begin forgets what the previous host was told.
@@ -407,7 +410,7 @@ void gamepadsInit(const PadOutSink* sink, const GpHaptics* haptics, GpLog log, v
 int gamepadsReady(void);
 void gamepadsSetDisconnectHook(void (*fn)(void*), void* user);
 void gamepadsSetActive(int active);
-void gamepadsSetMenuHold(int hold);
+void gamepadsSetMenuHold(int hold); // GP_HOLD_
 void gamepadsStreamStart(void);
 void gamepadsStreamStop(void);
 int gamepadsClaimFramePad(void);

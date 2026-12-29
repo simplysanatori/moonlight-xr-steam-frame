@@ -59,6 +59,10 @@ typedef struct FlatUiKeys {
 void flatui_keys_init(FlatUiKeys* k);
 int flatui_key_plan(FlatUiKeys* k, int vk, int down, int mods, FlatUiKeyOut out[FLATUI_KEY_OUT]);
 
+// Native (lane mouse-160): Y on a gamepad that is the PC's mouse: the page it goes to from this one (the keyboard shown, or
+// hidden again), -1 for none (a menu has the pads, and a mouse no more)
+int flatui_kb_toggle(int page);
+
 // ---- the pointer ----------------------------------------------------------------------------------------------
 // Whether the window shows its own pointer at window pixel (x, y) (-1: not over the window): never over the picture
 // (fx, fy, fw, fh), where the PC draws its own, unless the Quick Menu is open; over the letterbox bars and the menu it
