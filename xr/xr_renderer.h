@@ -735,6 +735,7 @@ typedef struct XrCtx {
     int roomAuto;
     int roomReduced;
     int roomPressure;
+    QualityWait roomWait;
     // The part of each eye's room swapchain the image it holds was drawn into
     int roomDrawWidth;
     int roomDrawHeight;

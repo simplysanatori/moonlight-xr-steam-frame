@@ -526,6 +526,7 @@ static void loadWindow(XrCtx* ctx, float gpuMs) {
 static void loadFrom(XrCtx* ctx, int reduced) {
     ctx->roomReduced = reduced;
     ctx->roomPressure = 0;
+    ctx->roomWait = (QualityWait){ 0 };
     rateBudgetStart(&ctx->rateBudget, nowNs(), 0);
 }
 
@@ -546,6 +547,11 @@ static void testLoad(void) {
         loadWindow(ctx, 6.0f);
     }
     CHECK(ctx->roomReduced == 0);
+    // Full didn't fit after all, so the next return waits longer, until the room is another one
+    for (int i = 0; i < 2; i++) loadWindow(ctx, 8.0f);
+    CHECK(ctx->roomReduced == 1 && ctx->roomWait.held == 2 * QUALITY_HELD_WINDOWS);
+    resetDepthGovernor(ctx, "test");
+    CHECK(ctx->roomReduced == 1 && ctx->roomWait.held == 0);
     // Out of focus nothing is judged
     ctx->sessionState = XR_SESSION_STATE_VISIBLE;
     loadFrom(ctx, 0);

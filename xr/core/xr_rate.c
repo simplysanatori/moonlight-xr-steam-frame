@@ -517,14 +517,27 @@ int depthGovernorThrottle(DepthGovernor* g, int64_t nowNs, int worse, int thrott
 }
 
 // Native (upstream 0.5): react before the display rate drops; four healthy
-// windows to go back to full
-int qualityWindow(int reduced, int verdict, int* pressure) {
+// windows to go back to full, more after a return that failed
+int qualityWindow(int reduced, int verdict, int* pressure, QualityWait* wait) {
     if (verdict == RATE_WINDOW_FILLING) return reduced;
-    int count = reduced ? 4 : 2;
+    if (!reduced && wait->sinceFull > 0 && ++wait->sinceFull > QUALITY_STOOD_WINDOWS) {
+        wait->held = 0;
+        wait->sinceFull = 0;
+    }
+    int held = wait->held > 0 ? wait->held : QUALITY_HELD_WINDOWS;
+    int count = reduced ? held : 2;
     int evidence = reduced ? verdict == RATE_WINDOW_HELD
                            : verdict == RATE_WINDOW_SLIPPING || verdict == RATE_WINDOW_OVER;
     *pressure = evidence ? *pressure + 1 : 0;
     if (*pressure < count) return reduced;
     *pressure = 0;
-    return !reduced;
+    if (reduced) {
+        wait->sinceFull = 1;
+        return 0;
+    }
+    if (wait->sinceFull > 0 && wait->sinceFull <= QUALITY_FAILED_WINDOWS) {
+        wait->held = held * 2 > QUALITY_HELD_MAX ? QUALITY_HELD_MAX : held * 2;
+    }
+    wait->sinceFull = 0;
+    return 1;
 }

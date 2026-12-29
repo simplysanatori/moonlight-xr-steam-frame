@@ -212,7 +212,24 @@ void rateBudgetMissed(RateBudget* b, long refreshes);
 // time windows: two slipping or over in a row turn it on, four held in a row
 // turn it off. A window still filling changes nothing, any other one breaks the
 // run. reduced is the state now, pressure the run so far (0 at the start).
-int qualityWindow(int reduced, int verdict, int* pressure);
+//
+// Held windows at the smaller size don't say the full one fits, so a room that
+// slips again within QUALITY_FAILED_WINDOWS of going back to full waits twice
+// as long before the next try, up to QUALITY_HELD_MAX windows (5 minutes). Once
+// full has stood for QUALITY_STOOD_WINDOWS (2 minutes) the wait is four again.
+#define QUALITY_HELD_WINDOWS 4
+#define QUALITY_HELD_MAX 150
+#define QUALITY_FAILED_WINDOWS 15
+#define QUALITY_STOOD_WINDOWS 60
+// All 0 at the start, and again when the room, the display rate or the
+// setting changes
+typedef struct {
+    // Held windows the next return to full takes, 0 for QUALITY_HELD_WINDOWS
+    int held;
+    // Windows since the last return to full, 0 for none to judge
+    int sinceFull;
+} QualityWait;
+int qualityWindow(int reduced, int verdict, int* pressure, QualityWait* wait);
 
 // Called once a frame. Says RATE_WINDOW_FILLING until a window is full, then
 // what that window's frame time said against the period of hz: thrown away,

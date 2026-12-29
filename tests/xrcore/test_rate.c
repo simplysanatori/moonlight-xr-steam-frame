@@ -1239,16 +1239,58 @@ static void testGovernorResetForgetsFailure(void) {
 
 static void testRoomQuality(void) {
     int pressure = 0;
-    CHECK(!qualityWindow(0, RATE_WINDOW_SLIPPING, &pressure));
-    CHECK(!qualityWindow(0, RATE_WINDOW_HELD, &pressure));
-    CHECK(!qualityWindow(0, RATE_WINDOW_OVER, &pressure));
-    CHECK(qualityWindow(0, RATE_WINDOW_SLIPPING, &pressure));
-    for (int i = 0; i < 3; i++) CHECK(qualityWindow(1, RATE_WINDOW_HELD, &pressure));
-    CHECK(!qualityWindow(1, RATE_WINDOW_HELD, &pressure));
+    QualityWait wait = { 0 };
+    CHECK(!qualityWindow(0, RATE_WINDOW_SLIPPING, &pressure, &wait));
+    CHECK(!qualityWindow(0, RATE_WINDOW_HELD, &pressure, &wait));
+    CHECK(!qualityWindow(0, RATE_WINDOW_OVER, &pressure, &wait));
+    CHECK(qualityWindow(0, RATE_WINDOW_SLIPPING, &pressure, &wait));
+    for (int i = 0; i < 3; i++) CHECK(qualityWindow(1, RATE_WINDOW_HELD, &pressure, &wait));
+    CHECK(!qualityWindow(1, RATE_WINDOW_HELD, &pressure, &wait));
+}
+
+// Windows a reduced room takes to go back to full
+static int windowsToFull(int* pressure, QualityWait* wait) {
+    int n = 1;
+    while (n < 1000 && qualityWindow(1, RATE_WINDOW_HELD, pressure, wait)) n++;
+    return n;
+}
+
+// Full misses the frame time and three quarters makes it: each return to full that fails makes the next wait longer
+static void testRoomQualityBacksOff(void) {
+    int pressure = 0;
+    QualityWait wait = { 0 };
+    static const int GAPS[8] = { 4, 8, 16, 32, 64, 128, 150, 150 };
+    for (int i = 0; i < 8; i++) {
+        CHECK(!qualityWindow(0, RATE_WINDOW_SLIPPING, &pressure, &wait));
+        CHECK(qualityWindow(0, RATE_WINDOW_SLIPPING, &pressure, &wait));
+        CHECK(windowsToFull(&pressure, &wait) == GAPS[i]);
+    }
+    // Slipping after half a minute at full is another load: the wait neither grows nor goes
+    for (int i = 0; i < QUALITY_FAILED_WINDOWS; i++) CHECK(!qualityWindow(0, RATE_WINDOW_HELD, &pressure, &wait));
+    qualityWindow(0, RATE_WINDOW_OVER, &pressure, &wait);
+    CHECK(qualityWindow(0, RATE_WINDOW_OVER, &pressure, &wait));
+    CHECK(wait.held == QUALITY_HELD_MAX);
+    CHECK(windowsToFull(&pressure, &wait) == QUALITY_HELD_MAX);
+    // Full for two minutes: back to four
+    for (int i = 0; i < QUALITY_STOOD_WINDOWS; i++) CHECK(!qualityWindow(0, RATE_WINDOW_HELD, &pressure, &wait));
+    qualityWindow(0, RATE_WINDOW_SLIPPING, &pressure, &wait);
+    CHECK(qualityWindow(0, RATE_WINDOW_SLIPPING, &pressure, &wait));
+    CHECK(windowsToFull(&pressure, &wait) == QUALITY_HELD_WINDOWS);
+    // Ten minutes of that load: full for its two windows at a time, a handful of times
+    int reduced = 0, switches = 0;
+    pressure = 0;
+    wait = (QualityWait){ 0 };
+    for (int i = 0; i < 300; i++) {
+        int next = qualityWindow(reduced, reduced ? RATE_WINDOW_HELD : RATE_WINDOW_SLIPPING, &pressure, &wait);
+        switches += next != reduced;
+        reduced = next;
+    }
+    CHECK(reduced == 1 && switches == 13);
 }
 
 int main(void) {
     testRoomQuality();
+    testRoomQualityBacksOff();
     testSteamFrameRates();
     testStreamGetsItsOwnRate();
     testNoMatchTakesTheNearestAbove();

@@ -365,6 +365,7 @@ static void rateMeasured(XrCtx* ctx, float measured) {
         atomic_store(&g_reportedMeasured, 1);
         // The windows are judged against it from here on
         rateBudgetStart(&ctx->rateBudget, nowNs(), RATE_SETTLE_WINDOWS);
+        ctx->roomWait = (QualityWait){ 0 };
     }
     // Late frames under a rate that isn't what SteamVR reports: neither is the display's, and the stream
     // must not be settled on it (headset check 2026-12-24: 72 under a stale 90 with the display on 144)
@@ -555,9 +556,10 @@ static void sayDepthMove(XrCtx* ctx, int move, int was, int64_t recoverWas, int6
 // Upstream 0.5: the rooms go smaller before the display rate comes down
 static void roomWindow(XrCtx* ctx, int verdict) {
     if (!ctx->roomAuto) {
+        ctx->roomWait = (QualityWait){ 0 };
         return;
     }
-    int reduced = qualityWindow(ctx->roomReduced, verdict, &ctx->roomPressure);
+    int reduced = qualityWindow(ctx->roomReduced, verdict, &ctx->roomPressure, &ctx->roomWait);
     if (reduced != ctx->roomReduced) {
         ctx->roomReduced = reduced;
         LOGEV("room detail: %s", reduced ? "reduced" : "full");
@@ -845,6 +847,7 @@ void resetDepthGovernor(XrCtx* ctx, const char* why) {
         LOGEV("depth rate: %s, failed target %d and backoff forgotten, running at %d maps/s "
               "(was %d)", why, failed, ctx->depthGov.target, was);
     }
+    ctx->roomWait = (QualityWait){ 0 };
     rateBudgetStart(&ctx->rateBudget, nowNs(), RATE_SETTLE_WINDOWS);
 }
 
