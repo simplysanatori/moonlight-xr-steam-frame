@@ -28,6 +28,7 @@ typedef struct {
 static Chain chains[24];
 static XrCtx* worldCtx;
 static XrPosef headAt = { { 0, 0, 0, 1 }, { 0, 0, 0 } };
+static int lost;   // which way the head is turned is known, and not where it is
 
 static Chain* chainOf(XrSwapchain sc) {
     Chain* c = (Chain*)(uintptr_t)sc;
@@ -93,7 +94,7 @@ XrResult __wrap_xrLocateViews(XrSession s, const XrViewLocateInfo* li, XrViewSta
 XrResult __wrap_xrLocateViews(XrSession s, const XrViewLocateInfo* li, XrViewState* vs, uint32_t cap, uint32_t* n, XrView* v) {
     (void)s;
     *n = 2;
-    vs->viewStateFlags = XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_POSITION_VALID_BIT;
+    vs->viewStateFlags = XR_VIEW_STATE_ORIENTATION_VALID_BIT | (lost ? 0 : XR_VIEW_STATE_POSITION_VALID_BIT);
     for (uint32_t e = 0; e < cap && e < 2; e++) {
         v[e] = m5_view(100.0f, EYE, EYE, e ? 0.032f : -0.032f);
         if (li->space == worldCtx->localSpace) v[e].pose = poseFromFrame(headAt, v[e].pose);
@@ -106,7 +107,7 @@ XrResult __wrap_xrLocateSpace(XrSpace space, XrSpace base, XrTime t, XrSpaceLoca
     (void)t;
     if (space != worldCtx->viewSpace || base != worldCtx->localSpace) return XR_ERROR_HANDLE_INVALID;
     out->pose = headAt;
-    out->locationFlags = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+    out->locationFlags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | (lost ? 0 : XR_SPACE_LOCATION_POSITION_VALID_BIT);
     return XR_SUCCESS;
 }
 
@@ -553,6 +554,24 @@ int main(void) {
     curveIs(0.6f);
     n = runCase("the void, curved, locked to the head", PASSWIN_HOST_PICTURE, BLACK, 0);
     CHECK(n.under > 200);
+    // Where the head is lost: the picture goes up as it does without the window, which is back when the head is
+    for (int locked = 1; locked >= 0; locked--) {
+        static Shot without, with;
+        c->headLockedPref = locked;
+        lost = 1;
+        c->passWinOn = 0;
+        frames(4);
+        shoot(&without);
+        c->passWinOn = 1;
+        frames(4);
+        shoot(&with);
+        CHECK(without.has && with.blend == XR_ENVIRONMENT_BLEND_MODE_OPAQUE && sameShot(&without, &with));
+        lost = 0;
+        frames(2);
+        CHECK(c->passWinHost == PASSWIN_HOST_PICTURE && fout.blend == XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND);
+        shotFree(&without);
+        shotFree(&with);
+    }
     curveIs(0.0f);
     c->headLockedPref = 0;
     headAt = (XrPosef){ { 0, 0, 0, 1 }, { 0, 0, 0 } };

@@ -1093,7 +1093,7 @@ static struct {
 
 // What the curved picture's layer image shows, besides the picture's frames and the eyes: a
 // change in any of it draws it again
-static uint64_t curveStateKey(XrCtx* ctx, const XrCurve* cv, XrPosef picturePose, XrSpace space, int eyeSwap) {
+static uint64_t curveStateKey(XrCtx* ctx, const XrCurve* cv, XrPosef picturePose, XrSpace space, int eyeSwap, int window) {
     uint64_t h = 1469598103934665603ULL;
 #define MIX(v) do { uint64_t _x = 0; memcpy(&_x, &(v), sizeof(v) < 8 ? sizeof(v) : 8); \
         h = (h ^ _x) * 1099511628211ULL; } while (0)
@@ -1111,7 +1111,7 @@ static uint64_t curveStateKey(XrCtx* ctx, const XrCurve* cv, XrPosef picturePose
     MIX(ctx->glowEasedNs); // native (issue #7): the glow, drawn again
     MIX(ctx->zoomPct); MIX(ctx->zoomX); MIX(ctx->zoomY); MIX(ctx->launcher);
     // Native (lane pass-160): the passthrough window in it
-    MIX(ctx->passWinHost); MIX(ctx->passWin.width);
+    MIX(window); MIX(ctx->passWin.width);
     MIX(ctx->passWin.pose.position.x); MIX(ctx->passWin.pose.position.y); MIX(ctx->passWin.pose.position.z);
     MIX(ctx->passWin.pose.orientation.x); MIX(ctx->passWin.pose.orientation.y);
     MIX(ctx->passWin.pose.orientation.z); MIX(ctx->passWin.pose.orientation.w);
@@ -1161,6 +1161,35 @@ static int curveReusable(XrCtx* ctx, const XrCurve* cv, uint64_t key, const XrVi
     return 1;
 }
 
+// Where the curved picture and the two eyes are at the frame's time: in the picture's own space, or world, in the
+// local one. 0 where that is not known, with space and picturePose as they were.
+static int curveEyes(XrCtx* ctx, int world, XrSpace* space, XrPosef* picturePose, XrView views[2]) {
+    XrPosef pose = *picturePose;
+    if (world && *space != ctx->localSpace) {
+        XrSpaceLocation head = { XR_TYPE_SPACE_LOCATION };
+        XrSpaceLocationFlags both = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT;
+        if (XR_FAILED(xrLocateSpace(*space, ctx->localSpace, ctx->predictedDisplayTime, &head))
+                || (head.locationFlags & both) != both) {
+            return 0;
+        }
+        pose = poseFromFrame(head.pose, pose);
+    }
+    XrViewLocateInfo li = { XR_TYPE_VIEW_LOCATE_INFO };
+    li.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+    li.displayTime = ctx->predictedDisplayTime;
+    li.space = world ? ctx->localSpace : *space;
+    XrViewState vs = { XR_TYPE_VIEW_STATE };
+    uint32_t n = 0;
+    if (XR_FAILED(xrLocateViews(ctx->session, &li, &vs, 2, &n, views)) || n < 2
+            || !(vs.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT)
+            || (world && !(vs.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT))) {
+        return 0;
+    }
+    *space = li.space;
+    *picturePose = pose;
+    return 1;
+}
+
 // One display frame of the curved picture: both eyes drawn from where they
 // are now. Fills the layer and returns the acquired images' release duty.
 // Native (lane gpu-144): 2 when the last image goes up again (nothing acquired); fresh, a new
@@ -1173,39 +1202,20 @@ static int curveRecord(XrCtx* ctx, XrCurve* cv, MlxrPasses* passes, VkCommandBuf
     // local space; a head locked picture is placed there from where the head
     // is at the frame's time
     int window = ctx->passWinHost == PASSWIN_HOST_PICTURE; // native (lane pass-160)
-    int world = ctx->roomInPicture || ctx->modelsInPicture || window;
+    int world = ctx->roomInPicture || ctx->modelsInPicture;
     XrPosef picturePose = ctx->screenPose;
-    if (world && space != ctx->localSpace) {
-        XrSpaceLocation head = { XR_TYPE_SPACE_LOCATION };
-        XrSpaceLocationFlags both = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT;
-        if (XR_FAILED(xrLocateSpace(space, ctx->localSpace, ctx->predictedDisplayTime, &head))
-                || (head.locationFlags & both) != both) {
-            return 0;
-        }
-        Vec3 at = quatRotate(head.pose.orientation, (Vec3){ picturePose.position.x, picturePose.position.y,
-                                                             picturePose.position.z });
-        picturePose.orientation = quatNorm(quatMul(head.pose.orientation, picturePose.orientation));
-        picturePose.position.x = head.pose.position.x + at.x;
-        picturePose.position.y = head.pose.position.y + at.y;
-        picturePose.position.z = head.pose.position.z + at.z;
-        space = ctx->localSpace;
-    }
-    XrViewLocateInfo li = { XR_TYPE_VIEW_LOCATE_INFO };
-    li.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
-    li.displayTime = ctx->predictedDisplayTime;
-    li.space = space;
-    XrViewState vs = { XR_TYPE_VIEW_STATE };
     XrView views[2] = { { XR_TYPE_VIEW }, { XR_TYPE_VIEW } };
-    uint32_t n = 0;
-    if (XR_FAILED(xrLocateViews(ctx->session, &li, &vs, 2, &n, views)) || n < 2
-            || !(vs.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT)
-            || (world && !(vs.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT))) {
-        return 0;
+    int placed = curveEyes(ctx, world || window, &space, &picturePose, views);
+    if (!placed && window && !world) {
+        // Where the head is was asked for the window alone: without it until that is known again
+        window = 0;
+        placed = curveEyes(ctx, 0, &space, &picturePose, views);
     }
+    if (!placed) return 0;
     // Native (lane gpu-144): nothing new to draw and the eyes all but where the layer's image was
     // drawn from: the layer goes up again with that image and its poses, and the compositor
     // turns it the little way to the eyes (MLXR_CURVE_REUSE)
-    uint64_t key = curveStateKey(ctx, cv, picturePose, space, eyeSwap);
+    uint64_t key = curveStateKey(ctx, cv, picturePose, space, eyeSwap, window);
     if (!fresh && curveReusable(ctx, cv, key, views)) {
         cv->kept++;
         g_gpu144.kept++;
