@@ -1762,6 +1762,7 @@ typedef struct XrCtx {
     int hostEditStep;
     char hostEditSteps[64];
     char hostEditName[XR_MACRO_NAME];
+    int hostEditApp;   // native (1.6.0): it is one of the app's own
     // Native (1.6.0): the macro held down on the sheet (hold: steps). hostHeld is the press it lasts for: whose it
     // is plus one (0 none), its cell and page, whether that was on the sheet as a panel, the profile and mode it was
     // made with, and whether this frame's input pass asked for it to go on. A frame that does not is its end.

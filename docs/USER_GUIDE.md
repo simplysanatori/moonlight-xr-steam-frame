@@ -1224,7 +1224,17 @@ Lock PC = !win+l
 
 A held macro says **Hold** under its name. Its keys go down as you pull the trigger, and the sheet stays open. The ray can leave the cell while you hold. The keys come up when you let go of the trigger, and also when the sheet closes or hides, the controller loses tracking or changes, you switch to or from gamepad mode, the SteamVR menu opens, the headset comes off, you leave VR or the stream drops. With **PC Keys position** on **Floating** or **On wrist** you can hold one while you play. Only one can be held at a time.
 
-A line that is not right is left out, the rest still work, and `moonlight.log` names the first one and why. Up to 32 macros of 32 steps each.
+An app can have macros of its own, up to eight, on a page only it shows. While you stream it, open **Edit macros** and press **App** at the top, then **Add**. Once it has some, **App** is on the main page too and comes up first when you start that app. In the file they go under a line with the app's name, as in `bindings.ini`:
+
+```ini
+[app "Elden Ring"]
+Map = g
+Pouch = hold:e
+```
+
+A section runs until the next one, so macros for every app go above the first `[app]` line, or below a `[macros]` line. Changing an app's macros in the headset leaves the other sections and your comments as they are. An app with a `"` in its name can't have a page.
+
+A line that is not right is left out, the rest still work, and `moonlight.log` names the first one and why. Up to 32 macros for every app, of 32 steps each.
 
 ### Clipboard and PC commands (Apollo)
 

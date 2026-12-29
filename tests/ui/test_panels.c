@@ -1838,27 +1838,37 @@ static void test_host_macro_pages(void) {
     ui_view_init(&v, &s);
     CHECK(v.host_chosen == -1);
     static const int ALL[] = { 0, 1, 8, 9, 20, 32 };
-    for (int w = 0; w < 2; w++) {
+    for (int w = 0; w < 6; w++) {
+        // (1.6.0) an app with macros of its own, its page showing; w 4 and 5 one with none yet
+        int own = w < 2 ? 0 : w < 4 ? 3 : 0, named = w >= 2;
+        v.host_macro_app = own;
+        snprintf(v.host_app, sizeof v.host_app, "%s", named ? "Elden Ring" : "");
         for (int page = XR_HOST_PAGE_MAIN; page <= XR_HOST_PAGE_EDIT; page++) {
             for (int a = 0; a < 6; a++) {
                 for (int chosen = -1; chosen < ALL[a]; chosen += 7) {
-                    int pages = xrHostMacroPages(ALL[a]), mp = pages - 1;
+                    int pages = xrHostMacroPages(ALL[a]), mp = own || (named && page == XR_HOST_PAGE_EDIT) ? XR_HOST_MACRO_PAGE_APP : pages - 1;
                     v.host_page = page;
-                    v.host_wrist = w;
+                    v.host_wrist = w & 1;
                     v.host_macro_all = ALL[a];
                     v.host_macro_page = mp;
-                    v.host_macros = xrHostMacrosOnPage(ALL[a], mp);
+                    v.host_macros = xrHostMacrosOnPage(ALL[a], own, mp);
                     v.host_chosen = chosen;
                     // (1.6.0) some of them held, one of those down, and the one picked one that can be, or not
                     v.host_holds = w ? 0x15 : 0;
                     v.host_held = w ? XR_HOST_MACRO_FIRST : 0;
                     v.host_can_hold = v.host_is_hold = a & 1;
                     for (int i = 0; i < XR_HOST_MACRO_SLOTS; i++) snprintf(v.host_macro[i], sizeof v.host_macro[i], "Macro %d", i + 1);
-                    XrHostSheet sheet = { page, ALL[a], mp, chosen, 0, 0, w, a & 1 };
+                    XrHostSheet sheet = { page, ALL[a], mp, chosen, 0, 0, w & 1, a & 1, own, named };
                     Guarded g;
                     draw(UI_PANEL_HOST, &v, 1.0f, &g);
                     check_hits_inside("host pages");
-                    CHECK((ui_hits_find(&hits, UI_HIT_BUTTON, UI_BTN_HOST_MACROS, -1) >= 0) == (pages > 1 && page != XR_HOST_PAGE_PC));
+                    CHECK((ui_hits_find(&hits, UI_HIT_BUTTON, UI_BTN_HOST_MACROS, -1) >= 0) == ((pages > 1 || own || (named && page == XR_HOST_PAGE_EDIT)) && page != XR_HOST_PAGE_PC));
+                    if (page == XR_HOST_PAGE_EDIT && chosen < 0 && !w) {
+                        CHECK(drawn_on(UI_PANEL_HOST, &v, "Only for Elden Ring") == 0);
+                    }
+                    if (page == XR_HOST_PAGE_EDIT && chosen < 0 && named) {
+                        CHECK(drawn_on(UI_PANEL_HOST, &v, "Only for Elden Ring") && drawn_on(UI_PANEL_HOST, &v, ui_str(UIS_HOST_APP)));
+                    }
                     int bad = 0;
                     for (float y = 0.013f; y < 1.0f; y += 0.021f) {
                         for (float x = 0.007f; x < 1.0f; x += 0.013f) {

@@ -43,6 +43,8 @@ The stats can be on either controller or both (`statsOnWrist`). On the same wris
 
 `XR_HOST_PAGE_EDIT` is reached from the PC page. `editPress` in `xr/xr_host.c` does its cells. Add is `XrHostChord`, then `XrHostCompose` for the name (`hostEditStep`, `XR_HOSTEDIT_`); `xrHostFrame` goes back to the page if the keyboard is put away. Every change reads `macros.ini` afresh and touches the macro's own line only (`xr/core/xr_macroedit.[ch]`, pure text work; `tests/xrcore/test_macroedit.c`).
 
+The app's own macros (1.6.0) are `XrMacros.macro[XR_MACRO_APP]` and up, from the `[app "Name"]` sections that match `ctx->bindApp`, read as `readSection` in `xr/core/xr_bind.c` reads them. Their page is `XR_HOST_MACRO_PAGE_APP`, which is the page number that index is on, so a cell's macro is found as on the others. Its button is in the header once the app has a macro, and always where they are edited (`xrHostHeaderPages`). `xrBindSetApp` calls `xrHostSetApp`, which shows it first. The text functions take the app and look at nothing outside its sections; `hostEditApp` says which kind is being edited.
+
 ## Macros held down (`hold:`, 1.6.0)
 
 `XrHostHold` (`xr/core/xr_hostkeys.[ch]`) is apart from `hostRun`, so a macro can play during it. The runner, `pressZone` and the question never take a macro of `hold:` steps; only a trigger going down on its cell starts one (`holdHostKeys` in `xr/xr_input.c`, from `updateHostSheet` and `updateWristKeys`).
@@ -76,6 +78,8 @@ Apollo runs a command when it gets a reliable 4-byte control packet `{index, 0, 
 ```
 [macros]                       ; optional heading
 name = step step, step ...     ; steps are separated by spaces or commas
+[app "Name"]                   ; the macros of that app alone, up to 8 (1.5.0 and older pass over them)
+name = step
 ```
 
 - Step `mods+key`: tap (`ctrl+shift+esc`, `esc`, `volumeup`, `0x41`), a `key:` prefix is allowed.

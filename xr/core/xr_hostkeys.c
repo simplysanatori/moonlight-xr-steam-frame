@@ -308,7 +308,70 @@ static int parseSteps(const char* rhs, XrMacro* out, char* why, size_t cap) {
     return 1;
 }
 
+int xrMacroAppOk(const char* app) {
+    size_t n = 0;
+    for (; app != NULL && app[n] != '\0'; n++) {
+        if ((unsigned char)app[n] < 32 || app[n] == 127 || app[n] == '"') {
+            return 0;
+        }
+    }
+    return n > 0 && n < XR_BIND_APP_MAX;
+}
+
+const XrMacro* xrMacroAt(const XrMacros* m, int i) {
+    int is = i >= XR_MACRO_APP ? i - XR_MACRO_APP < m->appCount : i >= 0 && i < m->count;
+    return is ? &m->macro[i] : NULL;
+}
+
+// Whose macros come after a section's line
+enum { SECTION_ALL, SECTION_APP, SECTION_OTHER, SECTION_BAD };
+
+// A [section], its spaces around it gone. The app's as bindings.ini has it: [app "Name"]
+static int readSection(char* s, const char* app, char* why, size_t cap) {
+    char* p = s + 1;
+    while (*p == ' ' || *p == '\t') {
+        p++;
+    }
+    if (hasPrefix(p, "app") && (p[3] == ' ' || p[3] == '\t' || p[3] == '"')) {
+        for (p += 3; *p == ' ' || *p == '\t'; p++) {
+        }
+        char* name = p + 1;
+        char* quote = *p == '"' ? strchr(name, '"') : NULL;
+        if (quote == NULL) {
+            snprintf(why, cap, "an app's name goes in quotes: [app \"Name\"]");
+            return SECTION_BAD;
+        }
+        for (p = quote + 1; *p == ' ' || *p == '\t'; p++) {
+        }
+        if (*p != ']') {
+            snprintf(why, cap, "a section without its ]");
+            return SECTION_BAD;
+        }
+        *quote = '\0';
+        if (!xrMacroAppOk(name)) {
+            snprintf(why, cap, "an app's name has 1 to %d characters", XR_BIND_APP_MAX - 1);
+            return SECTION_BAD;
+        }
+        return app != NULL && namesEqual(name, app) ? SECTION_APP : SECTION_OTHER;
+    }
+    char* close = strchr(s, ']');
+    if (close == NULL) {
+        snprintf(why, cap, "a section without its ]");
+        return SECTION_BAD;
+    }
+    *close = '\0';
+    if (namesEqual(s + 1, "macros")) {
+        return SECTION_ALL;
+    }
+    snprintf(why, cap, "unknown section [%s] (only [macros] and [app \"Name\"])", s + 1);
+    return SECTION_BAD;
+}
+
 int xrMacrosParse(XrMacros* m, const char* text) {
+    return xrMacrosParseApp(m, text, NULL);
+}
+
+int xrMacrosParseApp(XrMacros* m, const char* text, const char* app) {
     xrMacrosClear(m);
     if (text == NULL) {
         return 0;
@@ -318,7 +381,7 @@ int xrMacrosParse(XrMacros* m, const char* text) {
             && (unsigned char)text[2] == 0xBF) {
         text += 3;
     }
-    int inMacros = 1;
+    int section = SECTION_ALL;
     int lineNo = 0;
     const char* p = text;
     while (*p != '\0') {
@@ -348,22 +411,23 @@ int xrMacrosParse(XrMacros* m, const char* text) {
             continue;
         }
         if (s[0] == '[') {
-            char* close = strchr(s, ']');
-            if (close == NULL) {
-                addError(m, lineNo, "a section without its ]");
-                inMacros = 0;
-                continue;
+            char why[160];
+            section = readSection(s, app, why, sizeof(why));
+            if (section == SECTION_BAD) {
+                addError(m, lineNo, "%s", why);
             }
-            *close = '\0';
-            inMacros = namesEqual(s + 1, "macros");
-            if (!inMacros) {
-                addError(m, lineNo, "unknown section [%s] (only [macros])", s + 1);
+            if (section == SECTION_APP && m->appLine == 0) {
+                m->appLine = lineNo;
             }
             continue;
         }
-        if (!inMacros) {
+        if (section != SECTION_ALL && section != SECTION_APP) {
             continue;
         }
+        // The app's own are apart from the others: a name can be in both
+        int first = section == SECTION_APP ? XR_MACRO_APP : 0;
+        int most = section == SECTION_APP ? XR_MACRO_APP_MAX : XR_MACRO_MAX;
+        int* count = section == SECTION_APP ? &m->appCount : &m->count;
         char* eq = strchr(s, '=');
         if (eq == NULL) {
             addError(m, lineNo, "expected name = steps");
@@ -396,8 +460,8 @@ int xrMacrosParse(XrMacros* m, const char* text) {
             continue;
         }
         int dup = 0;
-        for (int i = 0; i < m->count; i++) {
-            if (namesEqual(m->macro[i].name, name)) {
+        for (int i = 0; i < *count; i++) {
+            if (namesEqual(m->macro[first + i].name, name)) {
                 dup = 1;
             }
         }
@@ -405,11 +469,11 @@ int xrMacrosParse(XrMacros* m, const char* text) {
             addError(m, lineNo, "'%s' is already a macro; the first one stands", name);
             continue;
         }
-        if (m->count >= XR_MACRO_MAX) {
-            addError(m, lineNo, "more than %d macros", XR_MACRO_MAX);
+        if (*count >= most) {
+            addError(m, lineNo, "more than %d macros%s", most, first != 0 ? " for one app" : "");
             continue;
         }
-        XrMacro* out = &m->macro[m->count];
+        XrMacro* out = &m->macro[first + *count];
         memset(out, 0, sizeof(*out));
         char why[160];
         why[0] = '\0';
@@ -419,7 +483,7 @@ int xrMacrosParse(XrMacros* m, const char* text) {
         }
         snprintf(out->name, sizeof(out->name), "%s", name);
         out->line = lineNo;
-        m->count++;
+        ++*count;
     }
     return m->count;
 }
@@ -438,7 +502,7 @@ const char* xrMacrosDefaultPath(char* buf, size_t cap) {
 
 #define MACROS_FILE_MAX 65536
 
-int xrMacrosLoadFile(XrMacros* m, const char* path) {
+int xrMacrosLoadFile(XrMacros* m, const char* path, const char* app) {
     xrMacrosClear(m);
     char def[1024];
     if (path == NULL) {
@@ -457,7 +521,7 @@ int xrMacrosLoadFile(XrMacros* m, const char* path) {
     int more = fgetc(f) != EOF;
     fclose(f);
     text[got] = '\0';
-    xrMacrosParse(m, text);
+    xrMacrosParseApp(m, text, app);
     free(text);
     if (more) {
         addError(m, 0, "the file is longer than %d bytes; the rest is left out", MACROS_FILE_MAX);
@@ -467,8 +531,8 @@ int xrMacrosLoadFile(XrMacros* m, const char* path) {
 
 int xrHostCellSeq(int cell, int macroPage, const XrMacros* macros, XrHostSeq* seq, int* confirm, char* label,
                   size_t cap) {
-    int count = macros != NULL ? macros->count : 0;
-    int kind = xrHostCellKind(cell, xrHostMacrosOnPage(count, macroPage));
+    int onPage = macros != NULL ? xrHostMacrosOnPage(macros->count, macros->appCount, macroPage) : 0;
+    int kind = xrHostCellKind(cell, onPage);
     seq->count = 0;
     *confirm = 0;
     if (cap > 0) {
@@ -870,31 +934,48 @@ int xrHostMacroPages(int macros) {
     return pages < 1 ? 1 : pages > XR_HOST_MACRO_PAGES ? XR_HOST_MACRO_PAGES : pages;
 }
 
-int xrHostMacrosOnPage(int macros, int page) {
+int xrHostMacrosOnPage(int macros, int app, int page) {
+    if (page == XR_HOST_MACRO_PAGE_APP) {
+        return app < 0 ? 0 : app > XR_MACRO_APP_MAX ? XR_MACRO_APP_MAX : app;
+    }
     int n = page < 0 || page >= XR_HOST_MACRO_PAGES ? 0 : macros - page * XR_HOST_MACRO_SLOTS;
     return n < 0 ? 0 : n > XR_HOST_MACRO_SLOTS ? XR_HOST_MACRO_SLOTS : n;
 }
 
-void xrHostMacroPageRect(int page, float r[4]) {
+void xrHostMacroPageRect(int page, int pages, int app, float r[4]) {
     // between the title and the button to the PC page, on the wrist too
-    float x = 250.0f + 72.0f * (float)page;
-    uv(x, 22.0f, x + 62.0f, 70.0f, r);
+    float pitch = app && pages > 2 ? 50.0f : 72.0f;
+    float x = (app ? 338.0f : 250.0f) + pitch * (float)page, w = pitch - 10.0f;
+    if (page == XR_HOST_MACRO_PAGE_APP) {
+        x = 250.0f;
+        w = 78.0f;
+    }
+    uv(x, 22.0f, x + w, 70.0f, r);
+}
+
+int xrHostHeaderPages(const XrHostSheet* s, int* app) {
+    int pages = xrHostMacroPages(s->macros);
+    *app = !s->confirm && (s->page == XR_HOST_PAGE_EDIT ? s->appNamed : s->page == XR_HOST_PAGE_MAIN && s->app > 0);
+    return s->page == XR_HOST_PAGE_PC || s->confirm || (pages == 1 && !*app) ? 0 : pages;
 }
 
 int xrHostEditCellKind(const XrHostSheet* s, int cell) {
     if (cell >= XR_HOST_MACRO_FIRST) {
-        return xrHostCellKind(cell, xrHostMacrosOnPage(s->macros, s->macroPage));
+        return xrHostCellKind(cell, xrHostMacrosOnPage(s->macros, s->app, s->macroPage));
     }
-    int on = s->chosen >= 0 && s->chosen < s->macros;
+    // Among the app's own, or among the others: none is moved from one to the other
+    int first = s->chosen >= XR_MACRO_APP ? XR_MACRO_APP : 0;
+    int last = first + (first != 0 ? s->app : s->macros) - 1;
+    int on = s->chosen >= 0 && s->chosen <= last;
     switch (cell) {
         case XR_HOST_EDIT_ADD:
-            on = s->macros < XR_MACRO_MAX;
+            on = s->macroPage == XR_HOST_MACRO_PAGE_APP ? s->appNamed && s->app < XR_MACRO_APP_MAX : s->macros < XR_MACRO_MAX;
             break;
         case XR_HOST_EDIT_LEFT:
-            on = on && s->chosen > 0;
+            on = on && s->chosen > first;
             break;
         case XR_HOST_EDIT_RIGHT:
-            on = on && s->chosen < s->macros - 1;
+            on = on && s->chosen < last;
             break;
         case XR_HOST_EDIT_HOLD:
             on = on && s->canHold;
@@ -910,11 +991,11 @@ int xrHostEditCellKind(const XrHostSheet* s, int cell) {
 
 int xrHostSheetZone(const XrHostSheet* s, float u, float v) {
     float r[4];
-    int onPage = xrHostMacrosOnPage(s->macros, s->macroPage);
-    int pages = s->page != XR_HOST_PAGE_PC && !s->confirm ? xrHostMacroPages(s->macros) : 1;
-    for (int i = 0; pages > 1 && i < pages; i++) {
-        xrHostMacroPageRect(i, r);
-        if (inRect(r, u, v)) {
+    int onPage = xrHostMacrosOnPage(s->macros, s->app, s->macroPage);
+    int app, pages = xrHostHeaderPages(s, &app);
+    for (int i = 0; i <= XR_HOST_MACRO_PAGE_APP; i++) {
+        xrHostMacroPageRect(i, pages, app, r);
+        if ((i < pages || (app && i == XR_HOST_MACRO_PAGE_APP)) && inRect(r, u, v)) {
             return XR_HOST_ZONE_MACROS + i;
         }
     }

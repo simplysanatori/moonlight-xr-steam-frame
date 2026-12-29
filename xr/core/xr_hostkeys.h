@@ -110,9 +110,16 @@ typedef struct {
     int line;   // native (lane pckeys-160): its line of the file, from 1
 } XrMacro;
 
+// Native (1.6.0): the macros of one app, from its [app "Name"] sections: a page of their own, numbered after the
+// others in macro[]
+#define XR_MACRO_APP XR_MACRO_MAX
+#define XR_MACRO_APP_MAX XR_HOST_MACRO_SLOTS
+
 typedef struct {
     int count;
-    XrMacro macro[XR_MACRO_MAX];
+    int appCount;   // at macro[XR_MACRO_APP] and up
+    int appLine;    // the first of the app's sections' own line, 0 with none
+    XrMacro macro[XR_MACRO_MAX + XR_MACRO_APP_MAX];
     // Lines left out, and the first of them as "line N: why"
     int errors;
     char error[200];
@@ -123,13 +130,20 @@ void xrMacrosClear(XrMacros* m);
 // is left out with an error and every other line still counts. Returns the
 // number of macros kept.
 int xrMacrosParse(XrMacros* m, const char* text);
+// Native (1.6.0): with the macros of the app of this name (no matter its case) too; those of other apps are passed
+// over. NULL or "": no app's
+int xrMacrosParseApp(XrMacros* m, const char* text, const char* app);
+// Whether a section can have this app's name: there is one, and it has no quote or control character in it
+int xrMacroAppOk(const char* app);
+// Macro i, of the app's or the others, or NULL
+const XrMacro* xrMacroAt(const XrMacros* m, int i);
 // Reads a file. 1 if it was there (errors, if any, are in m), 0 if there is no
 // such file (m is left empty) and -1 for another read error.
-int xrMacrosLoadFile(XrMacros* m, const char* path);
+int xrMacrosLoadFile(XrMacros* m, const char* path, const char* app);
 // $MLXR_CONFIG_DIR/macros.ini, else ~/.config/moonlight-xr/macros.ini
 const char* xrMacrosDefaultPath(char* buf, size_t cap);
 
-// The sequence a cell plays, with the macros' page (0 to 3) showing, whether it asks first, and what to call
+// The sequence a cell plays, with the macros' page (0 to 3, or the app's) showing, whether it asks first, and what to call
 // it (label, cap bytes). Returns the cell's kind; XR_HOST_CELL_KEYS has no
 // sequence of its own (it opens the keyboard in chord mode).
 int xrHostCellSeq(int cell, int macroPage, const XrMacros* macros, XrHostSeq* seq, int* confirm, char* label,
@@ -269,10 +283,12 @@ int xrHostWristZoneAt(float u, float v, int page, int macros, int commands, int 
 // Eight macros to a page, on the main page and on the one that edits them. The header's numbered buttons are
 // there with a ninth macro, not before.
 #define XR_HOST_MACRO_PAGES (XR_MACRO_MAX / XR_HOST_MACRO_SLOTS)
-#define XR_HOST_ZONE_MACROS 110   // and up: the macros' page 1, 2...
+#define XR_HOST_MACRO_PAGE_APP XR_HOST_MACRO_PAGES   // native (1.6.0): the app's own page, after them
+#define XR_HOST_ZONE_MACROS 110   // and up: the macros' page 1, 2... and the app's
 int xrHostMacroPages(int macros);
-int xrHostMacrosOnPage(int macros, int page);
-void xrHostMacroPageRect(int page, float r[4]);
+int xrHostMacrosOnPage(int macros, int app, int page);
+// pages and app are xrHostHeaderPages': the app's button is in front of the others, closer together with 3 or more
+void xrHostMacroPageRect(int page, int pages, int app, float r[4]);
 
 // The page that edits them, reached by the PC page's last cell of the first row. Its first row is what it
 // does, to the macro chosen; the macros are in the cells they have on the main page.
@@ -299,7 +315,12 @@ typedef struct {
     int confirm;
     int wrist;
     int canHold;     // native (1.6.0): the one chosen can be held (xrMacroCanHold)
+    int app;         // native (1.6.0): the macros of the app being streamed,
+    int appNamed;    // and whether it can have some (xrMacroAppOk)
 } XrHostSheet;
+// Native (1.6.0): how many numbered buttons the header has, and in *app whether the app's is there: with macros of
+// its own, or where they are edited
+int xrHostHeaderPages(const XrHostSheet* s, int* app);
 // What a cell of the page that edits them is
 int xrHostEditCellKind(const XrHostSheet* s, int cell);
 int xrHostSheetZone(const XrHostSheet* s, float u, float v);

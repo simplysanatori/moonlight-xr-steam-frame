@@ -10,6 +10,8 @@
 
 // Reads macros.ini again (a missing file is no macros)
 void xrHostLoadMacros(XrCtx* ctx);
+// Native (1.6.0): another app is streamed, ctx->bindApp: its macros, shown first if it has some
+void xrHostSetApp(XrCtx* ctx);
 // The sheet where it hangs now, and its size
 XrPosef hostSheetPose(XrCtx* ctx, float* outWidth, float* outHeight);
 // Opens the sheet (reading macros.ini first) or puts it away

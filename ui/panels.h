@@ -191,6 +191,10 @@ typedef struct {
     unsigned host_holds;
     int host_held;
     int host_can_hold, host_is_hold;
+    // Native (1.6.0): the app being streamed ("": none that can have macros of its own) and how many it has, on the page
+    // XR_HOST_MACRO_PAGE_APP
+    char host_app[96];
+    int host_macro_app;
     int kb_compose;
     char kb_compose_text[64];
     KanaView kana;               // native (1.6.0): the Japanese layout (kana.on), as its keys are (xr_kana.h)

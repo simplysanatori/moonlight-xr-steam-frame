@@ -478,6 +478,8 @@ MAP = [
     ("native_host_edit_remove", NATIVE),
     ("native_host_edit_hold", NATIVE),
     ("native_host_edit_hint", NATIVE),
+    ("native_host_app", NATIVE),
+    ("native_host_edit_only", NATIVE),
     ("native_host_edit_remove_q", NATIVE),
     ("native_host_edit_keys", NATIVE),
     ("native_host_edit_name", NATIVE),

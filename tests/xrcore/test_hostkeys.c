@@ -255,13 +255,13 @@ static void testParse(void) {
 static void testFile(void) {
     char path[256];
     snprintf(path, sizeof(path), "/tmp/mlxr-macros-test-%d.ini", (int)getpid());
-    CHECK(xrMacrosLoadFile(&g_m, "/nonexistent-dir/macros.ini") == 0 && g_m.count == 0);
+    CHECK(xrMacrosLoadFile(&g_m, "/nonexistent-dir/macros.ini", NULL) == 0 && g_m.count == 0);
     FILE* f = fopen(path, "wb");
     CHECK(f != NULL);
     if (f == NULL) return;
     fputs("[macros]\nSnip = win+shift+s\n", f);
     fclose(f);
-    CHECK(xrMacrosLoadFile(&g_m, path) == 1 && g_m.count == 1 && strcmp(g_m.macro[0].name, "Snip") == 0);
+    CHECK(xrMacrosLoadFile(&g_m, path, NULL) == 1 && g_m.count == 1 && strcmp(g_m.macro[0].name, "Snip") == 0);
     remove(path);
     // the default path
     char buf[300];
@@ -560,16 +560,67 @@ static int editKind(int cell, int macros, int chosen, int canHold) {
     return xrHostEditCellKind(&s, cell);
 }
 
+// The macros of one app, in sections as bindings.ini has them
+static void testAppMacros(void) {
+    static const char* const TEXT =
+        "Save = F5\n"
+        "[App \"Elden Ring\"] ; at the top of its page\n"
+        "Map = g\nsave = F6\nbad\n"
+        "[ app  \"Baldur's ]Gate 3\" ]\nMap = m\nalso bad\n"
+        "[macros]\nMute = ctrl+m\n"
+        "[app \"ELDEN RING\"]\nMap = x\nTalk = hold:v\n";
+    CHECK(xrMacrosParse(&g_m, TEXT) == 2 && g_m.appCount == 0 && g_m.errors == 0 && g_m.appLine == 0);
+    CHECK(strcmp(g_m.macro[1].name, "Mute") == 0 && xrMacroAt(&g_m, 2) == NULL && xrMacroAt(&g_m, XR_MACRO_APP) == NULL
+          && xrMacroAt(&g_m, -1) == NULL && xrMacroAt(&g_m, 1) == &g_m.macro[1]);
+    CHECK(xrMacrosParseApp(&g_m, TEXT, "elden ring") == 2 && g_m.appCount == 3 && g_m.appLine == 2);
+    CHECK(g_m.errors == 2 && strncmp(g_m.error, "line 5:", 7) == 0);   // that and the second Map
+    CHECK(strcmp(g_m.macro[XR_MACRO_APP].name, "Map") == 0 && g_m.macro[XR_MACRO_APP].seq.step[0].vk == 'G'
+          && g_m.macro[XR_MACRO_APP].line == 3);
+    CHECK(strcmp(g_m.macro[XR_MACRO_APP + 1].name, "save") == 0 && strcmp(g_m.macro[XR_MACRO_APP + 2].name, "Talk") == 0
+          && xrHostSeqHolds(&xrMacroAt(&g_m, XR_MACRO_APP + 2)->seq) && xrMacroAt(&g_m, XR_MACRO_APP + 3) == NULL);
+    XrHostSeq seq;
+    int confirm;
+    char label[40];
+    CHECK(xrHostCellSeq(XR_HOST_MACRO_FIRST + 1, XR_HOST_MACRO_PAGE_APP, &g_m, &seq, &confirm, label, sizeof(label)) == XR_HOST_CELL_MACRO
+          && strcmp(label, "save") == 0 && seq.step[0].vk == 0x75);
+    CHECK(xrHostCellSeq(XR_HOST_MACRO_FIRST + 3, XR_HOST_MACRO_PAGE_APP, &g_m, &seq, &confirm, label, sizeof(label)) == XR_HOST_CELL_NONE);
+    CHECK(xrMacrosParseApp(&g_m, TEXT, "Baldur's ]Gate 3") == 2 && g_m.appCount == 1 && g_m.errors == 1);
+    CHECK(xrMacrosParseApp(&g_m, TEXT, "Elden") == 2 && g_m.appCount == 0 && g_m.errors == 0);
+    // Headings that are not right: what is under them is nobody's
+    static const char* const BAD[] = { "[app]", "[app Elden Ring]", "[app \"\"]", "[app \"Elden Ring]", "[app \"Elden Ring\"",
+                                       "[app \"Elden Ring\" x]", "[application \"Elden Ring\"]", "[macros", "[]" };
+    for (size_t i = 0; i < sizeof(BAD) / sizeof(BAD[0]); i++) {
+        char text[96];
+        snprintf(text, sizeof(text), "%s\nA = b\n", BAD[i]);
+        CHECK(xrMacrosParseApp(&g_m, text, "Elden Ring") == 0 && g_m.appCount == 0 && g_m.errors == 1);
+    }
+    char name[120];
+    memset(name, 'n', sizeof(name));
+    name[95] = '\0';
+    CHECK(xrMacroAppOk(name) && xrMacroAppOk("\xE3\x82\xBC") && !xrMacroAppOk("") && !xrMacroAppOk(NULL) && !xrMacroAppOk("The \"Game\"")
+          && !xrMacroAppOk("a\nb"));
+    name[95] = 'n';
+    name[96] = '\0';
+    CHECK(!xrMacroAppOk(name));
+    // Eight of them, beside all 32 others
+    char text[1024];
+    int len = 0;
+    for (int i = 0; i < 32; i++) len += snprintf(text + len, sizeof(text) - (size_t)len, "M%d = a\n", i);
+    len += snprintf(text + len, sizeof(text) - (size_t)len, "[app \"X\"]\n");
+    for (int i = 0; i < 9; i++) len += snprintf(text + len, sizeof(text) - (size_t)len, "M%d = b\n", i);
+    CHECK(xrMacrosParseApp(&g_m, text, "x") == 32 && g_m.appCount == 8 && g_m.errors == 1);
+}
+
 static void testMacroPages(void) {
     CHECK(XR_HOST_MACRO_PAGES == 4 && XR_HOST_MACRO_PAGES * XR_HOST_MACRO_SLOTS == XR_MACRO_MAX);
     static const int PAGES[][2] = { { 0, 1 }, { 8, 1 }, { 9, 2 }, { 16, 2 }, { 17, 3 }, { 32, 4 }, { 40, 4 } };
     for (int i = 0; i < 7; i++) CHECK(xrHostMacroPages(PAGES[i][0]) == PAGES[i][1]);
-    CHECK(xrHostMacrosOnPage(11, 0) == 8 && xrHostMacrosOnPage(11, 1) == 3 && xrHostMacrosOnPage(11, 2) == 0
-          && xrHostMacrosOnPage(11, -1) == 0 && xrHostMacrosOnPage(99, 4) == 0);
+    CHECK(xrHostMacrosOnPage(11, 0, 0) == 8 && xrHostMacrosOnPage(11, 0, 1) == 3 && xrHostMacrosOnPage(11, 0, 2) == 0
+          && xrHostMacrosOnPage(11, 0, -1) == 0 && xrHostMacrosOnPage(99, 0, 4) == 0);
     float r[4], o[4];
     for (int wrist = 0; wrist < 2; wrist++) {
         for (int i = 0; i < XR_HOST_MACRO_PAGES; i++) {
-            xrHostMacroPageRect(i, r);
+            xrHostMacroPageRect(i, XR_HOST_MACRO_PAGES, 0, r);
             // clear of the header's other buttons and of the grid
             if (wrist) xrHostWristPageRect(o); else xrHostPageRect(o);
             CHECK(r[2] < o[0]);
@@ -582,6 +633,62 @@ static void testMacroPages(void) {
             CHECK(sheetZone(XR_HOST_PAGE_PC, 32, 0, -1, wrist, r) == XR_HOST_ZONE_NONE);
         }
     }
+    // The app's own page (1.6.0): its button in front of the others, all of them apart and clear of the page button,
+    // on the main page once it has a macro, on the editing one while there is an app
+    for (int n = 0; n <= 32; n += 8) {
+        for (int wrist = 0; wrist < 2; wrist++) {
+            XrHostSheet s = { .page = XR_HOST_PAGE_MAIN, .macros = n, .chosen = -1, .wrist = wrist, .appNamed = 1 };
+            int app, pages = xrHostMacroPages(n);
+            CHECK(xrHostHeaderPages(&s, &app) == (pages > 1 ? pages : 0) && !app);
+            s.app = 3;
+            CHECK(xrHostHeaderPages(&s, &app) == pages && app);
+            float right = 249.0f / XR_HOST_TEX_W;
+            for (int i = -1; i < pages; i++) {
+                int page = i < 0 ? XR_HOST_MACRO_PAGE_APP : i;
+                xrHostMacroPageRect(page, pages, 1, r);
+                CHECK(r[0] >= right && (r[2] - r[0]) * XR_HOST_TEX_W > 39.0f);
+                right = r[2];
+                if (wrist) xrHostWristPageRect(o); else xrHostPageRect(o);
+                CHECK(right < o[0]);
+                float u = (r[0] + r[2]) * 0.5f, v = (r[1] + r[3]) * 0.5f;
+                s.page = XR_HOST_PAGE_MAIN;
+                CHECK(xrHostSheetZone(&s, u, v) == XR_HOST_ZONE_MACROS + page);
+                s.page = XR_HOST_PAGE_EDIT;
+                s.app = 0;
+                CHECK(xrHostSheetZone(&s, u, v) == XR_HOST_ZONE_MACROS + page);
+                s.app = 3;
+                s.confirm = 1;
+                CHECK(xrHostSheetZone(&s, u, v) == XR_HOST_ZONE_NONE);
+                s.confirm = 0;
+                s.page = XR_HOST_PAGE_PC;
+                CHECK(xrHostSheetZone(&s, u, v) == XR_HOST_ZONE_NONE);
+            }
+            s.page = XR_HOST_PAGE_EDIT;
+            s.app = s.appNamed = 0;
+            CHECK(xrHostHeaderPages(&s, &app) == (pages > 1 ? pages : 0) && !app);
+        }
+    }
+    // Its cells, and its macros moved among themselves only
+    XrHostSheet a = { .page = XR_HOST_PAGE_MAIN, .macros = 32, .app = 2, .appNamed = 1, .macroPage = XR_HOST_MACRO_PAGE_APP,
+                      .chosen = -1 };
+    xrHostCellRect(XR_HOST_MACRO_FIRST + 1, r);
+    CHECK(xrHostSheetZone(&a, (r[0] + r[2]) * 0.5f, (r[1] + r[3]) * 0.5f) == XR_HOST_MACRO_FIRST + 1);
+    xrHostCellRect(XR_HOST_MACRO_FIRST + 2, r);
+    CHECK(xrHostSheetZone(&a, (r[0] + r[2]) * 0.5f, (r[1] + r[3]) * 0.5f) == XR_HOST_ZONE_NONE);
+    a.page = XR_HOST_PAGE_EDIT;
+    CHECK(xrHostEditCellKind(&a, XR_HOST_EDIT_ADD) == XR_HOST_CELL_ACTION && xrHostEditCellKind(&a, XR_HOST_EDIT_RENAME) == XR_HOST_CELL_ACTION_OFF);
+    a.chosen = XR_MACRO_APP;
+    CHECK(xrHostEditCellKind(&a, XR_HOST_EDIT_LEFT) == XR_HOST_CELL_ACTION_OFF && xrHostEditCellKind(&a, XR_HOST_EDIT_RIGHT) == XR_HOST_CELL_ACTION);
+    a.chosen = XR_MACRO_APP + 1;
+    CHECK(xrHostEditCellKind(&a, XR_HOST_EDIT_LEFT) == XR_HOST_CELL_ACTION && xrHostEditCellKind(&a, XR_HOST_EDIT_RIGHT) == XR_HOST_CELL_ACTION_OFF
+          && xrHostEditCellKind(&a, XR_HOST_EDIT_REMOVE) == XR_HOST_CELL_ACTION);
+    a.chosen = 31;   // the last of the others, picked on its page before the app's was shown
+    CHECK(xrHostEditCellKind(&a, XR_HOST_EDIT_LEFT) == XR_HOST_CELL_ACTION && xrHostEditCellKind(&a, XR_HOST_EDIT_RIGHT) == XR_HOST_CELL_ACTION_OFF);
+    a.app = XR_MACRO_APP_MAX;
+    CHECK(xrHostEditCellKind(&a, XR_HOST_EDIT_ADD) == XR_HOST_CELL_ACTION_OFF);
+    a.app = 0;
+    a.appNamed = 0;
+    CHECK(xrHostEditCellKind(&a, XR_HOST_EDIT_ADD) == XR_HOST_CELL_ACTION_OFF);
     // With eight or fewer the main page is what it was
     for (int n = 0; n <= 8; n++) {
         for (float v = 0.01f; v < 1.0f; v += 0.03f) {
@@ -644,6 +751,7 @@ static void testMacroPages(void) {
 
 int main(void) {
     testMacroPages();
+    testAppMacros();
     testPcPage();
     testCompose();
     testQuick();

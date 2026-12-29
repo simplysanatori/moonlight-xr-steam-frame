@@ -236,6 +236,8 @@
     X(HOST_EDIT_REMOVE, "native_host_edit_remove", "Remove") \
     X(HOST_EDIT_HOLD, "native_host_edit_hold", "Hold") \
     X(HOST_EDIT_HINT, "native_host_edit_hint", "Pick a macro to change it") \
+    X(HOST_APP, "native_host_app", "App") \
+    X(HOST_EDIT_ONLY, "native_host_edit_only", "Only for %s") \
     X(HOST_EDIT_REMOVE_Q, "native_host_edit_remove_q", "Remove %s?") \
     X(HOST_EDIT_KEYS, "native_host_edit_keys", "Press its keys") \
     X(HOST_EDIT_NAME, "native_host_edit_name", "Name, Enter saves") \

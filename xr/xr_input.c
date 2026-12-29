@@ -5890,6 +5890,7 @@ void xrBindSetApp(XrCtx* ctx, const char* app) {
     snprintf(ctx->bindApp, sizeof(ctx->bindApp), "%s", app);
     bindResolve(ctx);
     bindLogTables(ctx, " now");
+    xrHostSetApp(ctx);
 }
 
 // Native (lane pointer-clicks): the host buttons the controllers ask for this
