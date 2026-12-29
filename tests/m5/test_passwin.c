@@ -640,7 +640,51 @@ int main(void) {
     projectedPicture(1);
     n = runCase("a room, in 3D", PASSWIN_HOST_PICTURE, BLACK, 0);
     CHECK(n.under > 200);
+    c->ambiOverride = 100;
+    frames(12);
+    n = runCase("a room, in 3D, glow", PASSWIN_HOST_PICTURE, BLACK, 0);
+    CHECK(n.under > 200);
     projectedPicture(0);
+    // A flat picture's glow, a quad with the window off: in the room's layer, against the same room without it
+    static Shot dark;
+    c->ambiOverride = 0;
+    windowAcross();
+    frames(4);
+    shoot(&dark);
+    c->ambiOverride = 100;
+    c->passWinOn = 0;
+    frames(12);
+    CHECK(glowQuads() == 1);
+    c->passWinOn = 1;
+    frames(8);
+    shoot(&lit);
+    CHECK(c->passWinHost == PASSWIN_HOST_ROOM && lowest(&lit) && glowQuads() == 0 && pictureQuadAt() > 0);
+    CHECK(dark.has && dark.w == lit.w && dark.h == lit.h);
+    bright = holes = bad = 0;
+    long plain = 0;
+    for (int e = 0; e < 2; e++) {
+        for (int i = 0; i < lit.w * lit.h; i++) {
+            const uint8_t *q = lit.px[e] + i * 4, *was = dark.px[e] + i * 4;
+            float in = insideBy(aimAt(&lit, e, (float)(i % lit.w) + 0.5f, (float)(i / lit.w) + 0.5f));
+            int more = q[0] + q[1] + q[2] - was[0] - was[1] - was[2];
+            if (in > 0.08f) {
+                holes++;
+                bad += q[0] != 0 || q[1] != 0 || q[2] != 0 || q[3] != 0;
+            }
+            else if (in < -0.03f) {
+                bad += q[3] != 255;
+                bright += more > 60;
+                plain += more == 0;
+            }
+        }
+    }
+    printf("  a room, flat, glow: %ld pixels of glow, %ld of the room alone, %ld in the opening, %ld wrong\n", bright, plain,
+           holes, bad);
+    CHECK(bright > 2000 && plain > 2000 && holes > 500 && bad == 0);
+    shotFree(&dark);
+    shotFree(&lit);
+    c->ambiOverride = -1;
+    frames(4);
     int most = swapchainsNow();
 
     // A controller held in front of the opening is seen whole, in every one of the three layers
