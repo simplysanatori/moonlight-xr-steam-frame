@@ -4629,7 +4629,7 @@ static void updateKofiSheet(XrCtx* ctx, InputFrame* f) {
     }
     ctx->kofiHoverZone = zone;
 
-    int pressed = -1;
+    int pressed = f->hand >= 0 && ctx->triggerEdge[f->hand] ? f->hand : -1;   // as the hint's: the source on it first
     for (int h = 0; h < SRC_COUNT && pressed < 0; h++) {
         if (ctx->triggerEdge[h]) {
             pressed = h;
@@ -4684,7 +4684,7 @@ static void updateHostSheet(XrCtx* ctx, InputFrame* f) {
     }
     ctx->hostHoverZone = zone;
 
-    int pressed = -1;
+    int pressed = f->hand >= 0 && ctx->triggerEdge[f->hand] ? f->hand : -1;
     for (int h = 0; h < SRC_COUNT && pressed < 0; h++) {
         if (ctx->triggerEdge[h]) {
             pressed = h;
