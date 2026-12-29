@@ -705,6 +705,7 @@ QString MlxrBindings::resetAll(const QString& app)
 //   set|<app or ->|<pointer|gamepad|motion|onehand>|<control or chord>|<action>
 //   reset|<app or ->|<pointer|gamepad|motion|onehand>|<control or chord>
 //   resetall|<app or ->
+//   get|<app or ->|<pointer|gamepad|motion|onehand>|<control or chord>   what the page shows for it, nothing changed
 void MlxrBindings::runOps(const QString& script)
 {
     for (const QString& op : script.split('~', Qt::SkipEmptyParts)) {
@@ -722,6 +723,11 @@ void MlxrBindings::runOps(const QString& script)
         }
         else if (f[0] == "resetall") {
             r = resetAll(app);
+        }
+        else if (f[0] == "get" && f.size() >= 4) {   // Native (lane ft-aim)
+            const QVariantMap b = binding(app, mode, f[3]);
+            qInfo().noquote() << "MLXR_BINDINGS_GET:" << f[3] << "=" << b["action"].toString() << "default"
+                              << b["defaultAction"].toString();
         }
         else {
             r = QStringLiteral("unknown op");
