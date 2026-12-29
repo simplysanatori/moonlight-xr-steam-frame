@@ -172,8 +172,7 @@ static int g_goneCode;
 static MlxrReconnectOutcome g_goneLast;
 static int g_rcFatal;           // the last try was refused for a reason a retry does not change (worker only)
 static int g_rcAnswered;        // native (1.6.0): the PC answered the last try, with the app still running (worker only)
-static char g_rcSaid[160];      // native (1.6.0): the notice of the try waiting, and when it was last said (worker only)
-static int64_t g_rcSaidMs;
+static atomic_int g_rcSaying;   // native (1.6.0): the longer series' notice up, try << 8 | tries, 0 none: uiHook repeats it
 // Native (lane rate-match): the fps the running stream asked the host for and the one wanted before the
 // headset's cap, the restarts for the rate since the user started it, and the headset rate a mismatch or a
 // set rate the headset is under was last said for (worker thread only)
@@ -831,6 +830,14 @@ static void uiHook(void* user, const XrUiEvents* ev, XrUiLauncher* show) {
     if (ev->listKind != 0) {
         launcher_press(&g_launch, ev->listKind, ev->listA, ev->listB);
         poke = 1;
+    }
+    // Native (1.6.0): VR has its "Reconnecting..." up while the link is down; Flat has only the notice
+    static MlxrReconnectSay say;
+    int saying = linkDown && !launcher_start_given_up(&g_launch, 1) ? atomic_load(&g_rcSaying) : 0;
+    if (mlxr_reconnect_say_again(&say, saying, atomic_load(&g_fvFlat), monoMs())) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), ui_str(UIS_NATIVE_RECONNECTING), saying >> 8, saying & 0xff);
+        xr_app_notice(msg);
     }
     if (g_launch.notice[0] != '\0') {
         xr_app_notice(g_launch.notice);
@@ -1953,6 +1960,7 @@ static void stopStream(Net* n, int quitHost) {
     // ends any retry
     if (mlxr_reconnect_active(&g_rc)) MLOG_I("reconnect: cancelled");
     mlxr_reconnect_cancel(&g_rc);
+    atomic_store(&g_rcSaying, 0);
     if (g_lower.kbps) { // native (lane streaming-160): the user leaving answers the offer too
         g_lower.kbps = 0;
         xr_app_offer_lower_bitrate(0);
@@ -2037,20 +2045,12 @@ static void rcScheduled(void* user, int attempt, int max, int code) {
     (void)user;
     int64_t in = g_rc.dueMs - monoMs();
     MLOG_W("reconnect: connection lost (code %d), try %d of %d in %d s", code, attempt, max, (int)((in + 500) / 1000));
-    snprintf(g_rcSaid, sizeof(g_rcSaid), ui_str(UIS_NATIVE_RECONNECTING), attempt, max);
-    g_rcSaidMs = monoMs();
-    xr_app_notice(g_rcSaid); // a text notice: the toast's Notices level decides (All and Important say it)
+    char msg[160];
+    snprintf(msg, sizeof(msg), ui_str(UIS_NATIVE_RECONNECTING), attempt, max);
+    atomic_store(&g_rcSaying, g_rc.longer ? attempt << 8 | max : 0);
+    xr_app_notice(msg); // a text notice: the toast's Notices level decides (All and Important say it)
     // Native (1.6.0): a PC that did not answer the try may be asleep: its wake packet, once
     if (g_settings.reconnect_wake && !g_rcAnswered && mlxr_reconnect_take_wake(&g_rc)) wake(&g_net.hosts.v[g_net.streamPc]);
-}
-
-// Native (1.6.0): the longer series' waits outlast a toast. VR has its "Reconnecting..." up all the while; the flat
-// window has nothing else, so there the notice stays (a deliberate move's first try has none of its own)
-static void rcKeepSaying(void) {
-    if (!g_rc.longer || !atomic_load(&g_fvFlat) || monoMs() - g_rcSaidMs < 3000) return;
-    if (g_rc.lastCode == MLXR_RC_CODE_SWITCH && g_rc.attempt <= 1) return;
-    g_rcSaidMs = monoMs();
-    xr_app_notice(g_rcSaid);
 }
 
 static MlxrReconnectOutcome rcAttempt(void* user, int attempt) {
@@ -2065,7 +2065,6 @@ static MlxrReconnectOutcome rcAttempt(void* user, int attempt) {
     g_rcFatal = 0;
     g_rcAnswered = 0;
     g_choiceAt[pc] = 0; // choose the network path again: the other link may be the one that is up
-    rcKeepSaying();
     int res = launchStream(n, pc, app, 0, 1);
     if (res == 0) {
         atomic_store(&g_linkDown, 0);
@@ -2078,6 +2077,7 @@ static MlxrReconnectOutcome rcAttempt(void* user, int attempt) {
 
 static void rcResumed(void* user, int attempt) {
     (void)user;
+    atomic_store(&g_rcSaying, 0);
     MLOG_I("reconnect: the stream is back after try %d", attempt);
 }
 
@@ -2269,6 +2269,7 @@ static void lowerOfferTick(Net* n) {
         MLOG_I("lower bitrate: the stream is back at %d kbps", g_streamKbps);
         atomic_store(&g_linkDown, 0);
         mlxr_reconnect_init(&g_rc); // a new connection: a later drop gets its tries
+        atomic_store(&g_rcSaying, 0);
     }
     else if (res < 0 && !startCancelled(1)) {
         MLOG_W("lower bitrate: the try failed: %s", g_lastError[0] ? g_lastError : "the stream did not start");
@@ -2567,7 +2568,6 @@ static void* worker(void* arg) {
         }
         else if (mlxr_reconnect_active(&g_rc) && state == LAUNCH_STREAMING) {
             MlxrReconnectEvent ev = mlxr_reconnect_poll(&g_rc, &g_rcOps, monoMs());
-            if (ev == MLXR_RC_EV_WAITING) rcKeepSaying();
             if (ev == MLXR_RC_EV_GAVE_UP && !offerLowerRate(n)) streamEnded(n);
         }
         // Native (lane wave1-failover): a stream that keeps losing video on its link moves to a better one

@@ -138,6 +138,17 @@ int mlxr_reconnect_active(const MlxrReconnect* r) {
     return r->state != MLXR_RC_IDLE;
 }
 
+int mlxr_reconnect_say_again(MlxrReconnectSay* s, int what, int show, int64_t nowMs) {
+    if (what != s->what) {
+        s->what = what;
+        s->saidMs = nowMs;
+        return 0;
+    }
+    if (!what || !show || nowMs - s->saidMs < MLXR_RECONNECT_SAY_MS) return 0;
+    s->saidMs = nowMs;
+    return 1;
+}
+
 static MlxrReconnectEvent sayNext(MlxrReconnect* r, const MlxrReconnectOps* ops) {
     if (ops->scheduled) ops->scheduled(ops->user, r->attempt, mlxr_reconnect_tries(r), r->lastCode);
     return MLXR_RC_EV_SCHEDULED;

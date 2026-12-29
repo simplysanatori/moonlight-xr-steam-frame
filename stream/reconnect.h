@@ -112,6 +112,16 @@ void mlxr_reconnect_cancel(MlxrReconnect* r);
 // 1 while a try is scheduled or under way
 int mlxr_reconnect_active(const MlxrReconnect* r);
 
+// Native (1.6.0): the flat window shows nothing of a reconnect but its notice, a toast that lasts 4 s, and the caller of
+// the tries is inside one for longer than that. So the frame loop says it again: what, the notice's number (0: none is
+// due), was said when it changed; show 0 where something else shows it. 1 when it is time.
+#define MLXR_RECONNECT_SAY_MS 3000
+typedef struct MlxrReconnectSay {
+    int what;
+    int64_t saidMs;
+} MlxrReconnectSay;
+int mlxr_reconnect_say_again(MlxrReconnectSay* s, int what, int show, int64_t nowMs);
+
 // ---- the loop around it, with the session behind hooks ----
 
 typedef struct MlxrReconnectOps {

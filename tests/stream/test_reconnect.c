@@ -461,6 +461,29 @@ static void testLongerOffer(void) {
     CHECK(mlxr_reconnect_on_drop(&r, &ops, -100, f.now) == MLXR_RC_EV_OFFERED && r.attempt == 3);
 }
 
+// Native (1.6.0): the notice in the flat window, whose toast lasts 4 s, frame by frame while a try takes 7.5 s
+static void testSayAgain(void) {
+    MlxrReconnectSay s = { 0 };
+    int64_t said = 0, longest = 0;
+    int again = 0;
+    for (int64_t t = 0; t < 60000; t += 16) {
+        int what = 1 + (int)(t / 8500);
+        int fresh = what != s.what;   // the worker says a new one itself
+        if (mlxr_reconnect_say_again(&s, what, 1, t)) again++;
+        else if (!fresh) continue;
+        if (t - said > longest) longest = t - said;
+        said = t;
+    }
+    CHECK(longest < 4000 && again >= 14 && again < 30);
+
+    // Nothing in VR; the window that takes over in the middle says it at once
+    s = (MlxrReconnectSay){ 0 };
+    for (int64_t t = 0; t < 6000; t += 16) CHECK(!mlxr_reconnect_say_again(&s, 3, 0, t));
+    CHECK(mlxr_reconnect_say_again(&s, 3, 1, 6000));
+    // Nothing once the series is over or the user has left
+    for (int64_t t = 6016; t < 20000; t += 16) CHECK(!mlxr_reconnect_say_again(&s, 0, 1, t));
+}
+
 // Native (1.6.0): the PC's wake packet ([stream] reconnect_wake): once an outage, from the first failed try on
 static void testWake(void) {
     MlxrReconnect r;
@@ -525,6 +548,7 @@ int main(void) {
     testLonger();
     testLongerFatalAndStop();
     testLongerOffer();
+    testSayAgain();
     testWake();
     return checksDone("stream reconnect");
 }
