@@ -495,8 +495,8 @@
     X(PAIR_NOTICE, "native_toast_pair", "This picture looks like %s 3D") \
     X(PAIR_NOTICE_BAR, "native_toast_pair_bar", "To see it in 3D, hold the bar's 3D button and pick %s.") \
     X(PAIR_NOTICE_TAB, "native_toast_pair_tab", "To see it in 3D, set 3D source to %s on the 3D tab.") \
-    X(PAIR_NOTICE_FULL, "native_toast_pair_full", "To see it in 3D, turn on Full-size SBS on the Settings page.") \
-    X(PAIR_NOTICE_HALF, "native_toast_pair_half", "To see it in 3D, turn off Full-size SBS on the Settings page.") \
+    X(PAIR_NOTICE_FULL, "native_toast_pair_full", "On the Settings page, turn on 3D, set 3D source to %s and turn on Full-size SBS.") \
+    X(PAIR_NOTICE_HALF, "native_toast_pair_half", "On the Settings page, turn on 3D, set 3D source to %s and turn off Full-size SBS.") \
     /* native (lane streaming-160): the lower bitrate offer */ \
     X(NATIVE_LOWER_TITLE, "native_lower_title", "Try again at a lower bitrate?") \
     X(NATIVE_LOWER_BODY, "native_lower_body", "%d Mbps, for this stream only") \

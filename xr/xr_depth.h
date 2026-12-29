@@ -108,6 +108,8 @@ void xrStream3dWholeSize(const struct Settings* s, int frameW, int frameH, int* 
 int xrPairLookOn(const XrCtx* ctx);
 int xrPairLookDue(const XrCtx* ctx, int64_t now);
 #define PAIR_NOTICE_NS 6000000000LL   // how long it stays up, two lines to read
+// The notice's two lines for a pair of this STEREO_SOURCE_*: what it looks like, and how to see it in 3D
+void xrPairNoticeText(const XrCtx* ctx, int kind, char* text, size_t textCap, char* more, size_t moreCap);
 // The copy asked for is there, 32x32 RGBA8
 void xrPairLook(XrCtx* ctx, int64_t now, const unsigned char* rgba);
 // Once a frame, before xrDepthFrame: takes a start or an end into the context

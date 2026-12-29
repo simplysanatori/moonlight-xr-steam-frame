@@ -582,6 +582,40 @@ static void pairStart(XrCtx* c, Settings* s, const char* app, int profile) {
     noticeInit(&c->notices);
 }
 
+// The notice's second line names what to do for the size of the pair, with every row it takes: Full-size SBS is greyed
+// on the Settings page until 3D source is the pair's
+static void pairNoticeWords(XrCtx* c) {
+    static const struct { int kind, w, h, fullSet, button; const char* text; const char* more; } CASES[] = {
+        { STEREO_SOURCE_SBS, 1920, 1080, 0, 1, "This picture looks like SBS 3D",
+          "To see it in 3D, hold the bar's 3D button and pick SBS." },
+        { STEREO_SOURCE_TB, 1920, 1080, 0, 0, "This picture looks like Top-bottom 3D",
+          "To see it in 3D, set 3D source to Top-bottom on the 3D tab." },
+        { STEREO_SOURCE_SBS, 3840, 1080, 0, 1, "This picture looks like SBS 3D",
+          "On the Settings page, turn on 3D, set 3D source to SBS and turn on Full-size SBS." },
+        { STEREO_SOURCE_TB, 1920, 2160, 0, 1, "This picture looks like Top-bottom 3D",
+          "On the Settings page, turn on 3D, set 3D source to Top-bottom and turn on Full-size SBS." },
+        { STEREO_SOURCE_SBS, 3840, 1080, 1, 1, "This picture looks like SBS 3D",
+          "To see it in 3D, hold the bar's 3D button and pick SBS." },
+        { STEREO_SOURCE_SBS, 1920, 1080, 1, 1, "This picture looks like SBS 3D",
+          "On the Settings page, turn on 3D, set 3D source to SBS and turn off Full-size SBS." },
+    };
+    int fw = c->frameWidth, fh = c->frameHeight, set = c->sbsFullSet, button = c->stereoButtonReady;
+    for (size_t i = 0; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
+        char text[96], more[192];
+        c->frameWidth = CASES[i].w;
+        c->frameHeight = CASES[i].h;
+        c->sbsFullSet = CASES[i].fullSet;
+        c->stereoButtonReady = CASES[i].button;
+        xrPairNoticeText(c, CASES[i].kind, text, sizeof(text), more, sizeof(more));
+        CHECK(!strcmp(text, CASES[i].text));
+        CHECK(!strcmp(more, CASES[i].more));
+    }
+    c->frameWidth = fw;
+    c->frameHeight = fh;
+    c->sbsFullSet = set;
+    c->stereoButtonReady = button;
+}
+
 static void pairNoticeGroup(void) {
     int64_t (*keptClock)(void) = xrBacklightClock;
     M5Video kept = video;
@@ -600,6 +634,7 @@ static void pairNoticeGroup(void) {
     c->ambilightOn = 0;
     c->frameWidth = 640;
     c->frameHeight = 360;
+    pairNoticeWords(c);
     // Off, as it comes: nothing is drawn or read back
     pairStart(c, &s, "Desktop", 0);
     CHECK(pairSeconds(c, 20) == 0 && c->notices.count == 0);

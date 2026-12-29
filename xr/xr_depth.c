@@ -444,6 +444,17 @@ int xrPairLookDue(const XrCtx* ctx, int64_t now) {
     return due;
 }
 
+void xrPairNoticeText(const XrCtx* ctx, int kind, char* text, size_t textCap, char* more, size_t moreCap) {
+    const char* name = ui_str(kind == STEREO_SOURCE_TB ? UIS_SOURCE_TB : UIS_SOURCE_SBS);
+    int full = pairLooksFull(kind, ctx->frameWidth, ctx->frameHeight);
+    snprintf(text, textCap, ui_str(UIS_PAIR_NOTICE), name);
+    // Picked in the headset it would show at the wrong size, which only the flat window can change. Full-size SBS is
+    // greyed there while the source is the depth model, and a source picked there leaves the 3D off, so all three rows.
+    // The bar has a 3D button only with a depth model; the 3D tab's row is always there.
+    snprintf(more, moreCap, ui_str(full != ctx->sbsFullSet ? (full ? UIS_PAIR_NOTICE_FULL : UIS_PAIR_NOTICE_HALF)
+                                   : ctx->stereoButtonReady ? UIS_PAIR_NOTICE_BAR : UIS_PAIR_NOTICE_TAB), name);
+}
+
 void xrPairLook(XrCtx* ctx, int64_t now, const unsigned char* rgba) {
     // Turned off, or 3D on, since it was asked for
     if (!xrPairLookDue(ctx, now)) {
@@ -456,20 +467,10 @@ void xrPairLook(XrCtx* ctx, int64_t now, const unsigned char* rgba) {
     if (!kind) {
         return;
     }
-    const char* name = ui_str(kind == STEREO_SOURCE_TB ? UIS_SOURCE_TB : UIS_SOURCE_SBS);
-    int full = pairLooksFull(kind, ctx->frameWidth, ctx->frameHeight);
     char text[96], more[192];
-    snprintf(text, sizeof(text), ui_str(UIS_PAIR_NOTICE), name);
-    // Picked in the headset it would show at the wrong size, which only the flat window can change. The bar has a 3D
-    // button only with a depth model; the 3D tab's row is always there.
-    if (full != ctx->sbsFullSet) {
-        snprintf(more, sizeof(more), "%s", ui_str(full ? UIS_PAIR_NOTICE_FULL : UIS_PAIR_NOTICE_HALF));
-    }
-    else {
-        snprintf(more, sizeof(more), ui_str(ctx->stereoButtonReady ? UIS_PAIR_NOTICE_BAR : UIS_PAIR_NOTICE_TAB), name);
-    }
+    xrPairNoticeText(ctx, kind, text, sizeof(text), more, sizeof(more));
     LOGEV("3d source: the picture (%dx%d) looks like %s, said after %d looks", ctx->frameWidth, ctx->frameHeight,
-          pairName(kind, full), looks);
+          pairName(kind, pairLooksFull(kind, ctx->frameWidth, ctx->frameHeight)), looks);
     xrPanelsNoticeLong(ctx, text, more, PAIR_NOTICE_NS);
 }
 

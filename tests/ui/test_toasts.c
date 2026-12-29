@@ -147,8 +147,7 @@ int main(void) {
         for (int i = 0; i < 8; i++) {
             char t[200], more[256];
             snprintf(t, sizeof t, ui_str(UIS_PAIR_NOTICE), ui_str(SOURCES[i / 4]));
-            snprintf(more, sizeof more, i % 4 < 2 ? ui_str(MORES[i % 4]) : "%s",
-                     i % 4 < 2 ? ui_str(SOURCES[i / 4]) : ui_str(MORES[i % 4]));
+            snprintf(more, sizeof more, ui_str(MORES[i % 4]), ui_str(SOURCES[i / 4]));
             check_one("en (pair)", t, more);
         }
     }
