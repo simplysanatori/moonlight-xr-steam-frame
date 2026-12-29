@@ -1894,6 +1894,15 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
     return 0;
 }
 
+// Leaving ends the session on the host too (Moonlight's "Quit session"),
+// so the game or desktop stream does not keep running there
+static void quitHostApp(Net* n, int pc) {
+    mlxr_error qerr = { 0 };
+    mlxr_status qs = mlxr_server_quit_app(n->srv[pc], &qerr);
+    if (qs == MLXR_OK) MLOG_I("host session ended on %s", n->hosts.v[pc].name);
+    else MLOG_W("could not end the host session: %s (%s)", mlxr_status_name(qs), qerr.msg);
+}
+
 // The stream down: input let go, the decoder closed after the renderer let go
 // of its frames, and the host's session ended when asked
 static void stopStream(Net* n, int quitHost) {
@@ -1941,14 +1950,7 @@ static void stopStream(Net* n, int quitHost) {
     mlxr_hotspot_end(&g_hotspotGuard);
     atomic_store(&g_linkDown, 0);
     int pc = n->streamPc;
-    if (quitHost && pc >= 0 && n->srv[pc]) {
-        // Leaving ends the session on the host too (Moonlight's "Quit session"),
-        // so the game or desktop stream does not keep running there
-        mlxr_error qerr = { 0 };
-        mlxr_status qs = mlxr_server_quit_app(n->srv[pc], &qerr);
-        if (qs == MLXR_OK) MLOG_I("host session ended on %s", n->hosts.v[pc].name);
-        else MLOG_W("could not end the host session: %s (%s)", mlxr_status_name(qs), qerr.msg);
-    }
+    if (quitHost && pc >= 0 && n->srv[pc]) quitHostApp(n, pc);
 }
 
 // ---- Native (lane wave3-session): auto-reconnect (stream/reconnect.h) ----
@@ -2322,6 +2324,7 @@ static void* worker(void* arg) {
         }
     }
     int64_t lastRefresh = 0, lastUsbScan = 0;
+    int unstartedPc = -1, unstartedApp = 0; // the start given up before its app was asked for, until its stop is taken
     while (!atomic_load(&g_workerQuit)) {
         LaunchCmd c;
         memset(&c, 0, sizeof(c));
@@ -2390,6 +2393,8 @@ static void* worker(void* arg) {
             g_endedSay = 0;
             int res = n->haveId ? launchStream(n, c.pc, c.appId, c.quitFirst, 0) : -1;
             int ok = res == 0;
+            unstartedPc = c.pc;
+            unstartedApp = res > 0 ? c.appId : 0;
             if (ok) hostAppStart(n, c.pc, c.appId); // native (1.3.4)
             else xrStreamIdentityEnd();   // native (lane perapp-160): back in the list, whose look is the general one
             if (res > 0) break;           // cancelled: the queued stop does the rest
@@ -2421,6 +2426,10 @@ static void* worker(void* arg) {
                 g_hostLook.atMs = monoMs();
             }
             stopStream(n, c.quitHost);
+            if (unstartedApp > 0 && n->srv[unstartedPc]
+                && launcher_stop_quits_unstarted(&c, unstartedPc, unstartedApp, n->comp[unstartedPc].current_game))
+                quitHostApp(n, unstartedPc);
+            unstartedApp = 0;
             pthread_mutex_lock(&g_lock);
             launcher_stream_ended(&g_launch, 0);
             pthread_mutex_unlock(&g_lock);

@@ -293,6 +293,10 @@ void launcher_view(Launcher* l, LaunchView* v) {
     }
 }
 
+int launcher_stop_quits_unstarted(const LaunchCmd* stop, int pc, int appId, int running) {
+    return stop->kind == LCMD_STOP && stop->quitHost && appId > 0 && stop->pc == pc && running == appId;
+}
+
 int launcher_wants_fresh_process(int appliedOff, int wantOff, int exitToCaller, int fileMode) {
     if (exitToCaller || fileMode || appliedOff < 0) return 0;
     return (appliedOff != 0) != (wantOff != 0);

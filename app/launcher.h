@@ -125,6 +125,11 @@ typedef struct {
 void launcher_view(Launcher* l, LaunchView* v);
 const char* launcher_state_name(LaunchState s);
 
+// Native (1.6.0): the stop of a start given up before the PC was asked for its app (pc, appId; 0 for no such start).
+// No stream is up to end, but Exit and Quit App still quit that app where the PC was running it already (running: the
+// app the PC runs, 0 none). Never another one.
+int launcher_stop_quits_unstarted(const LaunchCmd* stop, int pc, int appId, int running);
+
 // ---- Native (1.3.4): a stream in a fresh client process ----
 // Foveated rendering is Valve's fdm_injection layer, which is read once, when the OpenXR instance is made. A
 // stream started from the headset's own lists while the setting asks for the layer otherwise than this process
