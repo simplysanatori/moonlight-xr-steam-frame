@@ -2203,6 +2203,15 @@ static void presenceTickWorker(int streaming) {
     }
 }
 
+// Disconnect or Exit while the PC and app the command line named are still being looked for: its stop is queued
+static int autostartCancelled(void) {
+    pthread_mutex_lock(&g_lock);
+    int gone = g_launch.state != LAUNCH_STARTING;
+    pthread_mutex_unlock(&g_lock);
+    if (gone) MLOG_I("the start was cancelled before the app was asked for: not starting it");
+    return gone;
+}
+
 // --host/--app: the PC and app the command line named. 1 when the app is about to start.
 static int autostart(Net* n) {
     int pc = -1;
@@ -2232,9 +2241,13 @@ static int autostart(Net* n) {
     }
     mlxr_server* s = NULL;
     for (int attempt = 0; !s && attempt < (g_args.wake ? 12 : 1) && !atomic_load(&g_workerQuit); attempt++) {
-        if (attempt) sleep(5);
+        if (attempt) {
+            sleep(5);
+            if (autostartCancelled()) return 0;
+        }
         s = connectChosen(n, pc, override);
     }
+    if (autostartCancelled()) return 0;
     if (!s) {
         MLOG_E("host %s is unreachable (is the PC on? try --wake)", n->hosts.v[pc].name);
         pthread_mutex_lock(&g_lock);
@@ -2245,30 +2258,32 @@ static int autostart(Net* n) {
     }
     LaunchApp apps[LAUNCH_MAX_APPS];
     int na = fetchApps(n, pc, apps, LAUNCH_MAX_APPS);
+    if (autostartCancelled()) return 0;
     const char* want = g_args.app ? g_args.app : "Desktop";
     char* end = NULL;
     long asNum = strtol(want, &end, 10);
     int appId = -1;
     for (int i = 0; i < na && appId < 0; i++)
         if ((end && !*end && apps[i].id == asNum) || !strcasecmp(apps[i].name, want)) appId = apps[i].id;
+    int started = 0;
     pthread_mutex_lock(&g_lock);
     launcher_pc_status(&g_launch, pc, UI_PC_ONLINE, 1, n->comp[pc].current_game);
     g_launch.pc = pc;
     launcher_apps(&g_launch, pc, apps, na < 0 ? 0 : na, na >= 0);
     if (appId >= 0) {
         MLOG_I("app \"%s\" id %d", want, appId);
-        launcher_autostart(&g_launch, pc, appId);
+        started = launcher_autostart(&g_launch, pc, appId);
     }
     else {
         MLOG_E("no app \"%s\" on %s", want, n->hosts.v[pc].name);
-        g_launch.state = LAUNCH_APPS;
+        if (g_launch.state == LAUNCH_STARTING) g_launch.state = LAUNCH_APPS;
     }
     pthread_mutex_unlock(&g_lock);
     if (appId < 0 && g_args.exitToCaller) {
         if (na < 0) endForCaller(EXIT_FAILED, "Could not get the app list of %s", n->hosts.v[pc].name);
         else endForCaller(EXIT_NO_APP, "%s has no app \"%s\"", n->hosts.v[pc].name, want);
     }
-    return appId >= 0;
+    return started;
 }
 
 static void* worker(void* arg) {

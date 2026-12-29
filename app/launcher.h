@@ -81,8 +81,9 @@ void launcher_init_file(Launcher* l);
 void launcher_hosts(Launcher* l, const LaunchPc* pcs, int n);
 void launcher_pc_status(Launcher* l, int pc, int online, int paired, int currentGame);
 void launcher_apps(Launcher* l, int pc, const LaunchApp* apps, int n, int ok);
-// --host/--app: launch this as soon as the hosts are known (by the worker)
-void launcher_autostart(Launcher* l, int pc, int appId);
+// --host/--app: launch this as soon as the hosts are known (by the worker). 0, and nothing changed, when the start
+// was given up meanwhile (Disconnect or Exit: no longer LAUNCH_STARTING)
+int launcher_autostart(Launcher* l, int pc, int appId);
 void launcher_stream_started(Launcher* l);
 void launcher_stream_failed(Launcher* l, const char* why);
 // The stream went down: stopped by the exit, or ended by the host
