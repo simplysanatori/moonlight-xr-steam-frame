@@ -110,10 +110,11 @@ typedef struct XrDepth {
     int64_t offNs;            // since when the model has had nothing to do, 0 while it has
     int trimmed;              // the engine was asked to trim since then
     // The picture held: when it came, whether the model was given it, when
-    // that was last asked for again, and the map it was last warped with
+    // that was last asked for again, the map it was last warped with and the
+    // one it was asked to be drawn again for
     int64_t newNs, stillNs;
     int heldCaptured;
-    uint64_t drawnSeq;
+    uint64_t drawnSeq, askedSeq;
     int rateSet;
     // the stage thread's knobs the engine was last given (paramsValid 0:
     // not yet)
@@ -1193,11 +1194,15 @@ static void trimIdle(XrDepth* d, int live, int64_t now) {
 // warped with the map of the picture before it: once, it goes to the model if
 // it hadn't, and is drawn again with the map that comes back.
 static void stillPicture(XrCtx* ctx, XrDepth* d, int64_t now) {
-    if (!ctx->stereoLive || ctx->stereoWaiting || !d->texValid || d->newNs == 0 || now - d->newNs < DEPTH_STILL_NS) {
+    // (only a running model: without one it would be drawn flat, and asked for again)
+    if (d->state != MLXR_DEPTH_READY || !ctx->stereoLive || ctx->stereoWaiting || !d->texValid || d->newNs == 0
+            || now - d->newNs < DEPTH_STILL_NS) {
         return;
     }
     if (d->heldCaptured) {
-        if (d->tex[d->readIndex].seq != d->drawnSeq) {
+        uint64_t seq = d->tex[d->readIndex].seq;
+        if (seq != d->drawnSeq && seq != d->askedSeq) {
+            d->askedSeq = seq;
             ctx->warpRedraw = 1;
         }
     }

@@ -1074,6 +1074,14 @@ static void stillFor(XrCtx* ctx, uint64_t held, int ms) {
     }
 }
 
+// A redraw that comes to nothing: asked for, and the picture not warped by it
+static void dropStill(XrCtx* ctx, VkCommandBuffer cmd, void* user) {
+    (void)cmd;
+    (void)user;
+    stillDraws += ctx->warpRedraw;
+    ctx->warpRedraw = 0;
+}
+
 static void testStill(void) {
     // One frame, and the model comes up after it
     XrCtx* ctx = newCtx(0, 1);
@@ -1109,6 +1117,25 @@ static void testStill(void) {
     xrDepthGetInfo(ctx, &info);
     CHECK(info.captures == caps + 2 && info.lastFrameId == held);
     CHECK(stillDraws == 2 && stillMap == held && ctx->warpRedraw == 0);
+    // Its map is asked to be drawn once, also when nothing comes of it
+    ctx->depthGov.target = 1000;
+    xrDepthGetInfo(ctx, &info);
+    caps = info.captures;
+    for (int64_t t = nowNs(); nowNs() - t < 5000000000LL && info.captures == caps;) {
+        frames(ctx, 1, &fid, 0);
+        xrDepthGetInfo(ctx, &info);
+        usleep(2000);
+    }
+    CHECK(info.captures == caps + 1);
+    ctx->warpRedraw = 0;
+    stillDraws = 0;
+    for (int64_t t = nowNs(); nowNs() - t < 400000000LL;) {
+        m6_frame(&g, ctx, 0, dropStill, NULL);
+        usleep(4000);
+    }
+    xrDepthGetInfo(ctx, &info);
+    CHECK(info.captures == caps + 1 && info.lastFrameId == fid - 1);
+    CHECK(stillDraws == 1);
     // With the 3D off it is left alone
     setStereoLive(ctx, 0, "test");
     stillFor(ctx, held, 20);
