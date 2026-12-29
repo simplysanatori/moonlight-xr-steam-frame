@@ -3924,7 +3924,6 @@ static void updatePicker(XrCtx* ctx, InputFrame* f) {
 
         if (ctx->triggerEdge[h]) {
             ctx->pickerPick = ctx->pickerHover;
-            ctx->pickerChoice = ctx->pickerHover;
             ctx->pickerOpen = 0;
             ctx->clickPending = 1;
             swallowTrigger(ctx, h);
