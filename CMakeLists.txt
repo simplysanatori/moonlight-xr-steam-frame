@@ -98,6 +98,24 @@ add_subdirectory(hello)
 # moonlight-common-c (static; links the host's libcrypto.so.3)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 add_subdirectory(third_party/moonlight-common-c EXCLUDE_FROM_ALL)
+# Native (1.6.0): upstream 44e770a in the pinned version: once a host has sent audio packets out of order, a lost block
+# was given up after 10 ms instead of the block's own 20 ms plus 10 (microseconds added to milliseconds), so late
+# packets were dropped as lost. Compiled from a corrected copy; a version that has the fix is used as it is.
+set(MLXR_COMMON_C ${CMAKE_CURRENT_SOURCE_DIR}/third_party/moonlight-common-c/src)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${MLXR_COMMON_C}/RtpAudioQueue.c)
+file(READ ${MLXR_COMMON_C}/RtpAudioQueue.c mlxr_audioq)
+set(mlxr_audioq_was "(uint64_t)(AudioPacketDuration * RTPA_DATA_SHARDS) + (RTPQ_OOS_WAIT_TIME_MS * 1000)")
+string(FIND "${mlxr_audioq}" "${mlxr_audioq_was}" mlxr_audioq_at)
+if(NOT mlxr_audioq_at EQUAL -1)
+  string(REPLACE "${mlxr_audioq_was}" "(uint64_t)((AudioPacketDuration * RTPA_DATA_SHARDS) + RTPQ_OOS_WAIT_TIME_MS) * 1000"
+         mlxr_audioq "${mlxr_audioq}")
+  file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/common-c/RtpAudioQueue.c CONTENT "@mlxr_audioq@" @ONLY)
+  get_target_property(mlxr_common_c_src moonlight-common-c SOURCES)
+  list(FILTER mlxr_common_c_src EXCLUDE REGEX "RtpAudioQueue\\.c$")
+  list(APPEND mlxr_common_c_src ${CMAKE_CURRENT_BINARY_DIR}/common-c/RtpAudioQueue.c)
+  set_target_properties(moonlight-common-c PROPERTIES SOURCES "${mlxr_common_c_src}")
+  target_include_directories(moonlight-common-c PRIVATE ${MLXR_COMMON_C})
+endif()
 
 enable_testing()
 
