@@ -1183,7 +1183,6 @@ static void recentreHeldSplit(XrCtx* ctx, float yaw) {
 // there it is the placement waiting behind the room that comes round.
 static void screenAhead(XrCtx* ctx) {
     ctx->grabMode = GRAB_NONE;
-    xrPassWinRecentre(ctx, 0.0f);
     if (!ctx->placementValid) {
         // Nothing placed yet, and the first frame places it ahead anyway
         LOGI("recentred before the screen was placed");
@@ -1229,6 +1228,7 @@ static void screenAhead(XrCtx* ctx) {
 // SteamVR's recentre: the space itself turned
 void recentreScreen(XrCtx* ctx) {
     recentreHeldSplit(ctx, 0.0f);
+    xrPassWinRecentre(ctx, 0.0f);   // native (lane pass-160)
     screenAhead(ctx);
 }
 
@@ -5434,8 +5434,8 @@ void xrKeyboardToggle(XrCtx* ctx, const char* from) {
 // where the head faces. A screen locked to the head comes straight ahead.
 static void bindRecentre(XrCtx* ctx) {
     int placed = ctx->placementValid;
-    screenAhead(ctx);
     xrPassWinRecentre(ctx, xrPassWinHeading(ctx));   // native (lane pass-160)
+    screenAhead(ctx);
     if (!placed) {
         return;
     }

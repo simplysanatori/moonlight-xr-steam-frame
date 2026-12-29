@@ -156,7 +156,8 @@ int xrPassWinShows(XrCtx* ctx);
 int xrPassWinWhy(const XrCtx* ctx);
 void xrPassWinSet(XrCtx* ctx, int on);
 // Turned about the seat as the screen is when it is brought round to a heading of yaw radians (before the screen is),
-// so it stays beside it; and back to where it starts, at the size it starts at (the Room tab's Reset)
+// so it stays beside it, on or off, and not at all in a room; and back to where it starts, at the size it starts at
+// (the Room tab's Reset)
 void xrPassWinRecentre(XrCtx* ctx, float yaw);
 float xrPassWinHeading(const XrCtx* ctx);   // the head's, in the local space
 void xrPassWinReset(XrCtx* ctx);

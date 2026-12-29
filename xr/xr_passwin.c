@@ -131,14 +131,19 @@ static int samePlace(const PassWin* a, const PassWin* b) {
 }
 
 static void putAt(XrCtx* ctx, PassWin at) {
-    if (ctx->passWinOn && !samePlace(&at, &ctx->passWin)) {
+    if (!samePlace(&at, &ctx->passWin)) {
         ctx->passWin = at;
         ctx->passWinDirty = 1;
     }
 }
 
 void xrPassWinRecentre(XrCtx* ctx, float yaw) {
-    PassWin at = ctx->passWin;
+    PassWin at = ctx->passWin, start = passwinDefault();
+    // In a room the screen shown is the wall's, which neither recentre turns in this space. Off and never moved, it
+    // has no place yet (xrPassWinSet)
+    if (ctx->roomHoldingScreen || (!ctx->passWinOn && samePlace(&at, &start))) {
+        return;
+    }
     if (!ctx->placementValid || ctx->headLockedPref) {
         at.pose = poseRecentredTo(at.pose, yaw);   // no screen in the room to go by
         putAt(ctx, at);
@@ -150,8 +155,7 @@ void xrPassWinRecentre(XrCtx* ctx, float yaw) {
         was = splitHeading(&split->layout[split->live], split->live);
     }
     else {
-        XrPosef screen = ctx->roomHoldingScreen ? ctx->savedScreenPose : ctx->screenPose;
-        Vec3 back = quatRotate(screen.orientation, (Vec3){ 0.0f, 0.0f, 1.0f });
+        Vec3 back = quatRotate(ctx->screenPose.orientation, (Vec3){ 0.0f, 0.0f, 1.0f });
         was = atan2f(back.x, back.z);
     }
     XrPosef turn = { quatFromAngles(yaw - was, 0.0f, 0.0f), { 0.0f, 0.0f, 0.0f } };
@@ -168,6 +172,9 @@ float xrPassWinHeading(const XrCtx* ctx) {
 }
 
 void xrPassWinReset(XrCtx* ctx) {
+    if (!ctx->passWinOn) {
+        return;
+    }
     PassWin at = passwinDefault();
     if (ctx->headPoseValid) {
         XrPosef eyes = { quatFromAngles(xrPassWinHeading(ctx), 0.0f, 0.0f), ctx->headPose.position };

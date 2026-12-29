@@ -1160,6 +1160,78 @@ static void headIs(XrCtx* c, XrPosef at) {
     c->headPoseValid = 1;
 }
 
+// app:recentre, the left d-pad's up as it is with no bindings.ini
+static void recentreButton(XrCtx* c) {
+    PadState pad;
+    padRest(&pad);
+    for (int down = 1; down >= 0; down--) {
+        memset(&c->padSeen[HAND_LEFT], 0, sizeof(c->padSeen[HAND_LEFT]));
+        c->padSeen[HAND_LEFT].frame = 1;
+        c->padSeen[HAND_LEFT].dpadUp = down;
+        xrBindFrame(c, nowT, 1.0f / 144.0f, &pad, out);
+    }
+}
+
+static int nearPose(XrPosef a, XrPosef b) {
+    return farFrom(posOf(a), posOf(b)) < 1e-3f && turnedBy(a, b) < 0.1f;
+}
+
+// Both recentres (SteamVR's and app:recentre), the window on and off: beside the screen that is shown as it was, so
+// round with it in the void and left alone in a room, whose screen stays on its wall
+static void passWindowRecentred(Scene* s) {
+    XrCtx* c = s->ctx;
+    const XrPosef side = { quatFromAngles(40.0f * DEG, 0.0f, 0.0f), { 0, 0, 0 } };
+    const XrPosef faced = { quatFromAngles(30.0f * DEG, 0.0f, 0.0f), { 0, 0, 0 } };
+    const XrPosef ahead = { { 0, 0, 0, 1 }, { 0, 0, 0 } };
+    PassWin beside = passwinDefault();
+    beside.pose = poseFromFrame((XrPosef){ quatFromAngles(-0.3f, 0.0f, 0.0f), { 0, 0, 0 } }, beside.pose);
+    for (int i = 0; i < 4; i++) {
+        int button = i & 1, on = i >> 1;
+        windowUp(s);
+        headIs(c, faced);
+        steps(s, 3);
+        XrPosef screen = c->screenPose;
+        c->screenPose = poseFromFrame(side, screen);
+        c->passWin.pose = poseFromFrame(side, beside.pose);
+        xrPassWinSet(c, on);
+        button ? recentreButton(c) : recentreScreen(c);
+        xrPassWinSet(c, 1);
+        XrPosef to = button ? faced : ahead;
+        CHECK(nearPose(c->screenPose, poseFromFrame(to, screen)));
+        CHECK(nearPose(c->passWin.pose, poseFromFrame(to, beside.pose)));
+        CHECK(xrPassWinSave(c, &s->settings));
+        for (int locked = 0; locked < 2; locked++) {
+            windowUp(s);
+            headIs(c, faced);
+            steps(s, 3);
+            c->screenPose = poseFromFrame(side, c->screenPose);
+            c->passWin = beside;
+            xrSetEnvironment(c, ENV_CELL_HOME_THEATER);
+            steps(s, 3);
+            CHECK(c->roomHoldingScreen);
+            c->headLockedPref = locked;
+            xrPassWinSet(c, on);
+            XrPosef wall = c->screenPose, behind = c->savedScreenPose;
+            button ? recentreButton(c) : recentreScreen(c);
+            CHECK(nearPose(c->screenPose, wall) && !nearPose(c->savedScreenPose, behind));
+            CHECK(memcmp(&c->passWin, &beside, sizeof(beside)) == 0 && !xrPassWinSave(c, &s->settings));
+            c->headLockedPref = 0;
+            xrSetEnvironment(c, ENV_CELL_VOID);
+            steps(s, 3);
+        }
+    }
+    // Off and never moved, there is no place to turn: it starts in front of the viewer when it is switched on
+    windowUp(s);
+    xrPassWinSet(c, 0);
+    c->screenPose = poseFromFrame(side, c->screenPose);
+    recentreScreen(c);
+    CHECK(!xrPassWinSave(c, &s->settings));
+    headIs(c, faced);
+    xrPassWinSet(c, 1);
+    CHECK(nearPose(c->passWin.pose, poseFromFrame(faced, passwinDefault().pose)));
+    headIs(c, ahead);
+}
+
 static void passthroughWindow(Scene* s) {
     XrCtx* c = s->ctx;
     Settings* st = &s->settings;
@@ -1296,10 +1368,10 @@ static void passthroughWindow(Scene* s) {
     PassWin kept = c->passWin;
     xrPassWinSet(c, 0);
     headIs(c, (XrPosef){ { 0, 0, 0, 1 }, { 0, 0, 0 } });
-    recentreScreen(c);   // off, nothing of it is moved or written
     CHECK(xrPassWinSave(c, st) && !c->passWinDirty);
     xrPassWinSet(c, 1);
     CHECK(memcmp(&kept, &c->passWin, sizeof(kept)) == 0 && !xrPassWinSave(c, st));
+    passWindowRecentred(s);
     xrPassWinSet(c, 0);
     c->headPoseValid = 0;
     c->alphaBlendSupported = 0;
