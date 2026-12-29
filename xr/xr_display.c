@@ -455,9 +455,8 @@ void displayFrameBegun(XrCtx* ctx, const XrFrameState* state) {
     // more than one refresh
     if (ctx->lastDisplayTime != 0 && ctx->sessionState == XR_SESSION_STATE_FOCUSED) {
         XrTime step = state->predictedDisplayTime - ctx->lastDisplayTime;
-        long missed = (long)((step + state->predictedDisplayPeriod / 2)
-                             / state->predictedDisplayPeriod) - 1;
-        rateBudgetMissed(&ctx->rateBudget, missed);
+        rateBudgetMissed(&ctx->rateBudget,
+                         rateMissed(step, state->predictedDisplayPeriod, xrGetDisplayRate(ctx)));
     }
     ctx->lastDisplayTime = state->predictedDisplayTime;
 }

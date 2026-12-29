@@ -144,6 +144,22 @@ void rateBudgetMissed(RateBudget* b, long refreshes) {
     }
 }
 
+long rateMissed(int64_t stepNs, int64_t periodNs, float displayHz) {
+    if (periodNs <= 0) {
+        return 0;
+    }
+    if (displayHz > 0.0f) {
+        double own = 1e9 / (double)displayHz;
+        double n = round((double)periodNs / own);
+        // Only a whole number of them: a period between is another rate, and
+        // the one reported a stale one
+        if (n >= 2.0 && fabs((double)periodNs - n * own) <= RATE_MEASURE_MULTIPLE_SLACK * own) {
+            periodNs = (int64_t)own;
+        }
+    }
+    return (long)((stepNs + periodNs / 2) / periodNs) - 1;
+}
+
 int rateBudgetTick(RateBudget* b, int64_t nowNs, float hz) {
     if (nowNs - b->startNs < RATE_WINDOW_NS) {
         return RATE_WINDOW_FILLING;

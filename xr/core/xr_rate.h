@@ -208,6 +208,13 @@ void rateBudgetGpu(RateBudget* b, int64_t gpuNs);
 void rateBudgetRoom(RateBudget* b, int64_t gpuNs);
 void rateBudgetMissed(RateBudget* b, long refreshes);
 
+// Native: the refreshes that went by between two frames, stepNs apart by their
+// predicted display times, without one. periodNs is the frame's own
+// predictedDisplayPeriod, which SteamVR doubles while it runs a late app at
+// half rate: with the display on displayHz (0 for not known) and that period
+// two or more of its refreshes, the display's are what counts.
+long rateMissed(int64_t stepNs, int64_t periodNs, float displayHz);
+
 // Native (upstream 0.5): whether the rooms are drawn smaller, from the frame
 // time windows: two slipping or over in a row turn it on, four held in a row
 // turn it off. A window still filling changes nothing, any other one breaks the

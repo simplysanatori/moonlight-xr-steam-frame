@@ -313,6 +313,39 @@ static int feedLate(RateBudget* b, int64_t* now, float hz, int lateEvery) {
     return verdict;
 }
 
+static void testMissedAtHalfRate(void) {
+    const int64_t P144 = 6944444, P90 = 11111111;
+    // On time, one late, and two
+    CHECK(rateMissed(P144, P144, 144.0f) == 0);
+    CHECK(rateMissed(2 * P144, P144, 144.0f) == 1);
+    CHECK(rateMissed(3 * P144, P144, 144.0f) == 2);
+    CHECK(rateMissed(2 * P144 + 300000, P144, 143.9f) == 1);
+    // SteamVR's half and third rate, whose period grows with the step
+    CHECK(rateMissed(2 * P144, 2 * P144, 144.0f) == 1);
+    CHECK(rateMissed(3 * P144, 3 * P144, 144.0f) == 2);
+    CHECK(rateMissed(4 * P144, 2 * P144, 144.0f) == 3);
+    // A stale 144 with the display on 90, a stale 90 on 144, and no rate known: the frame's own period
+    CHECK(rateMissed(P90, P90, 144.0f) == 0);
+    CHECK(rateMissed(2 * P90, P90, 144.0f) == 1);
+    CHECK(rateMissed(2 * P144, 2 * P144, 90.0f) == 0);
+    CHECK(rateMissed(2 * P144, 2 * P144, 0.0f) == 0);
+    CHECK(rateMissed(P144, 0, 144.0f) == 0);
+    // Half pace with a quick GPU is not a held window
+    RateBudget b;
+    int64_t now = 0;
+    rateBudgetStart(&b, now, 0);
+    int verdict = RATE_WINDOW_FILLING;
+    while (verdict == RATE_WINDOW_FILLING) {
+        rateBudgetCpu(&b, 900000L);
+        rateBudgetGpu(&b, 5500000L);
+        rateBudgetMissed(&b, rateMissed(2 * P144, 2 * P144, 144.0f));
+        now += 2 * P144;
+        verdict = rateBudgetTick(&b, now, 144.0f);
+    }
+    CHECK(verdict == RATE_WINDOW_SLIPPING);
+    CHECK_NEAR(b.frameMs, 13.89, 0.01);
+}
+
 static void testBudgetCountsABusyGpuByItsPace(void) {
     RateBudget b;
     int64_t now = 0;
@@ -1311,6 +1344,7 @@ int main(void) {
     testBudgetIgnoresAFewWarps();
     testBudgetAddsTheRoom();
     testBudgetCountsMissedRefreshes();
+    testMissedAtHalfRate();
     testBudgetCountsABusyGpuByItsPace();
     testBudgetWithNothingMeasured();
     testTheFirstRateIsNoNews();
