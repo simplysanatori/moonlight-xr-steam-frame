@@ -7022,6 +7022,7 @@ static void padPutPanelsAway(XrCtx* ctx, float* out) {
     ctx->hintOpen = 0;   // native (1.3.3): a question put away unanswered is a Cancel
     ctx->kofiOpen = 0;
     ctx->hostOpen = 0;
+    ctx->hostEditStep = XR_HOSTEDIT_NONE;   // or a macro's keyboard, gone, brings its page back
     ctx->stereoPickOpen = 0;
     ctx->stereoHold.on = 0;
     ctx->buttonsDown = 0;
