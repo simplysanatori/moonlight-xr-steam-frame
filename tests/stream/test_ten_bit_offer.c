@@ -28,6 +28,7 @@ static bool gpuWait(int timeoutMs, const atomic_int* stop) {
 static bool gpuReady(void) { return gpuMade && gpuGood; }
 static bool gpuHasFailed(void) { return gpuFailed != 0; }
 
+static int streamCan = 1;   // the PC lists 10-bit and the codec isn't held to H.264
 static int launch(int tenBit, int hdr, const char* env, int sw, int madeBefore, int good, int failed, int quit) {
     static const TenBitGpu gpu = { gpuWait, gpuReady, gpuHasFailed };
     atomic_int stop = quit;
@@ -35,7 +36,7 @@ static int launch(int tenBit, int hdr, const char* env, int sw, int madeBefore, 
     gpuMade = madeBefore;
     gpuGood = good;
     gpuFailed = failed;
-    return tenBitAtLaunch(&gpu, tenBit, hdr, env, sw, &stop);
+    return tenBitAtLaunch(&gpu, tenBit, hdr, env, sw, streamCan, &stop);
 }
 
 static void testLaunch(void) {
@@ -50,6 +51,11 @@ static void testLaunch(void) {
     CHECK(launch(1, 1, "0", 0, 0, 1, 0, 0) == 0 && gpuWaits == 0, "env 0");
     CHECK(launch(1, 1, NULL, 1, 0, 1, 0, 0) == 0 && gpuWaits == 0, "software decoding");
     CHECK(launch(1, 1, NULL, 0, 0, 1, 1, 0) == 0 && gpuWaits == 0, "failed earlier");
+    // nor where the stream couldn't be 10-bit anyway
+    streamCan = 0;
+    CHECK(launch(1, 1, NULL, 0, 0, 1, 0, 0) == 0 && gpuWaits == 0, "a PC without 10-bit, or H.264");
+    CHECK(launch(0, 0, "2", 0, 0, 1, 0, 0) == 0 && gpuWaits == 0, "env 2 with a PC without 10-bit");
+    streamCan = 1;
 }
 
 int main(void) {

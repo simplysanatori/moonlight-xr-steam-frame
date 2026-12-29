@@ -1718,10 +1718,11 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
     // no 10-bit failure this run); HDR also asks the PC to turn its display's HDR on (hdrMode), only when the PC can
     // send 10-bit and the codec is not forced to H.264
     static const TenBitGpu tenBitGpu = { mlxr_vkimp_ten_bit_wait, mlxr_vkimp_ten_bit_ready, mlxr_vkimp_ten_bit_has_failed };
-    int tenBitMode = tenBitAtLaunch(&tenBitGpu, g_settings.ten_bit, g_settings.hdr, getenv("MLXR_TEN_BIT"),
-                                    g_args.swDecode, &g_workerQuit);
     int pcHas10 = (comp->server_codec_mode_support & SCM_MASK_10BIT) != 0;
-    lp.hdr = tenBitMode == 2 && pcHas10 && !(g_args.h264Only || g_settings.codec == 3);
+    int can10 = pcHas10 && !(g_args.h264Only || g_settings.codec == 3);
+    int tenBitMode = tenBitAtLaunch(&tenBitGpu, g_settings.ten_bit, g_settings.hdr, getenv("MLXR_TEN_BIT"),
+                                    g_args.swDecode, can10, &g_workerQuit);
+    lp.hdr = tenBitMode == 2 && can10;
     if (g_settings.ten_bit || g_settings.hdr || getenv("MLXR_TEN_BIT"))
         MLOG_I("stream: 10-bit %s (settings %d/%d, GPU %s%s, %s decoding, the PC %s 10-bit)%s",
                tenBitMode ? "asked for" : "not asked for", g_settings.ten_bit, g_settings.hdr,

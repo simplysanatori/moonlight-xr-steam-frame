@@ -16,10 +16,12 @@ typedef struct TenBitGpu {
     bool (*failed)(void);
 } TenBitGpu;
 
-// stream_ten_bit_mode's answer. Waits for the device only when 10-bit is wanted and could be had.
+// stream_ten_bit_mode's answer. Waits for the device only when 10-bit is wanted and could be had. streamCan: the PC
+// lists 10-bit and the codec isn't held to H.264, which has none here; without that the stream is 8-bit whatever this
+// says.
 static inline int tenBitAtLaunch(const TenBitGpu* gpu, int settingTenBit, int settingHdr, const char* env, int swDecode,
-                                 const atomic_int* stop) {
-    if (stream_ten_bit_mode(settingTenBit, settingHdr, env, swDecode, 1, gpu->failed()) > 0)
+                                 int streamCan, const atomic_int* stop) {
+    if (streamCan && stream_ten_bit_mode(settingTenBit, settingHdr, env, swDecode, 1, gpu->failed()) > 0)
         gpu->wait(TEN_BIT_DEVICE_WAIT_MS, stop);
     return stream_ten_bit_mode(settingTenBit, settingHdr, env, swDecode, gpu->ready(), gpu->failed());
 }
