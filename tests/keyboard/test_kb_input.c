@@ -357,6 +357,32 @@ int main(void) {
         CHECK(!c->kbOpen && c->hostEditStep == XR_HOSTEDIT_NONE && c->hostOpen == (macro && !ended));
         CHECK((c->hostPage == XR_HOST_PAGE_EDIT) == (macro && !ended));
     }
+    // With another panel up by then it waits until that one is put away, or the two would be up together. So it does
+    // when a button put the keyboard away under the other panel.
+    int* others[] = { &c->cogOpen, &c->reportOpen, &c->pickerOpen, &c->exitConfirmOpen, &c->hintOpen, &c->kofiOpen,
+                      &c->stereoPickOpen };
+    for (int i = 0; i < 14; i++) {
+        int* other = others[i / 2];
+        int lost = i % 2;
+        c->hostOpen = 0;
+        c->hostPage = XR_HOST_PAGE_MAIN;
+        xrHostChordStart(&c->hostChord);
+        c->hostEditStep = XR_HOSTEDIT_KEYS;
+        c->kbOpen = lost;
+        *other = 1;
+        fresh(out);
+        xrKeyboardFrame(c, out, now + 7220 * MS, !lost);
+        for (int k = 0; k < 2; k++) {
+            fresh(out);
+            xrKeyboardFrame(c, out, now + (7227 + 7 * k) * MS, 1);
+            CHECK(!c->hostOpen && !c->hostChord.active && c->hostEditStep == XR_HOSTEDIT_KEYS);
+        }
+        *other = 0;
+        c->kbOpen = 0;   // the report sheet's goes with it
+        fresh(out);
+        xrKeyboardFrame(c, out, now + 7241 * MS, 1);
+        CHECK(c->hostOpen && c->hostPage == XR_HOST_PAGE_EDIT && c->hostEditStep == XR_HOSTEDIT_NONE);
+    }
     c->hostOpen = 0;
     c->hostPage = XR_HOST_PAGE_MAIN;
     // The report sheet over it keeps the keyboard for itself, and so does the PC's own typing

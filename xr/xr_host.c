@@ -603,8 +603,11 @@ void xrHostFrame(XrCtx* ctx, float* out, int64_t now, int live) {
     if (ctx->hostCompose.active && !ctx->kbOpen) {
         xrHostComposeStop(&ctx->hostCompose);
     }
-    // and a macro's keys or name, with nothing saved: back to the page it was asked from
-    if (ctx->hostEditStep != XR_HOSTEDIT_NONE && !ctx->hostChord.active && !ctx->hostCompose.active) {
+    // and a macro's keys or name, with nothing saved: back to the page it was asked from, once no other panel is up.
+    // That one would have the ray with this one drawn over it.
+    int other = ctx->pickerOpen || ctx->cogOpen || ctx->exitConfirmOpen || ctx->reportOpen || ctx->hintOpen
+            || ctx->kofiOpen || ctx->stereoPickOpen;
+    if (ctx->hostEditStep != XR_HOSTEDIT_NONE && !ctx->hostChord.active && !ctx->hostCompose.active && !other) {
         editShow(ctx);
     }
     runStep(ctx, out, now);
