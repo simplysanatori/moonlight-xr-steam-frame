@@ -3301,6 +3301,23 @@ static void updateTexts(Host* h, int64_t now, uint64_t frames, uint64_t videoFra
     }
 }
 
+// After the last frame: the buttons and the bindings' keys the PC has down go up. A session that ends while the stream
+// goes on (Switch to Flat) can go in one poll of the events, with no frame unfocused that lets them go.
+static void inputLetGo(Host* h) {
+    XrCtx* ctx = h->ctx;
+    const XrAppHooks* hk = &h->cfg->hooks;
+    for (int i = 0; i < XR_BIND_MOUSE_BUTTONS; i++) {
+        if ((h->heldButtons & (1 << i)) && hk->button) hk->button(hk->user, xrBindHostButton(i), 0);
+    }
+    h->heldButtons = 0;
+    xrBindLetGoAll(ctx);
+    for (int i = 0; i < ctx->bindKeyCount; i++) {
+        const XrBindKey* k = &ctx->bindKeys[i];
+        if (!k->down && hk->bindKey) hk->bindKey(hk->user, k->vk, k->mods, 0);
+    }
+    ctx->bindKeyCount = 0;
+}
+
 // ---- the click (upstream XrClickSound) -------------------------------------------
 // Started off the frame loop the first time the setting is on (it talks to
 // PulseAudio as it opens); audio/click.c plays it without blocking.
@@ -4456,6 +4473,7 @@ int xr_app_run(const XrAppConfig* cfg) {
         }
     }
     flatwin_set_idle_input(NULL, NULL);   // native (lane fullkb): what it held is let go
+    inputLetGo(&host);
     g_vrInputCtx = NULL;
     rc = 0;
     // Native (lane flatvr-140): the session ended for a switch to the flat window (a quit asked meanwhile wins)

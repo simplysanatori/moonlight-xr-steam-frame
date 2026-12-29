@@ -185,6 +185,20 @@ static void sampleFile(void) {
     CHECK(c->bindKeyCount == 2 && !c->bindKeys[1].down && c->bindKeys[1].vk == 'F');
     c->bindKeyCount = 0;
 
+    // Held as VR ends (Switch to Flat): up with no frame, once
+    c->padSeen[HAND_RIGHT].faceX = 1;
+    frame(c);
+    CHECK(c->bindKeyCount == 1 && c->bindKeys[0].down);
+    c->bindKeyCount = 0;
+    xrBindLetGoAll(c);
+    CHECK(c->bindKeyCount == 1 && !c->bindKeys[0].down && c->bindKeys[0].vk == 'F'
+          && c->bindKeys[0].mods == XR_BIND_MOD_CTRL);
+    xrBindLetGoAll(c);
+    CHECK(c->bindKeyCount == 1);
+    rest(c);
+    frame(c);
+    c->bindKeyCount = 0;
+
     // A with B is a notch up, and neither clicks
     c->padSeen[HAND_RIGHT].lower = 1;
     c->padSeen[HAND_RIGHT].upper = 1;

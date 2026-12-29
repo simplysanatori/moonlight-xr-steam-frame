@@ -5470,6 +5470,8 @@ static void bindRest(XrCtx* ctx, float* out) {
     }
 }
 
+void xrBindLetGoAll(XrCtx* ctx) { bindRest(ctx, NULL); }
+
 // A frame in another mode from the last lets go of the last mode's actions;
 // the press that switched (still down) belongs to neither
 static void bindModeFrame(XrCtx* ctx, int mode, uint64_t down, float* out) {
