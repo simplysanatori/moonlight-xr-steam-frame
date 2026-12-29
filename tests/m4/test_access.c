@@ -20,6 +20,7 @@
 
 #include "check.h"
 #include "scene.h"
+#include "xr_host.h"
 
 #define FAKE(n) ((uintptr_t)(n))
 #define VIEW ((XrSpace)FAKE(0x503))
@@ -67,7 +68,12 @@ static int fakePoseActive(XrCtx* ctx, XrAction action, int hand) {
 }
 
 static float g_pinch;   // the right hand's, in the 3D button's part alone
+static float g_trigger; // and a controller's trigger, in the sheets' part alone
+static int g_triggerHand = HAND_RIGHT;
 static float fakeFloat(XrCtx* ctx, XrAction action, int hand) {
+    if (action != XR_NULL_HANDLE && action == ctx->triggerAction) {
+        return hand == g_triggerHand ? g_trigger : 0.0f;
+    }
     return hand == HAND_RIGHT && action != XR_NULL_HANDLE && action == ctx->handPinchAction ? g_pinch : 0.0f;
 }
 
@@ -1130,6 +1136,8 @@ static void eyesSteady(Scene* s) {
 }
 
 // ---- the bar's 3D button ------------------------------------------------------------------------------
+static int g_ticks;   // the ticks of a press that landed on something
+
 static void wholeFrames(XrCtx* c, int n) {
     float out[IN_SLOTS];
     for (int i = 0; i < n; i++) {
@@ -1137,6 +1145,7 @@ static void wholeFrames(XrCtx* c, int n) {
         c->predictedDisplayTime = (XrTime)g_now;
         xrAssistFrame(c, g_now);
         xrPointerFrameStep(c, g_now, 0, out);
+        g_ticks += out[IN_CLICK] != 0.0f;
         if (out[IN_SETTING] >= 0.0f) {
             g_lastSetting = (int)out[IN_SETTING];
             g_lastValue = (int)out[IN_SETTING_VALUE];
@@ -1246,6 +1255,96 @@ static void stereoButton(Scene* s) {
     c->stereoLive = 0;
 }
 
+// ---- the Host and Ko-fi sheets under the head's pointer ---------------------------------------------
+static Vec3 sheetAt(XrPosef pose, float w, float h, float u, float v) {
+    Vec3 local = { (u - 0.5f) * w, (0.5f - v) * h, 0.0f };
+    Vec3 r = quatRotate(pose.orientation, local);
+    return (Vec3){ pose.position.x + r.x, pose.position.y + r.y, pose.position.z + r.z };
+}
+
+static void pullTrigger(XrCtx* c) {
+    g_trigger = 1.0f;
+    wholeFrames(c, 4);
+    g_trigger = 0.0f;
+    wholeFrames(c, 4);
+}
+
+// The head points and a controller's trigger clicks for it: the press is on what the head is on, not one
+// off the sheet from the hand
+static void sheetPresses(Scene* s) {
+    XrCtx* c = s->ctx;
+    setUp(s, 0);
+    c->cogOpen = 0;
+    c->pointerOn = 1;
+    c->triggerAction = (XrAction)FAKE(0x603);
+    c->profileKind[HAND_RIGHT] = PROFILE_CONTROLLER;
+    c->pcKeysPosition = PC_KEYS_PANEL;
+    xrSetPointerSource(c, POINTER_SOURCE_HEAD, 0);
+    g_head = (Vec3){ 0.0f, 0.0f, -1.0f };
+    wholeFrames(c, 20);
+    float r[4];
+    setenv("MLXR_CONFIG_DIR", "/nonexistent", 1);   // no macros
+    // the header's page button, then a cell that sends its keys
+    xrHostOpen(c);
+    xrHostPageRect(r);
+    g_head = sheetAt(c->hostPose, c->hostW, c->hostH, (r[0] + r[2]) * 0.5f, (r[1] + r[3]) * 0.5f);
+    wholeFrames(c, 40);
+    CHECK(c->hoverKind == HOVER_HOST && c->hostHoverZone == XR_HOST_ZONE_PAGE);
+    pullTrigger(c);
+    CHECK(c->hostOpen && c->hostPage == XR_HOST_PAGE_PC);
+    pullTrigger(c);
+    CHECK(c->hostOpen && c->hostPage == XR_HOST_PAGE_MAIN);
+    xrHostCellRect(0, r);
+    g_head = sheetAt(c->hostPose, c->hostW, c->hostH, (r[0] + r[2]) * 0.5f, (r[1] + r[3]) * 0.5f);
+    wholeFrames(c, 40);
+    g_ticks = 0;
+    pullTrigger(c);
+    CHECK(g_ticks == 1);
+    // off the sheet puts it away, as it did
+    xrHostOpen(c);
+    g_head = (Vec3){ 0.0f, 3.0f, -1.0f };
+    wholeFrames(c, 40);
+    g_ticks = 0;
+    pullTrigger(c);
+    CHECK(!c->hostOpen && g_ticks == 0);
+    // Ko-fi's Not now ticks as a button does. With no program on PATH, Open page opens nothing here.
+    char path[4096];
+    snprintf(path, sizeof(path), "%s", getenv("PATH") ? getenv("PATH") : "");
+    setenv("PATH", "/nonexistent", 1);
+    for (int open = 0; open < 2; open++) {
+        c->kofiOpen = 1;
+        c->kofiPose = kofiSheetPose(c, &c->kofiW, &c->kofiH);
+        g_head = sheetAt(c->kofiPose, c->kofiW, c->kofiH, open ? 0.5f * (KOFI_OPEN_L + KOFI_OPEN_R) : 0.5f * (KOFI_CLOSE_L + KOFI_CLOSE_R),
+                         0.5f * (KOFI_BTN_T + KOFI_BTN_B));
+        wholeFrames(c, 40);
+        CHECK(c->kofiOpen && c->kofiHoverZone == (open ? KOFI_ZONE_OPEN : KOFI_ZONE_CLOSE));
+        g_ticks = 0;
+        pullTrigger(c);
+        CHECK(!c->kofiOpen && g_ticks == 1);
+    }
+    setenv("PATH", path, 1);
+    // on the picture, either trigger let go of is no longer touched: the cursor waits for nothing after it
+    for (int h = 0; h < HAND_COUNT; h++) {
+        c->profileKind[h] = PROFILE_CONTROLLER;
+        g_triggerHand = h;
+        g_head = (Vec3){ 0.05f, 0.02f, -1.0f };
+        wholeFrames(c, 40);
+        CHECK(c->hoverKind == HOVER_SCREEN && !c->pressFix.prevTouching && !c->clickHold.prevTouching);
+        g_trigger = 1.0f;
+        wholeFrames(c, 4);
+        CHECK(c->pressFix.prevTouching && c->clickHold.prevTouching);
+        g_trigger = 0.0f;
+        wholeFrames(c, 4);
+        CHECK(!c->pressFix.prevTouching && !c->clickHold.prevTouching);
+        c->profileKind[h] = PROFILE_NONE;
+    }
+    g_triggerHand = HAND_RIGHT;
+    c->triggerAction = XR_NULL_HANDLE;
+    c->profileKind[HAND_RIGHT] = PROFILE_NONE;
+    g_head = (Vec3){ 0.0f, 0.0f, -1.0f };
+    xrSetPointerSource(c, POINTER_SOURCE_CONTROLLER, 0);
+}
+
 int main(void) {
     Scene* s = scene_new();
     presses(s);
@@ -1263,6 +1362,7 @@ int main(void) {
     pointerBack(s);
     eyesSteady(s);
     stereoButton(s);
+    sheetPresses(s);
     scene_free(s);
     return checksDone("m4_access");
 }

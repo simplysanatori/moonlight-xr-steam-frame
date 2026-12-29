@@ -10,6 +10,7 @@
 
 #include "check.h"
 #include "scene.h"
+#include "xr_host.h"
 #include "xr_keyboard.h"
 
 #define MS 1000000LL
@@ -338,6 +339,68 @@ int main(void) {
         c->launcher = LAUNCHER_NONE;
         c->triggerDown[0] = c->triggerDown[1] = 0;
         xrKeyboardSync(c, NULL);
+    }
+
+    // The focus lost, or the stream ended, with the keyboard up for something of our own: it goes with that, and
+    // what is typed next is not the PC's. A macro being made has its page again once the focus is back.
+    setenv("MLXR_CONFIG_DIR", "/nonexistent", 1);
+    c->pcKeysPosition = PC_KEYS_PANEL;
+    for (int why = 0; why < 8; why++) {
+        int what = why % 4, ended = why >= 4;   // Send text to PC, Send keys, a macro's keys, its name
+        int macro = what >= 2;
+        c->kbOpen = 1;
+        c->hostOpen = 0;
+        c->hostPage = XR_HOST_PAGE_MAIN;
+        if (what == 1 || what == 2) xrHostChordStart(&c->hostChord);
+        else xrHostComposeStart(&c->hostCompose);
+        c->hostEditStep = what == 2 ? XR_HOSTEDIT_KEYS : what == 3 ? XR_HOSTEDIT_NAME : XR_HOSTEDIT_NONE;
+        if (ended) c->launcher = 1;
+        fresh(out);
+        xrKeyboardFrame(c, out, now + 7200 * MS, ended);
+        CHECK(!c->kbOpen && !c->hostCompose.active && !c->hostChord.active && !c->hostOpen);
+        c->launcher = LAUNCHER_NONE;
+        fresh(out);
+        xrKeyboardFrame(c, out, now + 7207 * MS, 1);
+        CHECK(!c->kbOpen && c->hostEditStep == XR_HOSTEDIT_NONE && c->hostOpen == (macro && !ended));
+        CHECK((c->hostPage == XR_HOST_PAGE_EDIT) == (macro && !ended));
+    }
+    // With another panel up by then it waits until that one is put away, or the two would be up together. So it does
+    // when a button put the keyboard away under the other panel.
+    int* others[] = { &c->cogOpen, &c->reportOpen, &c->pickerOpen, &c->exitConfirmOpen, &c->hintOpen, &c->kofiOpen,
+                      &c->stereoPickOpen };
+    for (int i = 0; i < 14; i++) {
+        int* other = others[i / 2];
+        int lost = i % 2;
+        c->hostOpen = 0;
+        c->hostPage = XR_HOST_PAGE_MAIN;
+        xrHostChordStart(&c->hostChord);
+        c->hostEditStep = XR_HOSTEDIT_KEYS;
+        c->kbOpen = lost;
+        *other = 1;
+        fresh(out);
+        xrKeyboardFrame(c, out, now + 7220 * MS, !lost);
+        for (int k = 0; k < 2; k++) {
+            fresh(out);
+            xrKeyboardFrame(c, out, now + (7227 + 7 * k) * MS, 1);
+            CHECK(!c->hostOpen && !c->hostChord.active && c->hostEditStep == XR_HOSTEDIT_KEYS);
+        }
+        *other = 0;
+        c->kbOpen = 0;   // the report sheet's goes with it
+        fresh(out);
+        xrKeyboardFrame(c, out, now + 7241 * MS, 1);
+        CHECK(c->hostOpen && c->hostPage == XR_HOST_PAGE_EDIT && c->hostEditStep == XR_HOSTEDIT_NONE);
+    }
+    c->hostOpen = 0;
+    c->hostPage = XR_HOST_PAGE_MAIN;
+    // The report sheet over it keeps the keyboard for itself, and so does the PC's own typing
+    for (int report = 0; report < 2; report++) {
+        c->kbOpen = 1;
+        c->reportOpen = report;
+        if (report) xrHostComposeStart(&c->hostCompose);
+        fresh(out);
+        xrKeyboardFrame(c, out, now + 7300 * MS, 0);
+        CHECK(c->kbOpen && !c->hostCompose.active);
+        c->reportOpen = 0;
     }
 
     // The report sheet takes characters: Compact while it is up, Full again after

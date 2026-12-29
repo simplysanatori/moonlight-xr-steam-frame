@@ -1734,7 +1734,7 @@ typedef struct XrCtx {
     XrPosef keysMovedPose;
     int keysHead;   // its place is in the head's frame (head locked)
     float keysScale;
-    float keysHomeFor[12];
+    float keysHomeFor[12 + 9 * SPLIT_MAX];
     // Native (lane wave3-cards): the first-run controls card (PLAN 3.9) and the pad card
     // (PLAN 2b.6), xr_padcard.c. *Up is what the frame wants drawn, *Ready that the panel's art has
     // landed in the atlas. The pad card is held in the lap (padLive is the pad as last read).

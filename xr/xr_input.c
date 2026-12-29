@@ -1160,11 +1160,28 @@ static void replacePanels(XrCtx* ctx) {
     }
 }
 
+// A split waiting for the 3D, a room, the zoom or the head lock to end comes round with the screen that is up
+// for it, or it would come back where forward was
+static void recentreHeldSplit(XrCtx* ctx, float yaw) {
+    XrSplit* p = &ctx->split;
+    int mode = p->want;
+    if (mode == SPLIT_OFF || p->live || !ctx->placementValid) {
+        return;
+    }
+    if (p->own & (1 << mode)) {
+        splitRecentre(&p->layout[mode], mode, yaw);
+    }
+    else {
+        p->heading[mode] = yaw;
+    }
+    p->dirty |= 1 << mode;
+}
+
 // Recentring is the user saying where forward is. The screen comes round to
 // straight ahead of the new forward, and how far away, how big and how curved
 // it is stay as they were set. A room hangs its own picture on its wall, so
 // there it is the placement waiting behind the room that comes round.
-void recentreScreen(XrCtx* ctx) {
+static void screenAhead(XrCtx* ctx) {
     ctx->grabMode = GRAB_NONE;
     if (!ctx->placementValid) {
         // Nothing placed yet, and the first frame places it ahead anyway
@@ -1206,6 +1223,12 @@ void recentreScreen(XrCtx* ctx) {
           inRoom ? ctx->savedScreenWidth : ctx->screenWidth,
           inRoom ? ctx->savedScreenRadius : ctx->screenRadius, effectiveCurvature(ctx),
           ctx->headLockedPref);
+}
+
+// SteamVR's recentre: the space itself turned
+void recentreScreen(XrCtx* ctx) {
+    recentreHeldSplit(ctx, 0.0f);
+    screenAhead(ctx);
 }
 
 // Handed back only when a grab ends, so preferences are written once per move
@@ -2653,7 +2676,8 @@ static int keysHover(XrCtx* ctx, InputFrame* f, int h) {
 static void hoverSource(XrCtx* ctx, InputFrame* f, int h) {
     // Native (lane deck-160): the PC Keys sheet on the wrist, in front of everything, and the other
     // controller's ray alone
-    if (ctx->pcKeysPosition == PC_KEYS_WRIST && ctx->profileKind[h] == PROFILE_CONTROLLER && keysHover(ctx, f, h)) {
+    if (ctx->pcKeysPosition == PC_KEYS_WRIST && h < HAND_COUNT && ctx->profileKind[h] == PROFILE_CONTROLLER
+            && keysHover(ctx, f, h)) {
         return;
     }
     // The keyboard is not modal, but it does own the ground it covers: it
@@ -3589,6 +3613,8 @@ static void oneHandFrame(XrCtx* ctx, InputFrame* f) {
         g.moved = f->handMoved[point] || ctx->triggerDown[point] || controllerPressed(ctx, f, point)
                 || stickPushed(f->stick[point]);
         g.press = f->aimValid[other] && ctx->triggerEdge[other] && f->hovers[other] != HOVER_WRISTKEYS;
+        // (last frame's buttons, so the one that lets go still sends where it is)
+        g.hold = ctx->oneHandKeys == 0 && ctx->lastHand == other && ctx->buttonsDown != 0;
     }
     OneHandOut o = oneHandStep(&ctx->oneHand, &g);
     if (o.off + 1 != ctx->oneHandOff) {
@@ -4628,7 +4654,7 @@ static void updateKofiSheet(XrCtx* ctx, InputFrame* f) {
     }
     ctx->kofiHoverZone = zone;
 
-    int pressed = -1;
+    int pressed = f->hand >= 0 && ctx->triggerEdge[f->hand] ? f->hand : -1;   // as the hint's: the source on it first
     for (int h = 0; h < SRC_COUNT && pressed < 0; h++) {
         if (ctx->triggerEdge[h]) {
             pressed = h;
@@ -4683,7 +4709,7 @@ static void updateHostSheet(XrCtx* ctx, InputFrame* f) {
     }
     ctx->hostHoverZone = zone;
 
-    int pressed = -1;
+    int pressed = f->hand >= 0 && ctx->triggerEdge[f->hand] ? f->hand : -1;
     for (int h = 0; h < SRC_COUNT && pressed < 0; h++) {
         if (ctx->triggerEdge[h]) {
             pressed = h;
@@ -4803,11 +4829,13 @@ static void updateFurniture(XrCtx* ctx, InputFrame* f) {
         ctx->envButtonHot = 1;
         if (ctx->triggerEdge[f->hand]) {
             ctx->pickerOpen = 1;
+            swallowTrigger(ctx, f->hand);
         }
     }
     else if (f->hover == HOVER_COGBUTTON) {
         ctx->cogButtonHot = 1;
         if (ctx->triggerEdge[f->hand]) {
+            swallowTrigger(ctx, f->hand);
             ctx->cogOpen = !ctx->cogOpen;
             if (ctx->cogOpen) {
                 // Opens on the tab it was last left on (cogTab is kept, and
@@ -4866,6 +4894,7 @@ static void updateFurniture(XrCtx* ctx, InputFrame* f) {
         if (ctx->triggerEdge[f->hand]) {
             // The beam going or coming back under the hand is the feedback
             setRayOn(ctx, !raySwitchOn(ctx->raySetting, ctx->rayFlipped), "the bar button");
+            swallowTrigger(ctx, f->hand);
         }
     }
     else if (f->hover == HOVER_AIMBUTTON) {
@@ -4876,6 +4905,7 @@ static void updateFurniture(XrCtx* ctx, InputFrame* f) {
             // Nothing shows it until the head turns, by which time the game
             // has turned with it
             noticePush(&ctx->notices, on ? TOAST_HEAD_AIM_ON : TOAST_HEAD_AIM_OFF, 0);
+            swallowTrigger(ctx, f->hand);
         }
     }
     else if (f->hover == HOVER_PADBUTTON) {
@@ -4885,6 +4915,7 @@ static void updateFurniture(XrCtx* ctx, InputFrame* f) {
             // press held back from the pad; the way out is the hands, the eyes
             // or the switch on the controllers. Says which with a toast.
             setPadMode(ctx, !ctx->padMode, "the bar button");
+            swallowTrigger(ctx, f->hand);
         }
     }
     else if (f->hover == HOVER_HOSTBUTTON) {
@@ -5332,7 +5363,7 @@ void xrKeyboardToggle(XrCtx* ctx, const char* from) {
 // where the head faces. A screen locked to the head comes straight ahead.
 static void bindRecentre(XrCtx* ctx) {
     int placed = ctx->placementValid;
-    recentreScreen(ctx);
+    screenAhead(ctx);
     if (!placed) {
         return;
     }
@@ -5345,6 +5376,10 @@ static void bindRecentre(XrCtx* ctx) {
     else {
         XrPosef* pose = ctx->roomHoldingScreen ? &ctx->savedScreenPose : &ctx->screenPose;
         *pose = poseRecentredTo(*pose, yaw);
+        // (locked to the head, the frame here is the head's, which says nothing of where it faces)
+        if (!ctx->headLockedPref || roomEffective(ctx) > 0) {
+            recentreHeldSplit(ctx, yaw);
+        }
     }
     replacePanels(ctx);
     LOGEV("recentred from a binding, to the head's heading %.1f deg",
@@ -5678,6 +5713,17 @@ static int bindInChord(const XrBindTable* t, int src) {
     return 0;
 }
 
+// What a grip the file leaves alone is on the pad: the pad_grip setting's
+static XrBindAction padGripAction(const XrCtx* ctx, int h) {
+    XrBindAction a = { XR_BIND_ACT_NONE, 0, 0 };
+    if (ctx->padGripMode != PAD_GRIP_NONE) {
+        int clicks = ctx->padGripMode == PAD_GRIP_STICK_CLICKS;
+        a.kind = XR_BIND_ACT_PAD;
+        a.code = h == HAND_LEFT ? (clicks ? PAD_LS_CLICK : PAD_LB) : (clicks ? PAD_RS_CLICK : PAD_RB);
+    }
+    return a;
+}
+
 // Gamepad mode's frame, s already padMapGrips's. Keys, wheel, mouse and app
 // commands from the table whatever it is; the pad itself from the table only
 // once it is not the defaults. appsOnly: a panel is up or no controller is
@@ -5687,7 +5733,7 @@ static void bindPadStep(XrCtx* ctx, int startOk, int appsOnly, int64_t now, PadS
     if (!ctx->bindReady) {
         bindResolve(ctx);
     }
-    const XrBindTable* t = &ctx->bindRunTable[XR_BIND_MODE_GAMEPAD];
+    XrBindTable* t = &ctx->bindRunTable[XR_BIND_MODE_GAMEPAD];
     const PadHand* seen = ctx->padSeen;
     float dt = bindPadSeconds(ctx, now);
     uint64_t down = bindControlsDown(ctx);
@@ -5695,13 +5741,20 @@ static void bindPadStep(XrCtx* ctx, int startOk, int appsOnly, int64_t now, PadS
     if (!startOk) {
         down &= ~XR_BIND_BIT(XR_BIND_SRC_LEFT_VIEW);
     }
-    // A grip at its default is the pad_grip setting's, applied below; a
-    // trigger on its own pad trigger goes on as it reads, not as a button
+    // A grip at its default is the pad_grip setting's, applied below, or in the
+    // table where a chord has it, to give way to the chord; a trigger on its own
+    // pad trigger goes on as it reads, not as a button
     uint64_t analogue = 0;
+    int gripAlone[HAND_COUNT];
     for (int h = 0; h < HAND_COUNT; h++) {
         int g = BIND_SRC_GRIP(h), tr = BIND_SRC_TRIGGER(h);
-        if (t->from[g] == XR_BIND_FROM_DEFAULT) {
+        int own = t->from[g] == XR_BIND_FROM_DEFAULT;
+        gripAlone[h] = own && !bindInChord(t, g);
+        if (gripAlone[h]) {
             down &= ~XR_BIND_BIT(g);
+        }
+        else if (own) {
+            t->single[g] = padGripAction(ctx, h);
         }
         const XrBindAction* a = &t->single[tr];
         if (a->kind == XR_BIND_ACT_PAD && (a->code & (PAD_HELD_LT | PAD_HELD_RT)) != 0
@@ -5732,14 +5785,8 @@ static void bindPadStep(XrCtx* ctx, int startOk, int appsOnly, int64_t now, PadS
     int pulled = 0;
     int buttons = xrBindEdgesPad(&e, &pulled);
     for (int h = 0; h < HAND_COUNT; h++) {
-        if (t->from[BIND_SRC_GRIP(h)] != XR_BIND_FROM_DEFAULT || !ctx->padGrip[h]) {
-            continue;
-        }
-        if (ctx->padGripMode == PAD_GRIP_BUMPERS) {
-            buttons |= h == HAND_LEFT ? PAD_LB : PAD_RB;
-        }
-        else if (ctx->padGripMode == PAD_GRIP_STICK_CLICKS) {
-            buttons |= h == HAND_LEFT ? PAD_LS_CLICK : PAD_RS_CLICK;
+        if (gripAlone[h] && ctx->padGrip[h]) {
+            buttons |= padGripAction(ctx, h).code;
         }
     }
     s->buttons = buttons;
@@ -6013,6 +6060,11 @@ static void mouseDot(XrCtx* ctx, const InputFrame* f) {
     }
 }
 
+// Down, or on the way there. The head, the eyes and the mouse have no travel of their own
+static int triggerTouched(const XrCtx* ctx, int h) {
+    return ctx->triggerDown[h] || (h < HAND_COUNT && ctx->triggerValue[h] > CLICK_TOUCH_VALUE);
+}
+
 // Smooths the hit point, hands it to Java and ends the ray on it
 static void sendPointer(XrCtx* ctx, InputFrame* f, int hit) {
     if (!hit) {
@@ -6070,7 +6122,7 @@ static void sendPointer(XrCtx* ctx, InputFrame* f, int hit) {
     // dot follows the held point.
     {
         int h = f->hand;
-        int touching = ctx->triggerDown[h] || ctx->triggerValue[h] > CLICK_TOUCH_VALUE
+        int touching = triggerTouched(ctx, h)
                 // Native (lane onehand-160): with keys on the other controller, by what they do
                 || (!ctx->padMode && (ctx->oneHandKeys != 0
                         ? (ctx->bindMouse & (VR_BUTTON_RIGHT | VR_BUTTON_MIDDLE)) != 0
@@ -6108,7 +6160,7 @@ static void sendPointer(XrCtx* ctx, InputFrame* f, int hit) {
         // (MLXR_DOUBLE_CLICK_MS, 500, press to press), so a second click
         // lands on it with no motion sent in between; leaving the circle
         // ends the wait at once
-        pressFixStep(&ctx->pressFix, ctx->triggerDown[h] || ctx->triggerValue[h] > CLICK_TOUCH_VALUE,
+        pressFixStep(&ctx->pressFix, triggerTouched(ctx, h),
                      pointerButtonsWanted(ctx) != 0, u, v, ctx->videoWidth, ctx->videoHeight,
                      pressCfg, f->now, &u, &v);
     }
@@ -7000,6 +7052,7 @@ static void padPutPanelsAway(XrCtx* ctx, float* out) {
     ctx->hintOpen = 0;   // native (1.3.3): a question put away unanswered is a Cancel
     ctx->kofiOpen = 0;
     ctx->hostOpen = 0;
+    ctx->hostEditStep = XR_HOSTEDIT_NONE;   // or a macro's keyboard, gone, brings its page back
     ctx->stereoPickOpen = 0;
     ctx->stereoHold.on = 0;
     ctx->buttonsDown = 0;
@@ -7770,6 +7823,10 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
     if (xrEyeCalUp(ctx) && !ctx->cogOpen) {
         xrEyeCalCancel(ctx, "the panel closed");
     }
+    // A slider's drag ends with the panel too (a button closed it): its value is written as the slot is free
+    if (ctx->cogDragSlider >= 0 && !ctx->cogOpen && out[IN_SETTING] < 0.0f) {
+        cogDragEnded(ctx, out);
+    }
     // Native (lane sentry-reports): a crash report from the last run, offered on the sheet once nothing else
     // is up; the keyboard stays down, since the note is optional for it
     if (ctx->reportOffer && !ctx->pickerOpen && !ctx->cogOpen && !ctx->exitConfirmOpen && !ctx->reportOpen
@@ -7883,6 +7940,8 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
         ctx->beamGaze = 0;
     }
 
+    out[IN_PICKER_PICK] = (float)ctx->pickerPick;   // with the pointer off or something held too
+
     if (ctx->grabMode != GRAB_NONE) {
         beamToHandle(ctx, &f);
         grabBeamWatch(ctx, &f);
@@ -7934,7 +7993,6 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
     headBeamDotOnly(ctx, &f);
 
     writeInputPose(ctx, out);
-    out[IN_PICKER_PICK] = (float)ctx->pickerPick;
     handBack(ctx, out);
 }
 

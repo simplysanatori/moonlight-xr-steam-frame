@@ -10,10 +10,18 @@ OneHandOut oneHandStep(OneHand* s, const OneHandGate* g) {
     }
     int point = g->setting == POINT_HAND_RIGHT ? 1 : 0;
     int other = 1 - point;
-    // Off, asleep or lost: the other one points, as with Either
-    if (!g->there[point] || !g->there[other]) {
+    // Off, asleep or lost: the other one points, as with Either. A gap in the pointing one's tracking is not
+    // its being picked up, so a ray taken from it stays taken
+    if (!g->there[other]) {
         s->restSec = 0.0f;
         s->taken = 0;
+        return out;
+    }
+    if (g->apply && g->hold) {
+        out.off = point;
+        return out;
+    }
+    if (!g->there[point]) {
         return out;
     }
     if (g->moved) {

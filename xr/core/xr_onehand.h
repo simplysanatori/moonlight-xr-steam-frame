@@ -27,6 +27,7 @@ typedef struct {
     int there[2];   // 0 left, 1 right: the pointing one tracked, the other one switched on
     int moved;    // the pointing one moved, or something on it is down
     int press;    // the other one's trigger was pulled this frame
+    int hold;     // the other one has the ray and a button down on the PC: it keeps it until that is up
     float dt;
 } OneHandGate;
 

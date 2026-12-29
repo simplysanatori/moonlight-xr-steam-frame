@@ -339,6 +339,24 @@ static void testEditing(Scene* s) {
         CHECK(c->hostEditStep == 0 && !c->hostChord.active && !c->hostCompose.active && c->hostOpen
               && c->hostPage == XR_HOST_PAGE_EDIT);
     }
+    // Gamepad mode on the way: every panel goes, and the page does not come back for the keyboard that went
+    c->inputReady = 1;
+    c->sessionState = XR_SESSION_STATE_FOCUSED;
+    for (int k = 0; k < 3; k++) {
+        if (k == 2) c->hostChosen = 0;
+        CHECK(pressCell(c, k == 2 ? XR_HOST_EDIT_RENAME : XR_HOST_EDIT_ADD, &tick) != XR_HOST_ZONE_NONE);
+        if (k == 1) pressKey(c, 'z');
+        c->padMode = c->padPutAway = 1;
+        xrPointerFrameStep(c, 1000 + k, 0, out);
+        xrPointerFrameStep(c, 1001 + k, 0, out);
+        CHECK(!c->hostOpen && c->hostEditStep == 0 && !c->hostChord.active && !c->hostCompose.active && !panelUp(c));
+        c->padMode = 0;
+        xrHostOpen(c);
+        toEditPage(c);
+    }
+    c->inputReady = 0;
+    c->sessionState = XR_SESSION_STATE_UNKNOWN;
+    for (int i = 0; i < IN_SLOTS; i++) out[i] = -1.0f;
     // Send keys after an Add left off is Send keys
     pressCell(c, XR_HOST_EDIT_ADD, &tick);
     c->hostOpen = 1;

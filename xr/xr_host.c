@@ -127,16 +127,49 @@ static float wrapped(float a) {
     return atan2f(sinf(a), cosf(a));
 }
 
+// What the sheet stands beside: the picture, or the last of the split's screens, which is the picture's right end. It
+// is sized by the widest of them. Neither goes by which one is selected.
+static SplitPlace besideScreen(XrCtx* ctx) {
+    SplitPlace at = { furniturePose(ctx), furnitureWidth(ctx), 0.0f, furnitureCurved(ctx) ? ctx->screenRadius : 0.0f };
+    if (ctx->split.live) {
+        float widest = 0.0f;
+        for (int i = 0; i < splitCount(ctx->split.live); i++) {
+            xrSplitPlace(ctx, i, &at);
+            widest = fmaxf(widest, fmaxf(at.width, at.height * 16.0f / 9.0f));
+        }
+        at.width = widest;
+    }
+    return at;
+}
+
+static void placeKey(float key[9], const SplitPlace* at) {
+    memcpy(key, &at->pose, 7 * sizeof(float));
+    key[7] = at->width;
+    key[8] = at->radius;
+}
+
 // Right of the picture, or of the rightmost of the split's screens, turned to the head. Read off the head once and
 // kept while the picture stays as it is, so it does not sway with the head.
-static void floatHome(XrCtx* ctx) {
-    XrPosef pose = furniturePose(ctx);
-    float width = furnitureWidth(ctx);
-    int curved = furnitureCurved(ctx);
-    float key[12] = { pose.position.x, pose.position.y, pose.position.z, pose.orientation.x, pose.orientation.y,
-                      pose.orientation.z, pose.orientation.w, width, curved ? ctx->screenRadius : 0.0f,
-                      (float)ctx->split.live, (float)(ctx->headLockedPref && roomEffective(ctx) <= 0), 1.0f };
-    if (memcmp(key, ctx->keysHomeFor, sizeof(key)) == 0) {
+static void floatHome(XrCtx* ctx, const SplitPlace* beside) {
+    XrPosef pose = beside->pose;
+    float width = beside->width;
+    int screens = ctx->split.live ? splitCount(ctx->split.live) : 1;
+    SplitPlace places[SPLIT_MAX] = { *beside };
+    float key[12 + 9 * SPLIT_MAX] = { 0.0f };
+    placeKey(key, beside);
+    key[9] = (float)ctx->split.live;
+    key[10] = (float)(ctx->headLockedPref && roomEffective(ctx) <= 0);
+    key[11] = 1.0f;
+    for (int i = 0; i < screens && ctx->split.live; i++) {
+        xrSplitPlace(ctx, i, &places[i]);
+        placeKey(key + 12 + 9 * i, &places[i]);
+    }
+    // (another screen selected gives the same place to the last bit or so)
+    int same = 1;
+    for (size_t i = 0; i < sizeof(key) / sizeof(key[0]); i++) {
+        same &= fabsf(key[i] - ctx->keysHomeFor[i]) < 1e-4f;
+    }
+    if (same) {
         return;
     }
     memcpy(ctx->keysHomeFor, key, sizeof(key));
@@ -145,12 +178,8 @@ static void floatHome(XrCtx* ctx) {
     float dist = sqrtf(vecDot(to, to));
     float yaw = atan2f(to.x, -to.z), pitch = atan2f(to.y, sqrtf(to.x * to.x + to.z * to.z));
     float lo = 0.0f, hi = 0.0f;   // how far left and right of its middle the picture goes
-    int screens = ctx->split.live ? splitCount(ctx->split.live) : 1;
     for (int i = 0; i < screens; i++) {
-        SplitPlace at = { pose, width, 0.0f, curved ? ctx->screenRadius : 0.0f };
-        if (ctx->split.live) {
-            xrSplitPlace(ctx, i, &at);
-        }
+        SplitPlace at = places[i];
         for (int side = -1; side <= 1; side += 2) {
             Vec3 edge = { at.width * 0.5f * (float)side, 0.0f, 0.0f };
             if (at.radius > 0.0f) {
@@ -179,14 +208,15 @@ void keysFloatPlace(XrCtx* ctx) {
         ctx->keysMoved = 0;   // where it was left was in the other frame
     }
     float scale = ctx->keysMoved && ctx->keysScale > 0.0f ? ctx->keysScale : 1.0f;
-    ctx->keysW = furnitureWidth(ctx) * HOST_WIDTH_FRAC * FLOAT_NEAR * scale;
+    SplitPlace beside = besideScreen(ctx);
+    ctx->keysW = beside.width * HOST_WIDTH_FRAC * FLOAT_NEAR * scale;
     ctx->keysH = ctx->keysW * (float)XR_HOST_TEX_H / (float)XR_HOST_TEX_W;
     if (ctx->keysMoved) {
         ctx->keysPose = ctx->keysMovedPose;
         memset(ctx->keysHomeFor, 0, sizeof(ctx->keysHomeFor));   // beside the picture afresh, once it is put back
         return;
     }
-    floatHome(ctx);
+    floatHome(ctx, &beside);
 }
 
 int xrHostZone(XrCtx* ctx, float u, float v) {
@@ -557,10 +587,17 @@ void xrHostFrame(XrCtx* ctx, float* out, int64_t now, int live) {
         // which comes up a key a frame. The stream may well go on (SteamVR's menu)
         xrHostRunAbort(&ctx->hostRun);
         runStep(ctx, out, now);
+        // The keyboard goes with what it was up for, or what is typed on it next would go to the PC. The report
+        // sheet has it for itself.
+        if ((ctx->hostChord.active || ctx->hostCompose.active) && !ctx->reportOpen) {
+            ctx->kbOpen = 0;
+        }
         xrHostChordStop(&ctx->hostChord);
         xrHostComposeStop(&ctx->hostCompose);
         ctx->hostActKind = XR_HOSTACT_NONE;
-        ctx->hostEditStep = XR_HOSTEDIT_NONE;
+        if (ctx->launcher != LAUNCHER_NONE) {
+            ctx->hostEditStep = XR_HOSTEDIT_NONE;   // with the focus only gone for now, its page comes back below
+        }
         return;
     }
     if (!ctx->kbOpen && ctx->hostChord.active) {
@@ -570,8 +607,11 @@ void xrHostFrame(XrCtx* ctx, float* out, int64_t now, int live) {
     if (ctx->hostCompose.active && !ctx->kbOpen) {
         xrHostComposeStop(&ctx->hostCompose);
     }
-    // and a macro's keys or name, with nothing saved: back to the page it was asked from
-    if (ctx->hostEditStep != XR_HOSTEDIT_NONE && !ctx->hostChord.active && !ctx->hostCompose.active) {
+    // and a macro's keys or name, with nothing saved: back to the page it was asked from, once no other panel is up.
+    // That one would have the ray with this one drawn over it.
+    int other = ctx->pickerOpen || ctx->cogOpen || ctx->exitConfirmOpen || ctx->reportOpen || ctx->hintOpen
+            || ctx->kofiOpen || ctx->stereoPickOpen;
+    if (ctx->hostEditStep != XR_HOSTEDIT_NONE && !ctx->hostChord.active && !ctx->hostCompose.active && !other) {
         editShow(ctx);
     }
     runStep(ctx, out, now);
