@@ -385,8 +385,9 @@ int main(int argc, char** argv) {
         // picture's one projection layer (xrWorldPlanLayers)
         {
             ctx->beamVisible = 0;
-            int stereo = ctx->stereoMode;
+            int stereo = ctx->stereoMode, live = ctx->stereoLive;
             ctx->stereoMode = DEPTH_MODE_MODEL;
+            ctx->stereoLive = 1;
             ctx->modelsShowing = 1;
             xrWorldPlanLayers(ctx, 1);
             m5_frame(&g, ctx, oneLayerBody, NULL);
@@ -431,6 +432,7 @@ int main(int argc, char** argv) {
                 oneLayerFailures++;
             }
             ctx->stereoMode = stereo;
+            ctx->stereoLive = live;
             xrWorldPlanLayers(ctx, 0);
         }
         // The Room tab

@@ -823,6 +823,7 @@ static void oneLayerGroup(void) {
 
     // The 3D picture is its own projection layer
     c->stereoMode = DEPTH_MODE_MODEL;
+    c->stereoLive = 1;
     envStep(s, ENV_CELL_VOID);
     CHECK(xrPictureProjected(c));
     // Void, 3D picture, models: the models into the picture's layer
@@ -868,6 +869,59 @@ static void oneLayerGroup(void) {
     c->modelsShowing = 0;
     oneFrame(s, &curved, "passthrough, 3D picture");
     CHECK(c->passthroughInPicture && !c->roomInPicture && projectionLayers(&s->out) == 1);
+    // The 3D switched off, its source still set: a flat picture as with none, one quad for both eyes on the whole of
+    // the picture's chain, and no projection layer for it
+    c->stereoLive = 0;
+    c->modelsShowing = 1;
+    for (int cell = ENV_CELL_VOID; cell <= ENV_CELL_HOME_THEATER; cell++) {
+        envStep(s, cell);
+        int room = roomEffective(c) > 0;
+        CHECK(!xrPictureProjected(c));
+        oneFrame(s, NULL, room ? "room 1, 3D switched off, models" : "void, 3D switched off, models");
+        CHECK(projectionLayers(&s->out) == 1 && !c->roomInPicture && !c->modelsInPicture && c->modelsInRoom == room);
+        // As it was drawn, and with the 3D's two eyes the last thing drawn (no frame at hand at the switch)
+        for (int eyes = 1; eyes <= 2; eyes++) {
+            c->drawnEyes = eyes;
+            oneFrame(s, NULL, "");
+            const XrCompositionLayerQuad* q = NULL;
+            int quads = 0;
+            for (uint32_t i = 0; i < s->out.count; i++) {
+                const XrCompositionLayerQuad* l = (const XrCompositionLayerQuad*)s->out.order[i];
+                if (l->type != XR_TYPE_COMPOSITION_LAYER_QUAD || l->subImage.swapchain != c->swapchain) continue;
+                q = l;
+                quads++;
+            }
+            CHECK(quads == 1 && q->eyeVisibility == XR_EYE_VISIBILITY_BOTH && q->subImage.imageRect.offset.x == 0
+                  && q->subImage.imageRect.extent.width == c->videoWidth);
+        }
+        c->drawnEyes = 1;
+        // Its chain with no picture yet: no layer of it, which xrEndFrame would refuse
+        XrSwapchain chain = c->swapchain;
+        c->swapchain = XR_NULL_HANDLE;
+        uint32_t with = s->out.count;
+        oneFrame(s, NULL, "");
+        CHECK(s->out.count == with - 1 && !hasSwapchain(&s->out, chain));
+        c->swapchain = chain;
+        c->stereoLive = 1;
+        CHECK(xrPictureProjected(c));
+        c->stereoLive = 0;
+    }
+    // Curved with it off, it's projected for its curve
+    envStep(s, ENV_CELL_VOID);
+    c->panelCurve = 0.5f;
+    CHECK(xrPictureProjected(c));
+    c->panelCurve = -1.0f;
+    // One picture wide whatever the 3D's switch and source, but with no projection layer to draw the 3D in
+    CHECK(xrChainWhole(c));
+    c->stereoLive = 1;
+    CHECK(xrChainWhole(c));
+    c->split.flatOnly = 1;
+    CHECK(!xrChainWhole(c));
+    c->split.flatOnly = 0;
+    c->cylinderSupported = 0;
+    CHECK(!xrChainWhole(c));
+    c->cylinderSupported = 1;
+    c->modelsShowing = 0;
     // Leaving it all: each its own again
     envStep(s, ENV_CELL_VOID);
     c->stereoMode = DEPTH_MODE_OFF;

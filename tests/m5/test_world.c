@@ -1837,6 +1837,7 @@ static void edgeFadeGroup(void) {
     c->ambiIntensity = 1.0f;
     c->cylinderSupported = 1;
     c->stereoMode = DEPTH_MODE_SBS;   // flat, in the picture's projection layer
+    c->stereoLive = 1;
     CHECK(xrPictureProjected(c));
     for (int i = 0; i < 12; i++) m5_frame(&g, c, glowBody, NULL);
     RoomShot shot;

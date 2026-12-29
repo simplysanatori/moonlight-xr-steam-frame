@@ -683,6 +683,9 @@ static void addSplitLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layer
             y = 0;
             h = in->pictureH;
         }
+        else if (ctx->swapchain == XR_NULL_HANDLE) {
+            return;   // no picture in it yet (addVideoLayers)
+        }
         else {
             x += ctx->cropX;
         }
@@ -700,7 +703,8 @@ static void addSplitLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layer
 // eye-swapchains): on SteamVR the picture in 3D is always the host's
 // projection layer (an image per eye there, no seam), so the double wide quads
 // below, with their eye swap and seam inset, are upstream's path for a runtime
-// that shows one-eye quads; the Frame never takes it.
+// that shows one-eye quads; the Frame never takes it. With the 3D off its
+// chain is one picture wide (xrChainWhole): one quad, no seam.
 static void addVideoLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layers,
                            const XrFrameIn* in) {
     if (ctx->split.live && !xrPictureProjected(ctx)) {
@@ -732,8 +736,14 @@ static void addVideoLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layer
         pushLayer(ctx, layers, quad);
         return;
     }
-    // One eye's half for both without the projection layer: SteamVR shows no quad seen by one eye only
-    int viewCount = view->stereo && ctx->drawnEyes == 2 && ctx->cylinderSupported ? 2 : 1;
+    // Native: the last picture went into the 3D's own images and none was at hand to draw again: nothing until the next
+    if (ctx->swapchain == XR_NULL_HANDLE) {
+        return;
+    }
+    // One eye's half for both without the projection layer: SteamVR shows no quad seen by one eye only. Nor two from a
+    // chain one picture wide, in the frames drawnEyes is still the 3D's
+    int whole = xrChainWhole(ctx);
+    int viewCount = view->stereo && ctx->drawnEyes == 2 && ctx->cylinderSupported && !whole ? 2 : 1;
     for (int eye = 0; eye < viewCount; eye++) {
         XrSwapchainSubImage subImage;
         subImage.swapchain = ctx->swapchain;
@@ -743,7 +753,7 @@ static void addVideoLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layer
         xrPictureFull(ctx, &fullW, &fullH);
         int x = (view->stereo ? half * fullW : 0) + ctx->cropX;
         int w = ctx->videoWidth;
-        if (view->stereo && ctx->seamInset && w > 2 * SEAM_INSET_TEXELS) {
+        if (view->stereo && !whole && ctx->seamInset && w > 2 * SEAM_INSET_TEXELS) {
             x += SEAM_INSET_TEXELS;
             w -= 2 * SEAM_INSET_TEXELS;
         }
@@ -2000,7 +2010,12 @@ int xrPictureProjected(XrCtx* ctx) {
     if (ctx->split.live) {
         return xrSplitMostCurved(ctx) > SPLIT_FLAT;   // native (lane splitcurve-160)
     }
-    return ctx->stereoMode != DEPTH_MODE_OFF || xrPictureCurved(ctx);
+    // Native: a 3D source with its 3D off is one flat picture, a quad with nothing to draw between the video's frames
+    return (ctx->stereoMode != DEPTH_MODE_OFF && ctx->stereoLive) || xrPictureCurved(ctx);
+}
+
+int xrChainWhole(const XrCtx* ctx) {
+    return ctx->cylinderSupported && !ctx->split.flatOnly;
 }
 
 void xrCurveShape(XrCtx* ctx, float* width, float* height, float* radius) {
