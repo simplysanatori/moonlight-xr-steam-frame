@@ -416,7 +416,7 @@ pops() { MLXR_LAUNCHER_SELFTEST="profileops:$1" "$RUN" 2>"$t/stderr"; }
 pplan() { MLXR_LAUNCHER_DRYRUN=1 MLXR_NATIVE_CLIENT= MLXR_LAUNCHER_SELFTEST="plan:$1" "$RUN" 2>"$t/stderr"; }
 setconf width=2560 height=1440 fps=90 bitrate=80000 videocfg=0
 SECTION=mlxr setconf match_headset_fps=true virtual_display=false scale_factor=100 custom_refresh_rate=
-out="$(pops 'set|width|1920~set|height|1080~set|fps|60~set|bitrateKbps|20000~set|matchHeadsetFps|false~create|Desktop~set|width|3840~set|height|2160~set|fps|120~set|bitrateKbps|150000~set|virtualDisplay|true~set|scaleFactor|150~set|perfOverlay|true~set|notices|off~set|depthScale|150~set|stereoSource|sbs~set|bitrateAdapter|60000~set|padGyro|controller~set|networkPath|adapter~create|Game~create|desktop~create|Default~create|~duplicate|Game~rename|Game copy|Cinema~rename|Nope|X~assign|gaming-pc||Desktop~assign|gaming-pc|Desktop|Game~assign|gaming-pc|Desktop|Nope~dump')"
+out="$(pops 'set|width|1920~set|height|1080~set|fps|60~set|bitrateKbps|20000~set|matchHeadsetFps|false~create|Desktop~set|width|3840~set|height|2160~set|fps|120~set|bitrateKbps|150000~set|virtualDisplay|true~set|scaleFactor|150~set|perfOverlay|true~set|notices|off~set|depthScale|150~set|screen.shape|4:3~set|stereoSource|sbs~set|bitrateAdapter|60000~set|padGyro|controller~set|networkPath|adapter~create|Game~create|desktop~create|Default~create|~duplicate|Game~rename|Game copy|Cinema~rename|Nope|X~assign|gaming-pc||Desktop~assign|gaming-pc|Desktop|Game~assign|gaming-pc|Desktop|Nope~dump')"
 echo "$out" | sed 's/^/    /'
 expect "profiles: made from the settings in force" "$out" "create|Desktop -> ok"
 expect "profiles: a second one" "$out" "create|Game -> ok"
@@ -479,8 +479,8 @@ grep -q '^width=2560$' "$CONF" && grep -q '^virtual_display=false$' "$CONF" && o
 # a launcher killed during the stream: the config.ini keys go back at its next start, a key the headset changed is kept
 out="$(MLXR_LAUNCHER_TEST_PROFILE_CRASH=1 pplan "gaming-pc:Desktop")"
 grep -q '^stats = true$' "$ini" && grep -q '^notices = off$' "$ini" && grep -q '^depth_scale = 150$' "$ini" && grep -q '^stereo_source = sbs$' "$ini" \
-    && grep -q '^bitrate_adapter = 60000$' "$ini" && grep -q '^pad_gyro = controller$' "$ini" \
-    && ok "profile: config.ini has the profile's keys during the stream (3D depth and source, the adapter's bitrate, the pad gyro)" || { fail "profile keys not written"; cat "$ini"; }
+    && grep -q '^bitrate_adapter = 60000$' "$ini" && grep -q '^pad_gyro = controller$' "$ini" && grep -q '^shape = 4:3$' "$ini" \
+    && ok "profile: config.ini has the profile's keys during the stream (3D depth and source, the adapter's bitrate, the pad gyro, the picture's shape)" || { fail "profile keys not written"; cat "$ini"; }
 out="$(pops 'dump')"
 cmp -s "$ini" "$t/ini.profile" && ok "profile: a killed launcher's config.ini is put back byte for byte at the next start" || { fail "not recovered"; diff "$t/ini.profile" "$ini"; }
 expect "profile: the recovery is logged" "$(cat "$t/stderr")" "put config.ini back as it was"
@@ -1331,7 +1331,7 @@ if [ -n "$SHOTS" ]; then
     ini="$MLXR_CONFIG_DIR/config.ini"
     printf '# Moonlight XR settings\n[display]\n# Display tab: show performance stats [true | false] (default false)\n#stats = false\nglow = true\n\n[3d]\nseparation = 9\nstereo = false\n' > "$ini"
     cp "$ini" "$t/ini.before"
-    MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=statsRow,flipRow,noticesRow,scrollSpeedRow,doffRow,idleRow,controllerModelRow,stereoSourceRow,sbsFullRow,3d.swap_eyes,vr.env_res_auto,vr.passthrough_window,idrCapRow,padCardRow,firstRunRow,pathFailoverRow,failoverBurstRow \
+    MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings MLXR_LAUNCHER_CLICK=3d.pair_notice,statsRow,flipRow,noticesRow,scrollSpeedRow,doffRow,idleRow,controllerModelRow,stereoSourceRow,sbsFullRow,3d.swap_eyes,vr.env_res_auto,vr.passthrough_window,idrCapRow,padCardRow,firstRunRow,pathFailoverRow,failoverBurstRow \
         MLXR_LAUNCHER_SCREENSHOT="$SHOTS/settings-clicked.png@3000" "$RUN" >"$t/ui6.out" 2>&1
     grep -q "no clickable" "$t/ui6.out" && fail "click hook: $(grep 'no clickable' "$t/ui6.out")"
     grep -q '^stats = true$' "$ini" && ok "stats overlay row writes [display] stats = true" || { fail "stats not written"; cat "$ini"; }
@@ -1349,6 +1349,8 @@ if [ -n "$SHOTS" ]; then
     sed -n '/^\[3d\]/,/^\[/p' "$ini" | grep -q '^swap_eyes = true$' && ok "Swap eyes switch writes [3d] swap_eyes = true" || { fail "swap_eyes not written"; cat "$ini"; }
     sed -n '/^\[vr\]/,/^\[/p' "$ini" | grep -q '^env_res_auto = true$' && ok "Lighter rooms switch writes [vr] env_res_auto = true" || { fail "env_res_auto not written"; cat "$ini"; }
     sed -n '/^\[vr\]/,/^\[/p' "$ini" | grep -q '^passthrough_window = true$' && ok "Passthrough window switch writes [vr] passthrough_window = true" || { fail "passthrough_window not written"; cat "$ini"; }
+    # lane detect-160: the SBS 3D notice, live while the source is the depth model
+    sed -n '/^\[3d\]/,/^\[/p' "$ini" | grep -q '^pair_notice = true$' && ok "SBS 3D notice switch writes [3d] pair_notice = true" || { fail "pair_notice not written"; cat "$ini"; }
     # lane wave1-burst: the full-frame request cap steps 500 ms to 1000 ms
     grep -A4 '^\[stream\]' "$ini" | grep -q '^rfi_idr_ms = 1000$' && ok "full-frame request row steps 500 ms to 1000 ms and writes [stream] rfi_idr_ms" || { fail "rfi_idr_ms not written"; cat "$ini"; }
     # lane wave3-cards: the gamepad card's row steps Auto to On, the controls card's switch (on: not shown yet) turns off

@@ -145,6 +145,8 @@ const VrKey kVrKeys[] = {
     { "3d.swap_eyes", 'b', 0, 0, 1, nullptr },
     { "vr.env_res_auto", 'b', 0, 0, 1, nullptr },
     { "vr.passthrough_window", 'b', 0, 0, 1, nullptr },   // Native (lane pass-160)
+    { "screen.shape", 'e', 0, 0, 5, "auto|4:3|16:10|16:9|21:9|32:9" },   // Native (lane detect-160)
+    { "3d.pair_notice", 'b', 0, 0, 1, nullptr },   // Native (lane detect-160)
 };
 
 // Native (lane laser-mouse, 1.4.0): the keys older versions drop from config.ini, which the VR client keeps in
@@ -921,6 +923,7 @@ QVector<MlxrPrefs::IniEntry> MlxrPrefs::profileIniEntries() const
         { "stream", "lower_bitrate_offer", m_vr.value("stream.lower_bitrate_offer") },
         { "3d", "steady_depth", m_vr.value("3d.steady_depth") },
         { "3d", "swap_eyes", m_vr.value("3d.swap_eyes") },
+        { "screen", "shape", m_vr.value("screen.shape") },
     };
 }
 

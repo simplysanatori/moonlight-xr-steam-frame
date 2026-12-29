@@ -1808,7 +1808,9 @@ int xr_flat_run(const XrAppConfig* cfg) {
     }
     XrVk* vk = &g_core.vk;
     Video* vd = &g_core.vd;
-    if (flatwin_open(vk, cfg->videoWidth, cfg->videoHeight) != 0) return 1;
+    int openW = cfg->videoWidth, openH = cfg->videoHeight;
+    if (cfg->settings) xrStream3dWholeSize(cfg->settings, openW, openH, &openW, &openH);   // native (lane detect-160)
+    if (flatwin_open(vk, openW, openH) != 0) return 1;
     // Steam Input's pad of the Frame's controllers (the theater's grip mode) goes to the PC here, as a physical pad.
     // Flip face buttons as in VR: the setting, for that pad and gamepad mode's alike (a flat start never ran VR's
     // settings, so its "pad output ready" line said off whatever the setting was)
@@ -1819,7 +1821,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
     gamepadsSdlFlatWindow(1);
     flatPadKbStart();
     // gamescope's X screen for this app (which the fullscreen window fills) to the stream's size, live
-    flatmode_set(cfg->videoWidth, cfg->videoHeight);
+    flatmode_set(openW, openH);
 
     int rc = 1;
     uint64_t frames = 0;
@@ -2007,8 +2009,11 @@ int xr_flat_run(const XrAppConfig* cfg) {
         int kbPointer = kbOpen && (u.kbMouseHeld || (lastX >= 0 && flatui_kb_inside(&u.kl, lastX, lastY)));
         int pw = vd->heldValid ? (int)vd->held.width : vd->swValid ? vd->planeW : cfg->videoWidth;
         int ph = vd->heldValid ? (int)vd->held.height : vd->swValid ? vd->planeH : cfg->videoHeight;
-        VkRect2D fit = flatFit(w.extent, pw, ph);
-        flatmode_set(pw, ph); // the picture's size changed (the stream's own, once frames come): gamescope's follows
+        // Native (lane detect-160): in the shape [screen] shape asks for; pw x ph stays the picture as sent
+        int shapeW = pw, shapeH = ph;
+        if (cfg->settings) xrStream3dWholeSize(cfg->settings, pw, ph, &shapeW, &shapeH);
+        VkRect2D fit = flatFit(w.extent, shapeW, shapeH);
+        flatmode_set(shapeW, shapeH); // the picture's size changed (the stream's own, once frames come): gamescope's follows
         // The window's pointer: hidden over the picture (the PC draws its own), shown over the bars and the menu
         flatwin_cursor(flatui_cursor_shown(listOpen || kbPointer, lastX, lastY, fit.offset.x, fit.offset.y,
                                            (int)fit.extent.width, (int)fit.extent.height));
@@ -2184,7 +2189,7 @@ int xr_flat_run(const XrAppConfig* cfg) {
                       cfg->fps, w.refreshHz);
             }
             {
-                VkRect2D f = flatFit(w.extent, pw, ph);
+                VkRect2D f = flatFit(w.extent, shapeW, shapeH);
                 LOGEV("flat: window %ux%u, picture %dx%d at %d,%d %ux%u", w.extent.width, w.extent.height, pw, ph,
                       f.offset.x, f.offset.y, f.extent.width, f.extent.height);
             }
@@ -2319,7 +2324,12 @@ int xr_flat_run(const XrAppConfig* cfg) {
             mv.chroma = MLXR_CHROMA_LEFT;
         }
         part[FLATUI_T_VIDEO] = (double)(nowNs() - tVid) / 1e6;
-        if (have) fit = flatFit(w.extent, (int)mv.width, (int)mv.height);
+        if (have) {
+            shapeW = (int)mv.width;
+            shapeH = (int)mv.height;
+            if (cfg->settings) xrStream3dWholeSize(cfg->settings, shapeW, shapeH, &shapeW, &shapeH);
+            fit = flatFit(w.extent, shapeW, shapeH);
+        }
         // Dimmed under the Quick Menu's card (native, lane qmpic: not under the Picture page's, which shows what it
         // changes)
         float dim = u.menu.page != FLATUI_CLOSED && u.menu.page != FLATUI_KEYBOARD && u.menu.page != FLATUI_PICTURE ? FLAT_DIM

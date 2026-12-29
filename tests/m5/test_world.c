@@ -25,7 +25,9 @@
 
 #include "check.h"
 #include "m5_gpu.h"
+#include "xr_depth.h"
 #include "xr_native.h"
+#include "xr_pairlook.h"
 
 // ---- Vulkan object counts (the libraries' calls bind to these) --------------------------
 
@@ -538,6 +540,165 @@ static float halfFloat(uint16_t h) {
     int e = (h >> 10) & 31;
     float m = (float)(h & 1023) / 1024.0f;
     return e ? ldexpf(1.0f + m, e - 15) : ldexpf(m, -14);
+}
+
+// ---- the notice that a picture is a pair (lane detect-160) ----------------------------------------------------
+
+// A side by side pair of discs over stripes, moved by pairPhase: each disc a little to one side in the other eye
+static float pairPhase;
+static int pairFlat;
+
+static void sidePair(float u, float v, float out[3]) {
+    int right = u >= 0.5f;
+    float x = pairFlat ? u : right ? u * 2.0f - 1.0f : u * 2.0f, y = v;
+    float eye = pairFlat ? 0.0f : right ? 0.008f : -0.008f;
+    float c = 0.35f + 0.25f * sinf(x * 23.0f + y * 9.0f + pairPhase) * cosf(y * 13.0f - x * 7.0f);
+    for (int i = 0; i < 4; i++) {
+        float dx = x - eye * (float)(i + 1) - 0.2f - 0.2f * (float)i - 0.05f * sinf(pairPhase + (float)i);
+        float dy = (y - 0.3f - 0.4f * (float)(i % 2)) * 0.6f;
+        if (dx * dx + dy * dy < 0.006f) c = 0.2f + 0.25f * (float)((i * 3) % 4);
+    }
+    out[0] = out[1] = out[2] = c;
+}
+
+static M5Video pairPictures[8];
+
+// Seconds of the stream at 10 frames a second, another picture every one of them. How often the copy was asked for.
+static int pairSeconds(XrCtx* c, int seconds) {
+    int asked = 0;
+    for (int f = 0; f < seconds * 10; f++) {
+        backClock += 100000000LL;
+        video = pairPictures[(f / 10) % 8];
+        uint64_t before = c->ambiDetectSerial;
+        m5_frame(&g, c, glowBody, NULL);
+        asked += c->ambiDetectSerial != before;
+    }
+    return asked;
+}
+
+static void pairStart(XrCtx* c, Settings* s, const char* app, int profile) {
+    xrStream3dStart(s, app, profile);
+    xrStream3dFrame(c, s);
+    noticeInit(&c->notices);
+}
+
+// The notice's second line names what to do for the size of the pair, with every row it takes: Full-size SBS is greyed
+// on the Settings page until 3D source is the pair's
+static void pairNoticeWords(XrCtx* c) {
+    static const struct { int kind, w, h, fullSet, button; const char* text; const char* more; } CASES[] = {
+        { STEREO_SOURCE_SBS, 1920, 1080, 0, 1, "This picture looks like SBS 3D",
+          "To see it in 3D, hold the bar's 3D button and pick SBS." },
+        { STEREO_SOURCE_TB, 1920, 1080, 0, 0, "This picture looks like Top-bottom 3D",
+          "To see it in 3D, set 3D source to Top-bottom on the 3D tab." },
+        { STEREO_SOURCE_SBS, 3840, 1080, 0, 1, "This picture looks like SBS 3D",
+          "On the Settings page, turn on 3D, set 3D source to SBS and turn on Full-size SBS." },
+        { STEREO_SOURCE_TB, 1920, 2160, 0, 1, "This picture looks like Top-bottom 3D",
+          "On the Settings page, turn on 3D, set 3D source to Top-bottom and turn on Full-size SBS." },
+        { STEREO_SOURCE_SBS, 3840, 1080, 1, 1, "This picture looks like SBS 3D",
+          "To see it in 3D, hold the bar's 3D button and pick SBS." },
+        { STEREO_SOURCE_SBS, 1920, 1080, 1, 1, "This picture looks like SBS 3D",
+          "On the Settings page, turn on 3D, set 3D source to SBS and turn off Full-size SBS." },
+    };
+    int fw = c->frameWidth, fh = c->frameHeight, set = c->sbsFullSet, button = c->stereoButtonReady;
+    for (size_t i = 0; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
+        char text[96], more[192];
+        c->frameWidth = CASES[i].w;
+        c->frameHeight = CASES[i].h;
+        c->sbsFullSet = CASES[i].fullSet;
+        c->stereoButtonReady = CASES[i].button;
+        xrPairNoticeText(c, CASES[i].kind, text, sizeof(text), more, sizeof(more));
+        CHECK(!strcmp(text, CASES[i].text));
+        CHECK(!strcmp(more, CASES[i].more));
+    }
+    c->frameWidth = fw;
+    c->frameHeight = fh;
+    c->sbsFullSet = set;
+    c->stereoButtonReady = button;
+}
+
+static void pairNoticeGroup(void) {
+    int64_t (*keptClock)(void) = xrBacklightClock;
+    M5Video kept = video;
+    XrCtx* c = newCtx();
+    m5_frame(&g, c, NULL, NULL);
+    for (int i = 0; i < 8; i++) {
+        pairPhase = 0.9f * (float)i;
+        m5_video(&g, c, &pairPictures[i], 640, 360, sidePair);
+    }
+    backClock = 1000000000LL;
+    xrBacklightClock = fixedClock;
+    Settings s;
+    settings_defaults(&s);
+    s.stereo = 0;
+    xrDepthConfigure(c, &s);
+    c->ambilightOn = 0;
+    c->frameWidth = 640;
+    c->frameHeight = 360;
+    pairNoticeWords(c);
+    // Off, as it comes: nothing is drawn or read back
+    pairStart(c, &s, "Desktop", 0);
+    CHECK(pairSeconds(c, 20) == 0 && c->notices.count == 0);
+    // On: a copy every two seconds, said at the fourth, then nothing more
+    s.pair_notice = 1;
+    pairStart(c, &s, "Desktop", 0);
+    int asked = pairSeconds(c, 20);
+    printf("  a pair for 20 s: %d copies, %d notices\n", asked, c->notices.count);
+    CHECK(asked == PAIR_LOOK_AGREE && c->notices.count == 1);
+    CHECK(pairSeconds(c, 120) == 0);
+    // The same stream through a new context (the flat window's turn): not again
+    noticeInit(&c->notices);
+    xrStream3dFrame(c, &s);
+    CHECK(pairSeconds(c, 20) == 0 && c->notices.count == 0);
+    // Not with a tag, a profile, a source picked in the headset, the 3D on, the notices off, or a source in the app's look
+    pairStart(c, &s, "Film [HSBS]", 0);
+    CHECK(pairSeconds(c, 5) == 0);
+    pairStart(c, &s, "Desktop", 1);
+    CHECK(pairSeconds(c, 5) == 0);
+    pairStart(c, &s, "Desktop", 0);
+    CHECK(xrDepthSetSource(c, c->stereoSource) == 0);   // the one it has: a pick all the same
+    CHECK(pairSeconds(c, 5) == 0);
+    pairStart(c, &s, "Desktop", 0);
+    c->stereoLive = 1;
+    CHECK(pairSeconds(c, 5) == 0);
+    c->stereoLive = 0;
+    c->notices.level = NOTICES_OFF;
+    CHECK(pairSeconds(c, 5) == 0);
+    c->notices.level = NOTICES_ALL;
+    s.looks[0].hash = s.look_app = 0x123;
+    s.look_count = 1;
+    xrStream3dFrame(c, &s);
+    CHECK(c->pairNotice == 1);   // a look with no 3D source in it
+    s.looks[0].has = ~0u;
+    xrStream3dFrame(c, &s);
+    CHECK(c->pairNotice == 0 && pairSeconds(c, 5) == 0);
+    s.look_app = 0;
+    s.look_count = 0;
+    xrStream3dFrame(c, &s);
+    // With the glow on it goes by the letterbox detector's copy, one in 30 frames (3 s here), and asks for none
+    c->ambilightOn = 1;
+    c->ambiBarCounter = 0;
+    asked = pairSeconds(c, 13);
+    CHECK(asked == 120 / AMBI_BAR_PERIOD && c->notices.count == 1);
+    c->ambilightOn = 0;
+    CHECK(c->ambiBarApplied[AMBI_EDGE_TOP] == 0 && c->ambiBarApplied[AMBI_EDGE_LEFT] == 0);
+    // A 2D picture: ten looks, then two a minute, and nothing said
+    pairFlat = 1;
+    for (int i = 0; i < 8; i++) {
+        m5_video_free(c, &pairPictures[i]);
+        pairPhase = 0.9f * (float)i;
+        m5_video(&g, c, &pairPictures[i], 640, 360, sidePair);
+    }
+    pairFlat = 0;
+    pairStart(c, &s, "Desktop", 0);
+    asked = pairSeconds(c, 140);
+    printf("  a 2D picture for 140 s: %d copies, %d notices\n", asked, c->notices.count);
+    CHECK(asked >= PAIR_LOOK_FIRST && asked <= PAIR_LOOK_FIRST + 5 && c->notices.count == 0);
+    xrStream3dEnd();
+    for (int i = 0; i < 8; i++) m5_video_free(c, &pairPictures[i]);
+    xrBacklightClock = keptClock;
+    video = kept;
+    xrWorldDestroy(c);
+    free(c);
 }
 
 static void glowGroup(void) {
@@ -1925,6 +2086,56 @@ static void splitBody(XrCtx* ctx, VkCommandBuffer cmd, void* user) {
     }
 }
 
+// Native (lane detect-160): [screen] shape: the whole frame, no part of it cut, drawn at the size the shape comes to,
+// and the glow round it in that shape
+static void shapeGroup(void) {
+    static const float WANT[] = { 16.0f / 9.0f, 4.0f / 3.0f, 1.6f, 16.0f / 9.0f, 64.0f / 27.0f, 32.0f / 9.0f };
+    XrCtx* c = newCtx();
+    m5_frame(&g, c, NULL, NULL);
+    m5_video(&g, c, &video, 1920, 1080, splitCode);
+    c->ambilightOn = 1;
+    c->ambiIntensity = 1.0f;
+    for (int k = 0; k < PICTURE_SHAPE_COUNT; k++) {
+        c->pictureShape = k;
+        CHECK(xrPictureShape(c, 1920, 1080) || k == PICTURE_SHAPE_SENT || k == PICTURE_SHAPE_16_9);
+        int w = c->videoWidth, h = c->videoHeight;
+        CHECK_NEAR((float)w / (float)h, WANT[k], 2e-3);
+        WarpShot pic;
+        memset(&pic, 0, sizeof(pic));
+        pic.w = w;
+        pic.h = h;
+        m5_image(&g, c, &pic.target, w, h, VK_FORMAT_R8G8B8A8_UNORM,
+                 VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+        VkCommandBuffer cmd = m5_begin(&g);
+        c->frameCmd = cmd;
+        warpBody(c, cmd, &pic);
+        c->frameCmd = VK_NULL_HANDLE;
+        m5_submit(&g, cmd, NULL, 0);
+        uint8_t* px = malloc((size_t)w * h * 4);
+        m5_readback(&g, pic.target.img.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, w, h, px);
+        int worst = 0;
+        for (int y = 0; y <= 8; y++) {
+            for (int x = 0; x <= 8; x++) {
+                int at[2] = { x * (w - 1) / 8, y * (h - 1) / 8 };
+                const uint8_t* p = &px[((size_t)at[1] * w + at[0]) * 4];
+                int du = abs(p[0] - (int)(255.0f * (at[0] + 0.5f) / w)), dv = abs(p[1] - (int)(255.0f * (at[1] + 0.5f) / h));
+                if (du > worst) worst = du;
+                if (dv > worst) worst = dv;
+            }
+        }
+        CHECK(worst <= 6);
+        free(px);
+        for (int i = 0; i < 4; i++) m5_frame(&g, c, glowBody, NULL);
+        CHECK_NEAR(c->glowDrawnShape.aspect * WANT[k], 1.0, 2e-3);
+        printf("  shape %d: a 1920x1080 frame at %dx%d, off by %d at most, the glow's screen %.3f\n", k, w, h, worst,
+               (double)c->glowDrawnShape.aspect);
+        m5_image_free(c, &pic.target);
+    }
+    m5_video_free(c, &video);
+    xrWorldDestroy(c);
+    free(c);
+}
+
 static void splitGroup(void) {
     enum { W = 1920, H = 804, EYE = 640 };
     XrCtx* c = newCtx();
@@ -2075,11 +2286,13 @@ int main(int argc, char** argv) {
         else skipped++;
     }
     if (all || !strcmp(grp, "glow")) glowGroup();
+    if (all || !strcmp(grp, "pair_notice")) pairNoticeGroup();
     if (all || !strcmp(grp, "room_detail")) roomDetailGroup();
     if (all || !strcmp(grp, "curve")) curveGroup();
     if (all || !strcmp(grp, "edge_fade")) edgeFadeGroup();
     if (all || !strcmp(grp, "supersample")) supersampleGroup();
     if (all || !strcmp(grp, "split")) splitGroup();
+    if (all || !strcmp(grp, "shape")) shapeGroup();
     if (all || !strcmp(grp, "frame_models")) frameModelsGroup();
     if (all || !strcmp(grp, "model_kind")) modelKindGroup();
     if (all || !strcmp(grp, "eye_images")) {

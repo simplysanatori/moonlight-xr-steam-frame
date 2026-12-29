@@ -22,6 +22,7 @@
 //     bottom, the readback's row 0, is the picture's top: the log line says so.
 #include "xr_native.h"
 #include "xr_world.h"
+#include "xr_depth.h"
 
 // The images the ambilight draws into, and the detector's readback. Set up
 // whatever the depth settings are, since the glow needs no depth of any kind.
@@ -299,7 +300,9 @@ void finishAmbiBarDetect(XrCtx* ctx) {
     }
     ctx->ambiDetectPending = 0;
     if (ctx->ambiDetectMap != NULL) {
-        detectAmbiBars(ctx, (const unsigned char*)ctx->ambiDetectMap);
+        // Native (lane detect-160): the bars count the readbacks of their own period only
+        if (ctx->ambiDetectFor & AMBI_FOR_BARS) detectAmbiBars(ctx, (const unsigned char*)ctx->ambiDetectMap);
+        if (ctx->ambiDetectFor & AMBI_FOR_PAIR) xrPairLook(ctx, xrBacklightClock(), (const unsigned char*)ctx->ambiDetectMap);
     }
 }
 

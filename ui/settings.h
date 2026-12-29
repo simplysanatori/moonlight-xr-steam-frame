@@ -244,6 +244,7 @@ typedef struct Settings {
     int steady_depth;      // Moonlight XR v0.5's steadier depth average (depthStableBlend); 0 off
     int ipd_aware;         // native (lane sbs-ipd): the 3D's strength and its far limit from the headset's IPD
     int swap_eyes;         // native (lane depth3d-160): an sbs or top-bottom pair with the right eye first
+    int pair_notice;       // native (lane detect-160): say when a picture shown as 2D looks like an sbs or top-bottom pair
     int depth_scale;       // PLAN 5.6, upstream vrDepthScale: percent gain on the depth's local detail (100 as made)
     int depth_global;      // native (PLAN 5.6): percent gain on the depth's overall shape around the convergence (100 as made)
 
@@ -274,6 +275,7 @@ typedef struct Settings {
     int screen_crop_left, screen_crop_right, screen_crop_top, screen_crop_bottom;
     int screen_edge_fade;       // and how far its edges fade into what is behind it, percent
     int screen_corner_radius;   // native (lane looks-160): how far its corners are rounded, percent of the short side
+    int screen_shape;           // native (lane detect-160): xr_layout.h PICTURE_SHAPE_*, 0 as the PC sends it
     int screen_split;           // native (lane screens-160): xr_split.h SPLIT_OFF, TWO, THREE, WIDE
     char split_two[200], split_three[200], split_wide[200];   // where each split's screens are (splitFormat, SPLIT_TEXT_MAX), "" as they start
     int angular_lock;         // native: pushing or pulling the held screen keeps its size in the view

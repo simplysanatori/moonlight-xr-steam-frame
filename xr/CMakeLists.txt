@@ -15,6 +15,7 @@ target_sources(mlxr_xrui PRIVATE xr_keyboard.c xr_depth.c xr_host.c xr_padcard.c
 target_sources(mlxr_xrui PRIVATE xr_zoom.c)
 target_sources(mlxr_xrui PRIVATE xr_split.c)   # native (lane screens-160)
 target_sources(mlxr_xrui PRIVATE xr_passwin.c)   # native (lane pass-160)
+target_sources(mlxr_xrui PRIVATE xr_fit.c)   # native (lane detect-160)
 target_sources(mlxr_xrui PRIVATE xr_wristglance.c)   # native (lane wristglance-160)
 target_sources(mlxr_xrui PRIVATE xr_dwellmenu.c)   # native (lane radial-dwell)
 # Native (lane sentry-reports): the report sheet's Crash, Report a Problem and Suggest a Feature (report/)

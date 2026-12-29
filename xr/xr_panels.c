@@ -74,6 +74,7 @@ typedef struct {
     int streams;
     char historyPath[1100];
     uint64_t historyKey;
+    char fit[160];        // native (lane detect-160): the advice when nothing else is wrong
 } GraphData;
 
 // Everything a panel is drawn from, by value: the worker never reads the
@@ -453,8 +454,8 @@ static void graphDiag(StatsGraph* g, const GraphData* d) {
         strftime(g->when, sizeof(g->when), "%H:%M:%S", &tm);
         diagAdvice(&d->diag, d->ago, DIAG_MOMENT_S, DIAG_MOMENT_S, g->advice, sizeof(g->advice));
     }
-    else {
-        diagAdvice(&d->diag, 0, DIAG_LIVE_S, 0.0f, g->advice, sizeof(g->advice));
+    else if (diagAdvice(&d->diag, 0, DIAG_LIVE_S, 0.0f, g->advice, sizeof(g->advice)) == DIAG_CLEAR && d->fit[0]) {
+        snprintf(g->advice, sizeof(g->advice), "%s", d->fit);
     }
 }
 
@@ -1796,6 +1797,7 @@ static void updateGraphs(XrCtx* ctx, XrPanels* p, int64_t now) {
         j.graph->keys = xrStatsKeys(ctx);
         j.graph->historyKey = ctx->diagKey;
         snprintf(j.graph->historyPath, sizeof(j.graph->historyPath), "%s", ctx->diagHistoryPath);
+        xrFitText(ctx, 1, j.graph->fit, sizeof(j.graph->fit));
         p->graphsNs = now;
     }
     p->stripNs = now;

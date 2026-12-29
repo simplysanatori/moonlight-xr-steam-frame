@@ -6,6 +6,7 @@
 #include "xr_world.h"
 
 #include "xr_native.h"
+#include "xr_depth.h"
 
 #include <string.h>
 
@@ -902,6 +903,16 @@ void xrWorldVideoFrame(XrCtx* ctx, const MlxrVideo* video) {
         if (ctx->ambiBarCounter >= AMBI_BAR_PERIOD && !ctx->ambiDetectPending) {
             ctx->ambiBarCounter = 0;
             runAmbiBarDetect(ctx, video);
+            ctx->ambiDetectFor = AMBI_FOR_BARS | (xrPairLookDue(ctx, xrBacklightClock()) ? AMBI_FOR_PAIR : 0);
+        }
+    }
+    else if (xrPairLookOn(ctx)) {
+        // Native (lane detect-160): the pair notice looks at the bars' copy where they are looked for, else at one of
+        // its own every few seconds
+        finishAmbiBarDetect(ctx);
+        if (!ctx->ambiDetectPending && xrPairLookDue(ctx, xrBacklightClock())) {
+            runAmbiBarDetect(ctx, video);
+            ctx->ambiDetectFor = AMBI_FOR_PAIR;
         }
     }
     xrGpuTimeEnd(ctx, GPU_GLOW);

@@ -450,6 +450,16 @@ int sbsEyeHalf(int eye, int swap);
 // a half size pair (stretched back to the frame's shape), one eye's half for a
 // full size one (side by side halves the width, top-bottom the height).
 void sbsPictureSize(int source, int full, int frameW, int frameH, int* w, int* h);
+// Native (lane detect-160): [screen] shape, the shape a squeezed picture is shown in (Moonlight XR's aspect override):
+// as the PC sends it, or one of these
+enum { PICTURE_SHAPE_SENT = 0, PICTURE_SHAPE_4_3, PICTURE_SHAPE_16_10, PICTURE_SHAPE_16_9, PICTURE_SHAPE_21_9,
+       PICTURE_SHAPE_32_9, PICTURE_SHAPE_COUNT };
+// The size a decoded frame of frameW x frameH is drawn and shown at, the one place every shape comes from: what one
+// eye sees of it (sbsPictureSize, the whole frame with STEREO_SOURCE_DEPTH), or with whole a pair as it is with its 3D
+// off, in the shape asked for. The shape is one eye's, and a pair shown whole is stretched as much. The side that
+// grows does, so no pixel of the stream is lost, up to twice the frame's pixels and PICTURE_SHAPE_WIDEST across.
+#define PICTURE_SHAPE_WIDEST 5120
+void pictureShownSize(int shape, int source, int full, int whole, int frameW, int frameH, int* w, int* h);
 // A point on the picture (0..1 each way) onto the left (top) eye's half of the
 // frame, where the PC's pointer lives
 void sbsPointerUv(int source, float* u, float* v);

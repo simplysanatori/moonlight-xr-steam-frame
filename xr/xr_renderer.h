@@ -384,6 +384,9 @@ typedef struct XrVkImage {
 
 // Letterbox and pillarbox detection (upstream xr_renderer.h)
 #define AMBI_BAR_PERIOD 30
+// Native (lane detect-160): what the readback was asked for, the letterbox bars, the pair notice or both
+#define AMBI_FOR_BARS 1
+#define AMBI_FOR_PAIR 2
 #define AMBI_BAR_LUMA 0.09f
 #define AMBI_BAR_MAX 10
 #define AMBI_BAR_APPLY 4
@@ -488,6 +491,14 @@ typedef struct XrCtx {
     int chromaFromLuma;
     int layerFlagsLogged;
 
+    // Native (lane detect-160), xr_fit.c: the stream's pixels a side for each the headset shows on the screen (0 not
+    // looked at yet), the FitVerdict on it and the SETTINGS_RESOLUTION_PRESETS index to stream instead
+    struct XrFit {
+        float ratio;
+        int verdict;
+        int preset;
+    } fit;
+
     int videoWidth;
     int videoHeight;
     // Native (lane picture-160): the decoded frame the picture is of, the shape its Size is kept for where that is
@@ -498,6 +509,7 @@ typedef struct XrCtx {
     // The crop: percent off the left, right, top and bottom, and where that leaves the picture: videoWidth x
     // videoHeight of a picWidth x picHeight one, from cropX, cropY (picWidth 0 with no crop)
     int cropPct[4];
+    int pictureShape;   // native (lane detect-160): and [screen] shape, PICTURE_SHAPE_*, before the crop
     int picWidth, picHeight, cropX, cropY;
     // How far in from each edge the picture fades out, a share of its short side (0 none), and whether the image the
     // flat picture's quad shows was drawn with one
@@ -622,6 +634,8 @@ typedef struct XrCtx {
     void* ambiDetectMap;
     int ambiDetectPending;
     uint64_t ambiDetectSerial; // native (lane frames-in-flight): the frame that copied it
+    int ambiDetectFor;         // native (lane detect-160): who asked for it, AMBI_FOR_*
+    int pairNotice;            // and [3d] pair_notice, 0 when the app's own look has a 3D source (xr_depth.c)
     int ambiBarDetect;
     int ambiBarCounter;
     int ambiBarApplied[AMBI_EDGES];
@@ -1943,6 +1957,9 @@ void xrZoomPointer(const XrCtx* ctx, float* u, float* v);
 // rect the whole picture is drawn through for that (pictureCropDraw)
 void xrPictureCrop(const XrCtx* ctx, float rect[4]);
 void xrPictureFull(const XrCtx* ctx, int* w, int* h);
+// Native (lane detect-160): the size to name it by in the stats, the log and the History list: the frame's own while
+// [screen] shape stretches it
+void xrPictureSent(const XrCtx* ctx, int* w, int* h);
 void xrPicturePart(const XrCtx* ctx, float rect[4]);
 void xrPictureDraw(const XrCtx* ctx, float rect[4]);
 // The middle of a w x h picture the edge fade and the rounded corners leave opaque, all of it with neither, 0 with

@@ -3201,11 +3201,10 @@ int main(int argc, char** argv) {
     // native (lane perapp-160): before anything reads the picture or the room, the look of the app about to stream
     xrLookStart(&g_settings);
     {
-        int pw = cfg.videoWidth, ph = cfg.videoHeight;
+        int pw, ph;
         // native (lane picture-160): with the 3D off too, when the whole pair is shown (xrPictureShape)
-        if (g_settings.stereo_source != STEREO_SOURCE_DEPTH) {
-            sbsPictureSize(g_settings.stereo_source, g_settings.sbs_full, cfg.videoWidth, cfg.videoHeight, &pw, &ph);
-        }
+        pictureShownSize(g_settings.screen_shape, g_settings.stereo_source, g_settings.sbs_full, 0, cfg.videoWidth,
+                         cfg.videoHeight, &pw, &ph);
         int was = g_settings.screen_width_cm;
         int derived = settings_screen_picture(&g_settings, pw, ph);
         MLOG_I("config: screen %d cm wide at %dx%d, Size %d cm%s", was, pw, ph, g_settings.screen_width_cm,

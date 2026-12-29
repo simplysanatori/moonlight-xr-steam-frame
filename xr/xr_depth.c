@@ -22,6 +22,7 @@
 #include "xr_world.h"
 #include "xr_heat.h"
 #include "xr_stream3d.h"
+#include "xr_pairlook.h"
 
 // ---- the engine -----------------------------------------------------------------
 
@@ -264,6 +265,7 @@ const char* xrDepthModelPath(XrCtx* ctx) {
 static pthread_mutex_t g_stream3dLock = PTHREAD_MUTEX_INITIALIZER;
 static Stream3d g_stream3d;
 static unsigned g_stream3dGen;
+static PairWatch g_pairWatch;   // native (lane detect-160)
 
 static const char* pairName(int source, int full) {
     return source == STEREO_SOURCE_TB ? (full ? "top-bottom, full size" : "top-bottom, half size")
@@ -274,6 +276,8 @@ void xrStream3dStart(const Settings* s, const char* app, int profileSets) {
     pthread_mutex_lock(&g_stream3dLock);
     int was = g_stream3d.tagged;
     int from = stream3dStart(&g_stream3d, app, profileSets);
+    memset(&g_pairWatch, 0, sizeof(g_pairWatch));
+    g_pairWatch.quiet = from != STREAM3D_FROM_SETTINGS;
     // Nothing for the context to take in when there was no tag and is none
     if (was || g_stream3d.tagged) g_stream3dGen++;
     pthread_mutex_unlock(&g_stream3dLock);
@@ -310,9 +314,17 @@ void xrStream3dPictureSize(const Settings* s, int frameW, int frameH, int* w, in
     pthread_mutex_lock(&g_stream3dLock);
     stream3dInForce(&g_stream3d, &source, &full, &stereo);
     pthread_mutex_unlock(&g_stream3dLock);
-    *w = frameW;
-    *h = frameH;
-    if (source != STEREO_SOURCE_DEPTH) sbsPictureSize(source, full, frameW, frameH, w, h);
+    pictureShownSize(s->screen_shape, source, full, 0, frameW, frameH, w, h);
+}
+
+void xrStream3dWholeSize(const Settings* s, int frameW, int frameH, int* w, int* h) {
+    int source = s->stereo_source, full = s->sbs_full, stereo = s->stereo;
+    if (s->screen_shape) {
+        pthread_mutex_lock(&g_stream3dLock);
+        stream3dInForce(&g_stream3d, &source, &full, &stereo);
+        pthread_mutex_unlock(&g_stream3dLock);
+    }
+    pictureShownSize(s->screen_shape, source, full, 1, frameW, frameH, w, h);
 }
 
 int xrStream3dStoreStereo(XrCtx* ctx, Settings* s) {
@@ -413,7 +425,64 @@ static int sourceInto(XrCtx* ctx, int source) {
     return mode;
 }
 
+// ---- the notice that a picture looks like a pair (native, lane detect-160) ----------------------------
+
+_Static_assert(PAIR_LOOK_GRID == AMBI_SAMPLE_TEX, "the pair is looked for in the letterbox detector's copy");
+
+int xrPairLookOn(const XrCtx* ctx) {
+    return ctx->pairNotice && ctx->stereoMode != DEPTH_MODE_SBS && !ctx->stereoLive
+            && noticeAllowed(ctx->notices.level, TOAST_TEXT);
+}
+
+int xrPairLookDue(const XrCtx* ctx, int64_t now) {
+    if (!xrPairLookOn(ctx)) {
+        return 0;
+    }
+    pthread_mutex_lock(&g_stream3dLock);
+    int due = pairWatchDue(&g_pairWatch, now);
+    pthread_mutex_unlock(&g_stream3dLock);
+    return due;
+}
+
+void xrPairNoticeText(const XrCtx* ctx, int kind, char* text, size_t textCap, char* more, size_t moreCap) {
+    const char* name = ui_str(kind == STEREO_SOURCE_TB ? UIS_SOURCE_TB : UIS_SOURCE_SBS);
+    int full = pairLooksFull(kind, ctx->frameWidth, ctx->frameHeight);
+    snprintf(text, textCap, ui_str(UIS_PAIR_NOTICE), name);
+    // Picked in the headset it would show at the wrong size, which only the flat window can change. Full-size SBS is
+    // greyed there while the source is the depth model, and a source picked there leaves the 3D off, so all three rows.
+    // The bar has a 3D button only with a depth model; the 3D tab's row is always there.
+    snprintf(more, moreCap, ui_str(full != ctx->sbsFullSet ? (full ? UIS_PAIR_NOTICE_FULL : UIS_PAIR_NOTICE_HALF)
+                                   : ctx->stereoButtonReady ? UIS_PAIR_NOTICE_BAR : UIS_PAIR_NOTICE_TAB), name);
+}
+
+void xrPairLook(XrCtx* ctx, int64_t now, const unsigned char* rgba) {
+    // Turned off, or 3D on, since it was asked for
+    if (!xrPairLookDue(ctx, now)) {
+        return;
+    }
+    pthread_mutex_lock(&g_stream3dLock);
+    int kind = pairWatchLook(&g_pairWatch, now, rgba);
+    int looks = g_pairWatch.looks;
+    pthread_mutex_unlock(&g_stream3dLock);
+    if (!kind) {
+        return;
+    }
+    char text[96], more[192];
+    xrPairNoticeText(ctx, kind, text, sizeof(text), more, sizeof(more));
+    LOGEV("3d source: the picture (%dx%d) looks like %s, said after %d looks", ctx->frameWidth, ctx->frameHeight,
+          pairName(kind, pairLooksFull(kind, ctx->frameWidth, ctx->frameHeight)), looks);
+    xrPanelsNoticeLong(ctx, text, more, PAIR_NOTICE_NS);
+}
+
+// Whether the app's own look has a 3D source, which is the user's word on it
+static int lookHasSource(const Settings* s) {
+    const AppLook* l = settings_look_find(s, s->look_app);
+    int value;
+    return l != NULL && settings_look_value(l, "3d.stereo_source", &value);
+}
+
 void xrStream3dFrame(XrCtx* ctx, const Settings* s) {
+    ctx->pairNotice = s->pair_notice && !lookHasSource(s);
     int source = s->stereo_source, full = s->sbs_full, stereo = s->stereo;
     pthread_mutex_lock(&g_stream3dLock);
     int same = ctx->stream3dGen == g_stream3dGen;
@@ -437,6 +506,9 @@ void xrStream3dFrame(XrCtx* ctx, const Settings* s) {
 }
 
 int xrDepthSetSource(XrCtx* ctx, int source) {
+    pthread_mutex_lock(&g_stream3dLock);
+    g_pairWatch.quiet = 1;   // native (lane detect-160): the user has picked, whatever it was
+    pthread_mutex_unlock(&g_stream3dLock);
     if (source < 0 || source >= STEREO_SOURCE_COUNT || source == ctx->stereoSource) {
         return 0;
     }
@@ -546,24 +618,25 @@ void xrDepthPointerUv(XrCtx* ctx, float* u, float* v) {
     sbsPointerUv(pairShownSource(ctx->stereoMode, ctx->stereoSource, ctx->drawnEyes), u, v);
 }
 
+// The source a frame is a pair of, STEREO_SOURCE_DEPTH for none
+static int pairSource(const XrCtx* ctx) {
+    return ctx->stereoMode == DEPTH_MODE_SBS ? ctx->stereoSource : STEREO_SOURCE_DEPTH;
+}
+
 void xrDepthPictureSize(XrCtx* ctx, int frameW, int frameH, int* w, int* h) {
     // Native (lane picture-160): with the 3D off a pair is the PC's whole picture, as sent
-    if (pairShownSource(ctx->stereoMode, ctx->stereoSource, ctx->stereoLive ? 2 : 1) == STEREO_SOURCE_DEPTH) {
-        *w = frameW;
-        *h = frameH;
-        return;
-    }
     // A full size pair: one eye's half is the picture (3840x1080 shows as a
     // 1920x1080 screen); a half size one is stretched back to the frame's shape
-    sbsPictureSize(ctx->stereoSource, ctx->sbsFull, frameW, frameH, w, h);
+    int whole = pairShownSource(ctx->stereoMode, ctx->stereoSource, ctx->stereoLive ? 2 : 1) == STEREO_SOURCE_DEPTH;
+    pictureShownSize(ctx->pictureShape, pairSource(ctx), ctx->sbsFull, whole, frameW, frameH, w, h);
 }
 
 void xrDepthPairShape(XrCtx* ctx, int frameW, int frameH, int* w, int* h) {
-    *w = frameW;
-    *h = frameH;
-    if (ctx->stereoMode == DEPTH_MODE_SBS) {
-        sbsPictureSize(ctx->stereoSource, ctx->sbsFull, frameW, frameH, w, h);
-    }
+    pictureShownSize(ctx->pictureShape, pairSource(ctx), ctx->sbsFull, 0, frameW, frameH, w, h);
+}
+
+void xrDepthWholeSize(XrCtx* ctx, int frameW, int frameH, int* w, int* h) {
+    pictureShownSize(ctx->pictureShape, pairSource(ctx), ctx->sbsFull, 1, frameW, frameH, w, h);
 }
 
 int xrDepthChainWidth(XrCtx* ctx, int pictureWidth) {

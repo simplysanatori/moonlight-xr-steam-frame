@@ -11,6 +11,7 @@
 
 #include "check.h"
 #include "scene.h"
+#include "xr_fitres.h"
 #include "xr_host.h"
 
 #define FAKE(n) ((uintptr_t)(n))
@@ -1381,7 +1382,111 @@ static void pictures(const char* dir) {
     scene_free(s);
 }
 
+// ---- the stream's resolution against the screen (native, lane detect-160) ------------------------------------------
+
+// The screen 3 m off and as wide as asked, seen from an eye with 24 pixels a degree
+static float fitOn(Scene* s, int w, int h, float width, char line[160]) {
+    XrCtx* c = s->ctx;
+    XrView eye = { XR_TYPE_VIEW };
+    eye.pose.orientation.w = 1.0f;
+    eye.fov = (XrFovf){ -0.959931f, 0.959931f, 0.959931f, -0.959931f };   // 55 degrees each way
+    c->recommendedEyeWidth = c->recommendedEyeHeight = 2640;
+    if (!c->split.live) {
+        xrPictureShape(c, w, h);
+        c->panelCurve = 0.0f;
+        c->screenPose = (XrPosef){ { 0.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, -3.0f } };
+        c->screenWidth = width;
+    }
+    memset(&c->fit, 0, sizeof(c->fit));
+    xrFitLook(c, &s->settings, &eye);
+    xrFitText(c, 0, line, 160);
+    return c->fit.ratio;
+}
+
+static void resolution(void) {
+    char line[160], advice[160];
+    Scene* s = wide(2560, 1440);
+    XrCtx* c = s->ctx;
+    c->cylinderSupported = 1;
+    CHECK_NEAR(fitOn(s, 2560, 1440, 3.0f, line), 1.96, 0.01);
+    CHECK(!line[0]);
+    CHECK_NEAR(fitOn(s, 3840, 2160, 3.0f, line), 2.94, 0.01);
+    CHECK(!strcmp(line, "At this screen size, 1440p (2560x1440) is enough"));
+    xrFitText(c, 1, advice, sizeof(advice));
+    CHECK(!strcmp(advice, "The stream has more pixels than this screen size shows. 1440p (2560x1440) is enough."));
+    // Zoomed in to a quarter of it, and cropped to 60 percent each way
+    c->zoomPct = 200;
+    CHECK_NEAR(fitOn(s, 3840, 2160, 3.0f, line), 1.47, 0.01);
+    CHECK(!line[0]);
+    c->zoomPct = 100;
+    for (int i = 0; i < 4; i++) c->cropPct[i] = 20;
+    CHECK_NEAR(fitOn(s, 3840, 2160, 3.0f, line), 2.94 * 0.6, 0.01);
+    CHECK(!line[0]);
+    memset(c->cropPct, 0, sizeof(c->cropPct));
+    // A stream too small for a wall; H.264 has the same sizes there
+    fitOn(s, 1280, 720, 8.0f, line);
+    CHECK(!strcmp(line, "At this screen size, 1440p (2560x1440) would be sharper"));
+    // A wide one gets a wide size, and none the decoder cannot do
+    fitOn(s, 3840, 1600, 1.5f, line);
+    CHECK(!strcmp(line, "At this screen size, 1080p (2560x1080) is enough"));
+    CHECK(fitOn(s, 3440, 1440, 8.0f, line) > 0.0f && !line[0]);
+    // Bent round you it covers more of the view than flat
+    float flat = fitOn(s, 2560, 1440, 3.0f, line);
+    c->panelCurve = 1.0f;
+    c->screenRadius = 3.0f;
+    CHECK(xrPictureCurved(c));
+    XrView eye = { XR_TYPE_VIEW };
+    eye.pose.orientation.w = 1.0f;
+    eye.fov = (XrFovf){ -0.959931f, 0.959931f, 0.959931f, -0.959931f };
+    xrFitLook(c, &s->settings, &eye);
+    CHECK(c->fit.ratio < 0.98f * flat && c->fit.ratio > 0.9f * flat);
+    c->panelCurve = 0.0f;
+    // A pair: an eye's half with the 3D on, the whole frame with it off
+    c->stereoMode = DEPTH_MODE_SBS;
+    c->stereoSource = STEREO_SOURCE_SBS;
+    c->sbsFull = 0;
+    c->stereoLive = 1;
+    c->drawnEyes = 2;
+    CHECK_NEAR(fitOn(s, 2560, 1440, 3.0f, line), 1.96 * sqrt(0.5), 0.01);
+    c->stereoLive = 0;
+    c->drawnEyes = 1;
+    CHECK_NEAR(fitOn(s, 2560, 1440, 3.0f, line), 1.96, 0.01);
+    scene_free(s);
+    // Split in two: each screen has half the pixels, and the larger decides
+    s = wide(3840, 1080);
+    split(s, SPLIT_TWO);
+    CHECK(s->ctx->split.live == SPLIT_TWO);
+    float two = fitOn(s, 3840, 1080, 0.0f, line);
+    SplitPlace at;
+    xrSplitPlace(s->ctx, 0, &at);
+    float covers = fitShown((Vec3){ 0, 0, 0 }, &at, 24.0f, 24.0f);
+    CHECK_NEAR(two, sqrtf(1920.0f * 1080.0f) / covers, 0.02);
+    // Native (lane detect-160): a 32:9 desktop sent squeezed into 16:9, in its own shape again: each half is 16:9, and
+    // the two are the frame's halves
+    Scene* squeezed = wide(1920, 1080);
+    squeezed->settings.screen_shape = PICTURE_SHAPE_32_9;
+    frame(squeezed);
+    xrPictureShape(squeezed->ctx, 1920, 1080);
+    split(squeezed, SPLIT_TWO);
+    CHECK(squeezed->ctx->split.live == SPLIT_TWO);
+    for (int i = 0; i < 2; i++) {
+        xrSplitPlace(squeezed->ctx, i, &at);
+        CHECK_NEAR(at.width / at.height, 16.0 / 9.0, 1e-3);
+        const XrCompositionLayerQuad* q[8];
+        CHECK(videos(squeezed, q) == 2);
+        CHECK(q[i]->subImage.imageRect.extent.width == 1920 && q[i]->subImage.imageRect.extent.height == 1080);
+        CHECK(q[i]->subImage.imageRect.offset.x == 0 || q[i]->subImage.imageRect.offset.x == 1920);
+    }
+    scene_free(squeezed);
+    // No picture yet
+    s->ctx->frameWidth = 0;
+    fitOn(s, 0, 0, 0.0f, line);
+    CHECK(s->ctx->fit.ratio == 0.0f && !line[0]);
+    scene_free(s);
+}
+
 int main(void) {
+    resolution();
     cuts(3440, 1440, 0, 0);
     cuts(2563, 1081, 0, 0);
     cuts(3440, 1440, 7, 5);
