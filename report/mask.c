@@ -252,7 +252,8 @@ static char* strip_dup(const char* s) {
     return d;
 }
 
-// Adds to a list kept longest first (by characters), the earlier one first among equals
+// Adds to a list kept longest first (by characters), then in byte order: the order decides the numbers the tokens
+// get, and tools/bug-report.sh sorts the same way
 static void list_add(char*** list, int* n, const char* raw) {
     char* v = strip_dup(raw);
     if (!v) return;
@@ -264,7 +265,11 @@ static void list_add(char*** list, int* n, const char* raw) {
     *list = l;
     size_t len = count_cp(v);
     int at = *n;
-    while (at > 0 && count_cp(l[at - 1]) < len) at--;
+    while (at > 0) {
+        size_t before = count_cp(l[at - 1]);
+        if (before > len || (before == len && strcmp(l[at - 1], v) < 0)) break;
+        at--;
+    }
     memmove(l + at + 1, l + at, (size_t)(*n - at) * sizeof(char*));
     l[at] = v;
     (*n)++;

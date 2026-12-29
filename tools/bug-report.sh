@@ -139,9 +139,10 @@ raw, out, names_p, ssids_p, home, users_p = sys.argv[1:7]
 def lines(p):
     try: return [l.strip() for l in open(p, encoding="utf-8", errors="replace") if l.strip()]
     except OSError: return []
-names = sorted(set(lines(names_p)), key=len, reverse=True)
-ssids = sorted(set(lines(ssids_p)), key=len, reverse=True)
-users = sorted(set(lines(users_p)), key=len, reverse=True)
+def longest_first(l): return sorted(set(l), key=lambda v: (-len(v), v))   # a fixed order, as report/mask.c's: it numbers the tokens
+names = longest_first(lines(names_p))
+ssids = longest_first(lines(ssids_p))
+users = longest_first(lines(users_p))
 tokens = {}
 def tok(kind, value, label=None):
     key = (kind, value.lower())
