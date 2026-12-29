@@ -107,6 +107,7 @@ for v in "$HERE/VERSION" "$HERE/../VERSION"; do [ -f "$v" ] && { head -n 1 "$v" 
     # Only the names are read, to be masked; the files themselves are never bundled.
     [ -f "$CFG/hosts.ini" ] && sed -nE 's/^[[:space:]]*name[[:space:]]*=[[:space:]]*(.*[^[:space:]])[[:space:]]*$/\1/p' "$CFG/hosts.ini"
     for qc in "$HOME/.config/Moonlight Game Streaming Project/Moonlight.conf" \
+              "${XDG_CONFIG_HOME:-$HOME/.config}/Moonlight Game Streaming Project/Moonlight.conf" \
               "$HOME/.var/app/com.moonlight_stream.Moonlight/config/Moonlight Game Streaming Project/Moonlight.conf"; do
         [ -f "$qc" ] && sed -nE 's/^(hosts\\)?[0-9]+\\hostname=(.*[^[:space:]])[[:space:]]*$/\2/p' "$qc"
     done
@@ -117,7 +118,8 @@ for v in "$HERE/VERSION" "$HERE/../VERSION"; do [ -f "$v" ] && { head -n 1 "$v" 
                 && sed -nE 's/^(hosts\\)?[0-9]+\\hostname=(.*[^[:space:]])[[:space:]]*$/\2/p' "$qc/$qp/$qp.conf"
         done
     done
-} | sed -E 's/^"(.*)"$/\1/' | sort -u | grep -vixE '.{0,2}|true|false|localhost|frame|steamdeck|steamfr(a|)me' > "$WORK/names.txt"
+    # Qt's files have \" and \\ for " and \, and so do some of its log lines: such a name both ways
+} | sed -E 's/^"(.*)"$/\1/; /\\["\\]/{p;s/\\(["\\])/\1/g;}' | sort -u | grep -vixE '.{0,2}|true|false|localhost|frame|steamdeck|steamfr(a|)me' > "$WORK/names.txt"
 { id -un 2>/dev/null; echo "${USER:-}"; } | sort -u | grep -vxE '.{0,2}' > "$WORK/users.txt"   # masked as whole words, same case only   # the SteamOS default host names are common words
 {
     command -v iw >/dev/null && iw dev 2>/dev/null | sed -nE 's/^[[:space:]]*ssid (.*)$/\1/p'

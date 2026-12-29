@@ -142,21 +142,27 @@ static void test_launcher_names(void) {
     dirs_for(&d, base);
     snprintf(dir, sizeof dir, "%s/.config/Moonlight XR Native", d.home);
     mkdirp(dir);
-    write_file(dir, "Moonlight XR Native.conf", "[General]\nwidth=2560\n\n[hosts]\n1\\hostname=SLEEPY-PC\n1\\uuid=x\nsize=1\n\n"
-                                                "[hostsbackup]\n1\\hostname=\"Living Room; PC\"\nsize=1\n");
+    write_file(dir, "Moonlight XR Native.conf", "[General]\nwidth=2560\n\n[hosts]\n1\\hostname=SLEEPY-PC\n1\\uuid=x\n2\\hostname=Bob\\\"s Den\n"
+                                                "3\\hostname=\"Attic\\\\Old; PC\"\nsize=3\n\n[hostsbackup]\n1\\hostname=\"Living Room; PC\"\nsize=1\n");
     snprintf(xdg, sizeof xdg, "%s/xdg", base);
     snprintf(dir, sizeof dir, "%s/Other Profile", xdg);
     mkdirp(dir);
     write_file(dir, "Other Profile.conf", "[hosts]\n1\\hostname=profile-pc\nsize=1\n");
+    snprintf(dir, sizeof dir, "%s/Moonlight Game Streaming Project", xdg);
+    mkdirp(dir);
+    write_file(dir, "Moonlight.conf", "[hosts]\n1\\hostname=stock-pc\nsize=1\n");
     for (int k = 0; k < 2; k++) {
         if (k) {
             setenv("XDG_CONFIG_HOME", xdg, 1);
             setenv("MLXR_LAUNCHER_PROFILE", "Other Profile", 1);
         }
         MlxrMasker* m = mlxr_machine_masker(&d, NULL, 0);
-        char* t[1] = { strdup("\"SLEEPY-PC\" is now offline\nSent WoL packet to Living Room; PC via x\n\"profile-pc\" is now offline\n") };
+        char* t[1] = { strdup("\"SLEEPY-PC\" is now offline\nSent WoL packet to Living Room; PC via x\n\"profile-pc\" is now offline\n"
+                              "\"Bob\\\"s Den\" is now offline\nSent WoL packet to Bob\"s Den via x\nSent WoL packet to Attic\\Old; PC via x\n"
+                              "\"stock-pc\" is now offline\n") };
         CHECK(m && mlxr_mask_files(m, t, 1) == 0);
-        CHECK(!HAS(t[0], "SLEEPY-PC") && !HAS(t[0], "Living Room") && (k == 0 || !HAS(t[0], "profile-pc")));
+        CHECK(!HAS(t[0], "SLEEPY-PC") && !HAS(t[0], "Living Room") && (k == 0 || (!HAS(t[0], "profile-pc") && !HAS(t[0], "stock-pc"))));
+        CHECK(!HAS(t[0], "Den") && !HAS(t[0], "Attic"));   // as they are, and as Qt writes them
         free(t[0]);
         mlxr_masker_free(m);
     }

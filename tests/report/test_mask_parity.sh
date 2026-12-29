@@ -82,8 +82,8 @@ printf '[6E1F0C2A-3B4D-4E5F-8A9B-0C1D2E3F4A5B]\nname = test-pc-name\n[0E1F0C2A-3
 printf '# a comment\n[stream]\nhost = 192.168.1.10\nbitrate_kbps = 50000\nresolution = 2560x1440\ncodec = hevc\nfps = 90.5\nlast_server_name = test-pc-name\n[bad section!]\n[vr]\nstats = true\nkeyboard_layout = compact\ngain = -12\nwhat = has space\n[debug]\nfile_log = verbose\n' > "$t/cfg/config.ini"
 printf '[hosts]\n1\\hostname=launcher-only-pc\n2\\hostname=ab\nsize=2\n' > "$t/home-tester/.config/Moonlight Game Streaming Project/Moonlight.conf"
 # a PC added in the flat launcher, never streamed to and off: only its own settings know the name
-printf '[hosts]\n1\\hostname=native-only-pc\n2\\hostname="Den; Upstairs"\nsize=2\n' > "$t/home-tester/.config/Moonlight XR Native/Moonlight XR Native.conf"
-printf '00:00:01 - Qt Info: "native-only-pc" is now offline\n00:00:02 - Qt Info: Sent WoL packet to Den; Upstairs via 192.168.1.255:9\n' > "$t/logs/moonlight-launcher.log"
+printf '[hosts]\n1\\hostname=native-only-pc\n2\\hostname="Den; Upstairs"\n3\\hostname=Bob\\"s \\\\ Cellar\nsize=3\n' > "$t/home-tester/.config/Moonlight XR Native/Moonlight XR Native.conf"
+printf '00:00:01 - Qt Info: "native-only-pc" is now offline\n00:00:02 - Qt Info: Sent WoL packet to Den; Upstairs via 192.168.1.255:9\n00:00:03 - Qt Info: "Bob\\"s \\\\ Cellar" is now offline\n00:00:04 - Qt Info: Sent WoL packet to Bob"s \\ Cellar via 192.168.1.255:9\n' > "$t/logs/moonlight-launcher.log"
 ray_row='1000000000,0,0xf,0.0000,0.0000,0.0000'
 for o in out1 out2; do
     printf 't_ns,to_head,head_flags,hx,hy,hz\nold-row-not-wanted\n' > "$t/$o/ray-20260101-000000.csv"
@@ -113,7 +113,7 @@ for f in $(ls "$t/x-out1"); do
     fi
 done
 # and the masking itself did its work (the same list the script's own test checks)
-for s in 192.168.1.10 test-pc-name other-pc-name a-test-box-name saved-pc-only launcher-only-pc native-only-pc Upstairs "Robin's" 'Example Home Net' 6E1F0C2A someone@example.com /home/someone 76561198012345678 parity-headset-x quiet-pc-7 lab-box-12; do
+for s in 192.168.1.10 test-pc-name other-pc-name a-test-box-name saved-pc-only launcher-only-pc native-only-pc Upstairs Cellar "Robin's" 'Example Home Net' 6E1F0C2A someone@example.com /home/someone 76561198012345678 parity-headset-x quiet-pc-7 lab-box-12; do
     grep -rqF -- "$s" "$t/x-out2" && { echo "not masked: $s"; fail=1; }
 done
 [ $fail = 0 ] && echo "native zip = bug-report.sh zip ($(ls "$t/x-out1" | wc -l) files)" || exit 1
