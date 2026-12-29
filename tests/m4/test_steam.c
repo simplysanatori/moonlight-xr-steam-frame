@@ -436,6 +436,19 @@ static void gyroTest(Scene* s) {
     frames(c, 150);
     CHECK(c->steam.src == SC_SRC_NONE && padIn(A_FLAG, 0).buttonFlags == A_FLAG);
     padIn(0, 0);
+    // VR ends with it the pointer (Switch to Flat): the PC has it back at once, but for what is still held
+    live(c, 30, 0.0f);
+    CHECK(c->steam.src == SC_SRC_GYRO && scpWantsSensors(pad, 5));
+    CHECK(padIn(A_FLAG, 0).buttonFlags == 0);
+    scpTakeChanged(pad);
+    xrSteamDestroy(c);
+    CHECK(!scpWantsSensors(pad, 5) && scpTakeChanged(pad));
+    CHECK(padIn(A_FLAG, 0).buttonFlags == 0);
+    padIn(0, 0);
+    PadOutPacket back = padIn(A_FLAG, 255);
+    CHECK(back.buttonFlags == A_FLAG && back.rightTrigger == 255);
+    CHECK(!scpSensor(pad, 5, 1, 0.0f, 0.0f, 0.0f, g_us, g_now));
+    padIn(0, 0);
     scpRemove(pad, 5);
     frames(c, 1);
     xrSteamSetting(c, SC_POINTER_OFF);

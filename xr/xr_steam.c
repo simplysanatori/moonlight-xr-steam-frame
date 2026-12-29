@@ -235,6 +235,11 @@ void xrSteamRest(XrCtx* ctx) {
 }
 
 void xrSteamDestroy(XrCtx* ctx) {
+    // The gate is the process's: the PC has the controller back, or it would get a pad at rest for all of Flat
+    PadOutPacket pk;
+    int pointer;
+    scpWant(scPadGlobal(), 0);
+    scpGate(scPadGlobal(), 0, 0, nowNs(), &pk, &pointer);
     scTrackFree(ctx->steam.track);
     ctx->steam.track = NULL;
 }
