@@ -583,10 +583,17 @@ void xrHostFrame(XrCtx* ctx, float* out, int64_t now, int live) {
         // which comes up a key a frame. The stream may well go on (SteamVR's menu)
         xrHostRunAbort(&ctx->hostRun);
         runStep(ctx, out, now);
+        // The keyboard goes with what it was up for, or what is typed on it next would go to the PC. The report
+        // sheet has it for itself.
+        if ((ctx->hostChord.active || ctx->hostCompose.active) && !ctx->reportOpen) {
+            ctx->kbOpen = 0;
+        }
         xrHostChordStop(&ctx->hostChord);
         xrHostComposeStop(&ctx->hostCompose);
         ctx->hostActKind = XR_HOSTACT_NONE;
-        ctx->hostEditStep = XR_HOSTEDIT_NONE;
+        if (ctx->launcher != LAUNCHER_NONE) {
+            ctx->hostEditStep = XR_HOSTEDIT_NONE;   // with the focus only gone for now, its page comes back below
+        }
         return;
     }
     if (!ctx->kbOpen && ctx->hostChord.active) {
