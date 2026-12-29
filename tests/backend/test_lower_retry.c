@@ -20,6 +20,7 @@ typedef struct {
     int64_t now;
     int tries, answered;
     MlxrLowerOffer offer;
+    int asked;              /* the offer was up: once a stream */
 } Session;
 
 /* A try as launchStream makes it: only the app the host still runs is resumed, then the stream connects */
@@ -55,29 +56,44 @@ static MlxrReconnectOutcome attemptLonger(void *u, int n)
     (void)n;
     se->tries++;
     se->answered = mlxr_server_get_info(se->s, false, &se->c, NULL, &e) == MLXR_OK;
-    return start(se) == 0 ? MLXR_RC_OK : MLXR_RC_FAILED;
+    return start(se) == 0 ? MLXR_RC_OK : se->answered ? MLXR_RC_FAILED : MLXR_RC_NO_ANSWER;
 }
 static int offerLonger(void *u, int code)
 {
     Session *se = u;
     if (!se->answered) return 0;
-    MlxrLowerCase lc = {.enabled = 1, .lowered = se->lowered > 0, .kbps = se->kbps, .termCode = code, .last = MLXR_RC_FAILED};
+    MlxrLowerCase lc = {.enabled = 1, .lowered = se->lowered > 0 || se->asked, .kbps = se->kbps, .termCode = code,
+                        .last = MLXR_RC_FAILED};
     int kbps = mlxr_lower_may_offer(&lc);
     if (!kbps || !mlxr_lower_pc_ready(1, se->c.current_game, APP)) return 0;
     mlxr_lower_open(&se->offer, kbps, se->now);
+    se->asked = 1;
     return 1;
 }
-static MlxrReconnectEvent runLonger(Session *se)
+/* The worker's turns after a drop, until the series is over. The user's press on the offer, if one comes: WAIT leaves it
+ * to run out (lowerOfferTick) */
+static MlxrReconnectEvent runLonger(Session *se, MlxrLowerChoice press)
 {
     MlxrReconnect r;
     mlxr_reconnect_init(&r);
     mlxr_reconnect_set_longer(&r, 1);
     MlxrReconnectOps ops = { se, NULL, attemptLonger, NULL, gaveUp, now, offerLonger };
-    se->tries = 0;
+    se->tries = se->asked = 0;
     MlxrReconnectEvent ev = mlxr_reconnect_on_drop(&r, &ops, -1, se->now);
-    for (int64_t end = se->now + 120000; mlxr_reconnect_active(&r) && se->now < end;) {
+    for (int64_t end = se->now + 180000; mlxr_reconnect_active(&r) && se->now < end;) {
         se->now += 100;
-        ev = mlxr_reconnect_poll(&r, &ops, se->now);
+        if (!se->offer.kbps) {
+            ev = mlxr_reconnect_poll(&r, &ops, se->now);
+            continue;
+        }
+        int kbps = se->offer.kbps;
+        MlxrLowerChoice c = mlxr_lower_step(&se->offer, press, se->now);
+        if (c == MLXR_LOWER_CLOSE) return MLXR_RC_EV_OFFERED;
+        if (c == MLXR_LOWER_TRY) {
+            se->lowered = kbps;
+            if (start(se) == 0) return MLXR_RC_EV_RESUMED;
+        }
+        if (c != MLXR_LOWER_WAIT) ev = mlxr_reconnect_go_on(&r, &ops, se->now);
     }
     return ev;
 }
@@ -130,17 +146,28 @@ int main(void)
     CHECK_EQ_INT(fake_host_count(h, "resume"), 3);
     CHECK_EQ_INT(fake_host_count(h, "launch"), 1);    /* the app was never started again */
 
-    /* the longer reconnect on the same link: the offer still comes after two tries, and its try gets the stream back;
-       a stream lowered already gets no second offer, so its tries all run */
+    /* the longer reconnect on the same link: the offer still comes, about when the two tries make it, and its try gets the
+       stream back; a stream lowered already gets no second offer, so its tries all run */
     se.lowered = 0;
-    CHECK_EQ_INT(runLonger(&se), MLXR_RC_EV_OFFERED);
-    CHECK_EQ_INT(se.tries, 2);
-    CHECK_EQ_INT(se.offer.kbps, 40000);
-    se.lowered = se.offer.kbps;
-    CHECK_EQ_INT(start(&se), 0);
+    CHECK_EQ_INT(runLonger(&se, MLXR_LOWER_TRY), MLXR_RC_EV_RESUMED);
+    CHECK_EQ_INT(se.tries, 3);
+    CHECK_EQ_INT(se.startedKbps, 40000);
     se.linkKbps = 30000;
-    CHECK_EQ_INT(runLonger(&se), MLXR_RC_EV_GAVE_UP);
+    CHECK_EQ_INT(runLonger(&se, MLXR_LOWER_TRY), MLXR_RC_EV_GAVE_UP);
     CHECK_EQ_INT(se.tries, MLXR_RECONNECT_LONG_TRIES);
+    CHECK_EQ_INT(se.asked, 0);
+
+    /* nobody answers the offer, or its try fails too: the tries go on to the last, the offer not made again. Close ends
+       it there */
+    for (int press = 0; press < 3; press++) {
+        static const MlxrLowerChoice kPress[] = { MLXR_LOWER_WAIT, MLXR_LOWER_TRY, MLXR_LOWER_CLOSE };
+        se.lowered = 0;
+        int64_t from = se.now;
+        CHECK_EQ_INT(runLonger(&se, kPress[press]), press == 2 ? MLXR_RC_EV_OFFERED : MLXR_RC_EV_GAVE_UP);
+        CHECK_EQ_INT(se.tries, press == 2 ? 3 : MLXR_RECONNECT_LONG_TRIES);
+        CHECK_EQ_INT(se.lowered, press == 1 ? 40000 : 0);
+        CHECK(se.now - from < 90000 && se.offer.kbps == 0);
+    }
     CHECK_EQ_INT(fake_host_count(h, "launch"), 1);
 
     /* the app gone from the PC, then the PC gone: no offer */
@@ -152,7 +179,7 @@ int main(void)
     int answered = mlxr_server_get_info(se.s, false, &se.c, NULL, &e) == MLXR_OK;
     CHECK(!mlxr_lower_pc_ready(answered, APP, APP));
     se.lowered = 0;
-    CHECK_EQ_INT(runLonger(&se), MLXR_RC_EV_GAVE_UP);  /* a PC that is gone: all the tries, no offer */
+    CHECK_EQ_INT(runLonger(&se, MLXR_LOWER_TRY), MLXR_RC_EV_GAVE_UP);  /* a PC that is gone: all the tries, no offer */
     CHECK_EQ_INT(se.tries, MLXR_RECONNECT_LONG_TRIES);
     mlxr_server_free(se.s);
     TEST_DONE();

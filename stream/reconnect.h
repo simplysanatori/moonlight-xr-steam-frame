@@ -48,13 +48,16 @@ typedef enum {
     MLXR_RC_OK = 0,      // the stream is up again
     MLXR_RC_FAILED = 1,  // did not connect: the next try, if any, may
     MLXR_RC_FATAL = 2,   // refused for a reason a retry will not change (pairing, certificate, the host's session is gone)
-    MLXR_RC_STOPPED = 3  // native (1.6.0): the user left during it; the caller's stop does the rest
+    // Native (1.6.0)
+    MLXR_RC_STOPPED = 3, // the user left during it; the caller's stop does the rest
+    MLXR_RC_NO_ANSWER = 4 // failed, and the PC did not answer
 } MlxrReconnectOutcome;
 
 typedef enum {
     MLXR_RC_IDLE = 0,
     MLXR_RC_WAITING,     // a try is scheduled
-    MLXR_RC_TRYING       // a try is under way (the caller is inside the connect)
+    MLXR_RC_TRYING,      // a try is under way (the caller is inside the connect)
+    MLXR_RC_PAUSED       // native (1.6.0): the lower bitrate offer is up, a try waits behind it (mlxr_reconnect_go_on)
 } MlxrReconnectState;
 
 typedef struct MlxrReconnect {
@@ -68,6 +71,8 @@ typedef struct MlxrReconnect {
     int longer;          // the longer series
     int64_t tryMs;       // when the last try started
     int wake;            // the PC's wake packet: 0 no try has failed yet, 1 one has, 2 sent
+    int64_t startMs;     // when the series began
+    int answered;        // its tries that the PC answered
 } MlxrReconnect;
 
 void mlxr_reconnect_init(MlxrReconnect* r);
@@ -123,8 +128,9 @@ typedef struct MlxrReconnectOps {
     // seconds, and the next delay counts from its end; without this it
     // counts from the poll's own time.
     int64_t (*nowMs)(void* user);
-    // Native (1.6.0), optional: the two tries are used and the longer series would go on. The lower bitrate offer
-    // comes here as it does after the two tries alone: 1 when it is up, and the series is then over.
+    // Native (1.6.0), optional: the longer series would go on, and the PC has answered two of its tries, as in the two
+    // alone. The lower bitrate offer comes here, no sooner after the drop than there: 1 when it is up, and the series
+    // then waits for mlxr_reconnect_go_on or a cancel.
     int (*offer)(void* user, int termCode);
 } MlxrReconnectOps;
 
@@ -134,7 +140,7 @@ typedef enum {
     MLXR_RC_EV_RESUMED,
     MLXR_RC_EV_GAVE_UP,    // the drop was not worth a try, or the tries are used
     MLXR_RC_EV_WAITING,    // a series is waiting for its time
-    MLXR_RC_EV_OFFERED     // native (1.6.0): the series is over with the offer up
+    MLXR_RC_EV_OFFERED     // native (1.6.0): the series waits with the offer up
 } MlxrReconnectEvent;
 
 // The stream dropped: decides, and calls scheduled() or gaveUp()
@@ -142,3 +148,7 @@ MlxrReconnectEvent mlxr_reconnect_on_drop(MlxrReconnect* r, const MlxrReconnectO
 // Once per loop turn: when a try is due, makes it and calls resumed(),
 // scheduled() (the next try) or gaveUp(). NONE after a try the user left in: the series is over, nothing is said
 MlxrReconnectEvent mlxr_reconnect_poll(MlxrReconnect* r, const MlxrReconnectOps* ops, int64_t nowMs);
+// Native (1.6.0): the offer went by without a stream (nobody answered it, or its try failed): the longer series goes on
+// with the tries it has left, and scheduled() is called. NONE when no series waits behind an offer: the two tries, or
+// an offer made after the last try
+MlxrReconnectEvent mlxr_reconnect_go_on(MlxrReconnect* r, const MlxrReconnectOps* ops, int64_t nowMs);

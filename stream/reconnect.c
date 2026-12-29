@@ -66,6 +66,11 @@ static void idle(MlxrReconnect* r) {
     r->attempt = 0;
 }
 
+static void begin(MlxrReconnect* r, int64_t nowMs) {
+    r->startMs = nowMs;
+    r->answered = 0;
+}
+
 int mlxr_reconnect_drop(MlxrReconnect* r, int termCode, int64_t nowMs) {
     if (!mlxr_reconnect_retryable(termCode)) {
         idle(r);
@@ -75,6 +80,7 @@ int mlxr_reconnect_drop(MlxrReconnect* r, int termCode, int64_t nowMs) {
     // A stream that held for the stable time is a recovery: a new series. A flapping one carries on with the
     // tries it has used.
     if (r->upMs < 0 || nowMs - r->upMs >= MLXR_RECONNECT_STABLE_MS) r->used = 0;
+    if (r->used == 0) begin(r, nowMs);
     r->lastCode = termCode;
     if (r->used >= mlxr_reconnect_tries(r)) {
         idle(r);
@@ -88,6 +94,7 @@ int mlxr_reconnect_drop(MlxrReconnect* r, int termCode, int64_t nowMs) {
 int mlxr_reconnect_switch(MlxrReconnect* r, int64_t nowMs) {
     if (r->state != MLXR_RC_IDLE) return 0;
     r->used = 0;
+    begin(r, nowMs);
     r->lastCode = MLXR_RC_CODE_SWITCH;
     r->attempt = 1;
     r->dueMs = nowMs + MLXR_RECONNECT_SWITCH_DELAY_MS;
@@ -106,6 +113,7 @@ int mlxr_reconnect_due(MlxrReconnect* r, int64_t nowMs) {
 
 int mlxr_reconnect_result(MlxrReconnect* r, MlxrReconnectOutcome outcome, int64_t nowMs) {
     if (r->state != MLXR_RC_TRYING) return 0;
+    if (outcome != MLXR_RC_NO_ANSWER) r->answered++;
     if (outcome == MLXR_RC_OK) {
         r->upMs = nowMs;
         idle(r);
@@ -130,18 +138,31 @@ int mlxr_reconnect_active(const MlxrReconnect* r) {
     return r->state != MLXR_RC_IDLE;
 }
 
-// The next try is scheduled: the offer in its place, when the two tries of the shorter series are used and it can be made
-static MlxrReconnectEvent goOn(MlxrReconnect* r, const MlxrReconnectOps* ops) {
-    if (r->used >= MLXR_RECONNECT_TRIES && ops->offer && ops->offer(ops->user, r->lastCode)) {
-        mlxr_reconnect_cancel(r);
-        return MLXR_RC_EV_OFFERED;
-    }
+static MlxrReconnectEvent sayNext(MlxrReconnect* r, const MlxrReconnectOps* ops) {
     if (ops->scheduled) ops->scheduled(ops->user, r->attempt, mlxr_reconnect_tries(r), r->lastCode);
     return MLXR_RC_EV_SCHEDULED;
 }
 
+// The next try is scheduled. The offer comes before it once the PC has answered as many tries as the shorter series has,
+// and no sooner after the drop than that one is over
+static MlxrReconnectEvent goOn(MlxrReconnect* r, const MlxrReconnectOps* ops, int64_t nowMs) {
+    if (r->longer && r->answered >= MLXR_RECONNECT_TRIES && ops->offer
+        && nowMs - r->startMs >= MLXR_RECONNECT_DELAY1_MS + MLXR_RECONNECT_DELAY2_MS && ops->offer(ops->user, r->lastCode)) {
+        r->state = MLXR_RC_PAUSED;
+        return MLXR_RC_EV_OFFERED;
+    }
+    return sayNext(r, ops);
+}
+
+MlxrReconnectEvent mlxr_reconnect_go_on(MlxrReconnect* r, const MlxrReconnectOps* ops, int64_t nowMs) {
+    if (r->state != MLXR_RC_PAUSED) return MLXR_RC_EV_NONE;
+    r->state = MLXR_RC_WAITING;
+    if (r->dueMs < nowMs + MLXR_RECONNECT_LONG_REST_MS) r->dueMs = nowMs + MLXR_RECONNECT_LONG_REST_MS;
+    return sayNext(r, ops);
+}
+
 MlxrReconnectEvent mlxr_reconnect_on_drop(MlxrReconnect* r, const MlxrReconnectOps* ops, int termCode, int64_t nowMs) {
-    if (mlxr_reconnect_drop(r, termCode, nowMs)) return goOn(r, ops);
+    if (mlxr_reconnect_drop(r, termCode, nowMs)) return goOn(r, ops, nowMs);
     if (ops->gaveUp) ops->gaveUp(ops->user, termCode, MLXR_RC_FAILED);
     return MLXR_RC_EV_GAVE_UP;
 }
@@ -157,7 +178,7 @@ MlxrReconnectEvent mlxr_reconnect_poll(MlxrReconnect* r, const MlxrReconnectOps*
         if (ops->resumed) ops->resumed(ops->user, attempt);
         return MLXR_RC_EV_RESUMED;
     }
-    if (more) return goOn(r, ops);
+    if (more) return goOn(r, ops, endMs);
     if (out == MLXR_RC_STOPPED) return MLXR_RC_EV_NONE;
     if (ops->gaveUp) ops->gaveUp(ops->user, r->lastCode, out);
     return MLXR_RC_EV_GAVE_UP;

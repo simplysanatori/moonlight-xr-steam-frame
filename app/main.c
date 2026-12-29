@@ -166,6 +166,7 @@ static atomic_int g_linkDown;
 static MlxrLowerOffer g_lower;
 static atomic_int g_lowerAnswer;
 static int g_loweredKbps;
+static int g_lowerAsked;        // native (1.6.0): the offer was up in this stream: once is enough
 static int g_streamKbps;
 static int g_goneCode;
 static MlxrReconnectOutcome g_goneLast;
@@ -1813,7 +1814,7 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
                                         bitrateWhy, sizeof(bitrateWhy));
     // Native (lane streaming-160): a lowered rate holds through this stream's reconnects, whatever path they take; a
     // stream the user starts is at the normal rate again. Nothing is saved.
-    if (!reconnect) g_loweredKbps = 0;
+    if (!reconnect) g_loweredKbps = g_lowerAsked = 0;
     if (mlxr_lower_apply(g_job.cfg.bitrate, g_loweredKbps) != g_job.cfg.bitrate) {
         g_job.cfg.bitrate = g_loweredKbps;
         snprintf(bitrateWhy, sizeof(bitrateWhy), "lowered after a failed reconnect");
@@ -1943,7 +1944,7 @@ static void stopStream(Net* n, int quitHost) {
         g_lower.kbps = 0;
         xr_app_offer_lower_bitrate(0);
     }
-    g_loweredKbps = 0;
+    g_loweredKbps = g_lowerAsked = 0;
     g_hostKept.pc = -1; // native (1.3.4): the stream did not stay up
     if (!atomic_load(&g_streaming)) return;
     int linkDown = atomic_load(&g_linkDown); // the connection is already torn down (a retry was waiting)
@@ -2053,7 +2054,7 @@ static MlxrReconnectOutcome rcAttempt(void* user, int attempt) {
     }
     if (res > 0 || startCancelled(1)) return MLXR_RC_STOPPED;
     MLOG_W("reconnect: try %d failed: %s", attempt, g_lastError[0] ? g_lastError : "the stream did not start");
-    return g_rcFatal ? MLXR_RC_FATAL : MLXR_RC_FAILED;
+    return g_rcFatal ? MLXR_RC_FATAL : g_rcAnswered ? MLXR_RC_FAILED : MLXR_RC_NO_ANSWER;
 }
 
 static void rcResumed(void* user, int attempt) {
@@ -2074,8 +2075,8 @@ static int64_t rcNow(void* user) {
     return monoMs();
 }
 
-// Native (1.6.0): two tries of the longer series are used: where the two alone would offer the lower bitrate, on a PC
-// that answered with the app still running, it does too; else it goes on
+// Native (1.6.0): the longer series asks for the offer where the two tries alone would make it (reconnect.h); a PC that
+// did not answer the last try is not asked again
 static int offerLowerRate(Net* n);
 static int rcOffer(void* user, int code) {
     if (!g_rcAnswered) return 0;
@@ -2185,12 +2186,12 @@ static void streamEnded(Net* n) {
                                                        : "The stream ended: the host closed the session or the connection was lost");
 }
 
-// Native (lane streaming-160): the reconnect series is over. When the PC still answers with the same app running,
-// the headset offers one more try at half the bitrate; the stream is held as it is while the offer is up (scene
+// Native (lane streaming-160): the reconnect series is over (the longer one, 1.6.0, may only wait). When the PC still
+// answers with the same app running, the headset offers one more try at half the bitrate; the stream is held as it is while the offer is up (scene
 // kept, g_streaming and the launcher's state left alone, nothing said to --exit-to-caller's flat window). 1 when the
 // offer is up, 0 for the old way out.
 static int offerLowerRate(Net* n) {
-    MlxrLowerCase c = { .enabled = g_settings.lower_bitrate_offer, .lowered = g_loweredKbps > 0,
+    MlxrLowerCase c = { .enabled = g_settings.lower_bitrate_offer, .lowered = g_loweredKbps > 0 || g_lowerAsked,
                         .flat = atomic_load(&g_fvFlat),
                         .kbps = g_streamKbps, .termCode = g_goneCode, .last = g_goneLast };
     int kbps = mlxr_lower_may_offer(&c);
@@ -2210,20 +2211,27 @@ static int offerLowerRate(Net* n) {
     }
     MLOG_W("lower bitrate: offering %d kbps (the stream was at %d)", kbps, g_streamKbps);
     atomic_store(&g_lowerAnswer, MLXR_LOWER_WAIT);
+    g_lowerAsked = 1;
     mlxr_lower_open(&g_lower, kbps, monoMs());
     xr_app_offer_lower_bitrate(kbps);
     return 1;
 }
 
-// The offer's answer, or its 20 seconds running out
+// The offer's answer, or its 20 seconds running out. Native (1.6.0): only Close ends the stream while the longer series
+// has tries left; without an answer, or when the try at the lower rate fails, it goes on with them
 static void lowerOfferTick(Net* n) {
     MlxrLowerChoice choice = (MlxrLowerChoice)atomic_exchange(&g_lowerAnswer, MLXR_LOWER_WAIT);
-    if (atomic_load(&g_fvFlat)) choice = MLXR_LOWER_CLOSE; // the flat window took over: it has no offer
+    // The flat window took over: it has no offer
+    if (atomic_load(&g_fvFlat) && choice != MLXR_LOWER_CLOSE) choice = MLXR_LOWER_NO_ANSWER;
     int kbps = g_lower.kbps;
     choice = mlxr_lower_step(&g_lower, choice, monoMs());
     if (choice == MLXR_LOWER_WAIT) return;
     xr_app_offer_lower_bitrate(0);
-    if (choice == MLXR_LOWER_CLOSE) {
+    if (choice == MLXR_LOWER_NO_ANSWER && mlxr_reconnect_go_on(&g_rc, &g_rcOps, monoMs()) == MLXR_RC_EV_SCHEDULED) {
+        MLOG_I("lower bitrate: no answer, the tries go on");
+        return;
+    }
+    if (choice != MLXR_LOWER_TRY) {
         MLOG_I("lower bitrate: closed");
         streamEnded(n);
         return;
@@ -2235,6 +2243,7 @@ static void lowerOfferTick(Net* n) {
     g_loweredKbps = kbps;
     g_choiceAt[pc] = 0;
     g_rcFatal = 0;
+    g_rcAnswered = 0;
     int res = launchStream(n, pc, n->streamApp, 0, 1);
     if (res == 0) {
         MLOG_I("lower bitrate: the stream is back at %d kbps", g_streamKbps);
@@ -2243,7 +2252,7 @@ static void lowerOfferTick(Net* n) {
     }
     else if (res < 0 && !startCancelled(1)) {
         MLOG_W("lower bitrate: the try failed: %s", g_lastError[0] ? g_lastError : "the stream did not start");
-        streamEnded(n);
+        if (g_rcFatal || mlxr_reconnect_go_on(&g_rc, &g_rcOps, monoMs()) != MLXR_RC_EV_SCHEDULED) streamEnded(n);
     }
 }
 

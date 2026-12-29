@@ -295,6 +295,7 @@ typedef struct {
     int64_t at[16];
     int offerFrom;                  // the offer comes up from this ask on (1-based), 0 never
     int worksAt, stopsAt;           // the try that gets the stream back, the one the user leaves in; 0 none
+    int silent;                     // the tries up to this one get no answer from the PC
 } Long;
 static void lgScheduled(void* u, int attempt, int max, int code) {
     Long* f = u;
@@ -308,7 +309,8 @@ static MlxrReconnectOutcome lgAttempt(void* u, int attempt) {
     if (f->tries < 16) f->at[f->tries] = f->now;
     f->tries++;
     f->now += f->takes;
-    return attempt == f->worksAt ? MLXR_RC_OK : attempt == f->stopsAt ? MLXR_RC_STOPPED : MLXR_RC_FAILED;
+    return attempt == f->worksAt ? MLXR_RC_OK : attempt == f->stopsAt ? MLXR_RC_STOPPED
+         : attempt <= f->silent ? MLXR_RC_NO_ANSWER : MLXR_RC_FAILED;
 }
 static void lgResumed(void* u, int attempt) { (void)attempt; ((Long*)u)->resumed++; }
 static void lgGaveUp(void* u, int code, MlxrReconnectOutcome last) { (void)code; (void)last; ((Long*)u)->gaveUp++; }
@@ -318,16 +320,26 @@ static int lgOffer(void* u, int code) {
     CHECK(code == -100);
     return ++f->offers == f->offerFrom;
 }
-static MlxrReconnectEvent lgRun(MlxrReconnect* r, Long* f, int longer) {
+static MlxrReconnectOps lgOps(Long* f) {
     MlxrReconnectOps ops = { f, lgScheduled, lgAttempt, lgResumed, lgGaveUp, lgNow, lgOffer };
-    mlxr_reconnect_init(r);
-    mlxr_reconnect_set_longer(r, longer);
-    MlxrReconnectEvent ev = mlxr_reconnect_on_drop(r, &ops, -100, f->now);
-    while (mlxr_reconnect_active(r) && f->now < 600000) {
+    return ops;
+}
+// Until the series is over or the offer is up
+static MlxrReconnectEvent lgPoll(MlxrReconnect* r, Long* f) {
+    MlxrReconnectOps ops = lgOps(f);
+    MlxrReconnectEvent ev = MLXR_RC_EV_NONE;
+    while (mlxr_reconnect_active(r) && r->state != MLXR_RC_PAUSED && f->now < 600000) {
         f->now += 100;
         ev = mlxr_reconnect_poll(r, &ops, f->now);
     }
     return ev;
+}
+static MlxrReconnectEvent lgRun(MlxrReconnect* r, Long* f, int longer) {
+    MlxrReconnectOps ops = lgOps(f);
+    mlxr_reconnect_init(r);
+    mlxr_reconnect_set_longer(r, longer);
+    MlxrReconnectEvent ev = mlxr_reconnect_on_drop(r, &ops, -100, f->now);
+    return mlxr_reconnect_active(r) ? lgPoll(r, f) : ev;
 }
 
 static void testLonger(void) {
@@ -393,17 +405,50 @@ static void testLongerFatalAndStop(void) {
 
 static void testLongerOffer(void) {
     MlxrReconnect r;
-    // The offer where the two tries alone would make it: after the second, with no third try's notice
+    // Two tries the PC answered, and no sooner after the drop than the two tries alone would make it: at 7 s
     Long f = { .offerFrom = 1 };
     CHECK(lgRun(&r, &f, 1) == MLXR_RC_EV_OFFERED);
-    CHECK(f.tries == 2 && f.notices == 2 && f.offers == 1 && f.gaveUp == 0 && !mlxr_reconnect_active(&r));
-    // It could not be made then (the PC did not answer): the tries go on, and it is asked for after each
+    CHECK(f.tries == 3 && f.now == 7000 && f.notices == 3 && f.offers == 1 && f.gaveUp == 0);
+    // The series waits behind it, whatever the time
+    MlxrReconnectOps ops = lgOps(&f);
+    CHECK(mlxr_reconnect_active(&r) && mlxr_reconnect_poll(&r, &ops, f.now + 60000) == MLXR_RC_EV_NONE && f.tries == 3);
+    CHECK(mlxr_reconnect_switch(&r, f.now) == 0);
+    // Nobody answers it: the tries it has left are all made, the first after a rest, and counted on
+    f.now += 20000;
+    CHECK(mlxr_reconnect_go_on(&r, &ops, f.now) == MLXR_RC_EV_SCHEDULED && f.notices == 4);
+    CHECK(r.attempt == 4 && r.dueMs == f.now + MLXR_RECONNECT_LONG_REST_MS);
+    CHECK(mlxr_reconnect_go_on(&r, &ops, f.now) == MLXR_RC_EV_NONE);   // once
+    CHECK(lgPoll(&r, &f) == MLXR_RC_EV_GAVE_UP);
+    CHECK(f.tries == MLXR_RECONNECT_LONG_TRIES && f.gaveUp == 1 && f.at[3] == 28000 && f.at[4] == 40000);
+
+    // Its own try fails at once: the next one keeps its time, and can work
+    f = (Long){ .offerFrom = 1, .worksAt = 4 };
+    CHECK(lgRun(&r, &f, 1) == MLXR_RC_EV_OFFERED);
+    f.now += 2000;
+    CHECK(mlxr_reconnect_go_on(&r, &ops, f.now) == MLXR_RC_EV_SCHEDULED && r.dueMs == 15000);
+    CHECK(lgPoll(&r, &f) == MLXR_RC_EV_RESUMED && f.tries == 4);
+
+    // Close, or the user leaving, ends it there; the two tries, and an offer after the last one, have nothing to go on with
+    f = (Long){ .offerFrom = 1 };
+    CHECK(lgRun(&r, &f, 1) == MLXR_RC_EV_OFFERED);
+    mlxr_reconnect_cancel(&r);
+    CHECK(mlxr_reconnect_go_on(&r, &ops, f.now) == MLXR_RC_EV_NONE && f.tries == 3);
+    for (int longer = 0; longer < 2; longer++) {
+        f = (Long){ 0 };
+        CHECK(lgRun(&r, &f, longer) == MLXR_RC_EV_GAVE_UP);
+        CHECK(mlxr_reconnect_go_on(&r, &ops, f.now) == MLXR_RC_EV_NONE && !mlxr_reconnect_active(&r));
+    }
+
+    // A PC that is back at the fourth try and fails that one has only answered once: the offer is after the fifth
+    f = (Long){ .offerFrom = 1, .silent = 3 };
+    CHECK(lgRun(&r, &f, 1) == MLXR_RC_EV_OFFERED && f.tries == 5 && f.offers == 1);
+    // It could not be made then: the tries go on, and it is asked for after each
     f = (Long){ .offerFrom = 3 };
-    CHECK(lgRun(&r, &f, 1) == MLXR_RC_EV_OFFERED && f.tries == 4 && f.offers == 3);
+    CHECK(lgRun(&r, &f, 1) == MLXR_RC_EV_OFFERED && f.tries == 5 && f.offers == 3);
 
     // A link that comes back and drops again within the stable time: the offer comes at the third drop, not the ninth
     f = (Long){ .offerFrom = 1 };
-    MlxrReconnectOps ops = { &f, NULL, lgAttempt, NULL, lgGaveUp, lgNow, lgOffer };
+    ops.scheduled = NULL;
     mlxr_reconnect_init(&r);
     mlxr_reconnect_set_longer(&r, 1);
     for (int i = 0; i < 2; i++) {
@@ -413,7 +458,7 @@ static void testLongerOffer(void) {
         CHECK(mlxr_reconnect_poll(&r, &ops, f.now) == MLXR_RC_EV_RESUMED);
         f.now += 5000;
     }
-    CHECK(mlxr_reconnect_on_drop(&r, &ops, -100, f.now) == MLXR_RC_EV_OFFERED && !mlxr_reconnect_active(&r));
+    CHECK(mlxr_reconnect_on_drop(&r, &ops, -100, f.now) == MLXR_RC_EV_OFFERED && r.attempt == 3);
 }
 
 // Native (1.6.0): the PC's wake packet ([stream] reconnect_wake): once an outage, from the first failed try on
