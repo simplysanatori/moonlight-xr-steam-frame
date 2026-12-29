@@ -2032,7 +2032,7 @@ Flickable {
             objectName: "padMouseChordRow"
             title: qsTr("Gamepad as mouse")
             valueText: settingsPage.padMouseChordNames[Math.max(0, settingsPage.padMouseChordValues.indexOf(MlxrPrefs.padMouseChord))]
-            summary: qsTr("Hold the chord on a gamepad to use it as the PC's mouse: The left stick points, A, B and X click, the shoulder buttons are Back and Forward, Y opens the headset keyboard and the d-pad sends arrow keys. Hold it again to stop.")
+            summary: qsTr("Hold the chord on a gamepad to use it as the PC's mouse: The left stick points, A, B and X click, the shoulder buttons are Back and Forward, Y opens the keyboard and the d-pad sends arrow keys. Hold it again to stop.")
             onClicked: {
                 var e = []
                 for (var i = 0; i < settingsPage.padMouseChordNames.length; i++) e.push({ text: settingsPage.padMouseChordNames[i], reason: "" })
@@ -2235,7 +2235,7 @@ Flickable {
             objectName: "keymapRow"
             title: qsTr("Moonlight XR keyboard layout")
             valueText: settingsPage.keymapNames[Math.max(0, settingsPage.keymapValues.indexOf(MlxrPrefs.keyboardKeymap))]
-            summary: qsTr("The letters on the Moonlight XR keyboard. Must match the PC's Windows keyboard layout: The keys send positions and Windows turns them into letters.")
+            summary: qsTr("The letters on the Moonlight XR keyboard. Must match the PC's Windows keyboard layout, except for Japanese and what Type as text sends.")
             onClicked: {
                 var e = []
                 for (var i = 0; i < settingsPage.keymapNames.length; i++) e.push({ text: settingsPage.keymapNames[i], reason: "" })
