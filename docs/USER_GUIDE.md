@@ -1121,7 +1121,7 @@ These still go as keys:
 - Anything typed in gamepad mode, or in a game that takes the mouse: with **Mouse mode** on **Relative**, or with head aim or motion aim on. With Steam's keyboard, only the Mouse mode and Motion aim settings count.
 - Anything on Moonlight XR's Korean layout, or on its Full keyboard with Japanese picked.
 - Anything from Full Keyboard.
-- The letters you type in Flat, on the Quick Menu's **Keyboard** or SteamVR's.
+- Letters, digits and signs you type in Flat, on the Quick Menu's **Keyboard** or SteamVR's.
 
 Leave it off when:
 
@@ -1318,7 +1318,7 @@ The mouse is always the PC's: the laser pointer over the picture is the PC's poi
 
 Hold the grip to make the Frame controllers a gamepad (SteamVR's own gamepad mode): it goes to the PC as an Xbox controller, as a Bluetooth gamepad does, with **Flip face buttons** as set. Let go of the grip and they are the laser pointer again. In VR the controllers are the headset's own, as before.
 
-The Quick Menu's **Keyboard** is a PC keyboard of its own (above). SteamVR's keyboard types into the stream: plain letters go to the PC as the keys of a US keyboard, accents and emoji as text, and Enter, Backspace, Tab, Esc, the arrows, Home, End, Page Up, Page Down, Delete and the F keys as keys. A Bluetooth or USB keyboard works as in VR.
+The Quick Menu's **Keyboard** is a PC keyboard of its own (above). SteamVR's keyboard types into the stream: plain letters, digits and signs go to the PC as the keys of a US keyboard, accents and emoji as text, and Enter, Backspace, Tab, Esc, the arrows, Home, End, Page Up, Page Down, Delete and the F keys as keys. A Bluetooth or USB keyboard works as in VR.
 
 ### Where a stream opens
 
