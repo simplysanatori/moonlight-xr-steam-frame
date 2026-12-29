@@ -67,6 +67,7 @@ typedef struct MlxrReconnect {
     // Native (1.6.0)
     int longer;          // the longer series
     int64_t tryMs;       // when the last try started
+    int wake;            // the PC's wake packet: 0 no try has failed yet, 1 one has, 2 sent
 } MlxrReconnect;
 
 void mlxr_reconnect_init(MlxrReconnect* r);
@@ -75,6 +76,8 @@ void mlxr_reconnect_init(MlxrReconnect* r);
 void mlxr_reconnect_set_longer(MlxrReconnect* r, int longer);
 // The tries of a series: 2, or 8 with the longer one
 int mlxr_reconnect_tries(const MlxrReconnect* r);
+// 1 once a series, from the first failed try on, and only in the longer one: the PC may be asleep, wake it now
+int mlxr_reconnect_take_wake(MlxrReconnect* r);
 
 // The stream dropped with this code at nowMs. Returns 1 when a try was
 // scheduled (state WAITING, attempt set), 0 when the drop is not worth one or

@@ -201,6 +201,7 @@ static const SettingDesc TABLE[] = {
     DI("stream", "hdr_black", hdr_black, HDR_BLACK_MIN, HDR_BLACK_MAX, 0, "native: Picture tab Black level for HDR: -50 crushes shadows, +50 lifts them (a smooth toe, -5 to +5 gentle), black and white stay. At once"),
     DI("stream", "hdr_saturation", hdr_saturation, HDR_SATURATION_MIN, HDR_SATURATION_MAX, HDR_SATURATION_DEFAULT, "native: Picture tab HDR saturation, percent (0 to 150), keeping hue (after the gamut compression). At once"),
     DB("stream", "reconnect_longer", reconnect_longer, 0, "native: true = after a lost connection, keep trying to reconnect for about a minute (eight tries, the gaps growing) before the stream ends; false = two tries, within ten seconds"),
+    DB("stream", "reconnect_wake", reconnect_wake, 0, "native: true = with reconnect_longer, send the PC a Wake-on-LAN packet once, after the first try it does not answer"),
     DB("stream", "lower_bitrate_offer", lower_bitrate_offer, 1, "native: true = when a dropped stream cannot be reconnected and the PC still runs the app, offer one more try at half the bitrate (not under 10 Mbps), for that stream only; nothing is saved"),
     // network (native, lane flatfix2)
     DB("network", "hotspot_off", hotspot_off, 1, "native: Picture tab Wi-Fi adapter hotspot off while streaming: when a stream goes over a Wi-Fi network and nothing is connected to the Frame's hotspot (the Steam Frame Wireless Adapter's), it is turned off for the stream and back on when the stream ends; it shares the Wi-Fi radio and makes the picture stall"),

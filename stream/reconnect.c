@@ -43,6 +43,12 @@ int mlxr_reconnect_tries(const MlxrReconnect* r) {
     return r->longer ? MLXR_RECONNECT_LONG_TRIES : MLXR_RECONNECT_TRIES;
 }
 
+int mlxr_reconnect_take_wake(MlxrReconnect* r) {
+    if (!r->longer || r->wake != 1) return 0;
+    r->wake = 2;
+    return 1;
+}
+
 // When the next try starts: afterTry, the one before it has just failed
 static void schedule(MlxrReconnect* r, int afterTry, int64_t nowMs) {
     r->attempt = r->used + 1;
@@ -94,6 +100,7 @@ int mlxr_reconnect_due(MlxrReconnect* r, int64_t nowMs) {
     r->state = MLXR_RC_TRYING;
     r->used = r->attempt;
     r->tryMs = nowMs;
+    if (r->attempt == 1) r->wake = 0;
     return r->attempt;
 }
 
@@ -109,6 +116,7 @@ int mlxr_reconnect_result(MlxrReconnect* r, MlxrReconnectOutcome outcome, int64_
         r->used = 0;
         return 0;
     }
+    if (!r->wake) r->wake = 1;
     schedule(r, 1, nowMs);
     return 1;
 }

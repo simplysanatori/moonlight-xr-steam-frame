@@ -1482,6 +1482,13 @@ Flickable {
         }
 
         VrSwitch {
+            key: "stream.reconnect_wake"
+            title: qsTr("Wake the PC while reconnecting")
+            tip: qsTr("Sends the PC a Wake-on-LAN packet when the first try gets no answer.")
+            reason: MlxrPrefs.vr["stream.reconnect_longer"] === true ? "" : qsTr("Reconnect for longer is off")
+        }
+
+        VrSwitch {
             key: "stream.lower_bitrate_offer"
             title: qsTr("Offer a lower bitrate")
             tip: qsTr("When a dropped stream can't reconnect, offers to try again at a lower bitrate.")

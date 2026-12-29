@@ -416,6 +416,56 @@ static void testLongerOffer(void) {
     CHECK(mlxr_reconnect_on_drop(&r, &ops, -100, f.now) == MLXR_RC_EV_OFFERED && !mlxr_reconnect_active(&r));
 }
 
+// Native (1.6.0): the PC's wake packet ([stream] reconnect_wake): once an outage, from the first failed try on
+static void testWake(void) {
+    MlxrReconnect r;
+    mlxr_reconnect_init(&r);
+    mlxr_reconnect_set_longer(&r, 1);
+    int sent = 0;
+    CHECK(mlxr_reconnect_drop(&r, -100, 0) == 1);
+    CHECK(!mlxr_reconnect_take_wake(&r));                    // nothing has failed yet
+    while (mlxr_reconnect_due(&r, r.dueMs)) {
+        int more = mlxr_reconnect_result(&r, MLXR_RC_FAILED, r.dueMs + 100);
+        if (more && mlxr_reconnect_take_wake(&r)) {
+            CHECK(r.attempt == 2);
+            sent++;
+        }
+        CHECK(!mlxr_reconnect_take_wake(&r));
+        if (!more) break;
+    }
+    CHECK(sent == 1 && !mlxr_reconnect_active(&r));
+
+    // The stream comes back and drops again soon: the same outage. After the stable time: another one
+    for (int apart = 0; apart < 2; apart++) {
+        mlxr_reconnect_init(&r);
+        mlxr_reconnect_set_longer(&r, 1);
+        mlxr_reconnect_drop(&r, -100, 0);
+        mlxr_reconnect_due(&r, 1000);
+        mlxr_reconnect_result(&r, MLXR_RC_FAILED, 1100);
+        CHECK(mlxr_reconnect_take_wake(&r));
+        mlxr_reconnect_due(&r, r.dueMs);
+        mlxr_reconnect_result(&r, MLXR_RC_OK, 4000);
+        CHECK(!mlxr_reconnect_take_wake(&r));
+        int64_t t = 4000 + (apart ? MLXR_RECONNECT_STABLE_MS : 1000);
+        CHECK(mlxr_reconnect_drop(&r, -100, t) == 1);
+        CHECK(!mlxr_reconnect_take_wake(&r));
+        mlxr_reconnect_due(&r, r.dueMs);
+        mlxr_reconnect_result(&r, MLXR_RC_FAILED, r.dueMs + 100);
+        CHECK(mlxr_reconnect_take_wake(&r) == apart);
+    }
+
+    // Never with the two tries, nor after a try that ended the series
+    mlxr_reconnect_init(&r);
+    mlxr_reconnect_drop(&r, -100, 0);
+    mlxr_reconnect_due(&r, r.dueMs);
+    CHECK(mlxr_reconnect_result(&r, MLXR_RC_FAILED, 3000) == 1 && !mlxr_reconnect_take_wake(&r));
+    mlxr_reconnect_init(&r);
+    mlxr_reconnect_set_longer(&r, 1);
+    mlxr_reconnect_drop(&r, -100, 0);
+    mlxr_reconnect_due(&r, r.dueMs);
+    CHECK(mlxr_reconnect_result(&r, MLXR_RC_FATAL, 3000) == 0 && !mlxr_reconnect_take_wake(&r));
+}
+
 int main(void) {
     testCodes();
     testNoRetryForOtherCodes();
@@ -430,5 +480,6 @@ int main(void) {
     testLonger();
     testLongerFatalAndStop();
     testLongerOffer();
+    testWake();
     return checksDone("stream reconnect");
 }

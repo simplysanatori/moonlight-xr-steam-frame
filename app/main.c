@@ -2018,6 +2018,8 @@ static void rcScheduled(void* user, int attempt, int max, int code) {
     snprintf(g_rcSaid, sizeof(g_rcSaid), ui_str(UIS_NATIVE_RECONNECTING), attempt, max);
     g_rcSaidMs = monoMs();
     xr_app_notice(g_rcSaid); // a text notice: the toast's Notices level decides (All and Important say it)
+    // Native (1.6.0): a PC that did not answer the try may be asleep: its wake packet, once
+    if (g_settings.reconnect_wake && !g_rcAnswered && mlxr_reconnect_take_wake(&g_rc)) wake(&g_net.hosts.v[g_net.streamPc]);
 }
 
 // Native (1.6.0): the longer series' waits outlast a toast. VR has its "Reconnecting..." up all the while; the flat
