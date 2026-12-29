@@ -544,6 +544,10 @@ static void child_killed(void) {
     mlxr_crash_start(g_cdir, "vr", "9.9.9");
     raise(SIGKILL);
 }
+static void child_launcher_killed(void) {
+    mlxr_crash_start(g_cdir, "launcher", "9.9.9");
+    raise(SIGKILL);
+}
 static void child_watched(void) {
     setenv("MLXR_CRASH_ALIVE_MS", "50", 1);
     mlxr_crash_start(g_cdir, "vr", "9.9.9");
@@ -666,6 +670,39 @@ static void test_crash_review(void) {
     char pending[900];
     mlxr_crash_pending_path(g_cdir, "vr", pending, sizeof pending);
     CHECK(access(pending, F_OK) != 0);
+
+    // offered again after the logs moved on (Steam closed the launcher with the offer up): still the crashed run's log
+    char kept[900];
+    snprintf(kept, sizeof kept, "%s/launcher-pending.log", g_cdir);
+    snprintf(logp, sizeof logp, "%s/moonlight-launcher.log.1", d.log_dir);
+    mlxr_crash_pending_path(g_cdir, "launcher", pending, sizeof pending);
+    for (int i = 0; i < 3; i++) {
+        write_file(d.log_dir, "moonlight-launcher.log.1", "12:00:00.000 I RUN ONE\n");
+        run_child(child_launcher_killed, NULL);
+        CHECK(mlxr_crash_take(g_cdir, "launcher", logp) == 1);
+        write_file(d.log_dir, "moonlight-launcher.log", "12:00:00.000 I RUN TWO, longer than the one before it\n");
+        char next[900];
+        snprintf(next, sizeof next, "%s/moonlight-launcher.log", d.log_dir);
+        CHECK(rename(next, logp) == 0);
+        CHECK(mlxr_crash_take(g_cdir, "launcher", logp) == 1);
+        MlxrReportRequest lq = { MLXR_REPORT_CRASH, "", "launcher", NULL, NULL, g_cdir };
+        CHECK(mlxr_report_build(&lq, &d, &r, err, sizeof err) == 0);
+        CHECK(HAS(r.log_txt, "RUN ONE") && !HAS(r.log_txt, "RUN TWO") && !strcmp(r.log_name, "moonlight-launcher.log"));
+        mlxr_report_free(&r);
+        CHECK(access(kept, F_OK) == 0);
+        // and it goes with the report: answered, offered twice, a week old
+        if (i == 0) mlxr_crash_pending_done(g_cdir, "launcher");
+        else if (i == 1) {
+            CHECK(mlxr_crash_offer(g_cdir, "launcher") == 1 && mlxr_crash_offer(g_cdir, "launcher") == 1);
+            CHECK(mlxr_crash_offer(g_cdir, "launcher") == 0);
+        }
+        else {
+            struct timespec old[2] = { { time(NULL) - 8 * 24 * 3600, 0 }, { time(NULL) - 8 * 24 * 3600, 0 } };
+            CHECK(utimensat(AT_FDCWD, pending, old, 0) == 0);
+            CHECK(mlxr_crash_take(g_cdir, "launcher", logp) == 0);
+        }
+        CHECK(access(pending, F_OK) != 0 && access(kept, F_OK) != 0);
+    }
 
     // muted offers: two Don't Send answers, or Don't Ask Again
     mlxr_state_set(g_cdir, "dont-send", 0);
