@@ -40,6 +40,9 @@ void evmouse_free_points(int on);
 // Native (lane mouse-160), any thread, from the next event on: the wheels the other way round
 // ([vr] reverse_scroll_mouse), in both modes
 void evmouse_set_reverse_scroll(int on);
+// Native (lane mouse-160), any thread, from the next press on: the left button is the right one and the
+// right one the left ([vr] swap_mouse_buttons), in both modes. What is down comes up as it went down.
+void evmouse_set_swap_buttons(int on);
 
 // Any thread: back to pinned (a stream starts)
 void evmouse_pin(void);

@@ -173,6 +173,7 @@ typedef struct Settings {
     int mouse_speed;       // native (1.6.0): percent of the motion MOUSE_MODE_RELATIVE sends (MOUSE_SPEED_MIN..MAX)
     int reverse_scroll_mouse;    // native (lane mouse-160): a physical mouse's wheels and a gamepad's trackpad the other way round
     int reverse_scroll_sticks;   // the same for the thumbsticks' wheel, the controllers' and a gamepad's
+    int swap_mouse_buttons;      // native (lane mouse-160): a physical mouse's left and right buttons are each other
     // Native (1.6.0): each controller's own tuning in gamepad mode (xr_gamepad.h PadTune)
     int pad_deadzone_left, pad_deadzone_right;   // percent, PAD_ZONE_SHARED the one both sticks have
     int pad_trigger_left, pad_trigger_right;     // percent in before the trigger counts

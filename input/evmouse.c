@@ -34,6 +34,7 @@ typedef struct {
     int dropped;     // SYN_DROPPED: ignore until the next SYN_REPORT
     int dx, dy, wheel, hwheel; // this packet so far
     unsigned down;             // buttons down on it (bit per BUTTON_*)
+    unsigned swapped;          // of its left and right, those that went down as the other one (evmouse_set_swap_buttons)
     int fx, fy;      // scaled motion kept as 1/1024 pixel between packets
 } Dev;
 
@@ -107,8 +108,9 @@ int evmouse_is_mouse(const unsigned long* evBits, const unsigned long* relBits, 
 static atomic_int gNavOff;
 void evmouse_set_nav_buttons(int on) { atomic_store(&gNavOff, !on); }
 
-static atomic_int gScrollRev;
+static atomic_int gScrollRev, gSwap;
 void evmouse_set_reverse_scroll(int on) { atomic_store(&gScrollRev, on != 0); }
+void evmouse_set_swap_buttons(int on) { atomic_store(&gSwap, on != 0); }
 
 int evmouse_button(int code) {
     switch (code) {
@@ -320,6 +322,11 @@ static void handle(Dev* d, const struct input_event* ev) {
         if (ev->value == 2 || d->dropped) break;
         int b = evmouse_button(ev->code);
         if (!b) break;
+        if (b == BUTTON_LEFT || b == BUTTON_RIGHT) {
+            // Decided as it goes down, so one held while the setting changes comes up as what the host has
+            if (ev->value == 1) d->swapped = atomic_load(&gSwap) ? d->swapped | 1u << b : d->swapped & ~(1u << b);
+            if (d->swapped & 1u << b) b = b == BUTTON_LEFT ? BUTTON_RIGHT : BUTTON_LEFT;
+        }
         button(d, b, ev->value == 1);
         break;
     }

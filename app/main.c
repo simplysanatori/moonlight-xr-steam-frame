@@ -3275,6 +3275,7 @@ int main(int argc, char** argv) {
             gamepadsSetPadTrackpad(g_settings.pad_trackpad); // native (1.6.0)
             // Native (lane mouse-160): here too, for a run that starts in Flat and never applies VR's settings
             evmouse_set_reverse_scroll(g_settings.reverse_scroll_mouse);
+            evmouse_set_swap_buttons(g_settings.swap_mouse_buttons);
             gamepadsSetReverseScroll(g_settings.reverse_scroll_mouse, g_settings.reverse_scroll_sticks);
         }
         gamepadsStart(padDisconnectHook, NULL);

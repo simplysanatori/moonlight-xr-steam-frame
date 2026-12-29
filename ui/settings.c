@@ -307,6 +307,7 @@ static const SettingDesc TABLE[] = {
     // Native (lane mouse-160): the launcher's rows alone
     DB("vr", "reverse_scroll_mouse", reverse_scroll_mouse, 0, "native: a physical mouse scrolls the other way round, its sideways wheel too, and so does a gamepad's trackpad with pad_trackpad = mouse"),
     DB("vr", "reverse_scroll_sticks", reverse_scroll_sticks, 0, "native: the thumbsticks scroll the other way round: the controllers' (stick:scroll in bindings.ini) and, while a gamepad is a mouse, its own. wheel:up and wheel:down keep their direction"),
+    DB("vr", "swap_mouse_buttons", swap_mouse_buttons, 0, "native: a physical mouse's left button is the right one and its right button the left one, on the PC and in the headset's menus"),
     // debug
     DI("debug", "depth_rate", depth_rate, DEPTH_RATE_MIN, DEPTH_RATE_MAX, DEPTH_RATE_DEFAULT, "seekbar_vr_inference_cadence: the most depth maps made per second (the 3D picture follows the video; fewer saves the CPU)"),
     DI("debug", "depth_threads", depth_threads, DEPTH_THREADS_MIN, DEPTH_THREADS_MAX, DEPTH_THREADS_DEFAULT, "native: the CPU threads the depth model runs on in 3D, 1..4; 2 as Moonlight XR runs it, 3 makes each depth map a few milliseconds sooner (up to about 10) for another core's worth of CPU (the MLXR_DEPTH_THREADS variable overrides it); read when the model starts"),

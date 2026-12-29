@@ -2335,9 +2335,9 @@ PY
     if [ -n "${MLXR_SETTINGS_DUMP:-}" ] && [ -x "$MLXR_SETTINGS_DUMP" ]; then
         expect "VR client: On after an older version's save too" "$("$MLXR_SETTINGS_DUMP" "$msini/config.ini")" "vr.mouse_switching = true"
     fi
-    # lane mouse-160: the scroll directions start off and nothing is written for them; each row writes its own key alone
+    # lane mouse-160: the scroll directions and the button swap start off; each row writes its own key alone
     rvini="$t/reversescroll"
-    for k in reverse_scroll_mouse reverse_scroll_sticks; do
+    for k in reverse_scroll_mouse reverse_scroll_sticks swap_mouse_buttons; do
         rm -rf "$rvini"; mkdir -p "$rvini"; printf '[vr]\nnotices = off\n' > "$rvini/config.ini"
         for want in true false; do
             MLXR_CONFIG_DIR="$rvini" MLXR_LAUNCHER_IW_FILE=/dev/null MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=settings \
@@ -2348,7 +2348,7 @@ PY
                 expect "VR client reads vr.$k = $want" "$("$MLXR_SETTINGS_DUMP" "$rvini/config.ini")" "vr.$k = $want"
             fi
         done
-        [ "$(grep -c '^reverse_scroll' "$rvini/config.ini")" = 1 ] && ok "$k: the other one is left alone" || fail "$k: $(cat "$rvini/config.ini")"
+        [ "$(grep -cE '^(reverse_scroll|swap_mouse)' "$rvini/config.ini")" = 1 ] && ok "$k: the others are left alone" || fail "$k: $(cat "$rvini/config.ini")"
     done
     # 1.4.0: Use all CPU cores, shown only where the session left out some of the CPUs (taskset gives the launcher the
     # mask SteamOS gives it on the Frame, or every CPU); a click writes Off, then On, and config.keep.ini keeps Off

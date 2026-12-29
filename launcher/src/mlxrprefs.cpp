@@ -134,6 +134,7 @@ const VrKey kVrKeys[] = {
     { "vr.point_hand", 'e', 0, 0, 2, "either|right|left" },   // Native (lane onehand-160)
     { "vr.reverse_scroll_mouse", 'b', 0, 0, 1, nullptr },   // Native (lane mouse-160)
     { "vr.reverse_scroll_sticks", 'b', 0, 0, 1, nullptr },
+    { "vr.swap_mouse_buttons", 'b', 0, 0, 1, nullptr },
     { "screen.crop_left", 'i', 0, 0, 25, nullptr },
     { "screen.crop_right", 'i', 0, 0, 25, nullptr },
     { "screen.crop_top", 'i', 0, 0, 25, nullptr },

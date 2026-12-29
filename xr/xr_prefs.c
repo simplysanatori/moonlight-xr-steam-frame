@@ -450,6 +450,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     // Native (lane mouse-160): the other way round, the mouse and the trackpads on one switch and every stick on the other
     ctx->scrollRev = s->reverse_scroll_sticks;
     evmouse_set_reverse_scroll(s->reverse_scroll_mouse);
+    evmouse_set_swap_buttons(s->swap_mouse_buttons);
     gamepadsSetReverseScroll(s->reverse_scroll_mouse, s->reverse_scroll_sticks);
     xrPadBridgeSetFlip(s->flip_face_buttons);
     // Native (lane wave2b-padmouse): the same switch for the physical pads, live (the stream start
