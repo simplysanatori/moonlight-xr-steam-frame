@@ -1189,6 +1189,14 @@ out="$(ST_MODE=wait ST_FREE="$t/serverinfo.free" ST_PC="$pf/serverinfo.xml" MLXR
 expect "stream test: an app started meanwhile ends it before the PC is checked" "$out" "SELFTEST: plan: test ended"
 refute "stream test: its Desktop is not another client's" "$out" "already running"
 srvinfo $PERM_ALL true true SUNSHINE_SERVER_FREE 0 1 769
+# a profile made before a setting could be in one (1.5.0's) leaves it as config.ini has it, also when that changed
+# after the launcher read it
+cp "$MLXR_CONFIG_DIR/config.ini" "$t/ini.old"; printf '[vr]\nmotion_aim = false\n' > "$MLXR_CONFIG_DIR/config.ini"
+pops 'create|Old~assign|gaming-pc|Desktop|Old' >/dev/null
+sed -i '/motion_aim/d' "$CONF"
+out="$(ST_MODE=wait ST_COG=1 stest gaming-pc:plan=Desktop)"
+expect "profile: a setting it does not hold stays as the headset left it" "$(echo "$out" | grep 'SELFTEST: during:')" " vr.motion_aim=true"
+pops 'remove|Old' >/dev/null; cp "$t/ini.old" "$MLXR_CONFIG_DIR/config.ini"
 out="$(ST_MODE=crash stest gaming-pc)"
 expect "stream test: a killed client's Desktop is closed" "$(tail -1 "$ST_LOG")" "--stream-test-close 881448767 --host $HOSTID"
 expect "stream test: and that is said" "$out" "message: The test stopped by itself."
