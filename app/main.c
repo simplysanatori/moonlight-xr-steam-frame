@@ -1951,6 +1951,7 @@ static void teardownForRetry(Net* n, mlxr_hostapp_why why) {
         mlxr_nethist_record_stream(n->dir, n->address[n->streamPc], nf.framesReceived, nf.framesLost, nf.jitterMs,
                                    nf.rttMs, 0);
     stream_stop();
+    updateKeyboard(); // not connected now: the gamepads are off, so the next connection announces them once it is up
     mlxr_wifi_ps_end(&g_psGuard);
     // Keep the hotspot off across a drop/rate reconnect so the radio does not flap; restore on failover
     if (why == MLXR_HOSTAPP_WHY_FAILOVER) mlxr_hotspot_end(&g_hotspotGuard);

@@ -451,6 +451,39 @@ static void testMenuHold(void) {
     gpDestroy(&g);
 }
 
+// Native (1.6.0): a planned reconnect (a restart at VR's rate, a network switch), in teardownForRetry's order: the
+// stream begins before its input stream takes packets, and an arrival refused there is never sent again. Inactive from
+// the stop until the connection is up, the pad arrives once and is heard.
+static int linkUp, heardArrivals;
+static int linkArrival(void* user, uint8_t n, uint16_t mask, uint8_t type, uint32_t buttons, uint16_t caps) {
+    (void)user, (void)n, (void)mask, (void)type, (void)buttons, (void)caps;
+    if (!linkUp) return -2; // as LiSendControllerArrivalEvent before LiStartConnection has made the input stream
+    heardArrivals++;
+    return 0;
+}
+
+static void testPlannedReconnect(void) {
+    Gamepads g;
+    PadOutSink sink = { linkArrival, recState, NULL };
+    GpHaptics h = { hapRumble, hapTriggers, hapSensor, hapLed, NULL };
+    gpInit(&g, &sink, &h, NULL, NULL);
+    GpInfo a = xbox("A", "");
+    gpAdd(&g, 1, &a);
+    gpStreamStart(&g);
+    linkUp = 1;
+    heardArrivals = 0;
+    gpSetActive(&g, 1);
+    CHECK(heardArrivals == 1);
+    gpStreamStop(&g);
+    linkUp = 0;
+    gpSetActive(&g, 0);
+    gpStreamStart(&g);
+    linkUp = 1;
+    gpSetActive(&g, 1);
+    CHECK(heardArrivals == 2);
+    gpDestroy(&g);
+}
+
 static void testGatingLate(void) {
     Gamepads g;
     reset(&g);
@@ -1698,6 +1731,7 @@ int main(void) {
     testMirror();
     testGating();
     testMenuHold();
+    testPlannedReconnect();
     testGatingLate();
     testChord();
     testRumble();
