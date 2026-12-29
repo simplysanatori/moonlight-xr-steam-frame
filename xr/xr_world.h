@@ -124,6 +124,9 @@ void xrWorldDestroy(XrCtx* ctx);
 // or level moved (redrawGlow). Both record into ctx->frameCmd.
 void xrWorldVideoFrame(XrCtx* ctx, const MlxrVideo* video);
 void xrWorldStillFrame(XrCtx* ctx, const MlxrVideo* video);
+// Whether the room up takes light from the picture: Screen light on and its Light level above 0. The
+// colour sample is only taken for it.
+int xrRoomLit(XrCtx* ctx);
 // The stream stopped: nothing sampled from it stays
 void xrWorldVideoGone(XrCtx* ctx);
 // Whether the glow goes up flat this frame, and if so copies the newest glow

@@ -845,17 +845,27 @@ void xrWorldDestroy(XrCtx* ctx) {
 
 // ---- the picture's colours and the glow (upstream renderVideoFrame's part) -----------------
 
+int xrRoomLit(XrCtx* ctx) {
+    if (!ctx->roomLightOn || roomEffective(ctx) <= 0) {
+        return 0;
+    }
+    // Either room's while one is still up as the next loads
+    return roomSpillGainFor(1, roomEffective(ctx), 1.0f, ctx->roomLightLevel) > 0.0f
+            || (ctx->roomBuiltStyle > 0
+                && roomSpillGainFor(1, ctx->roomBuiltStyle, 1.0f, ctx->roomLightLevel) > 0.0f);
+}
+
 void xrWorldVideoFrame(XrCtx* ctx, const MlxrVideo* video) {
     if (!ctx->ambiReady || ctx->frameCmd == VK_NULL_HANDLE) {
         return;
     }
-    int roomOn = roomEffective(ctx) > 0;
+    int roomLit = xrRoomLit(ctx);
     int glowOn;
     float glowLevel;
     ambiEffective(ctx, &glowOn, &glowLevel);
     // Native (issue #7): the sample lights the room; the glow has colours of its own
     xrGpuTimeBegin(ctx, GPU_GLOW);
-    if (!roomOn) {
+    if (!roomLit) {
         // Kept from whatever picture was up when it last ran, so the next
         // sample lands whole rather than easing in from that one
         ctx->ambiSeeded = 0;
@@ -863,7 +873,7 @@ void xrWorldVideoFrame(XrCtx* ctx, const MlxrVideo* video) {
     if (!glowOn) {
         ctx->glowZonesSeeded = 0;
     }
-    if (roomOn) {
+    if (roomLit) {
         runFrameColorSample(ctx, video);
     }
     if (glowOn) {
@@ -876,7 +886,7 @@ void xrWorldVideoFrame(XrCtx* ctx, const MlxrVideo* video) {
     // last time's readback first (its frame has finished), then this frame's
     // request if it is due
     // (native, PLAN 4.3: not on a host-rendered pair)
-    if ((glowOn || roomOn) && ambiBarDetectOn(ctx)) {
+    if ((glowOn || roomLit) && ambiBarDetectOn(ctx)) {
         finishAmbiBarDetect(ctx);
         ctx->ambiBarCounter++;
         if (ctx->ambiBarCounter >= AMBI_BAR_PERIOD && !ctx->ambiDetectPending) {
@@ -894,10 +904,19 @@ void xrWorldStillFrame(XrCtx* ctx, const MlxrVideo* video) {
     // The glow's level or switch moved with nothing new from the decoder
     // (native, issue #7: or its colours are still easing, which the log need not hear of)
     int easing = xrBacklightSettling(ctx);
+    int glowOn;
+    float glowLevel;
+    ambiEffective(ctx, &glowOn, &glowLevel);
     xrGpuTimeBegin(ctx, GPU_GLOW);
-    redrawGlow(ctx, video);
+    // Native: or the room's light came on, which has no sample from while it was off
+    if (!ctx->ambiSeeded && xrRoomLit(ctx)) {
+        runFrameColorSample(ctx, video);
+    }
+    if (glowOn) {
+        redrawGlow(ctx, video);
+    }
     xrGpuTimeEnd(ctx, GPU_GLOW);
-    if (!easing) LOGI("glow redrawn on a still picture at %.2f", ctx->glowDrawnLevel);
+    if (glowOn && !easing) LOGI("glow redrawn on a still picture at %.2f", ctx->glowDrawnLevel);
 }
 
 void xrWorldVideoGone(XrCtx* ctx) {

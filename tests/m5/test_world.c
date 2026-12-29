@@ -751,6 +751,30 @@ static void glowGroup(void) {
     CHECK(glowStale(c));
     m5_frame(&g, c, glowBody, NULL);
     CHECK(c->glowZonesSeeded && c->glowDrawnOn && c->glowUnsettled == 0.0f);
+    // The room's light: no sample for one that is off, with the glow off too; back on over a picture standing
+    // still, one from it, and no more
+    c->ambilightOn = 0;
+    c->roomOverride = ROOM_STYLE_FIRST;
+    c->roomGlow[ROOM_STYLE_FIRST] = 0;
+    m5_frame(&g, c, glowBody, NULL);
+    CHECK(c->ambiSeeded && !glowStale(c));
+    for (int way = 0; way < 2; way++) {
+        int level = c->roomLightLevel[ROOM_STYLE_FIRST];
+        if (way == 0) c->roomLightOn = 0;
+        else c->roomLightLevel[ROOM_STYLE_FIRST] = 0;
+        m5_frame(&g, c, glowBody, NULL);
+        CHECK(!c->ambiSeeded && !glowStale(c) && !c->glowDrawnOn);
+        c->roomLightOn = 1;
+        c->roomLightLevel[ROOM_STYLE_FIRST] = level;
+        CHECK(glowStale(c));
+        cmd = m5_begin(&g);
+        c->frameCmd = cmd;
+        xrWorldStillFrame(c, &video.video);
+        c->frameCmd = VK_NULL_HANDLE;
+        m5_submit(&g, cmd, NULL, 0);
+        CHECK(c->ambiSeeded && !glowStale(c) && !c->glowDrawnOn);
+    }
+    c->ambilightOn = 1;
     xrBacklightClock = keptClock;
     c->roomOverride = -1;
     // The stream goes: nothing sampled from it is kept
