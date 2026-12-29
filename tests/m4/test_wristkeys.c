@@ -229,6 +229,12 @@ static void pull(int frames) {
     step(frames);
 }
 
+// What a hand has in it. Bare, the runtime's pinch value is hand[].trigger
+static void setKind(int h, int kind) {
+    c->profileKind[h] = kind;
+    c->onExtHands[h] = kind == PROFILE_HANDS;
+}
+
 static void setUp(int position) {
     scene_reset(s);
     Settings st;
@@ -244,8 +250,11 @@ static void setUp(int position) {
     c->localSpace = LOCAL;
     c->aimSpaces[L] = LEFT_AIM;
     c->aimSpaces[R] = RIGHT_AIM;
+    c->handAimSpaces[L] = LEFT_AIM;
+    c->handAimSpaces[R] = RIGHT_AIM;
     c->aimAction = (XrAction)FAKE(0x401);
-    c->triggerAction = TRIGGER;
+    c->triggerAction = c->handPinchAction = TRIGGER;
+    c->extHandClick = 1;
     c->grabAction = GRIP;
     c->scrollAction = (XrAction)FAKE(0x404);
     c->jointTracking = 0;
@@ -257,7 +266,8 @@ static void setUp(int position) {
     c->pointerSleepOn = 0;
     c->padMode = 0;
     c->eyeGaze = 0;
-    c->profileKind[L] = c->profileKind[R] = PROFILE_CONTROLLER;
+    setKind(L, PROFILE_CONTROLLER);
+    setKind(R, PROFILE_CONTROLLER);
     c->inputReady = 1;
     c->pointerOn = 1;
     c->sessionState = XR_SESSION_STATE_FOCUSED;
@@ -887,11 +897,11 @@ static void floatingGamepad(void) {
 // ---- a macro held down for as long as its cell is pressed (hold: steps, 1.6.0) ----
 
 enum { TALK = XR_HOST_MACRO_FIRST, RUN, TWICE };   // the macros of holding()
-enum { OUT_LET_GO, OUT_CLOSED, OUT_PANEL, OUT_MOVED, OUT_FOCUS, OUT_DOFFED, OUT_LOST, OUT_HAND, OUT_PADMODE, OUT_MOTION,
-       OUT_LAUNCHER, OUT_POINTER, OUT_COUNT };
+enum { OUT_LET_GO, OUT_CLOSED, OUT_PANEL, OUT_MOVED, OUT_FOCUS, OUT_DOFFED, OUT_LOST, OUT_HAND, OUT_KIND, OUT_PADMODE,
+       OUT_MOTION, OUT_LAUNCHER, OUT_POINTER, OUT_COUNT };
 static const char* const OUT_NAMES[OUT_COUNT] = {
     "let go", "closed", "under a menu", "the position changed", "focus lost", "the headset off", "tracking lost",
-    "another controller", "gamepad mode switched", "motion aim", "the stream over", "the pointer switched off" };
+    "another controller", "a controller for a hand", "gamepad mode switched", "motion aim", "the stream over", "the pointer switched off" };
 
 static void sheetAt(int position) {
     setUp(position);
@@ -930,6 +940,7 @@ static void leave(int how, int position, int on) {
     case OUT_MOVED:
         xrHostPosition(c, on ? (position == PC_KEYS_FLOAT ? PC_KEYS_WRIST : PC_KEYS_FLOAT) : position);
         if (!on && position == PC_KEYS_FLOAT) xrHostToggle(c);
+        if (!on && c->profileKind[P] == PROFILE_HANDS) hand[P].trigger = 0.0f;   // as OUT_HAND's
         break;
     case OUT_FOCUS: c->sessionState = on ? XR_SESSION_STATE_VISIBLE : XR_SESSION_STATE_FOCUSED; break;
     case OUT_DOFFED: c->headsetOff = on; break;
@@ -938,8 +949,9 @@ static void leave(int how, int position, int on) {
         // (with a trigger that is down as it comes back, that is a press of its own)
         if (on) kindWas = c->profileKind[P];
         else hand[P].trigger = 0.0f;
-        c->profileKind[P] = on ? PROFILE_NONE : kindWas;
+        setKind(P, on ? PROFILE_NONE : kindWas);
         break;
+    case OUT_KIND: setKind(P, c->profileKind[P] == PROFILE_HANDS ? PROFILE_CONTROLLER : PROFILE_HANDS); break;   // pressed all along
     case OUT_PADMODE:
         c->padMode = !c->padMode;
         c->padPutAway = c->padMode;
@@ -959,14 +971,21 @@ static void holding(void) {
     f = fopen(path, "w");
     fprintf(f, "Talk = hold:ctrl+v\nRun = hold:w, hold:shift, hold:e\nTwice = down:ctrl, tab, up:ctrl\n");
     fclose(f);
-    for (int run = 0; run < 5; run++) {
-        int position = run < 3 ? run : run - 2, pad = run >= 3;   // the panel, the wrist, floating; the last two as the pad
+    // the panel, the wrist, floating; the last two in gamepad mode; and a bare hand, which the wrist's sheet does not take
+    static const struct { int position, pad, bare; } RUNS[] = {
+        { PC_KEYS_PANEL, 0, 0 }, { PC_KEYS_WRIST, 0, 0 }, { PC_KEYS_FLOAT, 0, 0 }, { PC_KEYS_WRIST, 1, 0 }, { PC_KEYS_FLOAT, 1, 0 },
+        { PC_KEYS_PANEL, 0, 1 }, { PC_KEYS_FLOAT, 0, 1 }, { PC_KEYS_FLOAT, 1, 1 },
+    };
+    for (size_t run = 0; run < sizeof(RUNS) / sizeof(RUNS[0]); run++) {
+        int position = RUNS[run].position, pad = RUNS[run].pad, bare = RUNS[run].bare;
         for (int how = 0; how < OUT_COUNT; how++) {
-            // (motion aim is not on in gamepad mode, nor under a panel, which has no other place to be moved to)
-            if ((how == OUT_MOTION && (pad || position == PC_KEYS_PANEL)) || (how == OUT_MOVED && position == PC_KEYS_PANEL)
+            // (motion aim is not on in gamepad mode, nor with a bare hand for the right controller, nor under a panel,
+            // which has no other place to be moved to)
+            if ((how == OUT_MOTION && (pad || bare || position == PC_KEYS_PANEL)) || (how == OUT_MOVED && position == PC_KEYS_PANEL)
                 || (how == OUT_PANEL && position == PC_KEYS_PANEL)) continue;
             sheetAt(position);
             c->padMode = pad;
+            if (bare) setKind(P, PROFILE_HANDS);
             pointAtSheet(P, position, TALK);
             step(30);
             CHECK(c->hostHoverZone == TALK);
@@ -986,13 +1005,14 @@ static void holding(void) {
             hand[P].trigger = 0.0f;
             step(10);
             ok &= pcIs("") && pcCount() == 0 && !xrHostRunBusy(&c->hostRun);
-            if (!ok) fprintf(stderr, "way out: %s, position %d, gamepad mode %d\n", OUT_NAMES[how], position, pad);
+            if (!ok) fprintf(stderr, "way out: %s, position %d, gamepad mode %d, bare hand %d\n", OUT_NAMES[how], position, pad, bare);
             CHECK(ok);
         }
 
         // Slid off it: down until the trigger is let go, no key of another cell and no click
         sheetAt(position);
         c->padMode = pad;
+        if (bare) setKind(P, PROFILE_HANDS);
         pointAtSheet(P, position, RUN);
         step(30);
         forget();
@@ -1055,6 +1075,19 @@ static void holding(void) {
     CHECK(pcIs("+A2 +56 ") && pcDown[0x56] && buttons == 0);
     hand[R].trigger = 0.0f;
     step(20);
+    CHECK(pcIs("-56 -A2 ") && pcCount() == 0);
+    // Motion aim takes the controllers, not the bare hand beside the one that aims
+    sheetAt(PC_KEYS_FLOAT);
+    setKind(L, PROFILE_HANDS);
+    c->motion.on = c->streaming = 1;
+    pointAtSheet(L, PC_KEYS_FLOAT, TALK);
+    step(30);
+    forget();
+    hand[L].trigger = 1.0f;
+    step(200);
+    CHECK(c->motion.live && pcIs("+A2 +56 ") && pcCount() == 2);
+    hand[L].trigger = 0.0f;
+    step(10);
     CHECK(pcIs("-56 -A2 ") && pcCount() == 0);
     f = fopen(path, "w");
     fwrite(was, 1, n, f);

@@ -4705,8 +4705,8 @@ static void keepHostKeys(XrCtx* ctx) {
     int down = ctx->triggerDown[h]
             || (h == SRC_GAZE && (ctx->triggerDown[HAND_LEFT] || ctx->triggerDown[HAND_RIGHT]));
     int gone = h < HAND_COUNT && ctx->kbHandGone[h];
-    if (h < HAND_COUNT && ctx->hostHeld.away) {
-        // the controllers are the game's, read as pointers only while on the sheet
+    if (h < HAND_COUNT && ctx->hostHeld.away && ctx->profileKind[h] == PROFILE_CONTROLLER) {
+        // the controllers are the game's, read as pointers only while on the sheet (a bare hand always is one)
         XrPosef aim;
         down = ctx->padRead[h].trigger > PRESS_OFF;
         gone = !wristAimNow(ctx, h, &aim);
