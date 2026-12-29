@@ -8557,8 +8557,9 @@ static void motionFrame(XrCtx* ctx, int64_t now, float* out) {
     }
     XrBindEdges e;
     xrBindRunStep(&ctx->bindRun, t, down, &e);
-    // The ray on the PC Keys sheet on the wrist is not aiming either
-    int hold = (ctx->keysWoken >> aim) & 1, fine = 0;
+    // The ray on the PC Keys sheet is not aiming either. Native (lane ft-aim): nor is the wrist the sheet is on
+    // while the other hand presses it
+    int hold = ctx->pcKeysPosition == PC_KEYS_WRIST ? ctx->keysWoken != 0 : (ctx->keysWoken >> aim) & 1, fine = 0;
     for (int i = 0; i < e.heldCount; i++) {
         hold |= e.held[i].kind == XR_BIND_ACT_APP && e.held[i].code == XR_BIND_APP_LOOKHOLD;
         fine |= e.held[i].kind == XR_BIND_ACT_APP && e.held[i].code == XR_BIND_APP_AIMFINE;

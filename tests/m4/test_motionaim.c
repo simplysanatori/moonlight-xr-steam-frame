@@ -472,6 +472,34 @@ static void leftHand(void) {
     }
 }
 
+// Native (lane ft-aim): a ray on the PC Keys sheet holds the aim, the aiming hand's own, and the other one's too
+// where the sheet is on a wrist, since that is the aiming hand's
+static void keysHoldAim(void) {
+    for (int left = 0; left < 2; left++) {
+        for (int position = PC_KEYS_WRIST; position <= PC_KEYS_FLOAT; position++) {
+            for (int on = -1; on < 2; on++) {   // no ray on it, the left one, the right one
+                setUp(1);
+                st.motion_aim_hand = left ? MOTION_AIM_HAND_LEFT : MOTION_AIM_HAND_RIGHT;
+                xrApplySettings(c, &st);
+                aimHand = left ? L : R;
+                rest();
+                rest();
+                c->pcKeysPosition = position;
+                mouseX = 0;
+                for (int i = 0; i < 20; i++) {
+                    c->keysWoken = on < 0 ? 0 : 1 << on;   // the frame's rays put it out again
+                    yaw -= 0.5f;
+                    step();
+                }
+                int holds = on == aimHand || (on >= 0 && position == PC_KEYS_WRIST);
+                CHECK(c->motion.ready && (holds ? mouseX == 0 : mouseX >= 90 && mouseX <= 100));
+                c->pcKeysPosition = PC_KEYS_PANEL;
+                c->keysWoken = 0;
+            }
+        }
+    }
+}
+
 // Native (lane ft-aim): [vr] controllers_start = gamepad, through the same way in as the shortcut
 static void newStream(int gamepad, int aim) {
     rest();
@@ -568,6 +596,7 @@ int main(void) {
     waysInAndOut();
     startsAsGamepad();
     leftHand();
+    keysHoldAim();
     scene_free(s);
     return checksDone("m4 motionaim");
 }

@@ -796,7 +796,7 @@ For shooters you play with a mouse and keyboard. Turning the right controller (o
 
 Change them in the `[motion]` section of `bindings.ini` or on the **Controller bindings** page ([Changing the buttons](#changing-the-buttons)).
 
-- With **Motion aim controller** on **Left**, on the launcher's Settings page (`motion_aim_hand`), the left controller aims and the buttons change sides: the left trigger is left click, the right stick is W, A, S, D, and the d-pad and Y, B, A, X trade places. View and Menu stay where they are, and so does any button you've changed yourself.
+- With **Motion aim controller** on **Left**, on the launcher's Settings page (`motion_aim_hand`), the left controller aims and the buttons change sides: the left trigger is left click, the right stick is W, A, S, D, and the d-pad and Y, B, A, X trade places. View and Menu stay where they are, and so does any button you've changed yourself. If you have the [PC Keys on your wrist](#pc-keys-on-your-wrist), set **PC Keys wrist** to Right, so looking at them doesn't turn the hand that aims.
 - [Pointing controller](#pointing-controller) only counts in pointer mode, so Motion aim ignores it. If you're left-handed, set both to Left.
 - **Motion aim speed** (`motion_aim_speed`) sets how far the mouse moves for the same turn. 100 % is 10 pixels a degree.
 - **Motion aim vertical speed** (`motion_aim_vertical`) sets how much of that up and down gets. Lower it if your aim wanders up and down when you turn.
