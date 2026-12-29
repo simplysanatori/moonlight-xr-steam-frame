@@ -70,7 +70,8 @@ static int crossfadeDiscard(MlxrPcmQueue* q, int n) {
     if (n <= 0) {
         return 0;
     }
-    for (int f = 0; f < fade; f++) {
+    // From the last frame down: in a cut shorter than the fade the mix lands on frames still to be faded out
+    for (int f = fade - 1; f >= 0; f--) {
         // equal power: the two sides are unrelated audio
         float g = (f + 0.5f) / (float) fade;
         float gin = sinf(g * 1.5707963f), gout = cosf(g * 1.5707963f);
@@ -99,11 +100,12 @@ int mlxr_pcmq_push(MlxrPcmQueue* q, const float* frames, int n) {
         q->count = 0;
     } else if (q->count + n > q->cap) {
         dropped = q->count + n - q->cap;
-        if (crossfadeDiscard(q, dropped) == dropped) {
+        int cut = crossfadeDiscard(q, dropped);
+        if (cut == dropped) {
             spliced = 1;
         }
         else {
-            discard(q, dropped);
+            discard(q, dropped - cut);
         }
     }
     int tail = (q->head + q->count) % q->alloc;
