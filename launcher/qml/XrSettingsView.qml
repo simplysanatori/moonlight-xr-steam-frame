@@ -2849,7 +2849,7 @@ Flickable {
             key: "vr.passthrough_window"
             title: qsTr("Passthrough window")
             tip: qsTr("Opens a hole in the void or the room so you can see your keyboard; hold a grip on it to move it.")
-            reason: settingsPage.passthroughOn() ? qsTr("Passthrough is on") : ""
+            reason: settingsPage.passthroughOn() ? qsTr("Passthrough is already on") : ""
         }
 
         VrSlider {

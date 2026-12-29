@@ -1572,7 +1572,7 @@ A crash waits in `~/.local/state/moonlight-xr` until you answer the offer, for 7
 | `[vr] env_res` | `low`, `standard`, `high`, `ultra` | `standard`. How sharp the rooms are drawn: `low` is half the headset's recommended size, `ultra` the largest the runtime allows. Read when a room is built, so it applies from the next stream. |
 | `[vr] env_res_auto` | `true`, `false` | `false`. The Room tab's Lighter rooms under load row. |
 | `[vr] passthrough_window` | `true`, `false` | `false`. The Room tab's Passthrough window row. |
-| `[vr] passthrough_window_place` | seven numbers | Written by the headset: where the passthrough window is (x, y and z in millimetres; turn, tilt and roll in tenths of a degree) and its width in millimetres, 200 to 3000. Empty is low in front of you. |
+| `[vr] passthrough_window_place` | seven numbers | Written by the headset: where the passthrough window is (x, y and z in millimetres; yaw, tilt and rotate in tenths of a degree) and its width in millimetres, 200 to 3000. Empty is low in front of you. |
 | `[debug] depth_rate` | 5 to 45 | 20. The most depth maps made per second in 3D. Lower saves the CPU; the picture still follows the video. |
 | `[debug] depth_threads` | 1 to 4 | 2. CPU threads the depth model runs on. 3 makes each depth map a few milliseconds sooner (up to about 10) and uses another core. `MLXR_DEPTH_THREADS` overrides it. Read when the model starts. |
 | `[3d] edge_sharpness`, `motion_reset`, `depth_scale`, `depth_global`, `steady_depth` | see [3D](#edges) | 0, 0, 100, 100, `false` |
