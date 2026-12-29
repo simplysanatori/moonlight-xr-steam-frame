@@ -919,6 +919,8 @@ typedef struct {
     int accessRow;
     int accessCal, eyecalStep;
     int cpuAll;         // native (1.4.0): Use all CPU cores hidden
+    int stereoSource;   // native (1.6.0): in force, which a tag in the app's name can have set over the setting
+    int reportQueued, reportBadge;
 } CogKey;
 _Static_assert(sizeof(CogKey) <= KEY_MAX, "the cog's key is compared whole");
 
@@ -946,6 +948,9 @@ static void updateCog(XrCtx* ctx, XrPanels* p, const UiView* base) {
     k.accessCal = v.access_cal;
     k.eyecalStep = v.eyecal_step;
     k.cpuAll = v.cpu_all_already;
+    k.stereoSource = v.stereo_source;
+    k.reportQueued = v.report_queued;
+    k.reportBadge = v.report_badge;
     if (!keyChanged(p, UI_PANEL_COG, &k, sizeof(k))) {
         return;
     }
@@ -1751,15 +1756,17 @@ void xrPanelsSplash(XrCtx* ctx, const char* line, unsigned key, int step, int al
 static void updateGraphs(XrCtx* ctx, XrPanels* p, int64_t now) {
     // The key says the slot holds the graphs, so the text styles draw again after them and they after those
     // Native (lane diag-160): with what is picked in it, so that a press shows at once. The keys only while paused
-    // or on the streams before: as they come, the next second's drawing has them.
+    // or on the streams before: as they come, the next second's drawing has them. A wrist, gamepad
+    // mode and motion aim have none (xrStatsKeys), from the first.
     DiagView* v = &ctx->diagView;
     int still = v->paused || v->history;
-    struct { char tag[8]; unsigned serial, streams; int keys; } key;
+    struct { char tag[8]; unsigned serial, streams; int keys, keyless; } key;
     memset(&key, 0, sizeof(key));
     snprintf(key.tag, sizeof(key.tag), "\x01graphs");
     key.serial = v->serial;
     key.streams = v->history ? ctx->diagHistorySerial : 0;
     key.keys = still ? xrStatsKeys(ctx) : 0;
+    key.keyless = ctx->statsPosition != STATS_POS_FRONT || ctx->padMode || ctx->motion.live;
     int whole = keyChanged(p, ATLAS_OVERLAY, &key, (int)sizeof(key))
             || (!still && (now - p->graphsNs >= GRAPHS_NS || now < p->graphsNs));
     if (!whole && (still || now - p->stripNs < GRAPH_STRIP_NS || !ctx->overlayStrip)) {

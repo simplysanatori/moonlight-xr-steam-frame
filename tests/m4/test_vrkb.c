@@ -5,14 +5,17 @@
 
 #include "check.h"
 #include "../../stream/vr_keyboard.h"
+#include "xr_hostkeys.h"
 #include "xr_kbfull.h"
 #include "xr_keys.h"
 #include "xr_shared.h"
 
 static char g_log[2048];
+static int g_down[256];   // the PC's keys
 
 static void key(void* user, short code, char action, char mods) {
     (void)user;
+    g_down[code & 0xFF] = action == KEY_ACTION_DOWN;
     char b[64];
     snprintf(b, sizeof(b), "%s%x/%d ", action == KEY_ACTION_DOWN ? "+" : "-", (unsigned short)code, mods);
     strncat(g_log, b, sizeof(g_log) - strlen(g_log) - 1);
@@ -83,5 +86,26 @@ int main(void) {
     CHECK(strcmp(run(&m, KB_CODE_VK + 0x09, KB_MOD_ALT | KBF_FLAG_UP), "-9/4 ") == 0);
     CHECK(strcmp(run(&m, KB_CODE_VK, KB_MOD_ALT | KBF_FLAG_LET), "-a4/0 ") == 0);
     CHECK(m.held == 0);
+
+    // A macro with more keys down than the keyboard holds leaves none down on the PC
+    static const char* const MANY[] = { "X = down:a down:b down:c down:d down:e", "X = down:a down:a down:a down:a down:b",
+                                        "X = down:a down:b down:c down:d down:e down:f up:f up:a" };
+    static const int FLAGS[] = { KBF_FLAG_CHORD, KBF_FLAG_DOWN, KBF_FLAG_UP, KBF_FLAG_HOLD, KBF_FLAG_LET };
+    for (size_t i = 0; i < sizeof(MANY) / sizeof(MANY[0]); i++) {
+        XrMacros macros;
+        XrHostRun r;
+        XrHostEmit e;
+        xrMacrosParse(&macros, MANY[i]);
+        CHECK(macros.count == 1);
+        xrHostRunInit(&r);
+        xrHostRunStart(&r, &macros.macro[0].seq);
+        memset(g_down, 0, sizeof(g_down));
+        g_log[0] = '\0';
+        while (xrHostRunBusy(&r)) {
+            if (xrHostRunStep(&r, 0, &e)) vrkb_type(&m, KB_CODE_VK + e.vk, (e.mods & KBF_MOD_MASK) | FLAGS[e.kind]);
+        }
+        for (int vk = 0; vk < 256; vk++) CHECK(!g_down[vk]);
+        CHECK(m.heldKey == 0 && m.held == 0);
+    }
     return checksDone("m4 vrkb");
 }

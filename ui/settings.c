@@ -73,10 +73,8 @@ const int SETTINGS_FPS_COUNT = 6;
 
 static const char* const FPS_NAMES[] = { "30", "60", "72", "90", "120", "144" };
 static const char* const CODEC_NAMES[] = { "auto", "av1", "hevc", "h264" };
-static const char* const AUDIO_NAMES[] = { "stereo", "5.1", "7.1" };
 static const char* const NETWORK_NAMES[] = { "auto", "home", "adapter", "usb" };
 static const char* const FAILOVER_NAMES[] = { "off", "on" };
-static const char* const PACING_NAMES[] = { "latency", "balanced", "cap-fps", "smoothness" };
 static const char* const TOGGLE_NAMES[] = { "menu_grip", "sticks", "triggers_grips" };
 static const char* const RUMBLEMIX_NAMES[] = { "both", "split" };
 static const char* const PADGRIP_NAMES[] = { "bumpers", "none", "stick_clicks" };
@@ -184,10 +182,8 @@ static const SettingDesc TABLE[] = {
     DE("stream", "fps", fps, FPS_NAMES, 3, "list_fps; the stream never goes above the display's rate (SteamVR's per-app setting: 72, 90, 120 or 144)"),
     DI("stream", "bitrate_kbps", bitrate_kbps, 0, MLXR_BITRATE_MAX_KBPS, 0, "seekbar_bitrate_kbps; 0 follows resolution and frame rate, else 500..500000 (the flat launcher's custom bitrate goes to 500 Mbps)"),
     DE("stream", "codec", codec, CODEC_NAMES, 0, "list_video_format: auto, av1, hevc, h264"),
-    DE("stream", "audio_config", audio_config, AUDIO_NAMES, 0, "list_audio_config: stereo, 5.1, 7.1"),
     DB("stream", "virtual_surround", virtual_surround, 0, "checkbox_vr_virtual_surround: place stereo, 5.1 and 7.1 speakers around you, held to the screen as you turn"),
     DB("stream", "microphone", microphone, 0, "native: send the headset microphone to the PC (Artemis/Apollo negotiated Opus stream into Steam Streaming Microphone)"),
-    DE("stream", "frame_pacing", frame_pacing, PACING_NAMES, 0, "frame_pacing"),
     DE("stream", "network_path", network_path, NETWORK_NAMES, 0, "native: which link reaches the PC: auto (probe all), home (Wi-Fi), adapter (Steam Frame Wireless Adapter) or usb (a USB cable between the headset and the PC); the --network flag and MLXR_NETWORK override it"),
     DB("stream", "vpn_only_away", vpn_only_away, 1, "native: true = a VPN address of the PC (100.64.0.0/10, fd7a:115c:a1e0::/48, an address reached through a VPN interface such as wg0 or tun0) is used only when the PC answers on none of its direct addresses (away from home); false = whichever address scores best"),
     DI("stream", "doff_disconnect", doff_disconnect, 0, 3600, 60, "native: seconds with the headset off before the stream is disconnected, leaving the host's app running; 0 never. The sound mutes and the input is let go the moment it comes off, and putting it back on within the time carries on"),
@@ -208,8 +204,9 @@ static const SettingDesc TABLE[] = {
     // network (native, lane flatfix2)
     DB("network", "hotspot_off", hotspot_off, 1, "native: Picture tab Wi-Fi adapter hotspot off while streaming: when a stream goes over a Wi-Fi network and nothing is connected to the Frame's hotspot (the Steam Frame Wireless Adapter's), it is turned off for the stream and back on when the stream ends; it shares the Wi-Fi radio and makes the picture stall"),
     // TODO(PLAN 6.4): auto_desktop (open the host's Desktop app without the app list) comes
-    // back when something reads it. Dropped with vr_mode, check_updates, language and
-    // doff_grace, which were written with descriptions and read by nothing; old files that
+    // back when something reads it. Dropped with vr_mode, check_updates, language,
+    // doff_grace, audio_config and frame_pacing (the last two the launcher passes as
+    // flags), which were written with descriptions and read by nothing; old files that
     // still carry them load fine (unknown keys are ignored and counted).
     // vr
     DB("vr", "pointer", pointer, 1, "checkbox_vr_pointer: controllers as a mouse (false leaves only the gamepad switch live)"),
@@ -889,12 +886,6 @@ static void value_text(const Settings* s, const SettingDesc* d, char* out, size_
     }
 }
 
-static void default_text(const SettingDesc* d, char* out, size_t cap) {
-    Settings tmp;
-    settings_defaults(&tmp);
-    value_text(&tmp, d, out, cap);
-}
-
 static void range_note(const SettingDesc* d, char* out, size_t cap) {
     out[0] = 0;
     if (d->type == SET_INT) {
@@ -935,6 +926,8 @@ char* settings_to_text(const Settings* s) {
                 "# To change a setting remove the '#' and edit the value; set it back to the\n"
                 "# default (or comment it out again) to follow the program's default.\n"
                 "# Unknown keys are ignored and are dropped the next time the program saves.\n");
+    Settings defaults;
+    settings_defaults(&defaults);
     const char* section = "";
     for (int i = 0; i < TABLE_COUNT; i++) {
         const SettingDesc* d = &TABLE[i];
@@ -942,9 +935,11 @@ char* settings_to_text(const Settings* s) {
             buf_add(&b, "\n[%s]\n", d->section);
             section = d->section;
         }
-        char val[UI_STR_MAX + 8], def[UI_STR_MAX + 8], range[512];
+        char val[256], def[256], range[512];
+        _Static_assert(sizeof s->split_two <= sizeof val && sizeof s->split_three <= sizeof val
+                       && sizeof s->split_wide <= sizeof val, "the longest texts fit");
         value_text(s, d, val, sizeof val);
-        default_text(d, def, sizeof def);
+        value_text(&defaults, d, def, sizeof def);
         range_note(d, range, sizeof range);
         buf_add(&b, "# %s%s (default %s)\n", d->doc, range, def[0] ? def : "empty");
         buf_add(&b, "%s%s = %s\n", settings_is_default(s, d) ? "#" : "", d->key, val);

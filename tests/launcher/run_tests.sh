@@ -788,7 +788,7 @@ if [ -n "${MLXR_SETTINGS_DUMP:-}" ] && [ -x "$MLXR_SETTINGS_DUMP" ]; then
     [ "$n" -ge 40 ] && [ -z "$bad" ] && ok "the page's $n config.ini keys match the VR client's table" || fail "config.ini keys differ from the VR client's ($n keys): $bad"
     # Report only: a key of the client's that has no row on the page and is not left out on purpose (a new setting
     # wants a row, or a place on this list; launcher.md "Config-only VR keys")
-    own="stream.resolution stream.fps stream.bitrate_kbps stream.codec stream.audio_config stream.frame_pacing stream.network_path
+    own="stream.resolution stream.fps stream.bitrate_kbps stream.codec stream.network_path
          stream.doff_disconnect stream.idle_disconnect stream.bitrate_wifi stream.bitrate_adapter stream.bitrate_wired stream.bitrate_usb
          stream.rfi_idr_ms stream.failover stream.failover_burst_ms vr.keyboard_keymap vr.controller_model vr.flip_face_buttons
          vr.pad_mouse_chord vr.pad_mouse_scroll vr.pad_arbitration vr.pad_gyro vr.notices vr.lightgun vr.scroll_speed

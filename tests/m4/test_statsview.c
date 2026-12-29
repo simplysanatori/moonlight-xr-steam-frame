@@ -545,6 +545,32 @@ static void testBoth(void) {
     frameAt(s, "", t += SEC);
     unsigned front = s->out.count;
     CHECK(locates == 0 && statsShown(c) && wristQuads(s, q) == 0);
+    // Put on a wrist, they are drawn without the keys at once, and with them back in front
+    CHECK(c->statsKeys != 0);
+    drawsOf(s);
+    c->statsPosition = STATS_POS_LEFT;
+    frameAt(s, "", t += SEC / 100);
+    CHECK(drawsOf(s) == 1 && c->statsKeys == 0);
+    c->statsPosition = STATS_POS_FRONT;
+    frameAt(s, "", t += SEC / 100);
+    CHECK(drawsOf(s) == 1 && c->statsKeys != 0);
+    // The same in gamepad mode and with motion aim on, which have no ray for the keys; a wrist has none to lose
+    for (int pos = STATS_POS_FRONT; pos <= STATS_POS_LEFT; pos++) {
+        c->statsPosition = pos;
+        frameAt(s, "", t += 2 * SEC);
+        for (int i = 0; i < 2; i++) {
+            int* mode = i ? &c->motion.live : &c->padMode;
+            drawsOf(s);
+            *mode = 1;
+            frameAt(s, "", t += SEC / 100);
+            CHECK(drawsOf(s) == (pos == STATS_POS_FRONT) && c->statsKeys == 0);
+            frameAt(s, "", t += SEC / 100);
+            CHECK(drawsOf(s) == 0);
+            *mode = 0;
+            frameAt(s, "", t += SEC / 100);
+            CHECK(drawsOf(s) == (pos == STATS_POS_FRONT) && (c->statsKeys != 0) == (pos == STATS_POS_FRONT));
+        }
+    }
     for (int side = STATS_WRIST_BACK; side <= STATS_WRIST_INSIDE; side++) {
         c->statsWristSide = side;
         for (int pos = STATS_POS_LEFT; pos <= STATS_POS_BOTH; pos++) {

@@ -533,8 +533,7 @@ static void kanaPanel(Dc* dc) {
         dc_line(dc, x0 + 14.0f, y1 - 9.0f, end, y1 - 9.0f, 2.0f, 0x90FFFFFFu);
         dc_line(dc, end + 4.0f, y0 + 11.0f, end + 4.0f, y1 - 11.0f, 2.5f, 0xFF9CC9FFu);
     } else if (!kv->composing && v->kb_compose) {
-        dc_text_left_mid(dc, UI_WEIGHT_REGULAR, 24.0f, x0 + 14.0f, mid, 0xA0FFFFFFu,
-                         v->kb_compose_text[0] ? v->kb_compose_text : ui_str(UIS_HOST_COMPOSE_PROMPT));
+        dc_text_left_mid(dc, UI_WEIGHT_REGULAR, 24.0f, x0 + 14.0f, mid, 0xA0FFFFFFu, composeText(v));
     }
     for (int i = 0; i < KANA_KEYS; i++) {
         int code = kanaKeyCode(kv, i);

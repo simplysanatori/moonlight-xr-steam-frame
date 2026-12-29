@@ -269,6 +269,11 @@ static void testRun(void) {
     CHECK(e[3].kind == XR_HOST_EMIT_UP && e[3].vk == 0x44);
     CHECK(e[4].kind == XR_HOST_EMIT_LET && e[5].kind == XR_HOST_EMIT_LET && (e[4].mods | e[5].mods) == (KBF_LWIN | KBF_LSHIFT));
 
+    // however many it leaves down
+    play("X = down:a down:b down:c down:d down:e down:f", e, t, &n, 11 * MS);
+    CHECK(n == 12);
+    for (int i = 0; i < 6; i++) CHECK(e[6 + i].kind == XR_HOST_EMIT_UP && e[6 + i].vk == 0x46 - i);
+
     // aborted half way: everything held comes up and the rest is skipped
     XrMacros m;
     xrMacrosParse(&m, "X = down:ctrl, down:c, wait:5000, v");
@@ -353,6 +358,11 @@ static void testChord(void) {
     CHECK(xrHostChordKey(&c, '!', &vk, &mods) == XR_CHORD_IGNORE);
     CHECK(xrHostChordKey(&c, 0, &vk, &mods) == XR_CHORD_IGNORE);
     CHECK(c.active);
+    // which key types them on a US keyboard is another question
+    CHECK(xrHostShiftedVk('!') == '1' && xrHostShiftedVk(')') == '0' && xrHostShiftedVk('+') == 0xBB && xrHostShiftedVk('?') == 0xBF
+          && xrHostShiftedVk('"') == 0xDE && xrHostShiftedVk('|') == 0xDC && xrHostShiftedVk('~') == 0xC0);
+    CHECK(xrHostShiftedVk('1') == 0 && xrHostShiftedVk('a') == 0 && xrHostShiftedVk('A') == 0 && xrHostShiftedVk(' ') == 0
+          && xrHostShiftedVk(0) == 0 && xrHostShiftedVk(-2) == 0 && xrHostShiftedVk(0xE9) == 0 && xrHostShiftedVk(KB_CODE_VK) == 0);
     // Hide ends it without sending
     xrHostChordKey(&c, KB_CODE_CTRL, &vk, &mods);
     CHECK(xrHostChordKey(&c, KB_CODE_HIDE, &vk, &mods) == XR_CHORD_CANCEL && !c.active && c.mods == 0);
