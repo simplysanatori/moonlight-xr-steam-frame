@@ -548,8 +548,8 @@ static int cmd_probe_paths(int argc, char **argv)
     }
     if (pick >= 0) printf("choice: %s %s\n        reason: %s\n        toast: %s\n", plan.chosen_desc, plan.c[pick].address,
                           plan.reason, plan.toast[0] ? plan.toast : plan.connected);
-    if (plan.vpn_note[0]) printf("vpn: %s\n", plan.vpn_note);   /* Native (lane vpn-fallback) */
     else printf("choice: none answered\n");
+    if (plan.vpn_note[0]) printf("vpn: %s\n", plan.vpn_note);   /* Native (lane vpn-fallback) */
     ctx_close(&c);
     return pick >= 0 ? 0 : 3;
 }

@@ -77,12 +77,17 @@ out="$("$cli" probe-paths fake-host --network home 2>&1)" || fail "probe-paths: 
 echo "$out" | grep -q 'candidate 127.0.0.1' || fail "probe-paths candidate: $out"
 echo "$out" | grep -q 'probe:   2/2 ok' || fail "probe-paths probe: $out"
 echo "$out" | grep -q '^setting: home (from flag)' || fail "probe-paths flag: $out"
+echo "$out" | grep -q '^choice: ' || fail "probe-paths choice: $out"
+! echo "$out" | grep -q 'none answered' || fail "probe-paths says none answered after its choice: $out"
 out="$(MLXR_NETWORK=adapter "$cli" probe-paths fake-host --network home 2>&1)" || fail "probe-paths env: $out"
 echo "$out" | grep -q '^setting: adapter (from env)' || fail "probe-paths env wins: $out"
 # the reason depends on the machine: the Frame has its wlanap (no address of the PC known), other hosts have none
 echo "$out" | grep -Eq 'reason: chose Wi-Fi: Steam Frame Wireless Adapter not reachable \((no address of the PC known on this network|no adapter found: [^)]+)\)' || fail "probe-paths fallback reason: $out"
 echo "$out" | grep -q 'toast: Steam Frame Wireless Adapter not reachable: Using Wi-Fi$' || fail "probe-paths fallback toast: $out"
 "$cli" probe-paths --addr 127.0.0.2 >/dev/null 2>&1; [ $? != 0 ] || true
+# nothing answers (no saved PC, an address that can't): said once, exit 3
+out="$(MLXR_CONFIG_DIR="$t/cfg2" "$cli" probe-paths --addr 127.0.0.1:1 2>&1)"; [ $? = 3 ] || fail "probe-paths with no answer should exit 3: $out"
+[ "$(echo "$out" | grep -c '^choice: none answered$')" = 1 ] || fail "probe-paths none answered: $out"
 # unreachable host -> exit 3
 "$cli" serverinfo 127.0.0.2:1 >/dev/null 2>&1; [ $? = 3 ] || fail "unreachable should exit 3"
 echo ok
