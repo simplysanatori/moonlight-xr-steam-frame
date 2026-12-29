@@ -711,6 +711,23 @@ out="$(pfplan "gaming-pc:Desktop")"
 expect "check: a resolution the PC does not list" "$out" "hint: 2560x1440 is not one of the resolutions gaming-pc lists (1920x1080)."
 expect "check: HEVC the PC does not have" "$out" "hint: Prefer HEVC is set, but gaming-pc does not advertise HEVC"
 setconf videocfg=0
+# HDR is the page's row (config.ini), not Moonlight Qt's switch, and the client asks for it with neither H.264 nor
+# software decoding forced
+cp "$ini" "$t/ini.hdr"; printf '[stream]\nhdr = true\n' > "$ini"
+HDRHINT="hint: HDR is on, but gaming-pc does not advertise a 10-bit codec (HEVC Main10 or AV1 10-bit), so it cannot send HDR."
+srvinfo "" "" "" SUNSHINE_SERVER_FREE 0 1 1
+expect "check: HDR the PC cannot send" "$(pfplan "gaming-pc:Desktop")" "$HDRHINT"
+setconf videocfg=1
+refute "check: H.264 forced, no HDR is asked for" "$(pfplan "gaming-pc:Desktop")" "HDR is on"
+setconf videocfg=0 videodec=2
+refute "check: software decoding, no HDR is asked for" "$(pfplan "gaming-pc:Desktop")" "HDR is on"
+setconf videodec=0
+srvinfo "" "" "" SUNSHINE_SERVER_FREE 0 1 769
+refute "check: a PC with a 10-bit codec" "$(pfplan "gaming-pc:Desktop")" "HDR is on"
+printf '[stream]\nhdr = false\n' > "$ini"; setconf hdr=true
+srvinfo "" "" "" SUNSHINE_SERVER_FREE 0 1 1
+refute "check: HDR off on the page" "$(pfplan "gaming-pc:Desktop")" "HDR is on"
+setconf hdr=false; cp "$t/ini.hdr" "$ini"
 # a PC that does not answer: no hints, the stream goes on; the switch and the environment turn it off; a dry run asks nothing
 out="$(PFU=http://127.0.0.1:9 pfplan "gaming-pc:Desktop")"
 refute "check: a PC that does not answer gives no hint" "$out" "SELFTEST: hint:"

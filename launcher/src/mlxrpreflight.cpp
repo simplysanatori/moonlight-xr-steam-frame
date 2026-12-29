@@ -280,8 +280,7 @@ QStringList hintsFor(const Facts& f, const Request& r, const QVector<App>& apps)
         }
     }
     if (r.hdr && !(f.codecSupport & kScm10Bit)) {
-        h << QObject::tr("HDR is on, but %1 does not advertise a 10-bit codec (HEVC Main10 or AV1 10-bit), so it cannot send HDR. "
-                         "The Frame shows SDR in any case.").arg(pc);
+        h << QObject::tr("HDR is on, but %1 does not advertise a 10-bit codec (HEVC Main10 or AV1 10-bit), so it cannot send HDR.").arg(pc);
     }
     if ((r.codec == StreamingPreferences::VCC_FORCE_HEVC || r.codec == StreamingPreferences::VCC_FORCE_HEVC_HDR_DEPRECATED) &&
         !(f.codecSupport & kScmHevc)) {
@@ -368,7 +367,9 @@ Result check(const NvComputer& c, const NvApp& app, const StreamingPreferences& 
     req.width = p.width;
     req.height = p.height;
     req.fps = p.fps;
-    req.hdr = p.enableHdr;
+    // The page's HDR row (config.ini), when the client asks for it: not with H.264 forced or software decoding, app/main.c
+    req.hdr = prefs.vr().value("stream.hdr").toBool() && p.videoCodecConfig != StreamingPreferences::VCC_FORCE_H264 &&
+              p.videoDecoderSelection != StreamingPreferences::VDS_FORCE_SOFTWARE;
     req.codec = int(p.videoCodecConfig);
     req.virtualDisplay = prefs.virtualDisplay;
     req.clipboardSync = prefs.clipboardSync;
