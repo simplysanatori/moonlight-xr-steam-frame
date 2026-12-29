@@ -84,7 +84,9 @@ EVROverlayError Find(void*, const char* key, VROverlayHandle_t* h) {
     *h = std::strcmp(key, "valve.steam.gamepadui.keyboard") == 0 ? 7 : std::strcmp(key, "betterframe.keyboard") == 0 && getenv("FAKE_KB_OTHER") ? 8 : 0;
     return *h ? VROverlayError_None : VROverlayError_UnknownOverlay;
 }
+int g_looks = 0;   // at Steam's keyboard, said at the end
 bool Visible(void*, VROverlayHandle_t h) {
+    g_looks += h == 7;
     static int looks = atoi(env("FAKE_KB_OTHER", "0"));
     return h == 7 ? g_open : looks-- > 0;
 }
@@ -144,5 +146,5 @@ void* VR_GetGenericInterface(const char* name, EVRInitError* e) {
     *e = VRInitError_Init_InterfaceNotFound;
     return nullptr;
 }
-void VR_ShutdownInternal() {}
+void VR_ShutdownInternal() { std::fprintf(stderr, "looks %d\n", g_looks); }
 }

@@ -1075,6 +1075,11 @@ static void testSteamKeyboard() {
                       && calls.find("steam steam://open/keyboard") != std::string::npos, "through Steam");
             keys = kbRun("keys", env, code, calls, "sleep 0.5");
             CHECK(keys.find("dash") == std::string::npos && srv.expressions.size() == 1, "none came up: nothing closed");
+            // 4 s of looking for the dashboard, then 2 with nothing to look for: it was 200 looks a second
+            keys = kbRun("keys", env, code, calls, "sleep 6");
+            size_t at = calls.find("looks ");
+            int looks = at == std::string::npos ? -1 : std::atoi(calls.c_str() + at + 6);
+            CHECK(looks > 0 && looks < 450, "it rests while there is nothing to do");
         }
     }
     std::string got = kbRun("overlay", "FAKE_KB=t61,tc3,ta9,t1b5b44,done", code, calls);
