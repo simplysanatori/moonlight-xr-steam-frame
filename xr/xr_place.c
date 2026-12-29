@@ -554,6 +554,11 @@ void xrLookIntoContext(XrCtx* ctx, const Settings* s) {
         ctx->passthrough = cell == ENV_CELL_PASSTHROUGH;
         resetDepthGovernor(ctx, "environment changed");
     }
+    // The same room from another seat: the picture with it at once, as at the Seat press (cogApplyOption)
+    int style = roomEffective(ctx);
+    if (style > 0 && ctx->roomHoldingScreen && style == ctx->roomPlacedStyle) {
+        applyRoomPlacement(ctx, style, (float)ctx->videoHeight / (float)ctx->videoWidth, 0);
+    }
     xrPictureEdgesFrom(ctx, s);
     int presets[COG_PRESET_CELLS];
     ui_presets_for(s, presets);

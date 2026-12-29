@@ -532,6 +532,16 @@ static void roomPanelsGroup(void) {
         XrPosef hung = c->screenPose;
         panelsStep(s, cell);
         CHECK(memcmp(&c->screenPose, &hung, sizeof(hung)) == 0 && memcmp(&c->savedScreenPose, &own, sizeof(own)) == 0);
+        // And with a look kept for an app that has another seat, there and back
+        int* kept = &s->settings.room[st - ROOM_STYLE_FIRST].seat;
+        *kept = 0;
+        xrLookIntoContext(c, &s->settings);
+        CHECK(c->roomPlacedSeat == 0 && memcmp(&c->screenPose, &was, sizeof(was)) == 0);
+        *kept = seat;
+        xrLookIntoContext(c, &s->settings);
+        CHECK(c->roomPlacedSeat == seat && memcmp(&c->screenPose, &hung, sizeof(hung)) == 0
+              && memcmp(&c->savedScreenPose, &own, sizeof(own)) == 0);
+        *kept = 0;
         c->roomSeat[st] = 0;
         // Not a room that isn't up yet: the picture is still the user's own
         panelsStep(s, ENV_CELL_VOID);
