@@ -188,8 +188,10 @@ typedef struct {
     long gpuFrames;
     int64_t roomTotalNs;
     long roomFrames;
-    // Display refreshes the frame loop was not there for
+    // Display refreshes the frame loop was not there for, going by the frames'
+    // own period, and the ones on top of them that only the display's shows
     long missed;
+    long halved;
     // What the last full window measured, for the log line. The frame time
     // is the slowest of the three that count.
     float cpuMs;
@@ -197,6 +199,9 @@ typedef struct {
     float paceMs;
     float frameMs;
     long lastMissed;
+    // Its pace missed the display's period with the ones on top counted: a held
+    // window with this set is SteamVR's half rate
+    int halfRate;
     long lastFrames;
     long lastGpuFrames;
 } RateBudget;
@@ -207,12 +212,37 @@ void rateBudgetCpu(RateBudget* b, int64_t frameNs);
 void rateBudgetGpu(RateBudget* b, int64_t gpuNs);
 void rateBudgetRoom(RateBudget* b, int64_t gpuNs);
 void rateBudgetMissed(RateBudget* b, long refreshes);
+void rateBudgetHalved(RateBudget* b, long refreshes);
+
+// Native: the refreshes that went by between two frames, stepNs apart by their
+// predicted display times, without one. periodNs is the frame's own
+// predictedDisplayPeriod, which SteamVR doubles while it runs a late app at
+// half rate: with the display on displayHz (0 for not known) and that period
+// two or more of its refreshes, the display's are what counts. Never negative.
+long rateMissed(int64_t stepNs, int64_t periodNs, float displayHz);
 
 // Native (upstream 0.5): whether the rooms are drawn smaller, from the frame
 // time windows: two slipping or over in a row turn it on, four held in a row
 // turn it off. A window still filling changes nothing, any other one breaks the
 // run. reduced is the state now, pressure the run so far (0 at the start).
-int qualityWindow(int reduced, int verdict, int* pressure);
+//
+// Held windows at the smaller size don't say the full one fits, so a room that
+// slips again within QUALITY_FAILED_WINDOWS of going back to full waits twice
+// as long before the next try, up to QUALITY_HELD_MAX windows (5 minutes). Once
+// full has stood for QUALITY_STOOD_WINDOWS (2 minutes) the wait is four again.
+#define QUALITY_HELD_WINDOWS 4
+#define QUALITY_HELD_MAX 150
+#define QUALITY_FAILED_WINDOWS 15
+#define QUALITY_STOOD_WINDOWS 60
+// All 0 at the start, and again when the room, the display rate or the
+// setting changes
+typedef struct {
+    // Held windows the next return to full takes, 0 for QUALITY_HELD_WINDOWS
+    int held;
+    // Windows since the last return to full, 0 for none to judge
+    int sinceFull;
+} QualityWait;
+int qualityWindow(int reduced, int verdict, int* pressure, QualityWait* wait);
 
 // Called once a frame. Says RATE_WINDOW_FILLING until a window is full, then
 // what that window's frame time said against the period of hz: thrown away,
@@ -220,6 +250,11 @@ int qualityWindow(int reduced, int verdict, int* pressure);
 // which is the call to step down. The window's numbers stay in the budget for
 // the log until the next one is full.
 int rateBudgetTick(RateBudget* b, int64_t nowNs, float hz);
+
+// Native: that verdict for the rooms, where a held window at SteamVR's half
+// rate is slipping. Only for them: the half rate can be one the user set in
+// SteamVR, which fewer depth maps or a lower display rate never bring back.
+int rateRoomVerdict(const RateBudget* b, int verdict);
 
 // The depth model's rate, in maps a second, DEPTH_RATE_MIN to DEPTH_RATE_MAX.
 // The preference sets the most it may run at, and the frame loop captures by

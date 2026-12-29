@@ -13,6 +13,7 @@
 #ifndef XR_SYSSAMPLE_H
 #define XR_SYSSAMPLE_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "xr_heat.h"
@@ -27,6 +28,12 @@ SysReader* sysReaderOpen(const char* procRoot, const char* hwmonRoot, HeatSensor
 // One sample at nowNs (CLOCK_MONOTONIC). The shares of CPU and GPU time are
 // over the time since the read before: SYS_NONE on the first.
 void sysReaderRead(SysReader* r, int64_t nowNs, SysSample* out);
+// For the log: the GPU time each Vulkan device in this process used, over the
+// last five seconds of reads ("client 7 120.0 ms/s, client 9 3.1 ms/s"; "none",
+// or "unknown" before the first five). Ours is one device; SteamVR's client
+// library opens its own in our process, and any work it does on our frames (such
+// as downsampling a projection layer too large for the compositor) shows on it.
+void sysReaderDevices(const SysReader* r, char* buf, size_t size);
 void sysReaderClose(SysReader* r);
 
 typedef struct SysSampler SysSampler;
@@ -36,6 +43,8 @@ SysSampler* sysSamplerStart(HeatSensor* heat);
 // The newest sample into out: 1 when there is one not taken yet. Never waits.
 // fps, displayHz, latencyMs, mbps and lossPct are the caller's to fill.
 int sysSamplerTake(SysSampler* s, SysSample* out);
+// sysReaderDevices of the thread's reader. Never waits: "unknown" where it would.
+void sysSamplerDevices(SysSampler* s, char* buf, size_t size);
 // The CPU time the thread has used so far
 int64_t sysSamplerCpuNs(SysSampler* s);
 void sysSamplerStop(SysSampler* s);

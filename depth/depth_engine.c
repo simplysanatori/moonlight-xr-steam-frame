@@ -335,6 +335,14 @@ static void* depthThread(void* arg) {
     return NULL;
 }
 
+// mlxr_depth_stop is waiting for the thread
+static int stopAsked(MlxrDepthEngine* e) {
+    pthread_mutex_lock(&e->lock);
+    int asked = e->exit;
+    pthread_mutex_unlock(&e->lock);
+    return asked;
+}
+
 static void depthRun(MlxrDepthEngine* e) {
     if (e->cfg.cpuMask != 0) {
         cpu_set_t set;
@@ -353,6 +361,10 @@ static void depthRun(MlxrDepthEngine* e) {
     MlxrDepthModel* m = mlxr_depth_model_load(e->path, &opt, err, sizeof err);
     if (m == NULL) {
         setState(e, MLXR_DEPTH_FAILED, err);
+        return;
+    }
+    if (stopAsked(e)) {
+        mlxr_depth_model_free(m);
         return;
     }
     e->w = mlxr_depth_model_width(m);
@@ -377,6 +389,11 @@ static void depthRun(MlxrDepthEngine* e) {
     }
     int64_t warmStart = mlxr_depth_now_ns();
     for (int i = 0; i < warm; i++) {
+        if (stopAsked(e)) {
+            mlxr_depth_norm_free(norm);
+            mlxr_depth_model_free(m);
+            return;
+        }
         int rc = mlxr_depth_model_run(m, NULL);
         if (rc != 0) {
             if (rc == MLXR_DEPTH_RUN_HUNG) {

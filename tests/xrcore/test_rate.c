@@ -313,6 +313,66 @@ static int feedLate(RateBudget* b, int64_t* now, float hz, int lateEvery) {
     return verdict;
 }
 
+static void testMissedAtHalfRate(void) {
+    const int64_t P144 = 6944444, P90 = 11111111;
+    // On time, one late, and two
+    CHECK(rateMissed(P144, P144, 144.0f) == 0);
+    CHECK(rateMissed(2 * P144, P144, 144.0f) == 1);
+    CHECK(rateMissed(3 * P144, P144, 144.0f) == 2);
+    CHECK(rateMissed(2 * P144 + 300000, P144, 143.9f) == 1);
+    // SteamVR's half and third rate, whose period grows with the step
+    CHECK(rateMissed(2 * P144, 2 * P144, 144.0f) == 1);
+    CHECK(rateMissed(3 * P144, 3 * P144, 144.0f) == 2);
+    CHECK(rateMissed(4 * P144, 2 * P144, 144.0f) == 3);
+    // A stale 144 with the display on 90, a stale 90 on 144, and no rate known: the frame's own period
+    CHECK(rateMissed(P90, P90, 144.0f) == 0);
+    CHECK(rateMissed(2 * P90, P90, 144.0f) == 1);
+    CHECK(rateMissed(2 * P144, 2 * P144, 90.0f) == 0);
+    CHECK(rateMissed(2 * P144, 2 * P144, 0.0f) == 0);
+    CHECK(rateMissed(P144, 0, 144.0f) == 0);
+    CHECK(rateMissed(0, P144, 144.0f) == 0);
+}
+
+// A window of frames a step apart with quick work, as displayFrameBegun counts them on a 144 Hz display
+static int feedPaced(RateBudget* b, int64_t* now, int64_t stepNs, int64_t periodNs, float gpuMs) {
+    int verdict = RATE_WINDOW_FILLING;
+    while (verdict == RATE_WINDOW_FILLING) {
+        rateBudgetCpu(b, 900000L);
+        rateBudgetGpu(b, (int64_t)(gpuMs * 1e6));
+        long missed = rateMissed(stepNs, periodNs, 0.0f);
+        rateBudgetMissed(b, missed);
+        rateBudgetHalved(b, rateMissed(stepNs, periodNs, 144.0f) - missed);
+        *now += stepNs;
+        verdict = rateBudgetTick(b, *now, 144.0f);
+    }
+    return verdict;
+}
+
+static void testHalfRateIsTheRoomsAlone(void) {
+    const int64_t P144 = 6944444;
+    RateBudget b;
+    int64_t now = 0;
+    rateBudgetStart(&b, now, 0);
+    // SteamVR's half rate with quick work: not held for the rooms, held for the depth and the display, however long
+    for (int i = 0; i < 2 * RATE_OVER_WINDOWS; i++) {
+        int verdict = feedPaced(&b, &now, 2 * P144, 2 * P144, 5.5f);
+        CHECK(verdict == RATE_WINDOW_HELD && rateRoomVerdict(&b, verdict) == RATE_WINDOW_SLIPPING);
+        CHECK(b.lastMissed == b.lastFrames);
+    }
+    CHECK_NEAR(b.frameMs, 5.5, 0.01);
+    CHECK_NEAR(b.paceMs, 13.89, 0.01);
+    // Work over the display's period is slow for all of them at half rate too
+    CHECK(feedPaced(&b, &now, 2 * P144, 2 * P144, 8.0f) == RATE_WINDOW_SLIPPING);
+    // and so are refreshes missed at the display's own period, a GPU kept busy
+    int verdict = feedPaced(&b, &now, 2 * P144, P144, 5.5f);
+    CHECK(verdict == RATE_WINDOW_SLIPPING && rateRoomVerdict(&b, verdict) == RATE_WINDOW_SLIPPING);
+    // Full rate again
+    verdict = feedPaced(&b, &now, P144, P144, 5.5f);
+    CHECK(verdict == RATE_WINDOW_HELD && rateRoomVerdict(&b, verdict) == RATE_WINDOW_HELD);
+    CHECK(b.lastMissed == 0);
+    CHECK(rateRoomVerdict(&b, RATE_WINDOW_SETTLING) == RATE_WINDOW_SETTLING);
+}
+
 static void testBudgetCountsABusyGpuByItsPace(void) {
     RateBudget b;
     int64_t now = 0;
@@ -1239,16 +1299,58 @@ static void testGovernorResetForgetsFailure(void) {
 
 static void testRoomQuality(void) {
     int pressure = 0;
-    CHECK(!qualityWindow(0, RATE_WINDOW_SLIPPING, &pressure));
-    CHECK(!qualityWindow(0, RATE_WINDOW_HELD, &pressure));
-    CHECK(!qualityWindow(0, RATE_WINDOW_OVER, &pressure));
-    CHECK(qualityWindow(0, RATE_WINDOW_SLIPPING, &pressure));
-    for (int i = 0; i < 3; i++) CHECK(qualityWindow(1, RATE_WINDOW_HELD, &pressure));
-    CHECK(!qualityWindow(1, RATE_WINDOW_HELD, &pressure));
+    QualityWait wait = { 0 };
+    CHECK(!qualityWindow(0, RATE_WINDOW_SLIPPING, &pressure, &wait));
+    CHECK(!qualityWindow(0, RATE_WINDOW_HELD, &pressure, &wait));
+    CHECK(!qualityWindow(0, RATE_WINDOW_OVER, &pressure, &wait));
+    CHECK(qualityWindow(0, RATE_WINDOW_SLIPPING, &pressure, &wait));
+    for (int i = 0; i < 3; i++) CHECK(qualityWindow(1, RATE_WINDOW_HELD, &pressure, &wait));
+    CHECK(!qualityWindow(1, RATE_WINDOW_HELD, &pressure, &wait));
+}
+
+// Windows a reduced room takes to go back to full
+static int windowsToFull(int* pressure, QualityWait* wait) {
+    int n = 1;
+    while (n < 1000 && qualityWindow(1, RATE_WINDOW_HELD, pressure, wait)) n++;
+    return n;
+}
+
+// Full misses the frame time and three quarters makes it: each return to full that fails makes the next wait longer
+static void testRoomQualityBacksOff(void) {
+    int pressure = 0;
+    QualityWait wait = { 0 };
+    static const int GAPS[8] = { 4, 8, 16, 32, 64, 128, 150, 150 };
+    for (int i = 0; i < 8; i++) {
+        CHECK(!qualityWindow(0, RATE_WINDOW_SLIPPING, &pressure, &wait));
+        CHECK(qualityWindow(0, RATE_WINDOW_SLIPPING, &pressure, &wait));
+        CHECK(windowsToFull(&pressure, &wait) == GAPS[i]);
+    }
+    // Slipping after half a minute at full is another load: the wait neither grows nor goes
+    for (int i = 0; i < QUALITY_FAILED_WINDOWS; i++) CHECK(!qualityWindow(0, RATE_WINDOW_HELD, &pressure, &wait));
+    qualityWindow(0, RATE_WINDOW_OVER, &pressure, &wait);
+    CHECK(qualityWindow(0, RATE_WINDOW_OVER, &pressure, &wait));
+    CHECK(wait.held == QUALITY_HELD_MAX);
+    CHECK(windowsToFull(&pressure, &wait) == QUALITY_HELD_MAX);
+    // Full for two minutes: back to four
+    for (int i = 0; i < QUALITY_STOOD_WINDOWS; i++) CHECK(!qualityWindow(0, RATE_WINDOW_HELD, &pressure, &wait));
+    qualityWindow(0, RATE_WINDOW_SLIPPING, &pressure, &wait);
+    CHECK(qualityWindow(0, RATE_WINDOW_SLIPPING, &pressure, &wait));
+    CHECK(windowsToFull(&pressure, &wait) == QUALITY_HELD_WINDOWS);
+    // Ten minutes of that load: full for its two windows at a time, a handful of times
+    int reduced = 0, switches = 0;
+    pressure = 0;
+    wait = (QualityWait){ 0 };
+    for (int i = 0; i < 300; i++) {
+        int next = qualityWindow(reduced, reduced ? RATE_WINDOW_HELD : RATE_WINDOW_SLIPPING, &pressure, &wait);
+        switches += next != reduced;
+        reduced = next;
+    }
+    CHECK(reduced == 1 && switches == 13);
 }
 
 int main(void) {
     testRoomQuality();
+    testRoomQualityBacksOff();
     testSteamFrameRates();
     testStreamGetsItsOwnRate();
     testNoMatchTakesTheNearestAbove();
@@ -1269,6 +1371,8 @@ int main(void) {
     testBudgetIgnoresAFewWarps();
     testBudgetAddsTheRoom();
     testBudgetCountsMissedRefreshes();
+    testMissedAtHalfRate();
+    testHalfRateIsTheRoomsAlone();
     testBudgetCountsABusyGpuByItsPace();
     testBudgetWithNothingMeasured();
     testTheFirstRateIsNoNews();

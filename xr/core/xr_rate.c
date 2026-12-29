@@ -109,6 +109,7 @@ static void clearWindow(RateBudget* b, int64_t nowNs) {
     b->roomTotalNs = 0;
     b->roomFrames = 0;
     b->missed = 0;
+    b->halved = 0;
 }
 
 void rateBudgetStart(RateBudget* b, int64_t nowNs, int settle) {
@@ -144,6 +145,33 @@ void rateBudgetMissed(RateBudget* b, long refreshes) {
     }
 }
 
+void rateBudgetHalved(RateBudget* b, long refreshes) {
+    if (refreshes > 0) {
+        b->halved += refreshes;
+    }
+}
+
+long rateMissed(int64_t stepNs, int64_t periodNs, float displayHz) {
+    if (periodNs <= 0) {
+        return 0;
+    }
+    if (displayHz > 0.0f) {
+        double own = 1e9 / (double)displayHz;
+        double n = round((double)periodNs / own);
+        // Only a whole number of them: a period between is another rate, and
+        // the one reported a stale one
+        if (n >= 2.0 && fabs((double)periodNs - n * own) <= RATE_MEASURE_MULTIPLE_SLACK * own) {
+            periodNs = (int64_t)own;
+        }
+    }
+    long missed = (long)((stepNs + periodNs / 2) / periodNs) - 1;
+    return missed > 0 ? missed : 0;
+}
+
+static int missedOften(long missed, long frames) {
+    return missed * 100 > (frames + missed) * RATE_MISSED_PERCENT;
+}
+
 int rateBudgetTick(RateBudget* b, int64_t nowNs, float hz) {
     if (nowNs - b->startNs < RATE_WINDOW_NS) {
         return RATE_WINDOW_FILLING;
@@ -164,11 +192,11 @@ int rateBudgetTick(RateBudget* b, int64_t nowNs, float hz) {
     // the GPU being busy end to end is the likelier story than a hiccup
     b->paceMs = b->cpuFrames > 0
             ? (float)((nowNs - b->startNs) / (double)b->cpuFrames / 1e6) : 0.0f;
-    if (b->missed * 100 > (b->cpuFrames + b->missed) * RATE_MISSED_PERCENT
-            && b->paceMs > b->frameMs) {
+    if (missedOften(b->missed, b->cpuFrames) && b->paceMs > b->frameMs) {
         b->frameMs = b->paceMs;
     }
-    b->lastMissed = b->missed;
+    b->lastMissed = b->missed + b->halved;
+    b->halfRate = hz > 0.0f && missedOften(b->lastMissed, b->cpuFrames) && b->paceMs > 1000.0f / hz;
     b->lastFrames = b->cpuFrames;
     b->lastGpuFrames = b->gpuFrames;
     clearWindow(b, nowNs);
@@ -186,6 +214,10 @@ int rateBudgetTick(RateBudget* b, int64_t nowNs, float hz) {
     }
     b->overWindows = 0;
     return RATE_WINDOW_OVER;
+}
+
+int rateRoomVerdict(const RateBudget* b, int verdict) {
+    return verdict == RATE_WINDOW_HELD && b->halfRate ? RATE_WINDOW_SLIPPING : verdict;
 }
 
 int rateSettled(int settled, int focusedFrame, float asked, int confirmed) {
@@ -517,14 +549,27 @@ int depthGovernorThrottle(DepthGovernor* g, int64_t nowNs, int worse, int thrott
 }
 
 // Native (upstream 0.5): react before the display rate drops; four healthy
-// windows to go back to full
-int qualityWindow(int reduced, int verdict, int* pressure) {
+// windows to go back to full, more after a return that failed
+int qualityWindow(int reduced, int verdict, int* pressure, QualityWait* wait) {
     if (verdict == RATE_WINDOW_FILLING) return reduced;
-    int count = reduced ? 4 : 2;
+    if (!reduced && wait->sinceFull > 0 && ++wait->sinceFull > QUALITY_STOOD_WINDOWS) {
+        wait->held = 0;
+        wait->sinceFull = 0;
+    }
+    int held = wait->held > 0 ? wait->held : QUALITY_HELD_WINDOWS;
+    int count = reduced ? held : 2;
     int evidence = reduced ? verdict == RATE_WINDOW_HELD
                            : verdict == RATE_WINDOW_SLIPPING || verdict == RATE_WINDOW_OVER;
     *pressure = evidence ? *pressure + 1 : 0;
     if (*pressure < count) return reduced;
     *pressure = 0;
-    return !reduced;
+    if (reduced) {
+        wait->sinceFull = 1;
+        return 0;
+    }
+    if (wait->sinceFull > 0 && wait->sinceFull <= QUALITY_FAILED_WINDOWS) {
+        wait->held = held * 2 > QUALITY_HELD_MAX ? QUALITY_HELD_MAX : held * 2;
+    }
+    wait->sinceFull = 0;
+    return 1;
 }

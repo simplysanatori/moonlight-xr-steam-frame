@@ -10,6 +10,11 @@
 //   governor  xr_rate's governor on the 3D: the depth rate halves before the
 //             display steps, the display never goes under 72 Hz, and the
 //             target reaches the engine
+//   load      Lighter rooms under load (displayFrameEnded): judged with no
+//             rate asked for (Match headset), with SteamVR having refused it or
+//             left the display elsewhere, without the extension; not out of
+//             focus, nor with a request still on its way. SteamVR's half rate
+//             reduces the rooms and leaves the depth rate and the display alone
 //   settings  the 3D tab's rows through config.ini and back: depth_source
 //             (zipdepth, off, a missing model), the
 //             remembered switch, presets, the depth and convergence tracks,
@@ -18,6 +23,9 @@
 //             LOADING -> READY, off stops the captures, back on resets and
 //             waits for a fresh map; FAILED (and a thread that never starts)
 //             stays flat with a toast and puts the switch away
+//   still     a PC that sends no more frames: the last one goes to the model
+//             though the rate skipped it, and is drawn again with its own map,
+//             once each; and the 3D comes on over a picture standing still
 //   eyebalance  3D Eye Balance: the per eye disparity at several balances
 //   params    the 3D's tuning keys only config.ini and the launcher carry
 //             (edge_sharpness, motion_reset, depth_scale, depth_global,
@@ -66,6 +74,7 @@ struct MlxrDepthEngine {
     pthread_mutex_t lock;
     int loadPolls;      // state() calls before READY
     int fail;           // goes FAILED instead
+    int failLate;       // the same, once the load is over
     int polls;
     int rate;
     DepthGate gate;
@@ -90,7 +99,7 @@ static MlxrDepthModelSpec fakeSpecs[MLXR_DEPTH_MODEL_COUNT] = {
     { MLXR_DEPTH_EDGEPAD_512x288, "edgepad", "fake EdgePad", "edgepad_512x288.ncnn.param", "edgepad_512x288.ncnn.bin",
       FAKE_W, FAKE_H, 6 },
 };
-static int fakeStarts, fakeStops, fakeFailNext, fakeNullNext, fakeLoadPolls = 3;
+static int fakeStarts, fakeStops, fakeFailNext, fakeFailLate, fakeNullNext, fakeLoadPolls = 3;
 static MlxrDepthEngine* fakeLive;
 // What the video frame with this id was painted with (red level)
 static int (*expectRed)(uint64_t frameId);
@@ -109,6 +118,8 @@ static MlxrDepthEngine* fStart(const MlxrDepthConfig* cfg) {
     e->loadPolls = fakeLoadPolls;
     e->fail = fakeFailNext;
     fakeFailNext = 0;
+    e->failLate = fakeFailLate;
+    fakeFailLate = 0;
     e->rate = cfg->perSecond;
     e->params = cfg->params;
     e->threads = cfg->threads;
@@ -126,7 +137,8 @@ static int fStop(MlxrDepthEngine* e) {
 }
 static MlxrDepthState fState(MlxrDepthEngine* e) {
     if (e->fail) return MLXR_DEPTH_FAILED;
-    return e->polls++ >= e->loadPolls ? MLXR_DEPTH_READY : MLXR_DEPTH_LOADING;
+    if (e->polls++ < e->loadPolls) return MLXR_DEPTH_LOADING;
+    return e->failLate ? MLXR_DEPTH_FAILED : MLXR_DEPTH_READY;
 }
 static MlxrDepthState fWait(MlxrDepthEngine* e, int ms, char* err, size_t len) {
     (void)ms;
@@ -221,8 +233,13 @@ static void fStats(MlxrDepthEngine* e, MlxrDepthStats* s) {
     s->maps = e->seq;
     s->perSecond = e->rate;
 }
+static int fakeTrims;
+static void fTrim(MlxrDepthEngine* e) {
+    (void)e;
+    fakeTrims++;
+}
 static const XrDepthEngineOps FAKE = { fSpec, fStart, fStop, fState, fWait, fSize, fRate, fParams,
-                                       fReset, fDue, fSubmit, fAcquire, fRelease, fStats };
+                                       fReset, fDue, fSubmit, fAcquire, fRelease, fStats, fTrim };
 
 // ---- shared ---------------------------------------------------------------------------
 
@@ -506,6 +523,187 @@ static void testGovernor(void) {
     CHECK(ctx->depthGov.failedTarget == 0 && ctx->depthGov.target == ctx->depthGov.cap);
     ctx->refreshRateSupported = 0;
     ctx->sessionState = stateWas;
+    m6_ctx_free(ctx);
+}
+
+// ---- load -----------------------------------------------------------------------------------
+
+// The end of a frame that fills a window of frames at gpuMs
+static void loadWindow(XrCtx* ctx, float gpuMs) {
+    for (int i = 0; i < RATE_MIN_GPU_SAMPLES; i++) rateBudgetGpu(&ctx->rateBudget, (int64_t)(gpuMs * 1e6));
+    ctx->rateBudget.startNs = nowNs() - RATE_WINDOW_NS;
+    displayFrameEnded(ctx);
+}
+
+// From a room drawn whole or reduced, with nothing measured yet
+static void loadFrom(XrCtx* ctx, int reduced) {
+    ctx->roomReduced = reduced;
+    ctx->roomPressure = 0;
+    ctx->roomWait = (QualityWait){ 0 };
+    rateBudgetStart(&ctx->rateBudget, nowNs(), 0);
+}
+
+// A window of whole frames, as xrWaitFrame paces them
+static void pacedWindow(XrCtx* ctx, int64_t stepNs, int64_t periodNs, float gpuMs) {
+    int count = (int)(RATE_WINDOW_NS / stepNs);
+    if (ctx->lastDisplayTime == 0) ctx->lastDisplayTime = stepNs;
+    for (int i = 0; i < count; i++) {
+        XrFrameState state = { .type = XR_TYPE_FRAME_STATE, .predictedDisplayTime = ctx->lastDisplayTime + stepNs,
+                               .predictedDisplayPeriod = periodNs };
+        displayFrameBegun(ctx, &state);
+        rateBudgetGpu(&ctx->rateBudget, (int64_t)(gpuMs * 1e6));
+        if (i == count - 1) ctx->rateBudget.startNs = nowNs() - RATE_WINDOW_NS;
+        displayFrameEnded(ctx);
+    }
+}
+
+static float requestedHz;
+static XRAPI_ATTR XrResult XRAPI_CALL fakeRequestRate(XrSession session, float hz) {
+    (void)session;
+    requestedHz = hz;
+    return XR_SUCCESS;
+}
+
+// 144 Hz picked and accepted, with the 3D on
+static XrCtx* on144(void) {
+    static const float RATES[4] = { 72.0f, 90.0f, 120.0f, 144.0f };
+    XrCtx* ctx = newCtx(0, 1);
+    memcpy(ctx->displayRates, RATES, sizeof(RATES));
+    ctx->displayRateCount = 4;
+    ctx->pfnRequestDisplayRefreshRate = fakeRequestRate;
+    requestedHz = 0.0f;
+    ctx->roomAuto = 1;
+    ctx->refreshRateSupported = 1;
+    ctx->streamFps = 144;
+    ctx->rateAsked = ctx->displayRate = 144.0f;
+    ctx->rateConfirmed = 1;
+    ctx->rateWarpOn = 1;
+    loadFrom(ctx, 0);
+    return ctx;
+}
+
+static void testHalfRate(void) {
+    const int64_t P144 = 6944444;
+    // Quick work at SteamVR's half rate, which can be one set there: fewer depth maps don't bring 144 back
+    XrCtx* ctx = on144();
+    for (int i = 0; i < 2 * RATE_OVER_WINDOWS; i++) pacedWindow(ctx, 2 * P144, 2 * P144, 5.0f);
+    CHECK(ctx->roomReduced == 1);
+    CHECK(ctx->depthGov.target == DEPTH_RATE_DEFAULT && ctx->depthGov.failedTarget == 0);
+    // Refreshes missed at the display's own period are still a GPU kept busy
+    for (int i = 0; i < RATE_OVER_WINDOWS; i++) pacedWindow(ctx, 2 * P144, P144, 5.0f);
+    CHECK(ctx->depthGov.target == DEPTH_RATE_DEFAULT / 2);
+    CHECK(requestedHz == 0.0f);
+    m6_ctx_free(ctx);
+    // With a PC pair there is no depth rate to spend first: nor does the display step down
+    ctx = on144();
+    ctx->stereoMode = DEPTH_MODE_SBS;
+    for (int i = 0; i < 2 * RATE_OVER_WINDOWS; i++) pacedWindow(ctx, 2 * P144, 2 * P144, 5.0f);
+    CHECK(ctx->roomReduced == 1 && requestedHz == 0.0f);
+    for (int i = 0; i < RATE_OVER_WINDOWS; i++) pacedWindow(ctx, 2 * P144, P144, 5.0f);
+    CHECK_NEAR(requestedHz, 120.0f, 0.01);
+    m6_ctx_free(ctx);
+}
+
+// SteamVR refused the 144 picked and reports a stale 90, and the loop is at half rate from its first window on
+static void testHalfRateUnderAStaleReport(void) {
+    const int64_t P144 = 6944444;
+    XrCtx* ctx = newCtx(0, 0);
+    ctx->roomAuto = 1;
+    ctx->refreshRateSupported = 1;
+    ctx->displayRate = 90.0f;
+    ctx->streamFps = 144;
+    loadFrom(ctx, 0);
+    // The frame timing is measured on the way: 72, no part of 90 and half of 144
+    for (int i = 0; i < 8; i++) pacedWindow(ctx, 2 * P144, 2 * P144, 9.5f);
+    CHECK(ctx->displayRateMeasured == 0.0f && xrGetDisplayRate(ctx) == 90.0f);
+    CHECK_NEAR(ctx->rateMeasureSaid, 72.0f, 0.1);
+    CHECK(ctx->roomReduced == 1);
+    // Light enough now, but still at half rate: not back to full
+    for (int i = 0; i < 6; i++) pacedWindow(ctx, 2 * P144, 2 * P144, 5.0f);
+    CHECK(ctx->roomReduced == 1);
+    // Match headset has no picked rate to go by
+    ctx->streamFps = 0;
+    loadFrom(ctx, 0);
+    for (int i = 0; i < 4; i++) pacedWindow(ctx, 2 * P144, 2 * P144, 9.5f);
+    CHECK(ctx->roomReduced == 0);
+    m6_ctx_free(ctx);
+    // A real 90 with the app at half rate stays 90
+    ctx = newCtx(0, 0);
+    ctx->refreshRateSupported = 1;
+    ctx->displayRate = 90.0f;
+    ctx->streamFps = 144;
+    loadFrom(ctx, 0);
+    for (int i = 0; i < 8; i++) pacedWindow(ctx, 22222222, 22222222, 9.5f);
+    CHECK_NEAR(ctx->rateMeasureSaid, 45.0f, 0.1);
+    CHECK(ctx->rateBudget.halfRate == 1);
+    m6_ctx_free(ctx);
+}
+
+static void testLoad(void) {
+    XrCtx* ctx = newCtx(0, 0);
+    ctx->roomAuto = 1;
+    // Match headset: no rate is asked for, and the display's own is what counts
+    ctx->refreshRateSupported = 1;
+    ctx->rateAsked = 0.0f;
+    ctx->displayRate = 144.0f;
+    loadFrom(ctx, 0);
+    loadWindow(ctx, 8.0f);
+    CHECK(ctx->roomReduced == 0);
+    loadWindow(ctx, 8.0f);
+    CHECK(ctx->roomReduced == 1);
+    for (int i = 0; i < 4; i++) {
+        CHECK(ctx->roomReduced == 1);
+        loadWindow(ctx, 6.0f);
+    }
+    CHECK(ctx->roomReduced == 0);
+    // Full didn't fit after all, so the next return waits longer, until the room is another one
+    for (int i = 0; i < 2; i++) loadWindow(ctx, 8.0f);
+    CHECK(ctx->roomReduced == 1 && ctx->roomWait.held == 2 * QUALITY_HELD_WINDOWS);
+    resetDepthGovernor(ctx, "test");
+    CHECK(ctx->roomReduced == 1 && ctx->roomWait.held == 0);
+    // Out of focus nothing is judged
+    ctx->sessionState = XR_SESSION_STATE_VISIBLE;
+    loadFrom(ctx, 0);
+    for (int i = 0; i < 4; i++) loadWindow(ctx, 8.0f);
+    CHECK(ctx->roomReduced == 0);
+    ctx->sessionState = XR_SESSION_STATE_FOCUSED;
+    // The 3D switched: the budget starts again, and no rate is asked for (there is no entry point here)
+    loadFrom(ctx, 0);
+    ctx->rateWarpOn = 1;
+    loadWindow(ctx, 8.0f);
+    CHECK(ctx->rateWarpOn == 0 && ctx->rateAsked == 0.0f && ctx->rateBudget.settle == RATE_SETTLE_WINDOWS);
+    // SteamVR refused the rate and reports a stale 90 on a display that measured 144
+    ctx->displayRate = 90.0f;
+    ctx->displayRateMeasured = 144.0f;
+    loadFrom(ctx, 0);
+    for (int i = 0; i < 2; i++) loadWindow(ctx, 9.0f);
+    CHECK(ctx->roomReduced == 1);
+    // and with 90 all there is, 9 ms fits
+    ctx->displayRateMeasured = 0.0f;
+    loadFrom(ctx, 0);
+    for (int i = 0; i < 2; i++) loadWindow(ctx, 9.0f);
+    CHECK(ctx->roomReduced == 0);
+    // Asked for 144 and the asking over, with the display left on 90: judged there
+    ctx->rateAsked = 144.0f;
+    ctx->rateConfirmed = 1;
+    ctx->rateMovedNs = 0;
+    loadFrom(ctx, 1);
+    for (int i = 0; i < 4; i++) loadWindow(ctx, 9.0f);
+    CHECK(ctx->roomReduced == 0);
+    // but not while the display may still go there
+    ctx->rateMovedNs = nowNs();
+    loadFrom(ctx, 1);
+    for (int i = 0; i < 4; i++) loadWindow(ctx, 9.0f);
+    CHECK(ctx->roomReduced == 1);
+    ctx->rateMovedNs = 0;
+    // No refresh rate extension: the frame loop's period
+    ctx->refreshRateSupported = 0;
+    ctx->rateAsked = 0.0f;
+    ctx->displayRate = 0.0f;
+    ctx->displayPeriodNs = 6944444;
+    loadFrom(ctx, 0);
+    for (int i = 0; i < 2; i++) loadWindow(ctx, 8.0f);
+    CHECK(ctx->roomReduced == 1);
     m6_ctx_free(ctx);
 }
 
@@ -884,6 +1082,31 @@ static void testStates(void) {
     frames(ctx, 1, &fid, 0);
     CHECK(ctx->drawnEyes == 2);
     CHECK(fakeStarts == starts + 1); // the same engine all along
+
+    // Nothing for the model to do, its memory handed back once each time: the 3D off, a pair from the PC, and
+    // an app's look without depth
+    xrDepthTrimNs = 20000000LL;
+    int trims = fakeTrims;
+    frames(ctx, 1, &fid, 0);
+    usleep(30000);
+    frames(ctx, 2, &fid, 0);
+    CHECK(fakeTrims == trims);
+    for (int way = 0; way < 3; way++) {
+        if (way == 0) setStereoLive(ctx, 0, "test");
+        else if (way == 1) CHECK(xrDepthSetSource(ctx, STEREO_SOURCE_SBS) == 1 && ctx->stereoLive == 1);
+        else ctx->stereoMode = DEPTH_MODE_OFF;
+        frames(ctx, 1, &fid, 0);
+        CHECK(fakeTrims == trims + way);
+        usleep(30000);
+        frames(ctx, 3, &fid, 0);
+        CHECK(fakeTrims == trims + way + 1);
+        if (way == 1) CHECK(xrDepthSetSource(ctx, STEREO_SOURCE_DEPTH) == 1);
+        ctx->stereoMode = DEPTH_MODE_MODEL;
+        setStereoLive(ctx, 1, "test");
+        frames(ctx, 1, &fid, 0);
+        CHECK(fakeTrims == trims + way + 1 && fakeStarts == starts + 1);
+    }
+    xrDepthTrimNs = 30000000000LL;
     m6_ctx_free(ctx);
 
     // FAILED: flat, a toast, the switch put away, never again this session
@@ -904,6 +1127,16 @@ static void testStates(void) {
     CHECK(ctx->stereoLive == 0 && ctx->drawnEyes == 1);
     xrDepthStatsLine(ctx, line, sizeof(line));
     CHECK(strstr(line, "failed") != NULL);
+    // The setting stays as the user left it, and a pair from the PC picked after it has a switch of its own
+    Settings file;
+    settings_defaults(&file);
+    file.stereo = 1;
+    CHECK(xrDepthStoreSwitch(ctx, &file, 0) == 0 && file.stereo == 1);
+    CHECK(xrDepthSetSource(ctx, STEREO_SOURCE_SBS) == 1 && ctx->stereoLive == 1);
+    CHECK(xrDepthStoreSwitch(ctx, &file, 0) == 0 && file.stereo == 1);
+    setStereoLive(ctx, 0, "test");
+    CHECK(xrDepthStoreSwitch(ctx, &file, 1) == 0 && file.stereo == 1);   // the heat guard's doing
+    CHECK(xrDepthStoreSwitch(ctx, &file, 0) == 1 && file.stereo == 0);
     m6_ctx_free(ctx);
     // The depth thread never starts: the same
     fakeNullNext = 1;
@@ -914,6 +1147,100 @@ static void testStates(void) {
 }
 
 
+
+// ---- still ----------------------------------------------------------------------------------
+
+// The session's loop over a picture that stands still: it is drawn when warpRedraw asks (videoStale)
+static int stillDraws;
+static uint64_t stillMap;   // the frame the map it was last drawn with is of
+static void drawStill(XrCtx* ctx, VkCommandBuffer cmd, void* user) {
+    if (!ctx->warpRedraw) return;
+    drawPicture(ctx, cmd, user);
+    ctx->warpRedraw = 0;
+    stillDraws++;
+    XrDepthInfo info;
+    xrDepthGetInfo(ctx, &info);
+    stillMap = info.lastFrameId;
+}
+
+static void stillFor(XrCtx* ctx, uint64_t held, int ms) {
+    for (int64_t t = nowNs(); nowNs() - t < ms * 1000000LL;) {
+        Pic p = { held, 0, 0 };
+        m6_frame(&g, ctx, 0, drawStill, &p);
+        usleep(4000);
+    }
+}
+
+// A redraw that comes to nothing: asked for, and the picture not warped by it
+static void dropStill(XrCtx* ctx, VkCommandBuffer cmd, void* user) {
+    (void)cmd;
+    (void)user;
+    stillDraws += ctx->warpRedraw;
+    ctx->warpRedraw = 0;
+}
+
+static void testStill(void) {
+    // One frame, and the model comes up after it
+    XrCtx* ctx = newCtx(0, 1);
+    uint64_t fid = 0;
+    frames(ctx, 1, &fid, 0);
+    ctx->warpRedraw = 0;
+    CHECK(ctx->drawnEyes == 1);
+    stillFor(ctx, 0, 500);
+    CHECK(ctx->drawnEyes == 2 && stillMap == 0);
+    // A stream, and its last frame comes right after a capture: too soon for the rate
+    ctx->depthGov.target = 1;
+    XrDepthInfo info;
+    xrDepthGetInfo(ctx, &info);
+    uint64_t caps = info.captures;
+    fid = 1;
+    for (int64_t t = nowNs(); nowNs() - t < 5000000000LL && info.captures == caps;) {
+        frames(ctx, 1, &fid, 0);
+        xrDepthGetInfo(ctx, &info);
+        usleep(2000);
+    }
+    CHECK(info.captures == caps + 1);
+    frames(ctx, 1, &fid, 0);
+    int64_t last = nowNs();
+    ctx->warpRedraw = 0;
+    uint64_t held = fid - 1;
+    xrDepthGetInfo(ctx, &info);
+    CHECK(info.captures == caps + 1);
+    // Still for a moment is nothing yet; then one capture, one draw for it and one with its map, and no more
+    stillDraws = 0;
+    stillFor(ctx, held, 30);
+    if (nowNs() - last < 90000000LL) CHECK(stillDraws == 0);
+    stillFor(ctx, held, 600);
+    xrDepthGetInfo(ctx, &info);
+    CHECK(info.captures == caps + 2 && info.lastFrameId == held);
+    CHECK(stillDraws == 2 && stillMap == held && ctx->warpRedraw == 0);
+    // Its map is asked to be drawn once, also when nothing comes of it
+    ctx->depthGov.target = 1000;
+    xrDepthGetInfo(ctx, &info);
+    caps = info.captures;
+    for (int64_t t = nowNs(); nowNs() - t < 5000000000LL && info.captures == caps;) {
+        frames(ctx, 1, &fid, 0);
+        xrDepthGetInfo(ctx, &info);
+        usleep(2000);
+    }
+    CHECK(info.captures == caps + 1);
+    ctx->warpRedraw = 0;
+    stillDraws = 0;
+    for (int64_t t = nowNs(); nowNs() - t < 400000000LL;) {
+        m6_frame(&g, ctx, 0, dropStill, NULL);
+        usleep(4000);
+    }
+    xrDepthGetInfo(ctx, &info);
+    CHECK(info.captures == caps + 1 && info.lastFrameId == fid - 1);
+    CHECK(stillDraws == 1);
+    // With the 3D off it is left alone
+    setStereoLive(ctx, 0, "test");
+    stillFor(ctx, held, 20);
+    stillDraws = 0;
+    stillFor(ctx, held, 250);
+    CHECK(stillDraws == 0);
+    m6_ctx_free(ctx);
+}
 
 // ---- sbs (PLAN 4.3) ------------------------------------------------------------------------
 
@@ -1340,6 +1667,7 @@ static void testLook(void) {
     uint64_t fid = 0;
     frames(ctx, 1, &fid, 0);
     CHECK(ctx->depthModel != full);
+    waitReady(ctx, &fid);   // a change waits for the load in hand
     tagStart(&s, "Desktop", 0);
     tagFrame(ctx, &s);
     CHECK(xrDepthModelSource(ctx) == DEPTH_SOURCE_FULL && ctx->depthModelNext > 0);
@@ -1601,6 +1929,7 @@ static void testModelRow(void) {
     CHECK((int)out[IN_SETTING] == SETTING_DEPTH_SOURCE && (int)out[IN_SETTING_VALUE] == DEPTH_SOURCE_FULL);
     frames(ctx, 1, &fid, 0);
     CHECK(ctx->depthModel == MLXR_DEPTH_ZIPDEPTH_512x288 && fakeStops == stops + 2 && fakeStarts == starts + 2);
+    waitReady(ctx, &fid);
     // EdgePad: the same, and stored under its own name
     clearOut(out);
     cogApplyCell(ctx, COG_TAB_3D, COG_ROW3D_MODEL, COG_MODEL_EDGEPAD, out);
@@ -1613,6 +1942,24 @@ static void testModelRow(void) {
     frames(ctx, 1, &fid, 0);
     CHECK(ctx->depthModel == MLXR_DEPTH_EDGEPAD_512x288 && fakeStops == stops + 3 && fakeStarts == starts + 3);
     CHECK(xrDepthModelSource(ctx) == DEPTH_SOURCE_EDGEPAD);
+    // Another one picked while that loads: it waits for the load, which a stop would hold the frame loop for
+    // (polled once a frame, the first time as it started)
+    CHECK(xrDepthChangeModel(ctx, DEPTH_SOURCE_LIGHT) == 1);
+    for (int i = 1; i < fakeLoadPolls; i++) {
+        frames(ctx, 1, &fid, 0);
+        CHECK(fakeStops == stops + 3 && ctx->depthModelNext > 0 && xrDepthModelSource(ctx) == DEPTH_SOURCE_LIGHT);
+    }
+    fakeFailLate = 1;
+    frames(ctx, 1, &fid, 0);
+    CHECK(ctx->depthModel == MLXR_DEPTH_ZIPDEPTH_352x192 && fakeStops == stops + 4 && fakeStarts == starts + 4);
+    // and when that load fails, the one picked still starts
+    CHECK(xrDepthChangeModel(ctx, DEPTH_SOURCE_EDGEPAD) == 1);
+    frames(ctx, fakeLoadPolls, &fid, 0);
+    CHECK(ctx->depthModel == MLXR_DEPTH_EDGEPAD_512x288 && fakeStops == stops + 5 && fakeStarts == starts + 5);
+    CHECK(ctx->depthFailed == 0 && ctx->stereoMode == DEPTH_MODE_MODEL);
+    waitReady(ctx, &fid);
+    xrDepthGetInfo(ctx, &info);
+    CHECK(info.engineState == MLXR_DEPTH_READY);
     // only the row's models are stored from it
     CHECK(xrStoreSetting(ctx, &file, SETTING_DEPTH_SOURCE, DEPTH_SOURCE_FULL) == 1 && file.depth_source == DEPTH_SOURCE_FULL);
     CHECK(xrStoreSetting(ctx, &file, SETTING_DEPTH_SOURCE, 1) == 0 && file.depth_source == DEPTH_SOURCE_FULL);
@@ -1716,8 +2063,14 @@ int main(int argc, char** argv) {
     int all = strcmp(group, "all") == 0;
     if (all || !strcmp(group, "pipeline")) testPipeline();
     if (all || !strcmp(group, "governor")) testGovernor();
+    if (all || !strcmp(group, "load")) {
+        testLoad();
+        testHalfRate();
+        testHalfRateUnderAStaleReport();
+    }
     if (all || !strcmp(group, "settings")) testSettings();
     if (all || !strcmp(group, "states")) testStates();
+    if (all || !strcmp(group, "still")) testStill();
     if (all || !strcmp(group, "eyebalance")) testEyeBalance();
     if (all || !strcmp(group, "budget")) testBudget();
     if (all || !strcmp(group, "sbs")) testSbs();

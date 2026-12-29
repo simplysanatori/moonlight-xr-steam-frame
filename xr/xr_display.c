@@ -363,6 +363,9 @@ static void rateMeasured(XrCtx* ctx, float measured) {
     if (taken > 0.0f && !sameRate(taken, was)) {
         reportDisplayHz(taken);
         atomic_store(&g_reportedMeasured, 1);
+        // The windows are judged against it from here on
+        rateBudgetStart(&ctx->rateBudget, nowNs(), RATE_SETTLE_WINDOWS);
+        ctx->roomWait = (QualityWait){ 0 };
     }
     // Late frames under a rate that isn't what SteamVR reports: neither is the display's, and the stream
     // must not be settled on it (headset check 2026-12-24: 72 under a stale 90 with the display on 144)
@@ -417,6 +420,20 @@ static void rateMeasured(XrCtx* ctx, float measured) {
     }
 }
 
+// Native: the rate the frames are judged against off the asked one. Late from
+// its first window on under a stale report, the display has no rate measured to
+// go by, and is on the one the launcher set (as app/main.c takes it for the
+// stream).
+static float judgedRate(XrCtx* ctx) {
+    if (ctx->refreshRateSupported && ctx->displayRateMeasured <= 0.0f) {
+        int set = rateSetHolds(ctx->displayRate, ctx->rateMeasureSaid, ctx->streamFps);
+        if (set > 0) {
+            return (float)set;
+        }
+    }
+    return xrGetDisplayRate(ctx);
+}
+
 void displayFrameBegun(XrCtx* ctx, const XrFrameState* state) {
     ctx->frameBeganNs = nowNs();
     if (state->predictedDisplayPeriod <= 0) {
@@ -452,15 +469,17 @@ void displayFrameBegun(XrCtx* ctx, const XrFrameState* state) {
     // more than one refresh
     if (ctx->lastDisplayTime != 0 && ctx->sessionState == XR_SESSION_STATE_FOCUSED) {
         XrTime step = state->predictedDisplayTime - ctx->lastDisplayTime;
-        long missed = (long)((step + state->predictedDisplayPeriod / 2)
-                             / state->predictedDisplayPeriod) - 1;
+        long missed = rateMissed(step, state->predictedDisplayPeriod, 0.0f);
         rateBudgetMissed(&ctx->rateBudget, missed);
+        rateBudgetHalved(&ctx->rateBudget, rateMissed(step, state->predictedDisplayPeriod,
+                                                      judgedRate(ctx)) - missed);
     }
     ctx->lastDisplayTime = state->predictedDisplayTime;
 }
 
-// Every RATE_LOG_WINDOWS judged windows, a line on how the rate is holding
-static void logBudget(XrCtx* ctx) {
+// Every RATE_LOG_WINDOWS judged windows, a line on how the rate is holding.
+// rate is what they were judged against, 0 for not known.
+static void logBudget(XrCtx* ctx, float rate) {
     const RateBudget* b = &ctx->rateBudget;
     ctx->rateLogWindows++;
     ctx->rateLogFrameMs += b->frameMs;
@@ -474,10 +493,10 @@ static void logBudget(XrCtx* ctx) {
     char hz[16];
     LOGI("display %s Hz over %ld s: frame %.2f ms avg, %.2f worst window, period %.2f ms, "
          "%ld missed refreshes, last window GPU %.2f ms (%ld warps) CPU %.2f ms pace %.2f ms, "
-         "3D %s", hzText(ctx->displayRate, hz, sizeof(hz)),
+         "3D %s", hzText(rate, hz, sizeof(hz)),
          (long)RATE_LOG_WINDOWS * (RATE_WINDOW_NS / 1000000000L),
          ctx->rateLogFrameMs / ctx->rateLogWindows, ctx->rateLogWorstMs,
-         1000.0f / ctx->displayRate, ctx->rateLogMissed, b->gpuMs, b->lastGpuFrames, b->cpuMs,
+         rate > 0.0f ? 1000.0f / rate : 0.0f, ctx->rateLogMissed, b->gpuMs, b->lastGpuFrames, b->cpuMs,
          b->paceMs, ctx->rateWarpOn ? "on" : "off");
     ctx->rateLogWindows = 0;
     ctx->rateLogFrameMs = 0.0f;
@@ -549,6 +568,18 @@ static void sayDepthMove(XrCtx* ctx, int move, int was, int64_t recoverWas, int6
     }
 }
 
+// Upstream 0.5: the rooms go smaller before the display rate comes down
+static void roomWindow(XrCtx* ctx, int verdict) {
+    if (!ctx->roomAuto) {
+        return;
+    }
+    int reduced = qualityWindow(ctx->roomReduced, verdict, &ctx->roomPressure, &ctx->roomWait);
+    if (reduced != ctx->roomReduced) {
+        ctx->roomReduced = reduced;
+        LOGEV("room detail: %s", reduced ? "reduced" : "full");
+    }
+}
+
 void displayFrameEnded(XrCtx* ctx) {
     int64_t now = nowNs();
     if (ctx->frameBeganNs > 0) {
@@ -566,15 +597,18 @@ void displayFrameEnded(XrCtx* ctx) {
         LOGI("display rate settled on %s Hz, a change from here on goes on the toast",
              hzText(hz, settledHz, sizeof(settledHz)));
     }
-    if (!ctx->refreshRateSupported || ctx->rateAsked <= 0.0f) {
-        return;
-    }
+    // Native: Match headset asks for no rate, and SteamVR can refuse the one
+    // picked. The frames are measured all the same, for the rooms.
+    int chosen = ctx->refreshRateSupported && ctx->rateAsked > 0.0f;
     char hz[16], asked[16];
 
     // The 3D switched, which moves the warp's ceiling
     if (warpRunning(ctx) != ctx->rateWarpOn) {
         int nowOn = warpRunning(ctx);
-        applyRate(ctx, nowOn ? "3D on" : "3D off");
+        if (chosen) {
+            applyRate(ctx, nowOn ? "3D on" : "3D off");
+        }
+        ctx->rateWarpOn = nowOn;
         // The governor keeps its failed target and backoff across the switch:
         // the same model on the same display fails at the same rate. Only an
         // environment or display rate change forgets them (resetDepthGovernor).
@@ -590,7 +624,7 @@ void displayFrameEnded(XrCtx* ctx) {
 
     // A request the runtime never acted on, which is what a pinned rate looks
     // like, gets the same one more try as a move
-    if (!ctx->rateConfirmed && (now - ctx->rateAskedNs) / 1000000L > RATE_CONFIRM_MS) {
+    if (chosen && !ctx->rateConfirmed && (now - ctx->rateAskedNs) / 1000000L > RATE_CONFIRM_MS) {
         ctx->rateConfirmed = 1;
         float current = 0.0f;
         if (XR_SUCCEEDED(ctx->pfnGetDisplayRefreshRate(ctx->session, &current))
@@ -624,22 +658,28 @@ void displayFrameEnded(XrCtx* ctx) {
         }
     }
 
-    // And only judged with the display on the rate asked for
-    if (!sameRate(ctx->displayRate, ctx->rateAsked)) {
+    // And only judged with the display on the rate asked for, or left where it
+    // is once the asking is over
+    int onAsked = chosen && sameRate(ctx->displayRate, ctx->rateAsked);
+    if (chosen && !onAsked && (!ctx->rateConfirmed || ctx->rateMovedNs != 0)) {
         rateBudgetStart(&ctx->rateBudget, now, RATE_SETTLE_WINDOWS);
         return;
     }
-    int verdict = rateBudgetTick(&ctx->rateBudget, now, ctx->displayRate);
+    // Off the asked rate the runtime's word may be a stale one, so what the
+    // frame timing measured counts
+    float rate = onAsked ? ctx->displayRate : judgedRate(ctx);
+    int verdict = rateBudgetTick(&ctx->rateBudget, now, rate);
     if (verdict == RATE_WINDOW_FILLING) {
         return;
     }
-    // Upstream 0.5: the rooms go smaller before the display rate comes down
-    if (ctx->roomAuto) {
-        int reduced = qualityWindow(ctx->roomReduced, verdict, &ctx->roomPressure);
-        if (reduced != ctx->roomReduced) {
-            ctx->roomReduced = reduced;
-            LOGEV("room detail: %s", reduced ? "reduced" : "full");
+    roomWindow(ctx, rateRoomVerdict(&ctx->rateBudget, verdict));
+    // The depth model's rate and the display's are only spent on holding a
+    // rate that was asked for
+    if (!onAsked) {
+        if (verdict != RATE_WINDOW_SETTLING) {
+            logBudget(ctx, rate);
         }
+        return;
     }
     int depthWas = ctx->depthGov.target;
     int64_t recoverWas = ctx->depthGov.recoverNs;
@@ -647,7 +687,7 @@ void displayFrameEnded(XrCtx* ctx) {
     if (verdict == RATE_WINDOW_SETTLING) {
         return;
     }
-    logBudget(ctx);
+    logBudget(ctx, rate);
     sayDepthMove(ctx, move, depthWas, recoverWas, now);
     if (move != DEPTH_MOVE_DISPLAY || !ctx->rateWarpOn || ctx->refreshKnob > 0) {
         return;
@@ -821,6 +861,7 @@ void resetDepthGovernor(XrCtx* ctx, const char* why) {
         LOGEV("depth rate: %s, failed target %d and backoff forgotten, running at %d maps/s "
               "(was %d)", why, failed, ctx->depthGov.target, was);
     }
+    ctx->roomWait = (QualityWait){ 0 };
     rateBudgetStart(&ctx->rateBudget, nowNs(), RATE_SETTLE_WINDOWS);
 }
 

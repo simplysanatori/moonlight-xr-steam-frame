@@ -503,6 +503,10 @@ int glowStale(XrCtx* ctx) {
     ambiEffective(ctx, &on, &level);
     // Native (PLAN 4b.6): or the zoom moved, or a pair went whole or back, which changes what the colours are of
     int moved = glowPartMoved(ctx, ctx->glowPart);
+    // Native: or the room's light came on over a picture standing still
+    if (!ctx->ambiSeeded && xrRoomLit(ctx)) {
+        return 1;
+    }
     if (!on) {
         return 0;
     }

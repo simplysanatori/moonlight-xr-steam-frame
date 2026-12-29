@@ -330,6 +330,28 @@ static void waysIn(void) {
     }
 }
 
+// The environment grid: a pick goes out as one, and the cell in force stays the old one until the session applies
+// it, which is how it tells that the room changed (xr_session.c dispatchInput, the depth governor's reset)
+static void gridPick(void) {
+    setUp(POINT_HAND_RIGHT);
+    xrSetEnvironment(c, ENV_CELL_VOID);
+    c->pickerOpen = 1;
+    int cell = -1;
+    for (float y = -30.0f; y <= 30.0f && cell < 0; y += 0.5f) {
+        yaw = y;
+        step();
+        if (c->pickerHover >= 0 && c->pickerHover != ENV_CELL_VOID) cell = c->pickerHover;
+    }
+    CHECK(cell >= 0 && c->pickerPick == -1);
+    hand[R].trigger = 1.0f;
+    step();
+    CHECK(c->pickerPick == cell && !c->pickerOpen);
+    CHECK(c->pickerChoice == ENV_CELL_VOID);
+    xrSetEnvironment(c, c->pickerPick);
+    CHECK(c->pickerChoice == cell);
+    rest();
+}
+
 int main(void) {
     s = scene_new();
     c = s->ctx;
@@ -337,6 +359,7 @@ int main(void) {
     right();
     putDown();
     waysIn();
+    gridPick();
     scene_free(s);
     return checksDone("m4 onehand");
 }
