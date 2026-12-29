@@ -1637,12 +1637,29 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
             fromPace = 1;
         }
     }
+    // Native (1.6.0): in Flat nothing reports the headset's rate: a rate picked is asked for as it is, and Match headset
+    // takes the window's, once it has kept to one for 0.3 s (it opens at one rate and can move to another)
+    int fromWindow = 0;
+    if (displayHz <= 0 && atomic_load(&g_fvFlat)) {
+        int windowHz = 0;
+        for (int i = 0, same = 0; g_args.fpsMatch && i < 15 && same < 3 && !atomic_load(&g_workerQuit); i++) {
+            struct timespec ts = { 0, 100000000L };
+            nanosleep(&ts, NULL);
+            int hz = flatwin_reported_hz();
+            same = hz > 0 && hz == windowHz ? same + 1 : 0;
+            windowHz = hz;
+        }
+        displayHz = mlxr_fps_flat_display(displayHz, windowHz, g_args.fpsMatch);
+        fromWindow = 1;
+    }
     int fpsCap = mlxr_fps_cap_for_display(displayHz);
     int wantFps = fps; // Native (lane rate-match): before the cap, for a restart once the real rate is known
     if (fps > fpsCap) {
         MLOG_W("requested %d fps is above the headset's %d (display %s): asking the host for %d fps",
                fps, fpsCap,
                displayHz <= 0                              ? "rate unknown"
+               : fromWindow && g_args.fpsMatch            ? "rate the flat window reports"
+               : fromWindow                               ? "not reported in Flat: the ceiling"
                : xrDisplayHzMeasured() || steadyHz > 0    ? "rate measured from the frame timing"
                : fromPace                                 ? "rate xrWaitFrame paces at"
                                                           : "rate reported by SteamVR; SteamVR's per-app setting picks it",
@@ -1654,6 +1671,7 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
         fps = mlxr_fps_for_request(fps, displayHz, 1);
         MLOG_I("frame rate matches the headset: %d fps (display %s)", fps,
                displayHz <= 0                           ? "rate unknown, 90 until SteamVR reports it"
+               : fromWindow                            ? "rate the flat window reports"
                : xrDisplayHzMeasured() || steadyHz > 0 ? "rate measured from the frame timing"
                : fromPace                              ? "rate xrWaitFrame paces at"
                                                        : "rate reported by SteamVR");

@@ -219,6 +219,14 @@ static void test_fps_cap(void)
     CHECK_EQ_INT(mlxr_fps_cap_for_display(165), 144);   /* the 144 ceiling */
     CHECK_EQ_INT(mlxr_fps_cap_for_display(360), 144);
     CHECK_EQ_INT(mlxr_fps_cap_for_display(5), 90);      /* nonsense is not believed */
+    /* a stream started in the flat window: the rate picked, or the window's with Match headset (issue 13) */
+    CHECK_EQ_INT(mlxr_fps_for_request(120, mlxr_fps_flat_display(0, 0, 0), 0), 120);
+    CHECK_EQ_INT(mlxr_fps_for_request(144, mlxr_fps_flat_display(0, 90, 0), 0), 144);
+    CHECK_EQ_INT(mlxr_fps_for_request(240, mlxr_fps_flat_display(0, 90, 0), 0), 144);
+    CHECK_EQ_INT(mlxr_fps_for_request(60, mlxr_fps_flat_display(0, 120, 0), 0), 60);
+    CHECK_EQ_INT(mlxr_fps_for_request(60, mlxr_fps_flat_display(0, 120, 1), 1), 120);
+    CHECK_EQ_INT(mlxr_fps_for_request(120, mlxr_fps_flat_display(0, 0, 1), 1), 90); /* the window never said */
+    CHECK_EQ_INT(mlxr_fps_for_request(144, mlxr_fps_flat_display(90, 144, 0), 0), 90); /* VR ran first and said 90 */
     CHECK_EQ_INT(mlxr_fps_clamp(360, 90), 90);
     CHECK_EQ_INT(mlxr_fps_clamp(144, 72), 72);
     CHECK_EQ_INT(mlxr_fps_clamp(144, 120), 120);

@@ -3,6 +3,7 @@
 #include "flat_window.h"
 #include "flat_mode.h"
 
+#include <stdatomic.h>
 #include <SDL.h>
 #include <SDL_vulkan.h>
 #include <stdio.h>
@@ -63,6 +64,14 @@ static struct {
     unsigned fingersLogged, buttonsLogged;
     int lonelyFingerSaid;
 } g = { .cursor = -1, .kbFocus = -1, .rawX = -1, .rawY = -1 };
+
+// The rate SDL last gave for the window's display, 0 before the first swapchain or when SDL can't say. The worker reads
+// it for a stream started in Flat (app/main.c).
+static _Atomic int g_reportedHz;
+
+int flatwin_reported_hz(void) {
+    return atomic_load(&g_reportedHz);
+}
 
 static void textInputOn(const char* why);
 static int screenKeyboardOff(void);
@@ -338,6 +347,7 @@ int flatwin_swapchain(const XrVk* vk, FlatWin* w) {
     memset(&desk, 0, sizeof(desk));
     int di = SDL_GetWindowDisplayIndex(g.window);
     w->refreshHz = di >= 0 && SDL_GetCurrentDisplayMode(di, &dm) == 0 && dm.refresh_rate > 0 ? dm.refresh_rate : 60;
+    atomic_store(&g_reportedHz, dm.refresh_rate > 0 ? dm.refresh_rate : 0);
     SDL_GetDesktopDisplayMode(di >= 0 ? di : 0, &desk);
     SDL_Rect bounds = { 0, 0, 0, 0 };
     SDL_GetDisplayBounds(di >= 0 ? di : 0, &bounds);

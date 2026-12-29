@@ -43,6 +43,16 @@ static inline int mlxr_fps_for_request(int requested, int display_hz, int match)
     return requested > cap ? cap : requested;
 }
 
+/* Native (1.6.0): the display rate a stream started in the flat window goes by. Nothing reports the headset's rate
+ * there, and the 90 for a rate not known held every such stream at 90 fps whatever was picked. known_hz: a rate VR
+ * reported or measured earlier in this run, 0 for none. window_hz: what the window's display says, 0 while unknown;
+ * "Match headset" goes by it. A rate picked is asked for as it is, up to the ceiling. */
+static inline int mlxr_fps_flat_display(int known_hz, int window_hz, int match)
+{
+    if (known_hz >= MLXR_FPS_CAP_FLOOR) return known_hz;
+    return match ? window_hz : MLXR_FPS_CAP;
+}
+
 /* Native (lane rate-match): the fps to ask the host for again once the rate the headset really runs at
  * (display_hz, whole Hz, 0 or less while it is being measured) is known, when the launch's own rule
  * (mlxr_fps_for_request on requested, the rate asked for before the cap) gives another fps than the

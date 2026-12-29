@@ -2133,6 +2133,8 @@ float xrGetDisplayRate(XrCtx* ctx);
 // Native (lane rate-match): the rate the frame loop is measured at where that disagrees with the
 // runtime's.
 int xrReportedDisplayHz(void);
+// Native (1.6.0): the rate the flat window's display reports, 0 until it has said (flat_window.c)
+int flatwin_reported_hz(void);
 // Native (lane rate-match): the rate the display is really on, whole Hz, once a window of focused frames
 // has measured it since the session began or the runtime last said the rate changed; 0 until then. Any
 // thread: the worker restarts a Match headset stream whose rate it differs from.
