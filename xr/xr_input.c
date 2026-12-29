@@ -7905,6 +7905,8 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
         ctx->beamGaze = 0;
     }
 
+    out[IN_PICKER_PICK] = (float)ctx->pickerPick;   // with the pointer off or something held too
+
     if (ctx->grabMode != GRAB_NONE) {
         beamToHandle(ctx, &f);
         grabBeamWatch(ctx, &f);
@@ -7956,7 +7958,6 @@ static void pointerFrame(XrCtx* ctx, int headLocked, int64_t now, float* out) {
     headBeamDotOnly(ctx, &f);
 
     writeInputPose(ctx, out);
-    out[IN_PICKER_PICK] = (float)ctx->pickerPick;
     handBack(ctx, out);
 }
 

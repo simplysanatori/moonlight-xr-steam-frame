@@ -1067,6 +1067,36 @@ static void barButtons(Scene* s) {
     c->bindReady = c->bindKeyCount = headLocked = 0;
 }
 
+// ---- a room picked from the grid ----
+// It is handed back whether the pointer is on or not: the grid can be used with it off
+static void roomPick(Scene* s) {
+    XrCtx* c = s->ctx;
+    const int cell = 1;
+    for (int on = 1; on >= 0; on--) {
+        setUp(s, 3.6f, 3.0f, 0.0f);
+        c->pointerOn = on;
+        c->pickerOpen = 1;
+        float w, h;
+        XrPosef pose = pickerPose(c, &w, &h);
+        float u = ((float)cell + 0.5f) / (float)PICKER_COLS;
+        float v = 0.5f * (float)(PICKER_HEADER_PX + PICKER_BAND_PX) / (float)PICKER_TEX_H;
+        Vec3 r = quatRotate(pose.orientation, (Vec3){ (u - 0.5f) * w, (0.5f - v) * h, 0.0f });
+        hand[1].pose = aimAt(RIGHT, (Vec3){ pose.position.x + r.x, pose.position.y + r.y, pose.position.z + r.z });
+        steps(s, 40);
+        CHECK(c->pickerHover == cell && out[IN_PICKER_PICK] == -1.0f);
+        trigger(1);
+        int picked = 0;
+        for (int i = 0; i < 5; i++) {
+            step(s);
+            picked += out[IN_PICKER_PICK] == (float)cell;
+        }
+        CHECK(picked == 1 && !c->pickerOpen);
+        trigger(0);
+        steps(s, 5);
+    }
+    c->pointerOn = 1;
+}
+
 int main(void) {
     setenv("XR_LOADER_DEBUG", "none", 1);
     Scene* s = scene_new();
@@ -1078,6 +1108,7 @@ int main(void) {
     beams(s);
     lettingGo(s);
     barButtons(s);
+    roomPick(s);
     scene_free(s);
     return checksDone("m4 grabpath");
 }
