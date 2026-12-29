@@ -535,6 +535,28 @@ static void mouseModeWired(Scene* s) {
     xrPointerToHost(c, 1, 0.40f, 0.60f, g_out);
     CHECK(g_out[IN_HIT] == 1.0f && g_out[IN_U] == 0.40f && g_out[IN_MOUSE_DX] == 0.0f);
     xrSetMouseMode(NULL, MOUSE_MODE_RELATIVE); // harmless
+    // native (lane detect-160): a 3840x1080 desktop the PC squeezed into a 1920x1080 frame, shown 32:9 again. The mouse
+    // goes by the desktop's own pixels, as far up as across for the same movement of the ray
+    int frame[2] = { c->frameWidth, c->frameHeight };
+    c->frameWidth = 1920;
+    c->frameHeight = 1080;
+    st.screen_shape = PICTURE_SHAPE_32_9;
+    st.mouse_mode = MOUSE_MODE_RELATIVE;
+    xrApplySettings(c, &st);
+    CHECK(c->videoWidth == 3840 && c->videoHeight == 1080);
+    c->inputFrames += 2;
+    xrPointerToHost(c, 1, 0.50f, 0.50f, g_out);
+    c->inputFrames++;
+    memset(g_out, 0, sizeof(g_out));
+    xrPointerToHost(c, 1, 0.50f + 100.5f / 3840.0f, 0.50f + 100.5f / 1080.0f, g_out);
+    CHECK((int)g_out[IN_MOUSE_DX] == 100 && (int)g_out[IN_MOUSE_DY] == 100);
+    st.screen_shape = PICTURE_SHAPE_SENT;
+    st.mouse_mode = MOUSE_MODE_ABSOLUTE;
+    xrApplySettings(c, &st);
+    xrPictureShape(c, 1920, 1080);   // as the next frame does
+    CHECK(c->videoWidth == 1920 && c->videoHeight == 1080);
+    c->frameWidth = frame[0];
+    c->frameHeight = frame[1];
 }
 
 static int g_padButtons = -1;

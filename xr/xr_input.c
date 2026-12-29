@@ -5897,6 +5897,8 @@ void xrPointerToHost(XrCtx* ctx, int hand, float u, float v, float* out) {
     if (pointerAsMotion(ctx->headAimActive, ctx->mouseMode)) {
         int dx, dy;
         float speed = ctx->mouseMode == MOUSE_MODE_RELATIVE ? (float)ctx->mouseSpeed / 100.0f : 1.0f;
+        // Native (lane detect-160): in the size [screen] shape gives the picture, not the frame's: that is where the
+        // pixels of a wide desktop or a 4:3 game the PC squeezed are square, so the mouse goes as far up as across
         pointerNudgeAt(&ctx->headAimNudge, hand, u, v, ctx->inputFrames, ctx->videoWidth,
                        ctx->videoHeight, speed, &dx, &dy);
         out[IN_MOUSE_DX] += (float)dx;
