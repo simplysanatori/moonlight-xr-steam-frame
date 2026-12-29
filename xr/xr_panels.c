@@ -1756,16 +1756,17 @@ void xrPanelsSplash(XrCtx* ctx, const char* line, unsigned key, int step, int al
 static void updateGraphs(XrCtx* ctx, XrPanels* p, int64_t now) {
     // The key says the slot holds the graphs, so the text styles draw again after them and they after those
     // Native (lane diag-160): with what is picked in it, so that a press shows at once. The keys only while paused
-    // or on the streams before: as they come, the next second's drawing has them. A wrist has none, from the first.
+    // or on the streams before: as they come, the next second's drawing has them. A wrist, gamepad
+    // mode and motion aim have none (xrStatsKeys), from the first.
     DiagView* v = &ctx->diagView;
     int still = v->paused || v->history;
-    struct { char tag[8]; unsigned serial, streams; int keys, wrist; } key;
+    struct { char tag[8]; unsigned serial, streams; int keys, keyless; } key;
     memset(&key, 0, sizeof(key));
     snprintf(key.tag, sizeof(key.tag), "\x01graphs");
     key.serial = v->serial;
     key.streams = v->history ? ctx->diagHistorySerial : 0;
     key.keys = still ? xrStatsKeys(ctx) : 0;
-    key.wrist = ctx->statsPosition != STATS_POS_FRONT;
+    key.keyless = ctx->statsPosition != STATS_POS_FRONT || ctx->padMode || ctx->motion.live;
     int whole = keyChanged(p, ATLAS_OVERLAY, &key, (int)sizeof(key))
             || (!still && (now - p->graphsNs >= GRAPHS_NS || now < p->graphsNs));
     if (!whole && (still || now - p->stripNs < GRAPH_STRIP_NS || !ctx->overlayStrip)) {
