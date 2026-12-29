@@ -22,6 +22,9 @@
 //             LOADING -> READY, off stops the captures, back on resets and
 //             waits for a fresh map; FAILED (and a thread that never starts)
 //             stays flat with a toast and puts the switch away
+//   still     a PC that sends no more frames: the last one goes to the model
+//             though the rate skipped it, and is drawn again with its own map,
+//             once each; and the 3D comes on over a picture standing still
 //   eyebalance  3D Eye Balance: the per eye disparity at several balances
 //   params    the 3D's tuning keys only config.ini and the launcher carry
 //             (edge_sharpness, motion_reset, depth_scale, depth_global,
@@ -1048,6 +1051,73 @@ static void testStates(void) {
 
 
 
+// ---- still ----------------------------------------------------------------------------------
+
+// The session's loop over a picture that stands still: it is drawn when warpRedraw asks (videoStale)
+static int stillDraws;
+static uint64_t stillMap;   // the frame the map it was last drawn with is of
+static void drawStill(XrCtx* ctx, VkCommandBuffer cmd, void* user) {
+    if (!ctx->warpRedraw) return;
+    drawPicture(ctx, cmd, user);
+    ctx->warpRedraw = 0;
+    stillDraws++;
+    XrDepthInfo info;
+    xrDepthGetInfo(ctx, &info);
+    stillMap = info.lastFrameId;
+}
+
+static void stillFor(XrCtx* ctx, uint64_t held, int ms) {
+    for (int64_t t = nowNs(); nowNs() - t < ms * 1000000LL;) {
+        Pic p = { held, 0, 0 };
+        m6_frame(&g, ctx, 0, drawStill, &p);
+        usleep(4000);
+    }
+}
+
+static void testStill(void) {
+    // One frame, and the model comes up after it
+    XrCtx* ctx = newCtx(0, 1);
+    uint64_t fid = 0;
+    frames(ctx, 1, &fid, 0);
+    ctx->warpRedraw = 0;
+    CHECK(ctx->drawnEyes == 1);
+    stillFor(ctx, 0, 500);
+    CHECK(ctx->drawnEyes == 2 && stillMap == 0);
+    // A stream, and its last frame comes right after a capture: too soon for the rate
+    ctx->depthGov.target = 1;
+    XrDepthInfo info;
+    xrDepthGetInfo(ctx, &info);
+    uint64_t caps = info.captures;
+    fid = 1;
+    for (int64_t t = nowNs(); nowNs() - t < 5000000000LL && info.captures == caps;) {
+        frames(ctx, 1, &fid, 0);
+        xrDepthGetInfo(ctx, &info);
+        usleep(2000);
+    }
+    CHECK(info.captures == caps + 1);
+    frames(ctx, 1, &fid, 0);
+    int64_t last = nowNs();
+    ctx->warpRedraw = 0;
+    uint64_t held = fid - 1;
+    xrDepthGetInfo(ctx, &info);
+    CHECK(info.captures == caps + 1);
+    // Still for a moment is nothing yet; then one capture, one draw for it and one with its map, and no more
+    stillDraws = 0;
+    stillFor(ctx, held, 30);
+    if (nowNs() - last < 90000000LL) CHECK(stillDraws == 0);
+    stillFor(ctx, held, 600);
+    xrDepthGetInfo(ctx, &info);
+    CHECK(info.captures == caps + 2 && info.lastFrameId == held);
+    CHECK(stillDraws == 2 && stillMap == held && ctx->warpRedraw == 0);
+    // With the 3D off it is left alone
+    setStereoLive(ctx, 0, "test");
+    stillFor(ctx, held, 20);
+    stillDraws = 0;
+    stillFor(ctx, held, 250);
+    CHECK(stillDraws == 0);
+    m6_ctx_free(ctx);
+}
+
 // ---- sbs (PLAN 4.3) ------------------------------------------------------------------------
 
 static void sourceCell(XrCtx* ctx, int source, float* out) {
@@ -1871,6 +1941,7 @@ int main(int argc, char** argv) {
     if (all || !strcmp(group, "load")) testLoad();
     if (all || !strcmp(group, "settings")) testSettings();
     if (all || !strcmp(group, "states")) testStates();
+    if (all || !strcmp(group, "still")) testStill();
     if (all || !strcmp(group, "eyebalance")) testEyeBalance();
     if (all || !strcmp(group, "budget")) testBudget();
     if (all || !strcmp(group, "sbs")) testSbs();

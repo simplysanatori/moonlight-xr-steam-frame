@@ -49,6 +49,8 @@ void xrDepthSetEngineOps(const XrDepthEngineOps* ops) {
 // The 3D off this long: the engine hands back ncnn's pooled GPU memory
 #define DEPTH_TRIM_NS (30LL * 1000000000LL)
 int64_t xrDepthTrimNs = DEPTH_TRIM_NS;
+// No new picture for this long is a picture standing still
+#define DEPTH_STILL_NS 100000000LL
 
 typedef struct HostBuf {
     VkBuffer buf;
@@ -107,6 +109,11 @@ typedef struct XrDepth {
     int64_t backNs;           // when the 3D last came back on
     int64_t offNs;            // since when the model has had nothing to do, 0 while it has
     int trimmed;              // the engine was asked to trim since then
+    // The picture held: when it came, whether the model was given it, when
+    // that was last asked for again, and the map it was last warped with
+    int64_t newNs, stillNs;
+    int heldCaptured;
+    uint64_t drawnSeq;
     int rateSet;
     // the stage thread's knobs the engine was last given (paramsValid 0:
     // not yet)
@@ -1025,8 +1032,12 @@ static void enginePoll(XrCtx* ctx, XrDepth* d) {
         LOGW("3d: only %d of the %d depth slicing milestones are in the model, its GPU runs go in longer pieces",
              s.chunks, s.chunksWanted);
     }
-    // The 3D was on while it loaded: the frame in hand is the first capture
+    // The 3D was on while it loaded: the frame in hand is the first capture,
+    // drawn again for it when no other comes
     d->forceCapture = ctx->stereoLive;
+    if (ctx->stereoLive) {
+        ctx->warpRedraw = 1;
+    }
 }
 
 // The newest map into the next texture of the rotation (upstream's stage
@@ -1178,6 +1189,26 @@ static void trimIdle(XrDepth* d, int live, int64_t now) {
     }
 }
 
+// A PC with nothing new to show may send no frames, and the last one was
+// warped with the map of the picture before it: once, it goes to the model if
+// it hadn't, and is drawn again with the map that comes back.
+static void stillPicture(XrCtx* ctx, XrDepth* d, int64_t now) {
+    if (!ctx->stereoLive || ctx->stereoWaiting || !d->texValid || d->newNs == 0 || now - d->newNs < DEPTH_STILL_NS) {
+        return;
+    }
+    if (d->heldCaptured) {
+        if (d->tex[d->readIndex].seq != d->drawnSeq) {
+            ctx->warpRedraw = 1;
+        }
+    }
+    else if (now - d->stillNs >= DEPTH_STILL_NS) {
+        // (again only after as long: a capture can find no buffer free)
+        d->stillNs = now;
+        d->forceCapture = 1;
+        ctx->warpRedraw = 1;
+    }
+}
+
 // By the engine's own word: d->state only follows it in enginePoll
 static int modelLoading(XrDepth* d) {
     return d != NULL && d->engine != NULL && d->ops->state(d->engine) == MLXR_DEPTH_LOADING;
@@ -1300,11 +1331,13 @@ void xrDepthFrame(XrCtx* ctx) {
                  fresh ? "" : " (no fresh map yet)");
         }
     }
+    stillPicture(ctx, d, now);
 }
 
 // ---- per picture ---------------------------------------------------------------------
 
-static void recordCapture(XrCtx* ctx, XrDepth* d, const MlxrVideo* video, uint64_t frameIndex, int64_t frameNs) {
+// 1 when it was taken
+static int recordCapture(XrCtx* ctx, XrDepth* d, const MlxrVideo* video, uint64_t frameIndex, int64_t frameNs) {
     DepthPair* p = NULL;
     pthread_mutex_lock(&d->lock);
     for (int i = 0; i < DEPTH_PAIRS; i++) {
@@ -1317,7 +1350,7 @@ static void recordCapture(XrCtx* ctx, XrDepth* d, const MlxrVideo* video, uint64
     if (p == NULL) {
         // Upstream: with no pair free the frame loop skips, never waits
         d->skipsNoPair++;
-        return;
+        return 0;
     }
     VkCommandBuffer cmd = ctx->frameCmd;
     xrGpuTimeBegin(ctx, GPU_DOWNSCALE);
@@ -1351,6 +1384,7 @@ static void recordCapture(XrCtx* ctx, XrDepth* d, const MlxrVideo* video, uint64
     p->captureNs = frameNs;
     pthread_mutex_unlock(&d->lock);
     d->captures++;
+    return 1;
 }
 
 // Native (PLAN 4.3): a pair the host drew. No capture for the model, no
@@ -1396,6 +1430,10 @@ void xrDepthPicture(XrCtx* ctx, const MlxrVideo* video, int newFrame, uint64_t f
     int model = ctx->stereoMode == DEPTH_MODE_MODEL;
     int ready = d != NULL && cmd != VK_NULL_HANDLE
             && (model ? d->state == MLXR_DEPTH_READY : d->gpuReady);
+    if (d != NULL && newFrame) {
+        d->newNs = nowMono();
+        d->heldCaptured = 0;
+    }
 
     // The capture for the model, by time since the last rather than by frame
     // count (upstream nativeDepthDue), only with the 3D on
@@ -1409,7 +1447,7 @@ void xrDepthPicture(XrCtx* ctx, const MlxrVideo* video, int newFrame, uint64_t f
             due = d->ops->due(d->engine, nowMono());
         }
         if (due) {
-            recordCapture(ctx, d, video, frameIndex, frameNs);
+            d->heldCaptured |= recordCapture(ctx, d, video, frameIndex, frameNs);
         }
     }
 
@@ -1432,6 +1470,7 @@ void xrDepthPicture(XrCtx* ctx, const MlxrVideo* video, int newFrame, uint64_t f
     VkImageView mapView = haveMap ? d->tex[d->readIndex].img.view : VK_NULL_HANDLE;
     if (haveMap && warping) {
         d->tex[d->readIndex].lastUse = ctx->gpuSerial;
+        d->drawnSeq = d->tex[d->readIndex].seq;
     }
     int lowResW = ctx->upsampleWidth > 0 ? ctx->upsampleWidth : (int)video->width / 4;
 
