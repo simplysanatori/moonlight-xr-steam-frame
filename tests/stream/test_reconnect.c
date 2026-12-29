@@ -288,6 +288,134 @@ static void testSwitch(void) {
     CHECK(!mlxr_reconnect_active(&r) && !mlxr_reconnect_retryable(MLXR_RC_CODE_SWITCH));
 }
 
+// Native (1.6.0): the longer series ([stream] reconnect_longer)
+typedef struct {
+    int64_t now, takes;             // the clock, and how long a try runs on it
+    int tries, notices, lastMax, resumed, gaveUp, offers;
+    int64_t at[16];
+    int offerFrom;                  // the offer comes up from this ask on (1-based), 0 never
+    int worksAt, stopsAt;           // the try that gets the stream back, the one the user leaves in; 0 none
+} Long;
+static void lgScheduled(void* u, int attempt, int max, int code) {
+    Long* f = u;
+    (void)code;
+    f->notices++;
+    f->lastMax = max;
+    CHECK(attempt == f->tries + 1);
+}
+static MlxrReconnectOutcome lgAttempt(void* u, int attempt) {
+    Long* f = u;
+    if (f->tries < 16) f->at[f->tries] = f->now;
+    f->tries++;
+    f->now += f->takes;
+    return attempt == f->worksAt ? MLXR_RC_OK : attempt == f->stopsAt ? MLXR_RC_STOPPED : MLXR_RC_FAILED;
+}
+static void lgResumed(void* u, int attempt) { (void)attempt; ((Long*)u)->resumed++; }
+static void lgGaveUp(void* u, int code, MlxrReconnectOutcome last) { (void)code; (void)last; ((Long*)u)->gaveUp++; }
+static int64_t lgNow(void* u) { return ((Long*)u)->now; }
+static int lgOffer(void* u, int code) {
+    Long* f = u;
+    CHECK(code == -100);
+    return ++f->offers == f->offerFrom;
+}
+static MlxrReconnectEvent lgRun(MlxrReconnect* r, Long* f, int longer) {
+    MlxrReconnectOps ops = { f, lgScheduled, lgAttempt, lgResumed, lgGaveUp, lgNow, lgOffer };
+    mlxr_reconnect_init(r);
+    mlxr_reconnect_set_longer(r, longer);
+    MlxrReconnectEvent ev = mlxr_reconnect_on_drop(r, &ops, -100, f->now);
+    while (mlxr_reconnect_active(r) && f->now < 600000) {
+        f->now += 100;
+        ev = mlxr_reconnect_poll(r, &ops, f->now);
+    }
+    return ev;
+}
+
+static void testLonger(void) {
+    MlxrReconnect r;
+    // Tries that fail at once: Moonlight XR's gaps, about a minute, eight tries counted on the notice
+    Long f = { 0 };
+    CHECK(lgRun(&r, &f, 1) == MLXR_RC_EV_GAVE_UP);
+    CHECK(f.tries == MLXR_RECONNECT_LONG_TRIES && f.notices == 8 && f.lastMax == 8 && f.gaveUp == 1);
+    static const int64_t kAt[8] = { 1000, 3000, 7000, 15000, 27000, 39000, 51000, 63000 };
+    for (int i = 0; i < 8; i++) CHECK(f.at[i] == kAt[i]);
+
+    // Tries that take 4 s each on a PC that is gone: the gaps count from a try's start, so it stays about a minute, with
+    // a second's rest after each
+    f = (Long){ .takes = 4000 };
+    CHECK(lgRun(&r, &f, 1) == MLXR_RC_EV_GAVE_UP && f.tries == 8);
+    for (int i = 1; i < 8; i++) CHECK(f.at[i] >= f.at[i - 1] + 4000 + MLXR_RECONNECT_LONG_REST_MS);
+    CHECK(f.at[1] == 6000 && f.now <= 75000);
+
+    // Off: the two tries, as they were, and never the offer in between
+    f = (Long){ 0 };
+    CHECK(lgRun(&r, &f, 0) == MLXR_RC_EV_GAVE_UP);
+    CHECK(f.tries == 2 && f.lastMax == 2 && f.at[0] == 2000 && f.at[1] == 7000 && f.offers == 0);
+
+    // The PC is back after half a minute
+    f = (Long){ .worksAt = 6 };
+    CHECK(lgRun(&r, &f, 1) == MLXR_RC_EV_RESUMED && f.tries == 6 && f.resumed == 1 && f.gaveUp == 0);
+
+    // A series under way keeps its length when the setting changes; the next one has the new
+    mlxr_reconnect_init(&r);
+    CHECK(mlxr_reconnect_drop(&r, -100, 0) == 1);
+    mlxr_reconnect_set_longer(&r, 1);
+    CHECK(mlxr_reconnect_tries(&r) == 2);
+    mlxr_reconnect_cancel(&r);
+    mlxr_reconnect_set_longer(&r, 1);
+    CHECK(mlxr_reconnect_tries(&r) == 8 && mlxr_reconnect_drop(&r, -100, 0) == 1 && r.dueMs == 1000);
+}
+
+static void testLongerFatalAndStop(void) {
+    // A refusal or an app that is gone ends the longer series at once too
+    Fake k;
+    memset(&k, 0, sizeof(k));
+    k.script[0] = MLXR_RC_FAILED;
+    k.script[1] = MLXR_RC_FAILED;
+    k.script[2] = MLXR_RC_FATAL;
+    k.scripted = 3;
+    MlxrReconnect r;
+    mlxr_reconnect_init(&r);
+    mlxr_reconnect_set_longer(&r, 1);
+    MlxrReconnectOps ops = opsFor(&k, 1);
+    mlxr_reconnect_on_drop(&r, &ops, -1, 0);
+    CHECK(runOut(&r, &ops, &k, 60000) == MLXR_RC_EV_GAVE_UP && k.tries == 3 && k.gaveUpLast == MLXR_RC_FATAL);
+
+    // The user leaves while a try runs: nothing more is tried or said, and it is not a series that gave up (the stop
+    // waiting in the launcher says how the stream ended)
+    for (int longer = 0; longer < 2; longer++) {
+        Long f = { .stopsAt = 1, .takes = 3000 };
+        CHECK(lgRun(&r, &f, longer) == MLXR_RC_EV_NONE);
+        CHECK(f.tries == 1 && f.notices == 1 && f.gaveUp == 0 && !mlxr_reconnect_active(&r));
+        CHECK(mlxr_reconnect_drop(&r, -100, 900000) == 1 && r.attempt == 1);
+        mlxr_reconnect_cancel(&r);
+    }
+}
+
+static void testLongerOffer(void) {
+    MlxrReconnect r;
+    // The offer where the two tries alone would make it: after the second, with no third try's notice
+    Long f = { .offerFrom = 1 };
+    CHECK(lgRun(&r, &f, 1) == MLXR_RC_EV_OFFERED);
+    CHECK(f.tries == 2 && f.notices == 2 && f.offers == 1 && f.gaveUp == 0 && !mlxr_reconnect_active(&r));
+    // It could not be made then (the PC did not answer): the tries go on, and it is asked for after each
+    f = (Long){ .offerFrom = 3 };
+    CHECK(lgRun(&r, &f, 1) == MLXR_RC_EV_OFFERED && f.tries == 4 && f.offers == 3);
+
+    // A link that comes back and drops again within the stable time: the offer comes at the third drop, not the ninth
+    f = (Long){ .offerFrom = 1 };
+    MlxrReconnectOps ops = { &f, NULL, lgAttempt, NULL, lgGaveUp, lgNow, lgOffer };
+    mlxr_reconnect_init(&r);
+    mlxr_reconnect_set_longer(&r, 1);
+    for (int i = 0; i < 2; i++) {
+        CHECK(mlxr_reconnect_on_drop(&r, &ops, -100, f.now) == MLXR_RC_EV_SCHEDULED);
+        f.now = r.dueMs;
+        f.worksAt = i + 1;
+        CHECK(mlxr_reconnect_poll(&r, &ops, f.now) == MLXR_RC_EV_RESUMED);
+        f.now += 5000;
+    }
+    CHECK(mlxr_reconnect_on_drop(&r, &ops, -100, f.now) == MLXR_RC_EV_OFFERED && !mlxr_reconnect_active(&r));
+}
+
 int main(void) {
     testCodes();
     testNoRetryForOtherCodes();
@@ -299,5 +427,8 @@ int main(void) {
     testFlappingLinkDoesNotLoopForever();
     testStableThenDrop();
     testSwitch();
+    testLonger();
+    testLongerFatalAndStop();
+    testLongerOffer();
     return checksDone("stream reconnect");
 }

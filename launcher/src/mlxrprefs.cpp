@@ -138,6 +138,7 @@ const VrKey kVrKeys[] = {
     { "screen.crop_bottom", 'i', 0, 0, 25, nullptr },
     { "screen.edge_fade", 'i', 0, 0, 100, nullptr },
     { "stream.lower_bitrate_offer", 'b', 1, 0, 1, nullptr },
+    { "stream.reconnect_longer", 'b', 0, 0, 1, nullptr },   // Native (1.6.0)
     { "screen.split", 'e', 0, 0, 3, "off|two|three|wide-centre" },
     { "screen.per_app_look", 'b', 0, 0, 1, nullptr },   // Native (lane perapp-160)
     { "screen.corner_radius", 'i', 0, 0, 25, nullptr },   // Native (lane looks-160)
@@ -918,6 +919,7 @@ QVector<MlxrPrefs::IniEntry> MlxrPrefs::profileIniEntries() const
         { "vr", "motion_aim_speed", m_vr.value("vr.motion_aim_speed") },
         { "vr", "point_hand", m_vr.value("vr.point_hand") },
         { "stream", "lower_bitrate_offer", m_vr.value("stream.lower_bitrate_offer") },
+        { "stream", "reconnect_longer", m_vr.value("stream.reconnect_longer") },
         { "3d", "steady_depth", m_vr.value("3d.steady_depth") },
         { "3d", "swap_eyes", m_vr.value("3d.swap_eyes") },
     };

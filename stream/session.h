@@ -30,6 +30,9 @@ typedef struct StreamHost {
 int stream_start(const StreamHost* host, STREAM_CONFIGURATION* cfg, FrameSlot* video,
                  PAUDIO_RENDERER_CALLBACKS audio, void* audioContext);
 void stream_stop(void);
+// Native (1.6.0): breaks off a stream_start that is still connecting (any thread); it then fails, or the stop that has
+// to follow ends what came up. Nothing when none is.
+void stream_start_break_off(void);
 // Native (lane flat-input): where the bitrate in the next stream_start's configuration came from, for its "starting
 // stream" log line ("the flat launcher's Video bitrate (--bitrate)"); NULL or "" leaves it out
 void stream_set_bitrate_source(const char* why);

@@ -33,8 +33,26 @@ void mlxr_reconnect_init(MlxrReconnect* r) {
     r->upMs = -1;
 }
 
-static int delayFor(int attempt) {
-    return attempt <= 1 ? MLXR_RECONNECT_DELAY1_MS : MLXR_RECONNECT_DELAY2_MS;
+static const int kLongMs[MLXR_RECONNECT_LONG_TRIES] = { 1000, 2000, 4000, 8000, 12000, 12000, 12000, 12000 };
+
+void mlxr_reconnect_set_longer(MlxrReconnect* r, int longer) {
+    if (r->state == MLXR_RC_IDLE) r->longer = longer != 0;
+}
+
+int mlxr_reconnect_tries(const MlxrReconnect* r) {
+    return r->longer ? MLXR_RECONNECT_LONG_TRIES : MLXR_RECONNECT_TRIES;
+}
+
+// When the next try starts: afterTry, the one before it has just failed
+static void schedule(MlxrReconnect* r, int afterTry, int64_t nowMs) {
+    r->attempt = r->used + 1;
+    r->state = MLXR_RC_WAITING;
+    if (!r->longer) {
+        r->dueMs = nowMs + (r->attempt <= 1 ? MLXR_RECONNECT_DELAY1_MS : MLXR_RECONNECT_DELAY2_MS);
+        return;
+    }
+    r->dueMs = (afterTry ? r->tryMs : nowMs) + kLongMs[r->attempt - 1];
+    if (afterTry && r->dueMs < nowMs + MLXR_RECONNECT_LONG_REST_MS) r->dueMs = nowMs + MLXR_RECONNECT_LONG_REST_MS;
 }
 
 static void idle(MlxrReconnect* r) {
@@ -52,14 +70,12 @@ int mlxr_reconnect_drop(MlxrReconnect* r, int termCode, int64_t nowMs) {
     // tries it has used.
     if (r->upMs < 0 || nowMs - r->upMs >= MLXR_RECONNECT_STABLE_MS) r->used = 0;
     r->lastCode = termCode;
-    if (r->used >= MLXR_RECONNECT_TRIES) {
+    if (r->used >= mlxr_reconnect_tries(r)) {
         idle(r);
         r->used = 0;
         return 0;
     }
-    r->attempt = r->used + 1;
-    r->dueMs = nowMs + delayFor(r->attempt);
-    r->state = MLXR_RC_WAITING;
+    schedule(r, 0, nowMs);
     return 1;
 }
 
@@ -77,6 +93,7 @@ int mlxr_reconnect_due(MlxrReconnect* r, int64_t nowMs) {
     if (r->state != MLXR_RC_WAITING || nowMs < r->dueMs) return 0;
     r->state = MLXR_RC_TRYING;
     r->used = r->attempt;
+    r->tryMs = nowMs;
     return r->attempt;
 }
 
@@ -87,14 +104,12 @@ int mlxr_reconnect_result(MlxrReconnect* r, MlxrReconnectOutcome outcome, int64_
         idle(r);
         return 0;
     }
-    if (outcome == MLXR_RC_FATAL || r->used >= MLXR_RECONNECT_TRIES) {
+    if (outcome == MLXR_RC_FATAL || outcome == MLXR_RC_STOPPED || r->used >= mlxr_reconnect_tries(r)) {
         idle(r);
         r->used = 0;
         return 0;
     }
-    r->attempt = r->used + 1;
-    r->dueMs = nowMs + delayFor(r->attempt);
-    r->state = MLXR_RC_WAITING;
+    schedule(r, 1, nowMs);
     return 1;
 }
 
@@ -107,11 +122,18 @@ int mlxr_reconnect_active(const MlxrReconnect* r) {
     return r->state != MLXR_RC_IDLE;
 }
 
-MlxrReconnectEvent mlxr_reconnect_on_drop(MlxrReconnect* r, const MlxrReconnectOps* ops, int termCode, int64_t nowMs) {
-    if (mlxr_reconnect_drop(r, termCode, nowMs)) {
-        if (ops->scheduled) ops->scheduled(ops->user, r->attempt, MLXR_RECONNECT_TRIES, termCode);
-        return MLXR_RC_EV_SCHEDULED;
+// The next try is scheduled: the offer in its place, when the two tries of the shorter series are used and it can be made
+static MlxrReconnectEvent goOn(MlxrReconnect* r, const MlxrReconnectOps* ops) {
+    if (r->used >= MLXR_RECONNECT_TRIES && ops->offer && ops->offer(ops->user, r->lastCode)) {
+        mlxr_reconnect_cancel(r);
+        return MLXR_RC_EV_OFFERED;
     }
+    if (ops->scheduled) ops->scheduled(ops->user, r->attempt, mlxr_reconnect_tries(r), r->lastCode);
+    return MLXR_RC_EV_SCHEDULED;
+}
+
+MlxrReconnectEvent mlxr_reconnect_on_drop(MlxrReconnect* r, const MlxrReconnectOps* ops, int termCode, int64_t nowMs) {
+    if (mlxr_reconnect_drop(r, termCode, nowMs)) return goOn(r, ops);
     if (ops->gaveUp) ops->gaveUp(ops->user, termCode, MLXR_RC_FAILED);
     return MLXR_RC_EV_GAVE_UP;
 }
@@ -127,10 +149,8 @@ MlxrReconnectEvent mlxr_reconnect_poll(MlxrReconnect* r, const MlxrReconnectOps*
         if (ops->resumed) ops->resumed(ops->user, attempt);
         return MLXR_RC_EV_RESUMED;
     }
-    if (more) {
-        if (ops->scheduled) ops->scheduled(ops->user, r->attempt, MLXR_RECONNECT_TRIES, r->lastCode);
-        return MLXR_RC_EV_SCHEDULED;
-    }
+    if (more) return goOn(r, ops);
+    if (out == MLXR_RC_STOPPED) return MLXR_RC_EV_NONE;
     if (ops->gaveUp) ops->gaveUp(ops->user, r->lastCode, out);
     return MLXR_RC_EV_GAVE_UP;
 }

@@ -18,6 +18,8 @@ typedef struct {
     int goneCode, startedKbps;
     MlxrReconnectOutcome goneLast;
     int64_t now;
+    int tries, answered;
+    MlxrLowerOffer offer;
 } Session;
 
 /* A try as launchStream makes it: only the app the host still runs is resumed, then the stream connects */
@@ -44,6 +46,41 @@ static void gaveUp(void *u, int code, MlxrReconnectOutcome last)
     se->goneLast = last;
 }
 static int64_t now(void *u) { return ((Session *)u)->now; }
+
+/* [stream] reconnect_longer: app/main.c's rcAttempt, with whether the PC answered, and rcOffer */
+static MlxrReconnectOutcome attemptLonger(void *u, int n)
+{
+    Session *se = u;
+    mlxr_error e;
+    (void)n;
+    se->tries++;
+    se->answered = mlxr_server_get_info(se->s, false, &se->c, NULL, &e) == MLXR_OK;
+    return start(se) == 0 ? MLXR_RC_OK : MLXR_RC_FAILED;
+}
+static int offerLonger(void *u, int code)
+{
+    Session *se = u;
+    if (!se->answered) return 0;
+    MlxrLowerCase lc = {.enabled = 1, .lowered = se->lowered > 0, .kbps = se->kbps, .termCode = code, .last = MLXR_RC_FAILED};
+    int kbps = mlxr_lower_may_offer(&lc);
+    if (!kbps || !mlxr_lower_pc_ready(1, se->c.current_game, APP)) return 0;
+    mlxr_lower_open(&se->offer, kbps, se->now);
+    return 1;
+}
+static MlxrReconnectEvent runLonger(Session *se)
+{
+    MlxrReconnect r;
+    mlxr_reconnect_init(&r);
+    mlxr_reconnect_set_longer(&r, 1);
+    MlxrReconnectOps ops = { se, NULL, attemptLonger, NULL, gaveUp, now, offerLonger };
+    se->tries = 0;
+    MlxrReconnectEvent ev = mlxr_reconnect_on_drop(&r, &ops, -1, se->now);
+    for (int64_t end = se->now + 120000; mlxr_reconnect_active(&r) && se->now < end;) {
+        se->now += 100;
+        ev = mlxr_reconnect_poll(&r, &ops, se->now);
+    }
+    return ev;
+}
 
 int main(void)
 {
@@ -93,6 +130,19 @@ int main(void)
     CHECK_EQ_INT(fake_host_count(h, "resume"), 3);
     CHECK_EQ_INT(fake_host_count(h, "launch"), 1);    /* the app was never started again */
 
+    /* the longer reconnect on the same link: the offer still comes after two tries, and its try gets the stream back;
+       a stream lowered already gets no second offer, so its tries all run */
+    se.lowered = 0;
+    CHECK_EQ_INT(runLonger(&se), MLXR_RC_EV_OFFERED);
+    CHECK_EQ_INT(se.tries, 2);
+    CHECK_EQ_INT(se.offer.kbps, 40000);
+    se.lowered = se.offer.kbps;
+    CHECK_EQ_INT(start(&se), 0);
+    se.linkKbps = 30000;
+    CHECK_EQ_INT(runLonger(&se), MLXR_RC_EV_GAVE_UP);
+    CHECK_EQ_INT(se.tries, MLXR_RECONNECT_LONG_TRIES);
+    CHECK_EQ_INT(fake_host_count(h, "launch"), 1);
+
     /* the app gone from the PC, then the PC gone: no offer */
     CHECK_OK(mlxr_server_quit_app(se.s, &e));
     CHECK_OK(mlxr_server_get_info(se.s, false, &se.c, NULL, &e));
@@ -101,6 +151,9 @@ int main(void)
     fake_host_stop(h);
     int answered = mlxr_server_get_info(se.s, false, &se.c, NULL, &e) == MLXR_OK;
     CHECK(!mlxr_lower_pc_ready(answered, APP, APP));
+    se.lowered = 0;
+    CHECK_EQ_INT(runLonger(&se), MLXR_RC_EV_GAVE_UP);  /* a PC that is gone: all the tries, no offer */
+    CHECK_EQ_INT(se.tries, MLXR_RECONNECT_LONG_TRIES);
     mlxr_server_free(se.s);
     TEST_DONE();
 }

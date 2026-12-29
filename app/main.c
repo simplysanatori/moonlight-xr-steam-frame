@@ -170,6 +170,9 @@ static int g_streamKbps;
 static int g_goneCode;
 static MlxrReconnectOutcome g_goneLast;
 static int g_rcFatal;           // the last try was refused for a reason a retry does not change (worker only)
+static int g_rcAnswered;        // native (1.6.0): the PC answered the last try, with the app still running (worker only)
+static char g_rcSaid[160];      // native (1.6.0): the notice of the try waiting, and when it was last said (worker only)
+static int64_t g_rcSaidMs;
 // Native (lane rate-match): the fps the running stream asked the host for and the one wanted before the
 // headset's cap, the restarts for the rate since the user started it, and the headset rate a mismatch or a
 // set rate the headset is under was last said for (worker thread only)
@@ -293,6 +296,8 @@ static void updateKeyboard(void) {
     evkbd_set_active(active);
     gamepadsSetActive(active); // Native: physical gamepads follow the keyboard's gating
     evmouse_set_active(active); // and a physical mouse
+    // Native (1.6.0): Ctrl+Alt+Shift+Q still stops a stream that is reconnecting
+    evkbd_set_quit_only(atomic_load(&g_streaming) && atomic_load(&g_linkDown) && g_focused && !atomic_load(&g_doffed));
 }
 
 // Sound follows the session: quiet while the dashboard or a system menu is up (not focused) and while the
@@ -790,8 +795,21 @@ static void bindKeyHook(void* user, int vk, int mods, int down) {
 // Every frame: the lists' presses and the exit to the launcher, its view back
 static void uiHook(void* user, const XrUiEvents* ev, XrUiLauncher* show) {
     (void)user;
+    // Native (1.6.0): no stream has a gamepad's buttons while it reconnects, so its disconnect chord is looked for here
+    // (gamepad mode's is the pad bridge's; in Flat it opens the Quick Menu)
+    static int chordHeld;
+    int linkDown = atomic_load(&g_linkDown);
+    int chord = linkDown && !atomic_load(&g_fvFlat) && g_focused && gpIsChord(gamepadsButtonsHeld());
+    int chordNow = chord && !chordHeld;
+    chordHeld = chord;
+    xrPadBridgeSetWaiting(linkDown);
     pthread_mutex_lock(&g_lock);
     int poke = 0;
+    if (chordNow) {
+        MLOG_I("disconnect chord while reconnecting: leaving the stream, the host's session stays");
+        launcher_disconnect(&g_launch);
+        poke = 1;
+    }
     if (ev->exitConfirmed) {
         MLOG_I("exit confirmed in %s", launcher_state_name(g_launch.state));
         launcher_exit(&g_launch);
@@ -838,6 +856,7 @@ static void uiHook(void* user, const XrUiEvents* ev, XrUiLauncher* show) {
     show->loading = v.loading;
     show->failed = v.failed;
     if (poke || g_launch.ncmd > 0) pthread_cond_signal(&g_wake);
+    if (linkDown && launcher_start_given_up(&g_launch, 1)) stream_start_break_off(); // native (1.6.0)
     pthread_mutex_unlock(&g_lock);
 }
 
@@ -1556,16 +1575,19 @@ static const char* vrRateAppName(int appId) {
 }
 
 // Disconnect or Exit before the PC is asked for the app: its stop is queued. Or the app is quitting
-static int startCancelled(void) {
+// reconnect: the same during a try after a drop (launchStream's)
+static int startCancelled(int reconnect) {
     pthread_mutex_lock(&g_lock);
-    int gone = g_launch.state != LAUNCH_STARTING || atomic_load(&g_workerQuit);
+    int gone = launcher_start_given_up(&g_launch, reconnect) || atomic_load(&g_workerQuit);
     pthread_mutex_unlock(&g_lock);
-    if (gone) MLOG_I("the start was cancelled before the app was asked for: not starting it");
+    if (gone) MLOG_I("%s", reconnect ? "reconnect: stopped by the user during the try"
+                                     : "the start was cancelled before the app was asked for: not starting it");
     return gone;
 }
 
 // reconnect: the same app again after a drop (stream/reconnect.h): the host's running session is resumed
 // and never launched anew, the net toast stays quiet, and a refusal sets g_rcFatal
+// 0 the stream is up, -1 it failed, 1 the user left meanwhile (the queued stop does the rest)
 static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect) {
     atomic_store(&g_sleptAtLaunch, mlxr_crash_slept_seconds());
     mlxr_error err = { 0 };
@@ -1574,7 +1596,9 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
     int fresh = n->srv[pc] && monoSeconds() - g_choiceAt[pc] < 30;
     mlxr_server* s = fresh ? n->srv[pc] : connectChosen(n, pc, NULL);
     if (!s || mlxr_server_get_info(s, true, &n->comp[pc], NULL, &err) != MLXR_OK) {
-        s = connectChosen(n, pc, NULL);
+        if (reconnect && startCancelled(1)) return 1;
+        // Native (1.6.0): a try of the longer reconnect asks a PC that is gone once: the next one is not far
+        s = !s && reconnect && g_rc.longer && mlxr_reconnect_active(&g_rc) ? NULL : connectChosen(n, pc, NULL);
         if (!s) {
             setLastError("The host stopped answering before the stream could start");
             if (reconnect) hostAppOutcome(n, pc, appId, MLXR_HOSTAPP_UNSURE);
@@ -1598,6 +1622,7 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
         g_rcFatal = 1;
         return -1;
     }
+    g_rcAnswered = 1;
     mlxr_launch_params lp;
     mlxr_launch_params_init_ll(&lp);
     int w = 0, h = 0, fps = 0;
@@ -1729,12 +1754,12 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
                mlxr_vkimp_ten_bit_ready() ? "ready" : "not ready",
                mlxr_vkimp_ten_bit_has_failed() ? ", failed earlier this run" : "", g_args.swDecode ? "software" : "hardware",
                pcHas10 ? "lists" : "does not list", lp.hdr ? "; HDR asked for (hdrMode=1)" : "");
-    if (!reconnect && startCancelled()) return 1; // while the waits above ran
+    if (startCancelled(reconnect)) return 1; // while the waits above ran
     if (quitFirst && comp->current_game != 0 && comp->current_game != appId) {
         MLOG_I("ending app %d on %s before starting %d", comp->current_game, n->hosts.v[pc].name, appId);
         mlxr_server_quit_app(s, &err);
         mlxr_server_get_info(s, true, comp, NULL, &err);
-        if (startCancelled()) return 1; // the PC can take seconds to end it
+        if (startCancelled(reconnect)) return 1; // the PC can take seconds to end it
     }
     free(n->rtsp);
     n->rtsp = NULL;
@@ -1837,6 +1862,7 @@ static int launchStream(Net* n, int pc, int appId, int quitFirst, int reconnect)
     MLOG_I("stream options: sops %d, audio on PC %d, %s range, virtual display %d, scale factor %d, rate x1000 %d%s",
            lp.sops, lp.local_audio, g_job.cfg.colorRange == COLOR_RANGE_FULL ? "full" : "limited", lp.virtual_display,
            lp.scale_factor, lp.fps_x1000, mlxr_computer_is_apollo(comp) ? " (Apollo host)" : "");
+    if (reconnect && startCancelled(1)) return 1; // native (1.6.0): the PC can take seconds to resume it
     gamepadsSetFlipFaceButtons(g_settings.flip_face_buttons);
     // Native (lane wave1-net): Wi-Fi power save read, and turned off if the user may; rmem_max and the kernel's
     // UDP receive-buffer overflow counter at the start (the latency line reports the change per window)
@@ -1987,28 +2013,41 @@ static void teardownForRetry(Net* n, mlxr_hostapp_why why) {
 
 static void rcScheduled(void* user, int attempt, int max, int code) {
     (void)user;
-    MLOG_W("reconnect: connection lost (code %d), try %d of %d in %d s", code, attempt, max,
-           (attempt <= 1 ? MLXR_RECONNECT_DELAY1_MS : MLXR_RECONNECT_DELAY2_MS) / 1000);
-    char msg[160];
-    snprintf(msg, sizeof(msg), ui_str(UIS_NATIVE_RECONNECTING), attempt, max);
-    xr_app_notice(msg); // a text notice: the toast's Notices level decides (All and Important say it)
+    int64_t in = g_rc.dueMs - monoMs();
+    MLOG_W("reconnect: connection lost (code %d), try %d of %d in %.1f s", code, attempt, max, in > 0 ? (double)in / 1000.0 : 0.0);
+    snprintf(g_rcSaid, sizeof(g_rcSaid), ui_str(UIS_NATIVE_RECONNECTING), attempt, max);
+    g_rcSaidMs = monoMs();
+    xr_app_notice(g_rcSaid); // a text notice: the toast's Notices level decides (All and Important say it)
+}
+
+// Native (1.6.0): the longer series' waits outlast a toast. VR has its "Reconnecting..." up all the while; the flat
+// window has nothing else, so there the notice stays (a deliberate move's first try has none of its own)
+static void rcKeepSaying(void) {
+    if (!g_rc.longer || !atomic_load(&g_fvFlat) || monoMs() - g_rcSaidMs < 3000) return;
+    if (g_rc.lastCode == MLXR_RC_CODE_SWITCH && g_rc.attempt <= 1) return;
+    g_rcSaidMs = monoMs();
+    xr_app_notice(g_rcSaid);
 }
 
 static MlxrReconnectOutcome rcAttempt(void* user, int attempt) {
     Net* n = user;
     int pc = n->streamPc, app = n->streamApp;
-    MLOG_I("reconnect: try %d of %d: resuming app %d on %s", attempt, MLXR_RECONNECT_TRIES, app,
+    MLOG_I("reconnect: try %d of %d: resuming app %d on %s", attempt, mlxr_reconnect_tries(&g_rc), app,
            pc >= 0 && pc < (int)n->hosts.n ? n->hosts.v[pc].name : "?");
     if (pc < 0 || app <= 0 || !n->haveId) {
         g_rcFatal = 1;
         return MLXR_RC_FATAL;
     }
     g_rcFatal = 0;
+    g_rcAnswered = 0;
     g_choiceAt[pc] = 0; // choose the network path again: the other link may be the one that is up
-    if (launchStream(n, pc, app, 0, 1) == 0) {
+    rcKeepSaying();
+    int res = launchStream(n, pc, app, 0, 1);
+    if (res == 0) {
         atomic_store(&g_linkDown, 0);
         return MLXR_RC_OK;
     }
+    if (res > 0 || startCancelled(1)) return MLXR_RC_STOPPED;
     MLOG_W("reconnect: try %d failed: %s", attempt, g_lastError[0] ? g_lastError : "the stream did not start");
     return g_rcFatal ? MLXR_RC_FATAL : MLXR_RC_FAILED;
 }
@@ -2031,7 +2070,17 @@ static int64_t rcNow(void* user) {
     return monoMs();
 }
 
-static const MlxrReconnectOps g_rcOps = { &g_net, rcScheduled, rcAttempt, rcResumed, rcGaveUp, rcNow };
+// Native (1.6.0): two tries of the longer series are used: where the two alone would offer the lower bitrate, on a PC
+// that answered with the app still running, it does too; else it goes on
+static int offerLowerRate(Net* n);
+static int rcOffer(void* user, int code) {
+    if (!g_rcAnswered) return 0;
+    g_goneCode = code;
+    g_goneLast = MLXR_RC_FAILED;
+    return offerLowerRate(user);
+}
+
+static const MlxrReconnectOps g_rcOps = { &g_net, rcScheduled, rcAttempt, rcResumed, rcGaveUp, rcNow, rcOffer };
 
 // Native (lane rate-match): the stream keeps to the rate the headset really runs at. SteamVR can report a
 // stale rate when the session starts (90 Hz with the display already on the app's 144: Match headset then
@@ -2182,12 +2231,13 @@ static void lowerOfferTick(Net* n) {
     g_loweredKbps = kbps;
     g_choiceAt[pc] = 0;
     g_rcFatal = 0;
-    if (launchStream(n, pc, n->streamApp, 0, 1) == 0) {
+    int res = launchStream(n, pc, n->streamApp, 0, 1);
+    if (res == 0) {
         MLOG_I("lower bitrate: the stream is back at %d kbps", g_streamKbps);
         atomic_store(&g_linkDown, 0);
         mlxr_reconnect_init(&g_rc); // a new connection: a later drop gets its tries
     }
-    else {
+    else if (res < 0 && !startCancelled(1)) {
         MLOG_W("lower bitrate: the try failed: %s", g_lastError[0] ? g_lastError : "the stream did not start");
         streamEnded(n);
     }
@@ -2261,11 +2311,11 @@ static int autostart(Net* n) {
     for (int attempt = 0; !s && attempt < (g_args.wake ? 12 : 1) && !atomic_load(&g_workerQuit); attempt++) {
         if (attempt) {
             sleep(5);
-            if (startCancelled()) return 0;
+            if (startCancelled(0)) return 0;
         }
         s = connectChosen(n, pc, override);
     }
-    if (startCancelled()) return 0;
+    if (startCancelled(0)) return 0;
     if (!s) {
         MLOG_E("host %s is unreachable (is the PC on? try --wake)", n->hosts.v[pc].name);
         pthread_mutex_lock(&g_lock);
@@ -2276,7 +2326,7 @@ static int autostart(Net* n) {
     }
     LaunchApp apps[LAUNCH_MAX_APPS];
     int na = fetchApps(n, pc, apps, LAUNCH_MAX_APPS);
-    if (startCancelled()) return 0;
+    if (startCancelled(0)) return 0;
     const char* want = g_args.app ? g_args.app : "Desktop";
     char* end = NULL;
     long asNum = strtol(want, &end, 10);
@@ -2460,6 +2510,7 @@ static void* worker(void* arg) {
             usbWatchTick(state == LAUNCH_STREAMING);
             lastUsbScan = now;
         }
+        mlxr_reconnect_set_longer(&g_rc, g_settings.reconnect_longer); // native (1.6.0)
         // Native (lane streaming-160): the lower bitrate offer is up, the stream's connection down behind it
         if (g_lower.kbps && state == LAUNCH_STREAMING) {
             lowerOfferTick(n);
@@ -2467,21 +2518,23 @@ static void* worker(void* arg) {
         // The host ended the stream (or the network did)
         else if (state == LAUNCH_STREAMING && atomic_load(&g_streaming) && !atomic_load(&g_linkDown) && stream_failed()) {
             if (g_streamOnUsb) usbWatchTick(1); // was it the cable? log it now, not at the next scan
-            // Native (lane wave3-session): a dropped link is retried twice on the same app with the scene kept
+            // Native (lane wave3-session): a dropped link is retried on the same app with the scene kept
             // (stream/reconnect.h); the host ending the stream, or the retries running out, take the old way out
             int code = stream_termination_code();
             MlxrReconnectEvent ev = MLXR_RC_EV_GAVE_UP;
             g_goneCode = code;
             g_goneLast = MLXR_RC_FAILED;
+            g_rcAnswered = 1; // the stream was up
             if (!g_args.file && n->streamPc >= 0 && n->streamApp > 0)
                 ev = mlxr_reconnect_on_drop(&g_rc, &g_rcOps, code, monoMs());
             if (ev == MLXR_RC_EV_SCHEDULED) {
                 teardownForRetry(n, MLXR_HOSTAPP_WHY_DROP);
             }
-            else if (!offerLowerRate(n)) streamEnded(n);
+            else if (ev != MLXR_RC_EV_OFFERED && !offerLowerRate(n)) streamEnded(n);
         }
         else if (mlxr_reconnect_active(&g_rc) && state == LAUNCH_STREAMING) {
             MlxrReconnectEvent ev = mlxr_reconnect_poll(&g_rc, &g_rcOps, monoMs());
+            if (ev == MLXR_RC_EV_WAITING) rcKeepSaying();
             if (ev == MLXR_RC_EV_GAVE_UP && !offerLowerRate(n)) streamEnded(n);
         }
         // Native (lane wave1-failover): a stream that keeps losing video on its link moves to a better one
@@ -3335,6 +3388,7 @@ int main(int argc, char** argv) {
 
     // Quitting the app ends the stream and the host's session first
     atomic_store(&g_workerQuit, 1);
+    if (atomic_load(&g_linkDown)) stream_start_break_off(); // native (1.6.0): a try after a drop may be connecting
     pthread_mutex_lock(&g_lock);
     pthread_cond_signal(&g_wake);
     pthread_mutex_unlock(&g_lock);
