@@ -459,7 +459,7 @@ It has no buttons. It goes by itself after 20 seconds, or the moment you open an
 
 ## The cog menu
 
-Tabs, the same everywhere: **Screen**, **Room**, **Picture**, **3D**, **Controls**, **Accessibility** (see [Accessibility](#accessibility)) and **About**. A press outside the menu closes it. The cog opens on the tab you used last, and remembers it for the next session (`cog_tab` in `config.ini`; Room is kept there as `screen` and Controls as `display`).
+Tabs, the same everywhere: **Screen**, **Room**, **Picture**, **3D**, **Controls**, **Accessibility** (see [Accessibility](#accessibility)) and **About**. A press outside the menu closes it. Hold a **grip** anywhere on it to move it off what you're looking at ([Moving and sizing the screen](#moving-and-sizing-the-screen)). The cog opens on the tab you used last, and remembers it for the next session (`cog_tab` in `config.ini`; Room is kept there as `screen` and Controls as `display`).
 
 ### Screen
 
@@ -724,7 +724,7 @@ With **Show controllers** set to **Gun**, the pointer becomes a light gun. The h
 
 - **Pointer sleep** is off, so the ray is always there between shots. The Pointer sleep row keeps showing what you chose and is used again when you leave lightgun mode.
 - Clicks go to the PC exactly where the gun points this frame: the click smoothing of **Click steadiness** (the aim from before the trigger pull, the double-click wait and the hold) is off.
-- The trigger takes hold of the move pill below the picture and of the keyboard's bar, and of nothing else: on the picture it always shoots, wherever the aim then goes. The grip grabs the pill, a corner, the keyboard's bar and the stats window.
+- The trigger takes hold of the move pill below the picture and of the keyboard's bar, and of nothing else: on the picture it always shoots, wherever the aim then goes. The grip grabs the pill, a corner, the keyboard's bar, the stats window and the cog menu.
 - A short, strong pulse runs through the controller on every shot (the recoil). `lightgun_recoil = false` turns it off.
 - The dot where the gun points stays as the **Ray** row has it. Set Ray to Dot to keep the dot and hide the beam.
 - Optional reload: with `lightgun_reload = true`, a trigger pull that starts off the picture (in the room or in the margin round the picture; also on the pill's row while a room holds the screen still) is a right click for as long as you hold the trigger. Many light gun games and emulators use a shot off the screen to reload, and a right click is the button they ask for. A pull that starts on the picture is a left click even if you swing off it.
@@ -884,6 +884,7 @@ With **Controllers start as** on Gamepad, on the flat window's Settings page (`c
 | Curve | Screen tab, Curve. |
 | Recentre | Press d-pad up in pointer mode (`app:recentre`), or use SteamVR's recentre. The screen turns to where you face and keeps its distance, size and curve. |
 | Move the headset keyboard | Grip or trigger on the keyboard's bar. The thumbstick pushes and pulls it the same way. The other hand's thumbstick turns and tilts it. |
+| Move the cog menu | Hold a grip anywhere on it and move your hand, with the triggers let go: a trigger only ever presses its rows and sliders. The thumbsticks push, resize, turn and tilt it like the keyboard. It opens there for the rest of the session, until a recentre puts it back over the cog button. Switching Head locked on or off puts it back too. |
 | Move the stats window | Grip anywhere on it and drag. The other hand's thumbstick turns and tilts it. Past 8 m (in a large room) it moves faster and keeps its size in your view, and it can go back as far as it hung. Reset outside a room, a recentre, or a room coming up or going away puts it and a moved keyboard back by the screen. |
 | Reset | Screen tab, Reset. |
 

@@ -1183,6 +1183,7 @@ static void recentreHeldSplit(XrCtx* ctx, float yaw) {
 // there it is the placement waiting behind the room that comes round.
 static void screenAhead(XrCtx* ctx) {
     ctx->grabMode = GRAB_NONE;
+    ctx->cogMoved = 0;   // native (lane ft-aim): the settings go back over their button
     if (!ctx->placementValid) {
         // Nothing placed yet, and the first frame places it ahead anyway
         LOGI("recentred before the screen was placed");
@@ -1621,6 +1622,11 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         ctx->gripEdge[h] = ctx->grabDown[h] && !wasDown;
     }
 
+    // Native (lane ft-aim): the settings closed in the hand (a binding, an offer) are not held any more
+    if (ctx->grabMode == GRAB_COGMOVE && !ctx->cogOpen) {
+        ctx->grabMode = GRAB_NONE;
+        return;
+    }
     if (ctx->grabMode != GRAB_NONE) {
         int stillHeld = ctx->grabByTrigger ? ctx->triggerDown[ctx->grabHand]
                                            : ctx->grabDown[ctx->grabHand];
@@ -1632,7 +1638,7 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
             // Persist where it ended up, not every frame of the drag. The
             // keyboard's place is the session's, not a preference.
             if (ctx->grabMode != GRAB_KBMOVE && ctx->grabMode != GRAB_STATSMOVE
-                    && ctx->grabMode != GRAB_KEYSMOVE) {
+                    && ctx->grabMode != GRAB_KEYSMOVE && ctx->grabMode != GRAB_COGMOVE) {
                 ctx->poseDirty = 1;
             }
             if (ctx->grabMode == GRAB_MOVE) {
@@ -1652,6 +1658,9 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
             }
             else if (ctx->grabMode == GRAB_KEYSMOVE) {
                 sayGrabPush(ctx, &ctx->keysPose);
+            }
+            else if (ctx->grabMode == GRAB_COGMOVE) {
+                sayGrabPush(ctx, &ctx->cogPose);
             }
             ctx->grabMode = GRAB_NONE;
             ctx->grabByGaze = 0;
@@ -1679,7 +1688,12 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         // Native (lane pckeys-160): the PC Keys sheet left open, the same way (its trigger is its cells')
         int keysGrab = hover == HOVER_WRISTKEYS && hand >= 0 && hand < HAND_COUNT && ctx->gripEdge[hand]
                 && keysFloatUp(ctx);
-        int winGrab = kbBar || statsGrab || keysGrab;
+        // Native (lane ft-aim): the settings, as Moonlight XR's: by a grip, with no trigger held, since that is a
+        // row's or a slider's. A trigger never takes hold of it
+        int cogGrab = hover == HOVER_COGPANEL && hand >= 0 && hand < HAND_COUNT && ctx->gripEdge[hand] && ctx->cogOpen
+                && !xrEyeCalUp(ctx) && ctx->cogDragSlider < 0 && !ctx->triggerDown[HAND_LEFT]
+                && !ctx->triggerDown[HAND_RIGHT];
+        int winGrab = kbBar || statsGrab || keysGrab || cogGrab;
         if (!winGrab && roomStyle > 0 && (hover != HOVER_CORNER || !roomResizable(roomStyle))) {
             return;
         }
@@ -1723,9 +1737,11 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         int mover = hand;
         ctx->grabByGaze = hand == SRC_GAZE;
         // What is held: the picture, or the keyboard when its bar is
-        XrPosef heldPose = kbBar ? ctx->kbPose : statsGrab ? ctx->statsPose : keysGrab ? ctx->keysPose : ctx->screenPose;
-        float heldW = kbBar ? ctx->kbW : statsGrab ? ctx->statsW : keysGrab ? ctx->keysW : ctx->screenWidth;
-        float heldH = kbBar ? ctx->kbH : statsGrab ? ctx->statsH : keysGrab ? ctx->keysH : height;
+        XrPosef heldPose = kbBar ? ctx->kbPose : statsGrab ? ctx->statsPose : keysGrab ? ctx->keysPose
+                : cogGrab ? ctx->cogPose : ctx->screenPose;
+        float heldW = kbBar ? ctx->kbW : statsGrab ? ctx->statsW : keysGrab ? ctx->keysW : cogGrab ? ctx->cogW
+                : ctx->screenWidth;
+        float heldH = kbBar ? ctx->kbH : statsGrab ? ctx->statsH : keysGrab ? ctx->keysH : cogGrab ? ctx->cogH : height;
         float heldR = winGrab ? 0.0f : ctx->screenRadius;
         int heldCurved = winGrab ? 0 : curved;
         if (ctx->grabByGaze) {
@@ -1754,6 +1770,22 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         ctx->grabHeight = heldH;
         ctx->grabRadius = heldR;
 
+        if (cogGrab) {
+            ctx->grabMode = GRAB_COGMOVE;
+            int moved = ctx->cogMoved;
+            float homeW, homeH;
+            ctx->cogMoved = 0;
+            XrPosef home = cogPanelPose(ctx, &homeW, &homeH);
+            grabPushStart(ctx, &heldPose, awayFromHead(ctx, &home));
+            if (!moved) {
+                ctx->cogScale = 1.0f;
+                ctx->cogHomeW = ctx->cogW;
+            }
+            ctx->cogMoved = 1;
+            ctx->cogMovedPose = ctx->cogPose;
+            ctx->cogHead = headAimCanAct(ctx);
+            return;
+        }
         if (keysGrab) {
             ctx->grabMode = GRAB_KEYSMOVE;
             grabPushStart(ctx, &heldPose, awayFromHead(ctx, &heldPose));
@@ -1830,14 +1862,16 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
     }
 
     int h = ctx->grabHand;
-    if (ctx->grabMode == GRAB_KBMOVE || ctx->grabMode == GRAB_STATSMOVE || ctx->grabMode == GRAB_KEYSMOVE) {
+    if (ctx->grabMode == GRAB_KBMOVE || ctx->grabMode == GRAB_STATSMOVE || ctx->grabMode == GRAB_KEYSMOVE
+            || ctx->grabMode == GRAB_COGMOVE) {
         int keys = ctx->grabMode == GRAB_KEYSMOVE;   // native (lane pckeys-160)
+        int cog = ctx->grabMode == GRAB_COGMOVE;     // native (lane ft-aim)
         // (The stats window is carried the same way, by a grip anywhere on it.)
         // The keyboard goes where the hand takes it, turn and all: the rigid
         // attach the picture's bar uses for where it goes, but with the
         // hand's turn carried to which way it faces too, so it can be laid
         // at an angle. The eyes can only slide it.
-        XrPosef* kb = keys ? &ctx->keysPose : ctx->grabMode == GRAB_STATSMOVE ? &ctx->statsPose : &ctx->kbPose;
+        XrPosef* kb = cog ? &ctx->cogPose : keys ? &ctx->keysPose : ctx->grabMode == GRAB_STATSMOVE ? &ctx->statsPose : &ctx->kbPose;
         if (ctx->grabByGaze) {
             Vec3 travel = vecSub(gazeHandPos(ctx, aims, h), ctx->grabHandStart);
             Vec3 carry = gazeDragCarry(ctx, &ctx->grabRamp, travel, ctx->lastInputNs);
@@ -1870,7 +1904,7 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         // Native (owner's request): the holding stick east and west resizes
         // it about its middle, for the session
         int stats = ctx->grabMode == GRAB_STATSMOVE;
-        float* scale = keys ? &ctx->keysScale : stats ? &ctx->statsScale : &ctx->kbScale;
+        float* scale = cog ? &ctx->cogScale : keys ? &ctx->keysScale : stats ? &ctx->statsScale : &ctx->kbScale;
         float away = awayFromHead(ctx, kb);
         float k = panelReach(away) / panelReach(ctx->grabAway);
         ctx->grabAway = away;
@@ -1879,8 +1913,13 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         }
         float grow = grabGrowStep(grabHoldingStick(ctx, sticks), dt);
         if (grow != 1.0f) {
-            ctx->grabGrow *= growPanel(ctx, roomEffective(ctx) > 0, (keys ? ctx->keysW : stats ? ctx->statsW : ctx->kbW) * k, scale,
-                                       grow);
+            float wide = cog ? ctx->cogW : keys ? ctx->keysW : stats ? ctx->statsW : ctx->kbW;
+            ctx->grabGrow *= growPanel(ctx, roomEffective(ctx) > 0, wide * k, scale, grow);
+        }
+        if (cog) {
+            ctx->cogMovedPose = *kb;
+            ctx->cogPose = cogPanelPose(ctx, &ctx->cogW, &ctx->cogH);
+            return;
         }
         if (keys) {
             ctx->keysMovedPose = *kb;
@@ -4174,6 +4213,20 @@ static void updateCogPanel(XrCtx* ctx, InputFrame* f) {
     f->hand = -1;
     int face = ctx->cogTab;
     ctx->cogPointV = -1.0f;   // native (lane a11y-2): where the pointer is, for the Accessibility footer
+    if (ctx->cogMoved && ctx->cogHead != headAimCanAct(ctx)) {
+        // Native (lane ft-aim): the head lock came on or went under a panel somebody moved, and its place means
+        // another one now
+        ctx->grabMode = ctx->grabMode == GRAB_COGMOVE ? GRAB_NONE : ctx->grabMode;
+        ctx->cogPose = cogPanelPose(ctx, &ctx->cogW, &ctx->cogH);
+    }
+    if (ctx->grabMode == GRAB_COGMOVE) {
+        // Carried: neither hand presses anything on it, nor closes it from beside it
+        f->hand = ctx->grabHand;
+        f->hitU[f->hand] = f->hitV[f->hand] = 0.5f;
+        ctx->cogHoverSlider = -1;
+        ctx->cogHoverCell = -1;
+        return;
+    }
 
     // A drag keeps the hand that started it, and keeps it even once the
     // ray has wandered off the panel, so a slider can be run to either end
@@ -5020,6 +5073,7 @@ enum {
     BEAM_BY_SCREEN,      // the picture (sendPointer)
     BEAM_BY_ROOM,        // the free beam into the room (beamIntoRoom)
     BEAM_BY_KEYSMOVE,    // the PC Keys sheet held
+    BEAM_BY_COGMOVE,     // the settings held
 };
 
 static const char* beamByName(int by) {
@@ -5031,6 +5085,7 @@ static const char* beamByName(int by) {
         case BEAM_BY_SCREEN: return "the picture";
         case BEAM_BY_ROOM: return "the free beam";
         case BEAM_BY_KEYSMOVE: return "the held PC Keys sheet";
+        case BEAM_BY_COGMOVE: return "the held settings";
         default: return "nothing this frame";
     }
 }
@@ -5107,6 +5162,18 @@ static void beamToHandle(XrCtx* ctx, InputFrame* f) {
     if (f->headValid) {
         Vec3 local;
         local.z = 0.0f;
+        if (ctx->grabMode == GRAB_COGMOVE) {
+            // Where the hand has it: the panel is too big for its middle
+            const XrPosef* aim = &f->aimPoses[ctx->grabHand];
+            float u = 0.5f, v = 0.5f;
+            screenProject(*aim, ctx->cogPose, ctx->cogW, ctx->cogH, 0.0f, 0, &u, &v);
+            Vec3 at = screenPoint(fmaxf(0.0f, fminf(1.0f, u)), fmaxf(0.0f, fminf(1.0f, v)), ctx->cogPose, ctx->cogW,
+                                  ctx->cogH, 0.0f, 0);
+            beamFrom(ctx, f, ctx->grabHand, BEAM_BY_COGMOVE);
+            ctx->beamEnd = (XrVector3f){ at.x, at.y, at.z };
+            ctx->beamVisible = 1;
+            return;
+        }
         if (ctx->grabMode == GRAB_KEYSMOVE) {
             beamFrom(ctx, f, ctx->grabHand, BEAM_BY_KEYSMOVE);
             ctx->beamEnd = ctx->keysPose.position;
@@ -5615,7 +5682,8 @@ static void bindPointerStep(XrCtx* ctx, const InputFrame* f, float* out) {
     xrPointerBackStep(ctx, &down, f->now, out);
     if (ctx->grabMode != GRAB_NONE || ctx->statsOver || f->hover == HOVER_BAR
             || f->hover == HOVER_CORNER || f->hover == HOVER_KBBAR
-            || (f->hover == HOVER_WRISTKEYS && ctx->pcKeysPosition == PC_KEYS_FLOAT)) {
+            || (f->hover == HOVER_WRISTKEYS && ctx->pcKeysPosition == PC_KEYS_FLOAT)
+            || (f->hover == HOVER_COGPANEL && f->hand >= 0)) {   // native (lane ft-aim)
         // Native (lane onehand-160): the other controller's grip is its own, wherever the pointing one is
         for (int h = 0; h < HAND_COUNT; h++) {
             if (h != keys) {
@@ -7038,9 +7106,9 @@ static void padPutPanelsAway(XrCtx* ctx, float* out) {
         cogDragEnded(ctx, out);
     }
     if (ctx->grabMode != GRAB_NONE) {
+        ctx->poseDirty |= ctx->grabMode != GRAB_COGMOVE;   // native (lane ft-aim)
         ctx->grabMode = GRAB_NONE;
         ctx->grabByGaze = 0;
-        ctx->poseDirty = 1;
     }
     if (panelUp(ctx)) {
         LOGI("gamepad mode put the panels away");

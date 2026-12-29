@@ -6,6 +6,7 @@
 #define _GNU_SOURCE
 #endif
 #include "check.h"
+#include "overlay_model.h"
 #include "scene.h"
 
 #include <stdio.h>
@@ -1132,6 +1133,227 @@ static void sliderPanelGone(Scene* s) {
     c->pictureUnits[0] = before;
 }
 
+// ---- Native (lane ft-aim): the settings panel carried by a grip ----
+static Vec3 cogPoint(XrCtx* c, float u, float v) {
+    Vec3 r = quatRotate(c->cogPose.orientation, (Vec3){ (u - 0.5f) * c->cogW, (0.5f - v) * c->cogH, 0.0f });
+    return (Vec3){ c->cogPose.position.x + r.x, c->cogPose.position.y + r.y, c->cogPose.position.z + r.z };
+}
+static void openCog(XrCtx* c) {
+    c->cogOpen = 1;
+    c->cogTab = COG_TAB_PICTURE;
+    c->cogPose = cogPanelPose(c, &c->cogW, &c->cogH);
+}
+static int sameAs(const XrPosef* a, const XrPosef* b) { return memcmp(a, b, sizeof(*a)) == 0; }
+static const XrCompositionLayerQuad* cogQuad(Scene* s) {
+    for (uint32_t i = 0; i < s->asked.count; i++) {
+        const XrCompositionLayerQuad* q = (const XrCompositionLayerQuad*)s->asked.order[i];
+        if (q->type == XR_TYPE_COMPOSITION_LAYER_QUAD && omArt(q) == UI_PANEL_COG) {
+            return q;
+        }
+    }
+    return NULL;
+}
+
+static void settingsCarried(Scene* s) {
+    XrCtx* c = s->ctx;
+    const float track = COG_TRACK_L + 0.5f * (COG_TRACK_R - COG_TRACK_L);
+    // A trigger never takes it, wherever on it: a press is the tab's, the row's or nothing's
+    for (int i = 0; i < 12 * 9; i++) {
+        setUp(s, 3.6f, 3.0f, 0.0f);
+        openCog(c);
+        XrPosef home = c->cogPose;
+        hand[1].pose = aimAt(RIGHT, cogPoint(c, (float)(i % 9 + 0.5f) / 9.0f, (float)(i / 9 + 0.5f) / 12.0f));
+        steps(s, 3);
+        trigger(1);
+        for (int k = 0; k < 6; k++) {
+            step(s);
+            CHECK(c->grabMode == GRAB_NONE && !c->cogMoved && sameAs(&home, &c->cogPose));
+            if (k == 2) {
+                grip(1);   // nor does the grip join it
+            }
+        }
+        trigger(0);
+        grip(0);
+        steps(s, 3);
+        c->cogOpen = c->hintOpen = c->reportOpen = c->kofiOpen = c->kbOpen = 0;
+        c->cogDragSlider = -1;
+    }
+
+    // The other hand's slider keeps the panel where it is as well
+    setUp(s, 3.6f, 3.0f, 0.0f);
+    openCog(c);
+    Vec3 slider = cogPoint(c, track, cogRowV(COG_TAB_PICTURE, 0));
+    hand[1].pose = aimAt(RIGHT, slider);
+    steps(s, 40);
+    trigger(1);
+    steps(s, 3);
+    CHECK(c->cogDragSlider == 0);
+    hand[0].pose = aimAt(LEFT, slider);
+    hand[0].grip = 1.0f;
+    grip(1);
+    steps(s, 10);
+    CHECK(c->grabMode == GRAB_NONE && c->cogDragSlider == 0 && !c->cogMoved);
+    trigger(0);
+    steps(s, 5);
+    CHECK(c->grabMode == GRAB_NONE && !c->cogMoved);   // the grip was down before
+    hand[0].grip = 0.0f;
+    grip(0);
+    hand[0].pose = aimAt(LEFT, (Vec3){ -0.6f, 2.0f, -0.6f });
+    steps(s, 5);
+
+    // A grip does, over a slider too, which it leaves alone. It goes where the hand takes it, and nothing goes to
+    // the PC or to the screen's own place
+    hand[1].pose = aimAt(RIGHT, slider);
+    steps(s, 20);
+    XrPosef home = c->cogPose, screen = c->screenPose;
+    float homeW = c->cogW;
+    int was = c->pictureUnits[0];
+    c->poseDirty = 0;
+    grip(1);
+    steps(s, 3);
+    CHECK(c->grabMode == GRAB_COGMOVE && c->grabHand == 1 && c->cogMoved);
+    CHECK(sameAs(&home, &c->cogPose) || fabsf(c->cogPose.position.x - home.position.x) < 1e-4f);
+    memset(&beam, 0, sizeof(beam));
+    for (int i = 1; i <= 40; i++) {
+        hand[1].pose = aimAt(RIGHT, (Vec3){ slider.x - 0.03f * (float)i, slider.y + 0.01f * (float)i, slider.z });
+        step(s);
+        CHECK(out[IN_BUTTONS] == 0.0f && out[IN_SETTING] < 0.0f && out[IN_HIT] == 0.0f && c->cogHoverSlider == -1);
+    }
+    CHECK(c->cogPose.position.x < home.position.x - 0.8f && c->cogOpen && c->pictureUnits[0] == was);
+    CHECK(beam.frames == 40 && beam.strays == 0 && beam.worstOff < 0.5f);
+    const XrCompositionLayerQuad* q = cogQuad(s);
+    CHECK(q != NULL && fabsf(q->pose.position.x - c->cogPose.position.x) < 1e-4f);
+    // Either trigger meanwhile, on it or beside it, presses nothing and does not put it away
+    trigger(1);
+    hand[0].trigger = 1.0f;
+    for (int i = 0; i < 5; i++) {
+        step(s);
+        CHECK(c->cogOpen && c->grabMode == GRAB_COGMOVE && c->cogDragSlider < 0 && c->pictureUnits[0] == was);
+        CHECK(out[IN_BUTTONS] == 0.0f && c->buttonsDown == 0);
+    }
+    trigger(0);
+    hand[0].trigger = 0.0f;
+    steps(s, 5);
+    // The stick brings it closer and makes it bigger, as the keyboard
+    hand[1].stick = (XrVector2f){ 0.0f, -1.0f };
+    steps(s, 20);
+    hand[1].stick = (XrVector2f){ 1.0f, 0.0f };
+    steps(s, 60);
+    hand[1].stick = (XrVector2f){ 0.0f, 0.0f };
+    steps(s, 3);
+    CHECK(c->cogW > homeW * 1.05f && fabsf(c->cogH / c->cogW - (float)COG_TEX_H / (float)COG_TEX_W) < 1e-4f);
+    // the other hand's turns it, and tips it
+    XrPosef straight = c->cogPose;
+    hand[0].stick = (XrVector2f){ 1.0f, 0.0f };
+    steps(s, 30);
+    XrPosef turned = c->cogPose;
+    hand[0].stick = (XrVector2f){ 0.0f, 1.0f };
+    steps(s, 30);
+    hand[0].stick = (XrVector2f){ 0.0f, 0.0f };
+    steps(s, 3);
+    Vec3 z = { 0.0f, 0.0f, 1.0f };
+    CHECK(degOff(quatRotate(straight.orientation, z), quatRotate(turned.orientation, z)) > 3.0f);
+    CHECK(degOff(quatRotate(turned.orientation, z), quatRotate(c->cogPose.orientation, z)) > 3.0f);
+    // Let go of with a trigger still down over a slider, it does not take the slider up
+    hand[1].pose = aimAt(RIGHT, cogPoint(c, track, cogRowV(COG_TAB_PICTURE, 0)));
+    trigger(1);
+    steps(s, 5);
+    grip(0);
+    for (int i = 0; i < 10; i++) {
+        step(s);
+        CHECK(c->grabMode == GRAB_NONE && c->cogDragSlider < 0 && c->pictureUnits[0] == was && out[IN_BUTTONS] == 0.0f);
+    }
+    trigger(0);
+    steps(s, 5);
+    CHECK(c->cogOpen);
+    CHECK(c->grabMode == GRAB_NONE && !c->poseDirty && memcmp(&screen, &c->screenPose, sizeof(screen)) == 0);
+    // and it works there
+    slider = cogPoint(c, COG_TRACK_L + 0.8f * (COG_TRACK_R - COG_TRACK_L), cogRowV(COG_TAB_PICTURE, 0));
+    hand[1].pose = aimAt(RIGHT, slider);
+    steps(s, 20);
+    trigger(1);
+    steps(s, 5);
+    CHECK(c->cogDragSlider == 0 && c->pictureUnits[0] != was);
+    trigger(0);
+    steps(s, 5);
+    c->pictureUnits[0] = was;
+
+    // Kept for the session: closed and opened, the screen's own size or its keyboard's place changed, in a room
+    XrPosef left = c->cogPose;
+    float leftW = c->cogW;
+    c->cogOpen = 0;
+    steps(s, 5);
+    c->screenWidth *= 0.5f;
+    resetKeyboardPlacement(c);
+    openCog(c);
+    steps(s, 5);
+    CHECK(c->cogMoved && sameAs(&left, &c->cogPose) && c->cogW == leftW);
+    c->roomStyle = ROOM_STYLE_FIRST;
+    steps(s, 3);
+    openCog(c);
+    CHECK(c->cogMoved && sameAs(&left, &c->cogPose) && c->cogW == leftW);
+    // where a grip takes it as well
+    hand[1].pose = aimAt(RIGHT, cogPoint(c, 0.5f, 0.5f));
+    steps(s, 20);
+    grip(1);
+    steps(s, 3);
+    CHECK(c->grabMode == GRAB_COGMOVE);
+    // Closed in the hand it is let go of
+    c->cogOpen = 0;
+    steps(s, 2);
+    CHECK(c->grabMode == GRAB_NONE && c->cogMoved && !c->poseDirty);
+    grip(0);
+    c->roomStyle = 0;
+    steps(s, 3);
+    // Gamepad mode puts it away in the hand, and nothing of the hold is left when it ends
+    openCog(c);
+    hand[1].pose = aimAt(RIGHT, cogPoint(c, 0.5f, 0.5f));
+    steps(s, 20);
+    grip(1);
+    steps(s, 3);
+    CHECK(c->grabMode == GRAB_COGMOVE);
+    c->poseDirty = 0;
+    setPadMode(c, 1, "the test");
+    steps(s, 3);
+    CHECK(c->grabMode == GRAB_NONE && !c->cogOpen && !c->poseDirty);
+    grip(0);
+    setPadMode(c, 0, "the test");
+    steps(s, 5);
+    CHECK(c->grabMode == GRAB_NONE && !c->padMode && c->cogMoved);
+    // A recentre has it back over its button at once, held or not
+    setUp(s, 3.6f, 3.0f, 0.0f);
+    openCog(c);
+    hand[1].pose = aimAt(RIGHT, cogPoint(c, 0.5f, 0.5f));
+    steps(s, 20);
+    grip(1);
+    steps(s, 3);
+    CHECK(c->grabMode == GRAB_COGMOVE);
+    recentreScreen(c);
+    CHECK(c->grabMode == GRAB_NONE && !c->cogMoved && c->cogW == homeW);
+    CHECK(fabsf(c->cogPose.position.x - home.position.x) < 1e-4f && fabsf(c->cogPose.position.y - home.position.y) < 1e-4f);
+    steps(s, 5);
+    CHECK(c->grabMode == GRAB_NONE);   // the grip is still down, and that is no new one
+    grip(0);
+    steps(s, 5);
+
+    // The head lock switched on from it: where it was is nowhere in the head's frame, so it is back in front
+    hand[1].pose = aimAt(RIGHT, cogPoint(c, 0.5f, 0.5f));
+    steps(s, 20);
+    grip(1);
+    steps(s, 3);
+    hand[1].pose = aimAt(RIGHT, (Vec3){ -3.0f, 0.0f, -0.5f });
+    steps(s, 10);
+    grip(0);
+    steps(s, 3);
+    CHECK(c->cogMoved && c->cogPose.position.x < -1.0f);
+    headLocked = 1;
+    steps(s, 2);
+    CHECK(!c->cogMoved && fabsf(c->cogPose.position.x - home.position.x) < 1e-4f);
+    headLocked = 0;
+    c->cogOpen = 0;
+    steps(s, 5);
+}
+
 int main(void) {
     setenv("XR_LOADER_DEBUG", "none", 1);
     Scene* s = scene_new();
@@ -1145,6 +1367,7 @@ int main(void) {
     barButtons(s);
     roomPick(s);
     sliderPanelGone(s);
+    settingsCarried(s);
     scene_free(s);
     return checksDone("m4 grabpath");
 }

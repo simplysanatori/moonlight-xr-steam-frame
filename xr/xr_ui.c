@@ -337,6 +337,13 @@ XrPosef pickerPose(XrCtx* ctx, float* outWidth, float* outHeight) {
 // slider moves the screen, and a panel that followed it would drag the thumb
 // out from under the ray halfway through a drag.
 XrPosef cogPanelPose(XrCtx* ctx, float* outWidth, float* outHeight) {
+    // Native (lane ft-aim): or where a grip left it, unless that was in the other frame
+    if (ctx->cogMoved && ctx->cogHead == headAimCanAct(ctx)) {
+        *outWidth = ctx->cogHomeW * ctx->cogScale;
+        *outHeight = *outWidth * (float)COG_TEX_H / (float)COG_TEX_W;
+        return ctx->cogMovedPose;
+    }
+    ctx->cogMoved = 0;
     float frameWidth = furnitureWidth(ctx);
     float width = frameWidth * COG_WIDTH_FRAC;
     float height = width * (float)COG_TEX_H / (float)COG_TEX_W;

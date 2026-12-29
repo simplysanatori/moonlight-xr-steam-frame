@@ -242,6 +242,7 @@ static inline float nativePointerTunable(const char* env, float def) {
 // Native (owner's request): the stats window held by a grip, in place and turn
 #define GRAB_STATSMOVE 4
 #define GRAB_KEYSMOVE 5   // native (lane pckeys-160): the floating PC Keys sheet, by a grip anywhere on it
+#define GRAB_COGMOVE 6    // native (lane ft-aim): the settings panel, the same way
 
 // Widened along with the grid so a cell stays about the size it was at three
 // columns: five of them now
@@ -1593,6 +1594,14 @@ typedef struct XrCtx {
     int cogHoverStep;
     XrPosef cogPose;
     float cogW, cogH;
+    // Native (lane ft-aim): where a grip left the panel (cogMoved), which it opens at until a recentre:
+    // cogScale times cogHomeW wide, the width it had when first taken, and cogHead whether that is in the
+    // head's frame (head locked)
+    int cogMoved;
+    XrPosef cogMovedPose;
+    float cogScale;
+    float cogHomeW;
+    int cogHead;
 
     int kbButtonReady;
     int kbOpen;
