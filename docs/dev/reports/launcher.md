@@ -100,7 +100,7 @@ The owner's host is **Apollo** (it reports Sunshine 7.1.431; Apollo is told apar
 | Change codec settings (`video_format`) | shown; AV1 entry greyed | stock `videocfg` -> `--h264` for H.264 (auto/HEVC: the client's HEVC, H.264 fallback) |
 | Unlock all possible frame rates | greyed | the client caps the stream at the display's rate, 144 at most (lane refresh; was 90) |
 | Allow refresh rate reduction | omitted | Android display mode |
-| Force full range video | shown | `mlxr/full_range` -> `--full-range` (`COLOR_RANGE_FULL`; the hardware path takes the range from the stream, software decoding stays limited) |
+| Force full range video | shown | `mlxr/full_range` -> `--full-range` (`COLOR_RANGE_FULL`; the hardware path converts in the range asked for, software decoding stays limited) |
 | Prevent Packet Loss | omitted | Artemis pings over a common-c extension (`LiSendEmptyPayload`) upstream moonlight-common-c lacks |
 | Language | shown | stock `language` (moonlight-qt's translations, retranslated live) |
 | Import custom keys, help, debug info, software update, follow update | omitted | Android files/links |

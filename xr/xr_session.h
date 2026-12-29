@@ -112,6 +112,7 @@ typedef struct XrAppConfig {
     double seconds;            // stop after this long (0 = until quit)
     const char* reportDir;     // where a problem report from the headset is saved
     int startStreaming;        // a picture source is up from the start (--file)
+    int videoFullRange;        // the PC is asked for full range video (hardware decoding)
 } XrAppConfig;
 
 // Runs until the session ends, the time limit passes or xr_app_request_quit().

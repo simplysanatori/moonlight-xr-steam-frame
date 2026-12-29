@@ -277,7 +277,7 @@ static int makeNv12(MlxrPasses* p, const MlxrPassesInfo* info) {
     VkSamplerYcbcrConversionCreateInfo ci = {VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_CREATE_INFO};
     ci.format = VK_FORMAT_G8_B8R8_2PLANE_420_UNORM;
     ci.ycbcrModel = VK_SAMPLER_YCBCR_MODEL_CONVERSION_YCBCR_709;
-    ci.ycbcrRange = VK_SAMPLER_YCBCR_RANGE_ITU_NARROW;
+    ci.ycbcrRange = info->nv12FullRange ? VK_SAMPLER_YCBCR_RANGE_ITU_FULL : VK_SAMPLER_YCBCR_RANGE_ITU_NARROW;
     ci.components = (VkComponentMapping){VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY,
                                          VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY};
     ci.xChromaOffset = p->nv12X;

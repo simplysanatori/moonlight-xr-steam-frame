@@ -713,6 +713,13 @@ static int hwVideoOf(const XrVk* vk, Video* vd, MlxrPasses* passes, const mlxr_v
     }
     VkImageView nv12 = hwView(vk, vd, passes, img);
     if (!nv12) return 0;
+    // The passes read the 8-bit picture in the range the PC was asked for (MlxrPassesInfo.nv12FullRange)
+    static int rangeSaid;
+    int full = (mlxr_vkimp_stream_colour(NULL) & MLXR_COLOUR_FULL_RANGE) != 0;
+    if (!rangeSaid && f->v4l2_quantization == (full ? V4L2_QUANTIZATION_LIM_RANGE : V4L2_QUANTIZATION_FULL_RANGE)) {
+        rangeSaid = 1;
+        LOGW("hardware video: asked for %s range, the stream says %s", full ? "full" : "limited", full ? "limited" : "full");
+    }
     mv->kind = MLXR_VIDEO_NV12;
     mv->planes[0] = nv12;
     mv->texWidth = f->coded_width;
@@ -3643,6 +3650,7 @@ int xr_app_run(const XrAppConfig* cfg) {
     // xr_vk enables samplerAnisotropy)
     pi.atlasAnisotropy = ROOM_ANISOTROPY_MAX;
     pi.fsrPipeline = vk.fsrPipeline;
+    pi.nv12FullRange = cfg->videoFullRange;
     int passesReused = coreReused && g_core.passes != NULL;
     if (passesReused) {
         passes = g_core.passes;

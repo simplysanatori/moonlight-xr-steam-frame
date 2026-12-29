@@ -90,6 +90,7 @@ typedef struct MlxrPassesInfo {
     MlxrChroma nv12Chroma;       // chroma siting the NV12 conversion assumes
     float atlasAnisotropy;       // room atlas sampler; 0 or 1 is off
     int fsrPipeline;             // device enabled VK_KHR_fragment_shading_rate pipelineFragmentShadingRate
+    int nv12FullRange;           // the 8-bit video is full range (0-255), not limited (16-235)
 } MlxrPassesInfo;
 
 int mlxr_passes_create(const MlxrPassesInfo* info, MlxrPasses** out);
