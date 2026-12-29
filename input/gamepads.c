@@ -927,12 +927,14 @@ void gpTouchOn(Gamepads* g, int id, int touchpad, int eventType, uint32_t finger
             trackpadTouch(&s->tp, finger, trackpadEvent(eventType), x, y, s->info.type == LI_CTYPE_STEAM ? 1.0f : 0.5f,
                           nowNs(g), &g->pmSink);
         } else if (touchpad == 0) { // the one the host is told of
+            int known = eventType == LI_TOUCH_EVENT_DOWN || finger >= 32 || (s->touchDown & 1u << finger);
             if (finger < 32) {
                 if (eventType == LI_TOUCH_EVENT_DOWN) s->touchDown |= 1u << finger;
                 else if (eventType == LI_TOUCH_EVENT_UP || eventType == LI_TOUCH_EVENT_CANCEL)
                     s->touchDown &= ~(1u << finger);
             }
-            if (g->extra.touch)
+            // A finger that went down while the pad wasn't the host's, or was cancelled, stays unheard until it is lifted
+            if (known && g->extra.touch)
                 g->extra.touch(g->extra.user, (uint8_t)s->number, (uint8_t)eventType, finger, x, y, pressure);
         }
     }
@@ -951,6 +953,19 @@ void gpTrackpadClick(Gamepads* g, int id, int down) {
     if (s && which == 0 && trackpadOn(g, s) && trackpadIndex(s) == 1 && s->info.vendor == 0x28de
         && s->info.product >= 0x1302 && s->info.product <= 0x1305)
         trackpadClick(&s->tp, down, live(g) && s->announced, nowNs(g), &g->pmSink);
+    pthread_mutex_unlock(&g->lock);
+}
+
+void gpTouchesLetGo(Gamepads* g, int id) {
+    pthread_mutex_lock(&g->lock);
+    int which = 0;
+    GpSlot* s = find(g, id, &which);
+    if (s && which == 0) {
+        cancelTouches(g, s);
+        trackpadRelease(&s->tp, &g->pmSink);
+        s->tp.clickDown = 0;
+        s->touching = 0;
+    }
     pthread_mutex_unlock(&g->lock);
 }
 

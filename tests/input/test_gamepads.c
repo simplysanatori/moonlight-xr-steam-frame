@@ -808,6 +808,9 @@ static void testBatteryTouchLed(void) {
     gpTouch(&g, 10, LI_TOUCH_EVENT_MOVE, 1, 0.5f, 0.5f, 1.0f); // unfocused: dropped
     CHECK(countExtras(3) == 5);
     gpSetActive(&g, 1);
+    gpTouch(&g, 10, LI_TOUCH_EVENT_MOVE, 1, 0.6f, 0.5f, 1.0f); // cancelled and still on the pad: not the host's any more
+    gpTouch(&g, 10, LI_TOUCH_EVENT_UP, 1, 0.6f, 0.5f, 0.0f);
+    CHECK(countExtras(3) == 5);
 
     // LED: a pad with one gets the host's colour while it is on the host
     CHECK(gpSetLed(&g, 0, 1, 2, 3) == 1);
@@ -1676,6 +1679,25 @@ static void test_trackpad(void) {
     gpTrackpadClick(&g, 20, 1); // the tap's button goes up first
     gpTrackpadClick(&g, 20, 0);
     CHECK(pmCountOf(PM_BUTTON) == 4 && countExtras(3) == 2);
+
+    // it becomes the pointer with a finger on each pad and the right one pressed: the PC lets go of all of it
+    gpTouchOn(&g, 20, 0, LI_TOUCH_EVENT_DOWN, 0, 0.5f, 0.5f, 1.0f);
+    gpTouchOn(&g, 20, 1, LI_TOUCH_EVENT_DOWN, 0, 0.5f, 0.5f, 1.0f);
+    gpTrackpadClick(&g, 20, 1);
+    pmClear();
+    gpTouchesLetGo(&g, 20);
+    CHECK(countExtras(3) == 4 && extras[extraCount - 1].type == LI_TOUCH_EVENT_CANCEL_ALL && pmCountOf(PM_BUTTON) == 1);
+    gpTouchesLetGo(&g, 20);
+    CHECK(countExtras(3) == 4 && pmCountOf(PM_BUTTON) == 1);
+    // and a gamepad again with both still down: neither says anything until it is put down anew
+    gpTouchOn(&g, 20, 0, LI_TOUCH_EVENT_MOVE, 0, 0.9f, 0.5f, 1.0f);
+    gpTouchOn(&g, 20, 0, LI_TOUCH_EVENT_UP, 0, 0.9f, 0.5f, 0.0f);
+    gpTouchOn(&g, 20, 1, LI_TOUCH_EVENT_MOVE, 0, 0.9f, 0.5f, 1.0f);
+    gpTouchOn(&g, 20, 1, LI_TOUCH_EVENT_UP, 0, 0.9f, 0.5f, 0.0f);
+    gpTrackpadClick(&g, 20, 0);
+    CHECK(countExtras(3) == 4 && pmCountOf(PM_BUTTON) == 1 && pmCountOf(PM_MOVE) == 0);
+    gpTouchOn(&g, 20, 0, LI_TOUCH_EVENT_DOWN, 0, 0.5f, 0.5f, 1.0f);
+    CHECK(countExtras(3) == 5);
     gpDestroy(&g);
 }
 

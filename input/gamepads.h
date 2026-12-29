@@ -268,6 +268,9 @@ void gpTouchOn(Gamepads* g, int id, int touchpad, int eventType, uint32_t finger
 void gpTrackpadClick(Gamepads* g, int id, int down);
 // A panel opened: let go of what the trackpads hold
 void gpTrackpadLetGo(Gamepads* g);
+// This pad is not the host's for now (a Steam Controller that points, sc_pad.h): its fingers are cancelled there
+// and its touchpad's buttons let go
+void gpTouchesLetGo(Gamepads* g, int id);
 
 // The packet's buttons exactly Start+Select+L1+R1
 int gpIsChord(int buttonFlags);

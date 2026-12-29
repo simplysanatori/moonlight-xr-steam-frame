@@ -63,6 +63,8 @@ void scpState(ScPad* s, int id, PadOutPacket* pk);
 // A sensor's sample, SDL's units and axes, the pad's own clock in microseconds and ours in ns. Returns 1
 // when it is not for the host
 int scpSensor(ScPad* s, int id, int gyro, float x, float y, float z, uint64_t us, int64_t now);
+// Whether nothing of this pad is the host's now: it, or what it is a copy of, is the pointer
+int scpSilent(ScPad* s, int id);
 // Whether this pad's sensors are to be on for the pointer
 int scpWantsSensors(ScPad* s, int id);
 // 1 once after the pad changed hands: every state is handed in again
