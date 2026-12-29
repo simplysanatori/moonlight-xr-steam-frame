@@ -1042,6 +1042,92 @@ static void kept(void) {
     scene_free(s);
 }
 
+// ---- with the look per app ----
+
+// A press on the Picture tab's row, as the session has it: stored, and taken by the look
+static void row(Scene* s, int mode) {
+    CHECK(xrStoreSetting(s->ctx, &s->settings, cogApplyOption(s->ctx, COG_OPTION_SPLIT, mode), mode));
+    settings_look_keep(&s->settings);
+    frame(s);
+}
+
+static void app(Scene* s, const char* name) {
+    if (name != NULL) xrSetStreamIdentity("Desk PC", name);
+    else xrStreamIdentityEnd();
+    frame(s);
+}
+
+static void perApp(void) {
+    Scene* s = wide(5120, 1440);
+    XrCtx* c = s->ctx;
+    SplitPlace at, moved;
+    // Off, as it comes: the split is every app's
+    app(s, "One");
+    row(s, SPLIT_TWO);
+    app(s, "Two");
+    CHECK(c->split.live == SPLIT_TWO && s->settings.look_count == 0);
+    row(s, SPLIT_OFF);
+    CHECK(c->split.live == SPLIT_OFF);
+
+    // On: an app's own, there and away with it
+    s->settings.per_app_look = 1;
+    Single was;
+    app(s, "One");
+    was = singleOf(s);
+    row(s, SPLIT_THREE);
+    CHECK(c->split.live == SPLIT_THREE && s->settings.look_count == 1);
+    xrSplitSelect(c, 2);
+    c->screenPose.position.y = 0.5f;
+    c->poseDirty = 1;
+    frame(s);
+    xrSplitPlace(c, 2, &moved);
+    char places[SPLIT_TEXT_MAX];
+    snprintf(places, sizeof(places), "%s", s->settings.split_three);
+    CHECK(places[0] != 0);
+    int saves = g_saves;
+    app(s, "Two");
+    CHECK(c->split.live == SPLIT_OFF && s->settings.screen_split == SPLIT_OFF);
+    sameSingle(s, &was, "another app");
+    row(s, SPLIT_TWO);
+    CHECK(c->split.live == SPLIT_TWO);
+    // Back, from one split straight to the other, where its screens were left
+    app(s, "One");
+    CHECK(c->split.live == SPLIT_THREE);
+    xrSplitPlace(c, 2, &at);
+    CHECK(poseSame(at.pose, moved.pose, 1e-5f) && fabsf(at.height - moved.height) < 1e-5f);
+    // An app without one, and no stream, have the general setting; none of it writes a place
+    app(s, "New");
+    CHECK(c->split.live == SPLIT_OFF);
+    app(s, "One");
+    app(s, NULL);
+    CHECK(c->split.live == SPLIT_OFF && s->settings.screen_split == SPLIT_OFF);
+    sameSingle(s, &was, "no stream");
+    CHECK(g_saves == saves && strcmp(places, s->settings.split_three) == 0 && s->settings.split_two[0] == 0);
+    // The file has it with the app's look and not as the general one, and the next start has it from its first frame
+    app(s, "One");
+    char* text = settings_to_text(&s->settings);
+    CHECK(strstr(text, "\n#split = off\n") != NULL && strstr(text, "\nsplit = three\n") != NULL && strstr(text, "\nsplit = two\n") != NULL);
+    Settings back;
+    settings_defaults(&back);
+    settings_from_text(&back, text, NULL);
+    free(text);
+    CHECK(settings_look_begin(&back, settings_app_hash("Desk PC", "One")) && back.screen_split == SPLIT_THREE);
+    // Off again in the app: its own Off, over a general setting that is on
+    row(s, SPLIT_OFF);
+    app(s, NULL);
+    row(s, SPLIT_WIDE);
+    app(s, "New");
+    CHECK(c->split.live == SPLIT_WIDE);
+    app(s, "One");
+    CHECK(c->split.live == SPLIT_OFF);
+    // Forget is the general one at once
+    CHECK(xrStoreSetting(c, &s->settings, SETTING_FORGET_LAYOUT, 0));
+    frame(s);
+    CHECK(c->split.live == SPLIT_WIDE);
+    app(s, NULL);
+    scene_free(s);
+}
+
 // ---- a recentre turns it as one ----
 
 static void recentred(void) {
@@ -1393,6 +1479,7 @@ int main(void) {
     ours();
     waits();
     kept();
+    perApp();
     recentred();
     heldRecentred();
     sheetStays();

@@ -471,7 +471,7 @@ Tabs, the same everywhere: **Screen**, **Room**, **Picture**, **3D**, **Controls
 | Preset | Desk, Couch, Cinema, Bring here | Desk is 1.2 m away and 1.6 m wide, Couch 2.5 m and 2.6 m, Cinema 4 m and 5 m. A preset sets only the distance and the width: the way the screen sits, its tilt, roll and curve stay as they were. **Bring here** puts the screen where you are looking, as far from you as it was and the same size. It does nothing in a room or with Head locked on. |
 | Head locked | Off, On, Follow | Off. On: the screen is fixed to your head. Follow: the screen stays where it is until your head has turned more than the leash (25° by default, `follow_leash_deg`) away from it, in yaw or in pitch, then it eases after where you look over about half a second and stays there. See [Follow and comfort](#follow-and-comfort). |
 | Remember per app | Off, On, Forget | On. Each PC and app keeps its own placement, head lock and 3D state, and gets them back the next time it streams. An app that has none starts from what is in force. **Forget** drops what is kept for the app now streaming, its look too. |
-| Look per app | Off, On | Off. The picture, glow, room, seat and 3D you change are kept for that app only. See [Look per app](#look-per-app). Greyed with Remember per app off. |
+| Look per app | Off, On | Off. The picture, glow, room, seat, 3D and split you change are kept for that app only. See [Look per app](#look-per-app). Greyed with Remember per app off. |
 | Angular-size lock | Off, On | On. Pushing or pulling the held screen with the thumbstick resizes it with its distance, so it keeps the same size in your view. Off, a pushed screen gets smaller as it goes away. |
 
 In a room, only **Remember per app**, **Look per app** and **Size** work (Size not in Grand Cinema, whose screen has a fixed size). The other rows are greyed and read "set by the room".
@@ -486,6 +486,7 @@ With this on, a change you make in the headset during a stream is saved for that
 - Glow, Glow level and Glow spread, and the glow in each room
 - The room (or passthrough, or the void) and the seat
 - 3D source, Swap eyes, Depth model, the depth preset, Depth and Convergence
+- Split screen: Off, Two, Three or Wide centre. Where its screens stand is the same for every app.
 
 Anything you didn't change in that app follows your general settings, so an app you never touched looks like the rest. The app's own values win over a stream profile, and a profile wins over the general settings. A 3D tag in the app's name still picks the 3D source when the stream starts, over the app's own.
 
@@ -890,6 +891,7 @@ One wide stream, such as 3440x1440 or 5120x1440, shown as separate screens you p
 - Point under a screen for its bar. The bar and the corners work on that screen alone, and so do the Screen tab's Distance, Height, Tilt, Rotate, Curve and Size.
 - The Screen tab's Reset puts the screens back as they start. A recentre turns them all together.
 - Each choice keeps its own places. The single screen's place is not changed, and comes back when you turn Split screen off.
+- With **Look per app** on, each app keeps its own choice. The places are the same for every app. See [Look per app](#look-per-app).
 - The screens start flat. Until you move, turn or size one, their edges stay side by side whatever their curves. Only screens you have placed yourself can cover each other.
 - With any of them curved, Supersample is not used.
 - The screens have no glow and no edge fade. Preset and Bring here are for the single screen.

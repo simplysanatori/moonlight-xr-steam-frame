@@ -2963,7 +2963,7 @@ Flickable {
         VrSwitch {
             key: "screen.per_app_look"
             title: qsTr("Look per app")
-            summary: qsTr("Each app also keeps the picture, glow, room, seat and 3D you change while it streams.")
+            summary: qsTr("Each app also keeps the picture, glow, room, seat, 3D and split you change while it streams.")
             reason: MlxrPrefs.vr["screen.per_app"] === true ? "" : qsTr("Remember per app is off")
         }
 

@@ -1922,6 +1922,7 @@ static void test_looks(void) {
     s.passthrough = 0;
     s.stereo_source = STEREO_SOURCE_TB;
     s.swap_eyes = 1;   // native (lane depth3d-160)
+    s.screen_split = 3;   // native (1.6.0)
     s.depth_source = DEPTH_SOURCE_LIGHT;
     s.separation = 13;
     s.edge_sharpness = 50;   // not a look's: everywhere
@@ -1929,12 +1930,14 @@ static void test_looks(void) {
     CHECK(s.look_count == 1 && look_int(&s, 0xa1, "vr.picture_gamma") == 80 && look_int(&s, 0xa1, "vr.environment") == 4);
     CHECK(look_int(&s, 0xa1, "display.glow") == -999 && look_int(&s, 0xa1, "3d.edge_sharpness") == -999);
     CHECK(look_int(&s, 0xa1, "3d.convergence") == -999 && look_int(&s, 0xa1, "3d.swap_eyes") == 1);
+    CHECK(look_int(&s, 0xa1, "screen.split") == 3 && strcmp(keys[n - 1], "screen.split") == 0);   // new ones go last
     char* text = settings_to_text(&s);
     char* at = strstr(text, "\n[screen.look.000000a1]\n");
     CHECK(at != NULL);
     if (at) {
         CHECK(strstr(at, "\npicture_gamma = 80\n") && strstr(at, "\nstereo_source = top-bottom\n") && strstr(at, "\nseparation = 13\n"));
         CHECK(strstr(at, "\ndepth_source = zipdepth-light\n") && !strstr(at, "\nglow = "));
+        CHECK(strstr(at, "\nsplit = wide-centre\n"));
     }
     Settings back;
     SettingsLoadInfo info;
@@ -1942,11 +1945,12 @@ static void test_looks(void) {
     settings_from_text(&back, text, &info);
     CHECK(info.unknown == 0 && info.bad == 0 && back.look_app == 0);
     CHECK(back.picture_gamma == 120 && back.environment == was.environment && back.stereo_source == was.stereo_source);
+    CHECK(back.screen_split == 0);
     CHECK(back.depth_source == was.depth_source && back.separation == was.separation && back.edge_sharpness == 50);
     CHECK(back.look_count == 1 && memcmp(&back.looks[0], &s.looks[0], sizeof(AppLook)) == 0);
     CHECK(settings_layout_find(&back, 0xa1) == NULL);   // no layout for having a look
     // a start with it: the app's own, and written again nothing has moved
-    CHECK(settings_look_begin(&back, 0xa1) == 1 && back.picture_gamma == 80 && back.stereo_source == STEREO_SOURCE_TB);
+    CHECK(settings_look_begin(&back, 0xa1) == 1 && back.picture_gamma == 80 && back.stereo_source == STEREO_SOURCE_TB && back.screen_split == 3);
     CHECK(back.depth_source == DEPTH_SOURCE_LIGHT && back.glow == 1);
     CHECK(settings_look_keep(&back) == 0);
     char* again = settings_to_text(&back);

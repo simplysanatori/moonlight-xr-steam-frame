@@ -372,7 +372,7 @@ static const SettingDesc TABLE[] = {
     DI("screen", "back_width_cm", screen_back_width_cm, 0, 800, 0, "native: the same placement's width, centimetres (0 none remembered: the switch goes to the Cinema preset from Desk)"),
     DI("screen", "back_size_cm", screen_back_size_cm, 0, 800, 0, "native (lane aspect-ratio): the same placement's Size, as size_cm is to width_cm (0 none)"),
     DB("screen", "per_app", per_app, 1, "native: Screen tab, Remember per app: each PC and app keeps its own placement, head lock and 3D state in a [screen.<hash>] section; an app with none starts from the settings in force"),
-    DB("screen", "per_app_look", per_app_look, 0, "native: Screen tab, Look per app: with per_app on, each PC and app also keeps the picture values, glow, crop, edge fade, room, seat, 3D source, depth model, depth and convergence changed while it streams, in a [screen.look.<hash>] section; an app with none uses the settings here"),
+    DB("screen", "per_app_look", per_app_look, 0, "native: Screen tab, Look per app: with per_app on, each PC and app also keeps the picture values, glow, crop, edge fade, split, room, seat, 3D source, depth model, depth and convergence changed while it streams, in a [screen.look.<hash>] section; an app with none uses the settings here"),
     DB("screen", "angular_lock", angular_lock, 1, "native: Screen tab, Angular-size lock: pushing or pulling the held screen with the thumbsticks resizes it to look the same size"),
     DI("screen", "crop_left", screen_crop_left, 0, 25, 0, "native (lane picture-160): percent cut off the left edge of the PC's picture, of each eye's half with a PC's 3D pair; what is left fills the screen, which takes its shape"),
     DI("screen", "crop_right", screen_crop_right, 0, 25, 0, "native: the same off the right edge, percent"),
@@ -711,6 +711,7 @@ static const char* const LOOK_KEYS[] = {
     "rooms.room_4_glow", "rooms.room_5_glow", "rooms.room_6_glow",   // the Glow row in a room
     "3d.stereo_source", "vr.depth_source", "3d.separation", "3d.convergence",
     "3d.swap_eyes",
+    "screen.split",   // which split; where its screens stand is for every app
 };
 #define LOOK_KEY_COUNT ((int)(sizeof(LOOK_KEYS) / sizeof(LOOK_KEYS[0])))
 _Static_assert(sizeof(LOOK_KEYS) / sizeof(LOOK_KEYS[0]) <= APP_LOOK_KEYS_MAX, "a look has a bit and a value for each key");
