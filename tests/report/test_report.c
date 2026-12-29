@@ -862,6 +862,36 @@ static void test_send(void) {
     // pressed again at once: none can go, and it says so
     CHECK(mlxr_report_queue_send(&d, &o, &sent) == MLXR_SEND_RATE_LIMITED && sent == 0 && o.wait_minutes == 1);
     CHECK(mlxr_report_queue_count(&d) == 4);
+    // the same words kept twice: one goes, the other is dropped, and the reference is the one that went
+    snprintf(base, sizeof base, "%s/send-twice", g_tmp);
+    dirs_for(&d, base);
+    rq.note = "said twice";
+    answer_with(7, 0, 0);
+    for (int i = 0; i < 2; i++) {
+        CHECK(mlxr_report_build(&rq, &d, &r, err, sizeof err) == 0);
+        CHECK(mlxr_report_send(&r, &d, &o) == MLXR_SEND_OFFLINE && mlxr_report_queue_count(&d) == i + 1);
+        mlxr_report_free(&r);
+    }
+    answer_with(0, 200, 0);
+    CHECK(mlxr_report_queue_send(&d, &o, &sent) == MLXR_SEND_OK && sent == 1 && mlxr_report_queue_count(&d) == 0);
+    snprintf(p, sizeof p, "%s/sent.log", d.out_dir);
+    f = fopen(p, "r");
+    CHECK(f && fscanf(f, "%*s %*s %39s", id) == 1);
+    if (f) fclose(f);
+    CHECK(!strcmp(o.event_id, id) && !strncmp(o.ref, id, 8));
+    // kept, then sent as a report of its own: the kept one is dropped, with the reference of the one that went
+    unlink(p);
+    rq.note = "said again";
+    answer_with(7, 0, 0);
+    CHECK(mlxr_report_build(&rq, &d, &r, err, sizeof err) == 0);
+    CHECK(mlxr_report_send(&r, &d, &o) == MLXR_SEND_OFFLINE);
+    mlxr_report_free(&r);
+    answer_with(0, 200, 0);
+    CHECK(mlxr_report_build(&rq, &d, &r, err, sizeof err) == 0);
+    CHECK(mlxr_report_send(&r, &d, &o) == MLXR_SEND_OK && mlxr_report_queue_count(&d) == 1);
+    CHECK(mlxr_report_queue_send(&d, &o, &sent) == MLXR_SEND_OK && sent == 0 && mlxr_report_queue_count(&d) == 0);
+    CHECK(!strcmp(o.event_id, r.event_id) && !strncmp(o.ref, r.event_id, 8));
+    mlxr_report_free(&r);
     mlxr_send_test_answer = NULL;
     unsetenv("MLXR_CRASH_DIR");
 #endif

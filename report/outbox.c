@@ -340,6 +340,7 @@ MlxrSendResult mlxr_report_queue_send(const MlxrReportDirs* d, MlxrSendOutcome* 
         Sends s;
         char before[40] = "";
         if (sent_scan(d, hash, before, &s)) {   // it went after all
+            fill_ref(out, before);
             rm_tree(dir);
             continue;
         }
@@ -380,5 +381,6 @@ MlxrSendResult mlxr_report_queue_send(const MlxrReportDirs* d, MlxrSendOutcome* 
             return out->result = res;
         }
     }
+    if (went[0] && res == MLXR_SEND_OK) fill_ref(out, went);   // not that of one dropped after it
     return out->result = res;
 }
