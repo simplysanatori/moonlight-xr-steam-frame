@@ -918,6 +918,9 @@ static void flatLand(FlatUi* u) {
         FlatRegion* r = &u->r[i];
         FlatWorkRegion* wr = &g_fw.r[i];
         r->nUp = r->upFull = 0;
+        // The keyboard hidden: its parts wait for it to show again (landed now they would never go up into its image,
+        // and nothing would ask for them again)
+        if (i == FLAT_R_KB && u->menu.page != FLATUI_KEYBOARD) continue;
         if (!wr->hasDone || wr->busy || wr->gen != u->gen || wr->w != r->w || wr->h != r->h || !r->px) continue;
         if (i == FLAT_R_KB) {
             int full = wr->doneFull || !r->valid || u->kbI.layout == VK_IMAGE_LAYOUT_UNDEFINED;
