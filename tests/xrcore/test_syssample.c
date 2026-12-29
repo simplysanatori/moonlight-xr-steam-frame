@@ -127,6 +127,40 @@ static void testFake(void) {
     heatSensorClose(&heat);
 }
 
+// Our own devices for the log, over five seconds: every client of this process, and no other's
+static void testDevices(void) {
+    char proc[400], none[400], line[256];
+    snprintf(proc, sizeof(proc), "%s/proc", g_root);
+    snprintf(none, sizeof(none), "%s/none", g_root);
+    linkFd("self", 6, "/dev/dri/renderD128");
+    drm("self", 3, "msm", 7, 1000000000LL, 1);
+    drm("self", 4, "msm", 7, 1000000000LL, 1);
+    drm("self", 6, "msm", 8, 0, 1);
+    SysReader* r = sysReaderOpen(proc, none, NULL);
+    SysSample s;
+    sysReaderRead(r, 200 * SEC, &s);
+    drm("self", 3, "msm", 7, 1600000000LL, 1);
+    drm("self", 4, "msm", 7, 1600000000LL, 1);
+    drm("self", 6, "msm", 8, 10000000LL, 1);
+    for (int t = 201; t < 205; t++) {
+        sysReaderRead(r, t * SEC, &s);
+        sysReaderDevices(r, line, sizeof(line));
+        CHECK(strcmp(line, "unknown") == 0);
+    }
+    sysReaderRead(r, 205 * SEC, &s);
+    sysReaderDevices(r, line, sizeof(line));
+    CHECK(strcmp(line, "client 7 120.0 ms/s, client 8 2.0 ms/s") == 0
+          || strcmp(line, "client 8 2.0 ms/s, client 7 120.0 ms/s") == 0);
+    sysReaderClose(r);
+    // Nothing of ours on the GPU
+    r = sysReaderOpen(none, none, NULL);
+    sysReaderRead(r, SEC, &s);
+    sysReaderRead(r, 6 * SEC, &s);
+    sysReaderDevices(r, line, sizeof(line));
+    CHECK(strcmp(line, "none") == 0);
+    sysReaderClose(r);
+}
+
 static void testMissing(void) {
     char none[400];
     snprintf(none, sizeof(none), "%s/none", g_root);
@@ -179,6 +213,11 @@ static void testThread(void) {
     CHECK(!sysSamplerTake(t, &s));
     printf("sampler: thread used %.2f ms of CPU in %d samples\n", (double)sysSamplerCpuNs(t) / 1e6, got);
     CHECK(sysSamplerCpuNs(t) > 0);
+    char line[256];
+    sysSamplerDevices(t, line, sizeof(line));
+    CHECK(strcmp(line, "unknown") == 0);
+    sysSamplerDevices(NULL, line, sizeof(line));
+    CHECK(strcmp(line, "unknown") == 0);
     sysSamplerStop(t);
 }
 
@@ -189,6 +228,7 @@ int main(void) {
         return 1;
     }
     testFake();
+    testDevices();
     testMissing();
     testCost();
     testThread();

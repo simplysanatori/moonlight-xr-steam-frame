@@ -45,71 +45,6 @@
 #include "crash.h"
 #include "flat_window.h"
 #include "../input/gamepads.h"
-#include <dirent.h>
-
-// Native: the GPU time each Vulkan device in this process used since the last
-// call, from the kernel's per client counters (/proc/self/fdinfo, drm-engine-gpu).
-// Ours is one device; SteamVR's client library opens its own in our process,
-// and any work it does on our frames (such as downsampling a projection layer
-// too large for the compositor) shows on it. For the room-judder diagnosis.
-#define GPU_CLIENTS_MAX 8
-static struct { unsigned long long id, ns; } g_gpuClients[GPU_CLIENTS_MAX];
-static int g_gpuClientCount;
-
-static void gpuByDeviceLine(char* buf, size_t size, double seconds) {
-    buf[0] = 0;
-    DIR* d = opendir("/proc/self/fd");
-    if (d == NULL) {
-        snprintf(buf, size, "unknown");
-        return;
-    }
-    unsigned long long seen[GPU_CLIENTS_MAX];
-    int nSeen = 0;
-    size_t used = 0;
-    struct dirent* e;
-    while ((e = readdir(d)) != NULL) {
-        if (e->d_name[0] < '0' || e->d_name[0] > '9') continue;
-        char path[64], target[64];
-        snprintf(path, sizeof(path), "/proc/self/fd/%s", e->d_name);
-        ssize_t n = readlink(path, target, sizeof(target) - 1);
-        if (n <= 0) continue;
-        target[n] = 0;
-        if (strncmp(target, "/dev/dri/", 9) != 0) continue;
-        snprintf(path, sizeof(path), "/proc/self/fdinfo/%s", e->d_name);
-        FILE* f = fopen(path, "r");
-        if (f == NULL) continue;
-        char line[128];
-        unsigned long long id = 0, ns = 0;
-        int haveId = 0, haveNs = 0;
-        while (fgets(line, sizeof(line), f)) {
-            if (sscanf(line, "drm-client-id: %llu", &id) == 1) haveId = 1;
-            else if (sscanf(line, "drm-engine-gpu: %llu", &ns) == 1) haveNs = 1;
-        }
-        fclose(f);
-        if (!haveId || !haveNs) continue;
-        int dup = 0;
-        for (int i = 0; i < nSeen; i++) dup |= seen[i] == id;
-        if (dup || nSeen >= GPU_CLIENTS_MAX) continue;
-        seen[nSeen++] = id;
-        int slot = -1;
-        for (int i = 0; i < g_gpuClientCount; i++) {
-            if (g_gpuClients[i].id == id) slot = i;
-        }
-        unsigned long long was = slot >= 0 ? g_gpuClients[slot].ns : ns;
-        if (slot < 0 && g_gpuClientCount < GPU_CLIENTS_MAX) slot = g_gpuClientCount++;
-        if (slot >= 0) {
-            g_gpuClients[slot].id = id;
-            g_gpuClients[slot].ns = ns;
-        }
-        double msPerS = seconds > 0.0 && ns >= was ? (double)(ns - was) / 1e6 / seconds : 0.0;
-        if (used < size) {
-            int w = snprintf(buf + used, size - used, "%sclient %llu %.1f ms/s", used ? ", " : "", id, msPerS);
-            if (w > 0) used += (size_t)w;
-        }
-    }
-    closedir(d);
-    if (!buf[0]) snprintf(buf, size, "none");
-}
 
 static atomic_int g_quit;
 void xr_app_request_quit(void) { atomic_store(&g_quit, 1); }
@@ -4322,7 +4257,7 @@ int xr_app_run(const XrAppConfig* cfg) {
             int roomDrawn = 0, roomStale = 0;
             xrRoomTakeCounts(&roomDrawn, &roomStale);
             char byDevice[256];
-            gpuByDeviceLine(byDevice, sizeof(byDevice), t - lastStats);
+            sysSamplerDevices(host.sampler, byDevice, sizeof(byDevice));
             LOGEV("xr: timing: xrEndFrame %.2f ms avg (max %.2f) over %llu frames; room drawn on %d, kept an older "
                   "image on %d; GPU by device in this process: %s",
                   framesWindow ? endNsSum / 1e6 / (double)framesWindow : 0.0, endNsMax / 1e6,

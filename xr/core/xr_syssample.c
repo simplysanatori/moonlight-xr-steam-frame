@@ -22,6 +22,9 @@
 // How often the other processes are walked for GPU descriptors (and the power sensor looked for again)
 #define SCAN_NS 10000000000LL
 #define SAMPLER_NICE 10
+// sysReaderDevices: every fifth read a second apart, and the devices it has room for
+#define DEVICES_NS 4500000000LL
+#define DEVICES_MAX 8
 
 typedef struct {
     uint64_t busy, total;
@@ -49,6 +52,11 @@ struct SysReader {
     GpuClient before[GPU_CLIENTS_MAX];
     int beforeCount;
     int64_t beforeNs;
+    // Our own clients when the devices' line was last made, and the line
+    GpuClient device[DEVICES_MAX];
+    int deviceCount;
+    int64_t devicesNs;
+    char devices[256];
     int powerFd;
 };
 
@@ -280,6 +288,44 @@ static void scanOthers(SysReader* r) {
     closedir(d);
 }
 
+static void makeDevices(SysReader* r, int64_t nowNs, const GpuClient* now, int count) {
+    int64_t span = nowNs - r->devicesNs;
+    int first = r->devicesNs == 0;
+    if (!first && span < DEVICES_NS) {
+        return;
+    }
+    GpuClient ours[DEVICES_MAX];
+    int n = 0;
+    size_t used = 0;
+    char line[sizeof(r->devices)] = "";
+    for (int i = 0; i < count && n < DEVICES_MAX; i++) {
+        if (!now[i].ours) {
+            continue;
+        }
+        // A client new since the last line has no time before it
+        uint64_t was = now[i].engineNs;
+        for (int j = 0; j < r->deviceCount; j++) {
+            if (r->device[j].id == now[i].id && r->device[j].engineNs < was) {
+                was = r->device[j].engineNs;
+            }
+        }
+        if (used < sizeof(line)) {
+            int w = snprintf(line + used, sizeof(line) - used, "%sclient %llu %.1f ms/s", used ? ", " : "",
+                             (unsigned long long)now[i].id, (double)(now[i].engineNs - was) * 1e3 / (double)span);
+            if (w > 0) {
+                used += (size_t)w;
+            }
+        }
+        ours[n++] = now[i];
+    }
+    if (!first) {
+        snprintf(r->devices, sizeof(r->devices), "%s", n > 0 ? line : "none");
+    }
+    memcpy(r->device, ours, (size_t)n * sizeof(ours[0]));
+    r->deviceCount = n;
+    r->devicesNs = nowNs;
+}
+
 static void readGpu(SysReader* r, int64_t nowNs, SysSample* out) {
     GpuClient now[GPU_CLIENTS_MAX];
     int count = 0;
@@ -327,6 +373,7 @@ static void readGpu(SysReader* r, int64_t nowNs, SysSample* out) {
             out->gpuAppPct = share(busyOurs, (uint64_t)span);
         }
     }
+    makeDevices(r, nowNs, now, count);
     memcpy(r->before, now, (size_t)count * sizeof(now[0]));
     r->beforeCount = count;
     r->beforeNs = nowNs;
@@ -388,6 +435,7 @@ SysReader* sysReaderOpen(const char* procRoot, const char* hwmonRoot, HeatSensor
     }
     snprintf(r->proc, sizeof(r->proc), "%s", procRoot);
     snprintf(r->hwmon, sizeof(r->hwmon), "%s", hwmonRoot);
+    snprintf(r->devices, sizeof(r->devices), "unknown");
     r->heat = heat;
     r->powerFd = -1;
     return r;
@@ -416,6 +464,10 @@ void sysReaderRead(SysReader* r, int64_t nowNs, SysSample* out) {
     }
 }
 
+void sysReaderDevices(const SysReader* r, char* buf, size_t size) {
+    snprintf(buf, size, "%s", r->devices);
+}
+
 void sysReaderClose(SysReader* r) {
     if (r == NULL) {
         return;
@@ -435,6 +487,7 @@ struct SysSampler {
     pthread_cond_t wake;       // on CLOCK_MONOTONIC
     int stop;
     SysSample latest;
+    char devices[256];
     unsigned made, taken;
     atomic_llong cpuNs;
 };
@@ -465,6 +518,7 @@ static void* samplerRun(void* arg) {
         struct timespec until = { (time_t)(due / 1000000000LL), (long)(due % 1000000000LL) };
         pthread_mutex_lock(&s->lock);
         s->latest = one;
+        sysReaderDevices(s->reader, s->devices, sizeof(s->devices));
         s->made++;
         while (!s->stop && pthread_cond_timedwait(&s->wake, &s->lock, &until) == 0) {
         }
@@ -513,6 +567,14 @@ int sysSamplerTake(SysSampler* s, SysSample* out) {
     }
     pthread_mutex_unlock(&s->lock);
     return fresh;
+}
+
+void sysSamplerDevices(SysSampler* s, char* buf, size_t size) {
+    int have = s != NULL && pthread_mutex_trylock(&s->lock) == 0;
+    snprintf(buf, size, "%s", have && s->devices[0] != '\0' ? s->devices : "unknown");
+    if (have) {
+        pthread_mutex_unlock(&s->lock);
+    }
 }
 
 int64_t sysSamplerCpuNs(SysSampler* s) {
