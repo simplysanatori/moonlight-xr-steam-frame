@@ -1152,7 +1152,7 @@ case " $* " in *" --stream-test-close "*)
     [ "$ST_MODE" = noclose ] && { say "end closed=no"; exit 1; }
     say "closing"; say "end closed=yes"; exit 0;;
 esac
-trap 'echo TERM >> "$ST_LOG"; [ -z "${ST_FREE:-}" ] || cp "$ST_FREE" "$ST_PC"
+trap 'echo TERM >> "$ST_LOG"; sleep "${ST_SLOW:-0}"; [ -z "${ST_FREE:-}" ] || cp "$ST_FREE" "$ST_PC"
       say "error why=cancelled"; say "closing"; say "end closed=${ST_CLOSED:-yes}"; exit 1' TERM
 [ -z "${ST_COG:-}" ] || sed -i 's/^motion_aim = .*/motion_aim = true/' "$MLXR_CONFIG_DIR/config.ini"
 say "start path=${ST_PATH:-wifi} hz=90 seconds=90"
@@ -1242,6 +1242,9 @@ out="$(ST_MODE=wait ST_FREE="$t/serverinfo.free" ST_PC="$pf/serverinfo.xml" MLXR
        stest "gaming-pc:plan=Assassin's Creed Origins")"
 expect "stream test: an app started meanwhile ends it before the PC is checked" "$out" "SELFTEST: plan: test ended"
 refute "stream test: its Desktop is not another client's" "$out" "already running"
+out="$(ST_MODE=wait ST_SLOW=4 stest gaming-pc:plan=Desktop:wait=1000)"
+expect "stream test: a PC that does not close its Desktop in time does not hold the app back" "$out" "SELFTEST: plan: test runs"
+expect "stream test: and it is waited for once" "$out" "SELFTEST: plan: the stream starts at once"
 srvinfo $PERM_ALL true true SUNSHINE_SERVER_FREE 0 1 769
 # a profile made before a setting could be in one (1.5.0's) leaves it as config.ini has it, also when that changed
 # after the launcher read it

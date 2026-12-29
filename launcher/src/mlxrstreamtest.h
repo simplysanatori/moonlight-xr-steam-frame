@@ -46,14 +46,15 @@ public:
     Q_INVOKABLE void start();
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void apply(int i);
-    // A stream is about to start: a test that still runs ends first (MlxrHandoff::run)
+    // A stream is about to start: a test that still runs ends first (MlxrHandoff::makePlan, and run). Waits once a test,
+    // 30 s at the most
     void finishNow();
 
     // The headset's refresh rate for this frame rate choice: the picked one, which the launcher gives SteamVR too, else
     // the app's own in steamvr.vrsettings (MLXR_VRSETTINGS: another file, tests), 0 when it has none (the test then uses 90)
     static int headsetRate(int fps, bool match, bool customRate);
-    // tests/launcher: "streamtest:<PC>[:cancel][:then=<PC>][:plan=<app>][:apply=N]" (the PCs are loaded by
-    // mlxrhandoff.cpp; then and plan come in the middle of the first test); the exit code
+    // tests/launcher: "streamtest:<PC>[:cancel][:then=<PC>][:plan=<app>][:wait=MS][:apply=N]" (the PCs are loaded by
+    // mlxrhandoff.cpp; then and plan come in the middle of the first test; wait: finishNow's limit); the exit code
     int selfTest(const NvComputer* computer, const NvComputer* second, const QStringList& steps);
 
 signals:
@@ -89,6 +90,8 @@ private:
     int m_app = 0;               // what the client opened on the PC, until it said that it is closed
     bool m_ended = false;        // its "end" line came
     bool m_cancelled = false;
+    int m_waitMs = 30000;        // finishNow()'s limit
+    bool m_waited = false;       // it ran out for this test
     QString m_error, m_none;     // error why=, none limit=
     QVector<Pick> m_picks;
     int m_applied = -1;

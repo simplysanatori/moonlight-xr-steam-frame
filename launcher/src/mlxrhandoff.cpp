@@ -2315,7 +2315,7 @@ int selfTest(const QString& spec)
         fflush(stdout);
         _exit(0);
     }
-    // Native (lane streamtest-160): "streamtest:<PC>[:cancel][:then=<PC>][:plan=<app>][:apply=N]", see mlxrstreamtest.h
+    // Native (lane streamtest-160): "streamtest:<PC>[:cancel][:then=<PC>][:plan=<app>][:wait=MS][:apply=N]", mlxrstreamtest.h
     if (spec.startsWith("streamtest:")) {
         NvApp none;
         QString why;

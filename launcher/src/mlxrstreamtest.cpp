@@ -9,6 +9,7 @@
 
 #include <QDebug>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFileInfo>
 #include <QHash>
@@ -110,6 +111,7 @@ void MlxrStreamTest::start()
     m_percent = 0;
     m_app = 0;
     m_cancelled = false;
+    m_waited = false;
     m_error.clear();
     m_none.clear();
     m_path.clear();
@@ -147,7 +149,7 @@ void MlxrStreamTest::cancel()
 
 void MlxrStreamTest::finishNow()
 {
-    if (!m_proc) {
+    if (!m_proc || m_waited) {
         return;
     }
     cancel();
@@ -157,7 +159,10 @@ void MlxrStreamTest::finishNow()
             loop.quit();
         }
     });
-    QTimer::singleShot(30000, &loop, &QEventLoop::quit);   // the client's own limit for a PC that is gone is longer
+    QTimer::singleShot(m_waitMs, &loop, [&]() {   // the client's own limit for a PC that is gone is longer
+        m_waited = true;
+        loop.quit();
+    });
     loop.exec(QEventLoop::ExcludeUserInputEvents);
 }
 
@@ -422,6 +427,9 @@ int MlxrStreamTest::selfTest(const NvComputer* computer, const NvComputer* secon
         if (s.startsWith("plan=")) {
             app = s.mid(5);
         }
+        if (s.startsWith("wait=")) {
+            m_waitMs = s.mid(5).toInt();
+        }
     }
     bool planned = app.isEmpty();
     // a stream started in the middle of the test, as an app's tile does
@@ -430,6 +438,10 @@ int MlxrStreamTest::selfTest(const NvComputer* computer, const NvComputer* secon
             if (a.name == app) {
                 const MlxrHandoff::Plan p = MlxrHandoff::makePlan(*computer, a, *StreamingPreferences::get());
                 out << "SELFTEST: plan: test " << (m_proc ? "runs" : "ended") << ", hints: " << p.hints.join(" | ") << Qt::endl;
+                QElapsedTimer again;
+                again.start();
+                finishNow();   // as the stream itself does next
+                out << "SELFTEST: plan: the stream " << (again.elapsed() < m_waitMs / 2 ? "starts at once" : "waits again") << Qt::endl;
                 out << "SELFTEST: during: " << MlxrProfiles::get()->dumpCurrent() << Qt::endl;
             }
         }
