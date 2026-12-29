@@ -110,6 +110,13 @@ for v in "$HERE/VERSION" "$HERE/../VERSION"; do [ -f "$v" ] && { head -n 1 "$v" 
               "$HOME/.var/app/com.moonlight_stream.Moonlight/config/Moonlight Game Streaming Project/Moonlight.conf"; do
         [ -f "$qc" ] && sed -nE 's/^(hosts\\)?[0-9]+\\hostname=(.*[^[:space:]])[[:space:]]*$/\2/p' "$qc"
     done
+    # the flat launcher's own: PCs added there and never streamed to are in no other file
+    for qc in "$HOME/.config" "${XDG_CONFIG_HOME:-}"; do
+        for qp in "Moonlight XR Native" "${MLXR_LAUNCHER_PROFILE:-}"; do
+            [ -n "$qc" ] && [ -n "$qp" ] && [ -f "$qc/$qp/$qp.conf" ] \
+                && sed -nE 's/^(hosts\\)?[0-9]+\\hostname=(.*[^[:space:]])[[:space:]]*$/\2/p' "$qc/$qp/$qp.conf"
+        done
+    done
 } | sed -E 's/^"(.*)"$/\1/' | sort -u | grep -vixE '.{0,2}|true|false|localhost|frame|steamdeck|steamfr(a|)me' > "$WORK/names.txt"
 { id -un 2>/dev/null; echo "${USER:-}"; } | sort -u | grep -vxE '.{0,2}' > "$WORK/users.txt"   # masked as whole words, same case only   # the SteamOS default host names are common words
 {

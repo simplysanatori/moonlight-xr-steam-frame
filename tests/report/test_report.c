@@ -123,6 +123,36 @@ static int envelope_ok(const char* env, size_t len, int* items) {
     return p == env + len || (p == env + len - 1 && *p == '\n');
 }
 
+// PCs added in the flat launcher and never streamed to are only in its own settings file
+static void test_launcher_names(void) {
+    char base[700], dir[900], xdg[900];
+    snprintf(base, sizeof base, "%s/names", g_tmp);
+    MlxrReportDirs d;
+    dirs_for(&d, base);
+    snprintf(dir, sizeof dir, "%s/.config/Moonlight XR Native", d.home);
+    mkdirp(dir);
+    write_file(dir, "Moonlight XR Native.conf", "[General]\nwidth=2560\n\n[hosts]\n1\\hostname=SLEEPY-PC\n1\\uuid=x\nsize=1\n\n"
+                                                "[hostsbackup]\n1\\hostname=\"Living Room; PC\"\nsize=1\n");
+    snprintf(xdg, sizeof xdg, "%s/xdg", base);
+    snprintf(dir, sizeof dir, "%s/Other Profile", xdg);
+    mkdirp(dir);
+    write_file(dir, "Other Profile.conf", "[hosts]\n1\\hostname=profile-pc\nsize=1\n");
+    for (int k = 0; k < 2; k++) {
+        if (k) {
+            setenv("XDG_CONFIG_HOME", xdg, 1);
+            setenv("MLXR_LAUNCHER_PROFILE", "Other Profile", 1);
+        }
+        MlxrMasker* m = mlxr_machine_masker(&d, NULL, 0);
+        char* t[1] = { strdup("\"SLEEPY-PC\" is now offline\nSent WoL packet to Living Room; PC via x\n\"profile-pc\" is now offline\n") };
+        CHECK(m && mlxr_mask_files(m, t, 1) == 0);
+        CHECK(!HAS(t[0], "SLEEPY-PC") && !HAS(t[0], "Living Room") && (k == 0 || !HAS(t[0], "profile-pc")));
+        free(t[0]);
+        mlxr_masker_free(m);
+    }
+    unsetenv("XDG_CONFIG_HOME");
+    unsetenv("MLXR_LAUNCHER_PROFILE");
+}
+
 static void test_reports(void) {
     char base[700];
     snprintf(base, sizeof base, "%s/rep", g_tmp);
@@ -804,7 +834,10 @@ int main(void) {
     snprintf(g_tmp, sizeof g_tmp, "%s/mlxr-report-XXXXXX", t && *t ? t : "/tmp");
     if (!mkdtemp(g_tmp)) return 2;
     setenv("PATH", "/nonexistent", 1);   // no iw, nmcli or vulkaninfo: the test machine's networks stay out
+    unsetenv("XDG_CONFIG_HOME");   // and its launcher's settings
+    unsetenv("MLXR_LAUNCHER_PROFILE");
     test_scrubber();
+    test_launcher_names();
     test_reports();
     test_crash_round_trip();
     test_crash_review();

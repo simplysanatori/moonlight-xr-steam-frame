@@ -433,6 +433,23 @@ static void names_from_file(MlxrMasker* m, const char* path, int moonlight_conf)
     free(t);
 }
 
+// The flat launcher's own settings (launcher/patches/0002): PCs added there and never streamed to are in no other file
+static void names_from_launcher(MlxrMasker* m, const char* home) {
+    const char* xdg = getenv("XDG_CONFIG_HOME");
+    const char* own = getenv("MLXR_LAUNCHER_PROFILE");
+    const char* profiles[2] = { "Moonlight XR Native", own && *own ? own : NULL };
+    char usual[600], p[1600];
+    snprintf(usual, sizeof usual, "%s/.config", home);
+    const char* dirs[2] = { usual, xdg && *xdg ? xdg : NULL };
+    for (int i = 0; i < 4; i++) {
+        const char* dir = dirs[i / 2];
+        const char* profile = profiles[i % 2];
+        if (!dir || !profile) continue;
+        snprintf(p, sizeof p, "%s/%s/%s.conf", dir, profile, profile);
+        names_from_file(m, p, 1);
+    }
+}
+
 static void ssids_from(MlxrMasker* m, char* out, int iw) {
     if (!out) return;
     char* save = NULL;
@@ -471,6 +488,7 @@ MlxrMasker* mlxr_machine_masker(const MlxrReportDirs* d, const char* more_names,
     names_from_file(m, p, 1);
     snprintf(p, sizeof p, "%s/.var/app/com.moonlight_stream.Moonlight/config/Moonlight Game Streaming Project/Moonlight.conf", d->home);
     names_from_file(m, p, 1);
+    names_from_launcher(m, d->home);
     // the user name, as a word
     struct passwd* pw = getpwuid(geteuid());
     if (pw && pw->pw_name && cp_count(pw->pw_name) > 2) mlxr_masker_add_user(m, pw->pw_name);
