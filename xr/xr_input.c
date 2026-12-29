@@ -4235,6 +4235,14 @@ static void cogStartDrag(XrCtx* ctx, InputFrame* f, int h, int face, int row, fl
     cogApplySlider(ctx, face, row, pu);
 }
 
+// Native (lane ft-aim): where the hand that carries the settings has hold of them
+static void cogHeldAt(const XrCtx* ctx, const InputFrame* f, float* u, float* v) {
+    *u = *v = 0.5f;
+    screenProject(f->aimPoses[ctx->grabHand], ctx->cogPose, ctx->cogW, ctx->cogH, 0.0f, 0, u, v);
+    *u = fmaxf(0.0f, fminf(1.0f, *u));
+    *v = fmaxf(0.0f, fminf(1.0f, *v));
+}
+
 // Modal in the same way the grid is, and against the pose frozen when
 // it opened rather than wherever the screen has since been dragged to
 static void updateCogPanel(XrCtx* ctx, InputFrame* f) {
@@ -4249,9 +4257,10 @@ static void updateCogPanel(XrCtx* ctx, InputFrame* f) {
         ctx->cogPose = cogPanelPose(ctx, &ctx->cogW, &ctx->cogH);
     }
     if (ctx->grabMode == GRAB_COGMOVE) {
-        // Carried: neither hand presses anything on it, nor closes it from beside it
+        // Carried: neither hand presses anything on it, nor closes it from beside it. The hit is the ray's for the
+        // frame that lets go
         f->hand = ctx->grabHand;
-        f->hitU[f->hand] = f->hitV[f->hand] = 0.5f;
+        cogHeldAt(ctx, f, &f->hitU[f->hand], &f->hitV[f->hand]);
         ctx->cogHoverSlider = -1;
         ctx->cogHoverCell = -1;
         return;
@@ -5193,11 +5202,9 @@ static void beamToHandle(XrCtx* ctx, InputFrame* f) {
         local.z = 0.0f;
         if (ctx->grabMode == GRAB_COGMOVE) {
             // Where the hand has it: the panel is too big for its middle
-            const XrPosef* aim = &f->aimPoses[ctx->grabHand];
-            float u = 0.5f, v = 0.5f;
-            screenProject(*aim, ctx->cogPose, ctx->cogW, ctx->cogH, 0.0f, 0, &u, &v);
-            Vec3 at = screenPoint(fmaxf(0.0f, fminf(1.0f, u)), fmaxf(0.0f, fminf(1.0f, v)), ctx->cogPose, ctx->cogW,
-                                  ctx->cogH, 0.0f, 0);
+            float u, v;
+            cogHeldAt(ctx, f, &u, &v);
+            Vec3 at = screenPoint(u, v, ctx->cogPose, ctx->cogW, ctx->cogH, 0.0f, 0);
             beamFrom(ctx, f, ctx->grabHand, BEAM_BY_COGMOVE);
             ctx->beamEnd = (XrVector3f){ at.x, at.y, at.z };
             ctx->beamVisible = 1;

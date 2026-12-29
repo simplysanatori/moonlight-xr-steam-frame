@@ -1156,6 +1156,31 @@ static const XrCompositionLayerQuad* cogQuad(Scene* s) {
     return NULL;
 }
 
+// The ray stays on the hand's aim through a carry, the frame that lets go of it and the ones after
+static void settingsRay(Scene* s) {
+    XrCtx* c = s->ctx;
+    setUp(s, 3.6f, 3.0f, 0.0f);
+    openCog(c);
+    Vec3 at = cogPoint(c, 0.9f, 0.85f);
+    hand[1].pose = aimAt(RIGHT, at);
+    steps(s, 20);
+    grip(1);
+    for (int i = 0; i < 30; i++) {
+        at.x -= 0.02f;
+        hand[1].pose = aimAt(RIGHT, at);
+        step(s);
+    }
+    CHECK(c->grabMode == GRAB_COGMOVE && c->cogMoved);
+    grip(0);
+    for (int i = 0; i < 5; i++) {
+        memset(&beam, 0, sizeof(beam));
+        step(s);
+        CHECK(c->grabMode == GRAB_NONE && beam.frames == 1 && beam.strays == 0 && beam.worstOff < 0.5f);
+    }
+    c->cogOpen = 0;
+    steps(s, 3);
+}
+
 // The mode shortcut, left View and left grip in either order, does not take the menu along; nor does a squeeze
 static void settingsLeftAlone(Scene* s) {
     XrCtx* c = s->ctx;
@@ -1502,6 +1527,7 @@ int main(void) {
     roomPick(s);
     sliderPanelGone(s);
     settingsCarried(s);
+    settingsRay(s);
     settingsLeftAlone(s);
     settingsGripBound(s);
     scene_free(s);
