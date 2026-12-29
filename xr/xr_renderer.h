@@ -1941,6 +1941,9 @@ void xrZoomPointer(const XrCtx* ctx, float* u, float* v);
 // rect the whole picture is drawn through for that (pictureCropDraw)
 void xrPictureCrop(const XrCtx* ctx, float rect[4]);
 void xrPictureFull(const XrCtx* ctx, int* w, int* h);
+// Native (lane detect-160): the size to name it by in the stats, the log and the History list: the frame's own while
+// [screen] shape stretches it
+void xrPictureSent(const XrCtx* ctx, int* w, int* h);
 void xrPicturePart(const XrCtx* ctx, float rect[4]);
 void xrPictureDraw(const XrCtx* ctx, float rect[4]);
 // The middle of a w x h picture the edge fade and the rounded corners leave opaque, all of it with neither, 0 with

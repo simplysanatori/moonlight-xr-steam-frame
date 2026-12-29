@@ -40,6 +40,14 @@ void xrPictureFull(const XrCtx* ctx, int* w, int* h) {
     *h = cropped ? ctx->picHeight : ctx->videoHeight;
 }
 
+void xrPictureSent(const XrCtx* ctx, int* w, int* h) {
+    xrPictureFull(ctx, w, h);
+    if (ctx->pictureShape && ctx->frameWidth > 0) {
+        *w = ctx->frameWidth;
+        *h = ctx->frameHeight;
+    }
+}
+
 void xrPicturePart(const XrCtx* ctx, float rect[4]) {
     float crop[4], zoom[4];
     xrPictureCrop(ctx, crop);

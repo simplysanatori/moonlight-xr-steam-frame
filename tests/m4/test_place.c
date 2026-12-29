@@ -1386,6 +1386,10 @@ static void pictureShape(void) {
                 c->drawnEyes = live && c->stereoMode == DEPTH_MODE_SBS ? 2 : 1;
                 xrPictureShape(c, fw, fh);
                 CHECK(!xrPictureShapeStale(c, fw, fh));
+                // The stats and the History name the size the PC sends, whatever it is stretched to
+                int nameW, nameH;
+                xrPictureSent(c, &nameW, &nameH);
+                CHECK(k ? nameW == fw && nameH == fh : nameW == c->videoWidth && nameH == c->videoHeight);
                 // A full pair with its 3D off is both halves, each in the shape
                 int two = SENT[i].full && !live;
                 double shown = !two ? want : SENT[i].source == STEREO_SOURCE_TB ? want / 2.0 : want * 2.0;

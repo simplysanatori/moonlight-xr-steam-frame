@@ -2864,7 +2864,7 @@ static void statsTick(Host* h, int64_t now) {
         sysSummaryReset(&h->summary);
         h->summaryOn = 1;
         h->summaryNs = 0;
-        xrPictureFull(ctx, &h->summaryW, &h->summaryH);
+        xrPictureSent(ctx, &h->summaryW, &h->summaryH);
         h->summaryRate = h->cfg->fps;
         h->summary3d = MLXR_PERF_3D_OFF;
         // Native (lane diag-160): the PC and app, also with the history off, when there is nothing to write
@@ -2884,7 +2884,7 @@ static void statsTick(Host* h, int64_t now) {
         if (h->summaryNs == 0) {
             h->summaryNs = now;
         }
-        xrPictureFull(ctx, &h->summaryW, &h->summaryH);
+        xrPictureSent(ctx, &h->summaryW, &h->summaryH);
         h->summary3d = source3d(h);
     }
     SysSample s;
@@ -3005,7 +3005,7 @@ static void perfRow(Host* h, int64_t now, uint64_t videoFrames) {
     MlxrPerfRow r;
     memset(&r, 0, sizeof(r));
     r.tSec = (double)(now - h->perfStartNs) / 1e9;
-    xrPictureFull(ctx, &r.width, &r.height);
+    xrPictureSent(ctx, &r.width, &r.height);
     r.streamFps = h->cfg->fps;
     // Native (lane wave4b-abr): the bitrate the stream started with (a path's own setting may have replaced the launcher's)
     r.bitrateKbps = fig.setKbps > 0 ? fig.setKbps
@@ -3273,11 +3273,7 @@ static void updateTexts(Host* h, int64_t now, uint64_t frames, uint64_t videoFra
     char video[32] = "";
     if (h->hudPrev.valid) mlxr_stats_video_words(&h->hudPrev, ", ", video, sizeof(video));
     int picW, picH;
-    xrPictureFull(ctx, &picW, &picH);   // the PC's picture, before the crop
-    if (ctx->pictureShape && ctx->frameWidth > 0) {   // native (lane detect-160): and as it was sent
-        picW = ctx->frameWidth;
-        picH = ctx->frameHeight;
-    }
+    xrPictureSent(ctx, &picW, &picH);   // the PC's picture, before the crop
     int n = snprintf(h->statsText, sizeof(h->statsText), "Display %.0f Hz, %.0f fps\n%s%sVideo %dx%d, %.0f fps%s%s\n",
                      xrGetDisplayRate(ctx), (frames - h->statsFrames) / secs, heat, heat[0] ? "\n" : "",
                      picW, picH, (videoFrames - h->statsVideo) / secs, video[0] ? ", " : "", video);
