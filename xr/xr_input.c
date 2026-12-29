@@ -1160,11 +1160,28 @@ static void replacePanels(XrCtx* ctx) {
     }
 }
 
+// A split waiting for the 3D, a room, the zoom or the head lock to end comes round with the screen that is up
+// for it, or it would come back where forward was
+static void recentreHeldSplit(XrCtx* ctx, float yaw) {
+    XrSplit* p = &ctx->split;
+    int mode = p->want;
+    if (mode == SPLIT_OFF || p->live || !ctx->placementValid) {
+        return;
+    }
+    if (p->own & (1 << mode)) {
+        splitRecentre(&p->layout[mode], mode, yaw);
+    }
+    else {
+        p->heading[mode] = yaw;
+    }
+    p->dirty |= 1 << mode;
+}
+
 // Recentring is the user saying where forward is. The screen comes round to
 // straight ahead of the new forward, and how far away, how big and how curved
 // it is stay as they were set. A room hangs its own picture on its wall, so
 // there it is the placement waiting behind the room that comes round.
-void recentreScreen(XrCtx* ctx) {
+static void screenAhead(XrCtx* ctx) {
     ctx->grabMode = GRAB_NONE;
     if (!ctx->placementValid) {
         // Nothing placed yet, and the first frame places it ahead anyway
@@ -1206,6 +1223,12 @@ void recentreScreen(XrCtx* ctx) {
           inRoom ? ctx->savedScreenWidth : ctx->screenWidth,
           inRoom ? ctx->savedScreenRadius : ctx->screenRadius, effectiveCurvature(ctx),
           ctx->headLockedPref);
+}
+
+// SteamVR's recentre: the space itself turned
+void recentreScreen(XrCtx* ctx) {
+    recentreHeldSplit(ctx, 0.0f);
+    screenAhead(ctx);
 }
 
 // Handed back only when a grab ends, so preferences are written once per move
@@ -5341,7 +5364,7 @@ void xrKeyboardToggle(XrCtx* ctx, const char* from) {
 // where the head faces. A screen locked to the head comes straight ahead.
 static void bindRecentre(XrCtx* ctx) {
     int placed = ctx->placementValid;
-    recentreScreen(ctx);
+    screenAhead(ctx);
     if (!placed) {
         return;
     }
@@ -5354,6 +5377,10 @@ static void bindRecentre(XrCtx* ctx) {
     else {
         XrPosef* pose = ctx->roomHoldingScreen ? &ctx->savedScreenPose : &ctx->screenPose;
         *pose = poseRecentredTo(*pose, yaw);
+        // (locked to the head, the frame here is the head's, which says nothing of where it faces)
+        if (!ctx->headLockedPref || roomEffective(ctx) > 0) {
+            recentreHeldSplit(ctx, yaw);
+        }
     }
     replacePanels(ctx);
     LOGEV("recentred from a binding, to the head's heading %.1f deg",

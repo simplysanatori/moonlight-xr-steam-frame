@@ -24,6 +24,7 @@
 static const Vec3 HAND = { 0.2f, -0.3f, -0.1f };
 static Vec3 g_target = { 0.0f, 0.0f, -2.0f };
 static float g_pull, g_grip;
+static float g_headYaw;   // to the left
 static int64_t g_now = 1000000000LL;
 static float g_out[IN_SLOTS];
 static int g_saves;       // of the single screen's place, as the session would
@@ -43,6 +44,7 @@ static XrResult fakeLocate(XrCtx* ctx, XrSpace space, XrSpace base, XrTime time,
     out->locationFlags = 0xf;
     memset(&out->pose, 0, sizeof(out->pose));
     out->pose.orientation.w = 1.0f;
+    if (space == VIEW) out->pose.orientation = axisAngleQuat((Vec3){ 0, 1, 0 }, g_headYaw);
     if (space == RIGHT_AIM) out->pose = aimAt(HAND, g_target);
     return space == VIEW || space == RIGHT_AIM ? XR_SUCCESS : XR_ERROR_HANDLE_INVALID;
 }
@@ -1044,6 +1046,76 @@ static void recentred(void) {
     scene_free(s);
 }
 
+// One that waits for the zoom to end comes round with the single screen, and is where the head faced when it does.
+// app:recentre is the left d-pad's up, as it is with no bindings.ini.
+static void recentreButton(Scene* s) {
+    XrCtx* c = s->ctx;
+    c->profileKind[HAND_LEFT] = PROFILE_CONTROLLER;
+    c->padSeen[HAND_LEFT].frame = 1;
+    c->padSeen[HAND_LEFT].dpadUp = 1;
+    frame(s);
+    c->padSeen[HAND_LEFT].dpadUp = 0;
+    frame(s);
+}
+
+static float headingOf(const SplitPlace* p) {
+    return atan2f(-p->pose.position.x, -p->pose.position.z);
+}
+
+static void heldRecentred(void) {
+    for (int moved = 0; moved < 2; moved++) {
+        Scene* s = wide(3440, 1440);
+        XrCtx* c = s->ctx;
+        split(s, SPLIT_THREE);
+        if (moved) {
+            xrSplitSelect(c, 2);
+            c->screenPose.position.y += 0.1f;
+            c->poseDirty = 1;
+            frame(s);
+            CHECK(c->split.own);
+        }
+        SplitPlace a[3], b[3];
+        for (int i = 0; i < 3; i++) xrSplitPlace(c, i, &a[i]);
+        for (int lock = 0; lock < 2; lock++) {
+            c->zoomPct = s->settings.zoom = lock ? 100 : 200;
+            s->settings.head_locked = c->headLockedPref = lock;
+            frame(s);
+            CHECK(!c->split.live);
+            g_headYaw = lock ? -1.0f : 0.7f;
+            recentreButton(s);
+            CHECK(!c->split.live);
+            c->zoomPct = s->settings.zoom = 100;
+            s->settings.head_locked = c->headLockedPref = 0;
+            frame(s);
+            frame(s);
+            CHECK(c->split.live == SPLIT_THREE);
+            for (int i = 0; i < 3; i++) xrSplitPlace(c, i, &b[i]);
+            // locked to the head there is no telling where it faced, and the split keeps the way it had
+            CHECK_NEAR(headingOf(&b[1]), 0.7, moved ? 0.02 : 1e-3);
+            CHECK(moved || strncmp(s->settings.split_three, "auto 401 ", 9) == 0);
+            CHECK(!moved || (s->settings.split_three[0] != 0 && s->settings.split_three[0] != 'a'));
+            for (int i = 0; i < 3; i++) {
+                XrVector3f p = a[i].pose.position, q = a[(i + 1) % 3].pose.position;
+                XrVector3f r = b[i].pose.position, t = b[(i + 1) % 3].pose.position;
+                CHECK_NEAR(hypotf(p.x - q.x, p.z - q.z), hypotf(r.x - t.x, r.z - t.z), 1e-3);
+                CHECK_NEAR(p.y, r.y, 1e-4);
+            }
+        }
+        g_headYaw = 0.0f;
+        // SteamVR's own, which turns the space
+        c->zoomPct = s->settings.zoom = 200;
+        frame(s);
+        recentreScreen(c);
+        c->zoomPct = s->settings.zoom = 100;
+        frame(s);
+        frame(s);
+        xrSplitPlace(c, 1, &b[1]);
+        CHECK(c->split.live == SPLIT_THREE);
+        CHECK_NEAR(headingOf(&b[1]), 0.0, moved ? 0.02 : 1e-3);
+        scene_free(s);
+    }
+}
+
 // ---- the layer budget, and the beam's place in the list ----
 
 static int slotAt(const Scene* s, int slot) {
@@ -1221,6 +1293,7 @@ int main(void) {
     waits();
     kept();
     recentred();
+    heldRecentred();
     budget();
     const char* dir = getenv("MLXR_SPLIT_PNG");
     if (dir != NULL) pictures(dir);
