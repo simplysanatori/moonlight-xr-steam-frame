@@ -1098,7 +1098,7 @@ On a Linux PC with Apollo or Vibepollo, most apps don't take that text. With Sun
 
 The headset keyboard can show French (AZERTY), German (QWERTZ), Russian, Ukrainian, Korean or [Japanese](#japanese-keyboard) letters. Pick it in the launcher's Settings page under Input settings ("Moonlight XR keyboard layout"), or set `[vr] keyboard_keymap` in `config.ini` to `qwerty` (the default), `azerty`, `qwertz`, `russian`, `ukrainian`, `korean` or `japanese`.
 
-**The PC has to be on the matching Windows keyboard layout**, except for Japanese. The keys do not send letters. Like a real keyboard, each one sends the position of a key on a US keyboard, and Windows turns that position into a character with the layout the PC is set to. This is the same for a Bluetooth keyboard. With AZERTY picked and the PC on a US layout, the key labelled "a" types "q". Pick the layout here that is active on the PC (Windows: Settings, Time & language, Language & region, Typing, and the language bar). The keyboard cannot see the PC's layout, so it does not switch by itself. With [Type as text](#type-as-text) on, the PC's layout doesn't matter for the letters, digits and signs, except in Korean.
+**The PC has to be on the matching Windows keyboard layout**, except for Japanese. The keys do not send letters. Like a real keyboard, each one sends the position of a key on a US keyboard, and Windows turns that position into a character with the layout the PC is set to. This is the same for a Bluetooth keyboard. With AZERTY picked and the PC on a US layout, the key labelled "a" types "q". Pick the layout here that is active on the PC (Windows: Settings, Time & language, Language & region, Typing, and the language bar). The keyboard cannot see the PC's layout, so it does not switch by itself. With [Type as text](#type-as-text) on, the PC's layout doesn't matter for the letters, digits and signs, except for the ones listed there.
 
 - **AZERTY** matches Windows "French (France)". The number row shows `& é " ' ( - è _ ç à`, and the Shift sheet shows the digits. The Compact keyboard has `ù` on the symbols sheet and the letter `m` at the end of the bottom letter row. The `^` key of the Full keyboard is a dead key, as on a real French keyboard.
 - **QWERTZ** matches Windows "German (Germany)". The Compact keyboard has `ä ö ü ß` and the capitals on the symbols sheet, and the brackets `[ ] { } \ |`, `<` and `>` on the Fn sheet. `^` and the acute accent are dead keys on the Full keyboard, as on a real German keyboard: press a letter after them, or space for the accent alone.
@@ -1111,15 +1111,17 @@ The headset keyboard can show French (AZERTY), German (QWERTZ), Russian, Ukraini
 <a id="type-as-text"></a>
 ### Type as text
 
-**Type as text** on the flat window's Settings page (`[vr] type_text = true`) sends the letters, digits and signs themselves instead of key positions, so the PC can be on any keyboard layout. It's off by default. It works on the Compact and Full keyboards and with Steam's keyboard. A stream profile holds it, so one app can have it and the others not.
+**Type as text** on the flat window's Settings page (`[vr] type_text = true`) sends the letters, digits and signs themselves instead of key positions, so the PC can be on any keyboard layout. It's off by default. It works in VR, on the Compact and Full keyboards and with Steam's keyboard. A stream profile holds it, so one app can have it and the others not.
 
 These still go as keys:
 
-- Anything with Ctrl, Alt or Win on. Shortcuts go by the PC's layout, as before.
+- Anything with Ctrl, Alt or Win on. Shortcuts go by the PC's layout.
+- The AltGr characters (`@`, `{`, `\` and so on) on the Full keyboard's French and German layouts. The PC has to be on that layout for them. The Compact keyboard sends them as text.
 - Space, Enter, Tab, Esc, Backspace, Delete, the arrows, the F keys and the media keys.
 - Anything typed in gamepad mode, or in a game that takes the mouse: with **Mouse mode** on **Relative**, or with head aim or motion aim on. With Steam's keyboard, only the Mouse mode and Motion aim settings count.
 - Anything on Moonlight XR's Korean layout, or on its Full keyboard with Japanese picked.
 - Anything from Full Keyboard.
+- The letters you type in Flat, on the Quick Menu's **Keyboard** or SteamVR's.
 
 Leave it off when:
 
@@ -1127,7 +1129,7 @@ Leave it off when:
 - You type in a game or on the Windows sign-in screen. Many ignore text.
 - You type Japanese, Chinese or Korean with the PC's own input method. It only takes keys.
 
-A key you hold repeats as before. On the Full keyboard's French and German layouts, `^` and the other accents still go on the letter you press next. With **Accents and symbols** on **Compose key** and the QWERTY layout, Type as text does nothing.
+A key you hold repeats. On the Full keyboard's French and German layouts, `^` and the other accents go on the letter you press next. With **Accents and symbols** on **Compose key** and the QWERTY layout, Type as text does nothing.
 
 <a id="japanese-keyboard"></a>
 ### Japanese
@@ -1258,7 +1260,7 @@ Pouch = hold:e
 
 A section runs until the next one, so macros for every app go above the first `[app]` line, or below a `[macros]` line. Changing an app's macros in the headset leaves the other sections and your comments as they are. An app with a `"` in its name can't have a page.
 
-A line that is not right is left out, the rest still work, and `moonlight.log` names the first one and why. Up to 32 macros for every app, of 32 steps each.
+A line that is not right is left out, the rest still work, and `moonlight.log` names the first one and why. Up to 32 macros that every app shows and eight for each app, of 32 steps each.
 
 ### Clipboard and PC commands (Apollo)
 
@@ -1316,7 +1318,7 @@ The mouse is always the PC's: the laser pointer over the picture is the PC's poi
 
 Hold the grip to make the Frame controllers a gamepad (SteamVR's own gamepad mode): it goes to the PC as an Xbox controller, as a Bluetooth gamepad does, with **Flip face buttons** as set. Let go of the grip and they are the laser pointer again. In VR the controllers are the headset's own, as before.
 
-The Quick Menu's **Keyboard** is a PC keyboard of its own (above). SteamVR's keyboard types into the stream: characters go to the PC as text, and Enter, Backspace, Tab, Esc, the arrows, Home, End, Page Up, Page Down, Delete and the F keys as keys. A Bluetooth or USB keyboard works as in VR.
+The Quick Menu's **Keyboard** is a PC keyboard of its own (above). SteamVR's keyboard types into the stream: plain letters go to the PC as the keys of a US keyboard, accents and emoji as text, and Enter, Backspace, Tab, Esc, the arrows, Home, End, Page Up, Page Down, Delete and the F keys as keys. A Bluetooth or USB keyboard works as in VR.
 
 ### Where a stream opens
 
