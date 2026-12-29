@@ -501,6 +501,7 @@ void xrApplySettings(XrCtx* ctx, const Settings* s) {
     ctx->roomAuto = s->env_res_auto;
     if (!ctx->roomAuto) {
         ctx->roomReduced = ctx->roomPressure = 0;
+        ctx->roomWait = (QualityWait){ 0 };
     }
     xrSetEnvironment(ctx, cell);
     ctx->passthrough = cell == ENV_CELL_PASSTHROUGH;

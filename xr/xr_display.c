@@ -571,7 +571,6 @@ static void sayDepthMove(XrCtx* ctx, int move, int was, int64_t recoverWas, int6
 // Upstream 0.5: the rooms go smaller before the display rate comes down
 static void roomWindow(XrCtx* ctx, int verdict) {
     if (!ctx->roomAuto) {
-        ctx->roomWait = (QualityWait){ 0 };
         return;
     }
     int reduced = qualityWindow(ctx->roomReduced, verdict, &ctx->roomPressure, &ctx->roomWait);

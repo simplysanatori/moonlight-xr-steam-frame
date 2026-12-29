@@ -1375,7 +1375,10 @@ int cogApplyOption(XrCtx* ctx, int option, int cell) {
     if (option == COG_OPTION_LIGHTER_ROOMS) {
         // Native (lane depth3d-160): Off draws the rooms whole again at once
         ctx->roomAuto = cell != 0;
-        if (!ctx->roomAuto) ctx->roomReduced = ctx->roomPressure = 0;
+        if (!ctx->roomAuto) {
+            ctx->roomReduced = ctx->roomPressure = 0;
+            ctx->roomWait = (QualityWait){ 0 };
+        }
         LOGEV("lighter rooms under load %s from the panel", cell != 0 ? "on" : "off");
         return SETTING_LIGHTER_ROOMS;
     }
