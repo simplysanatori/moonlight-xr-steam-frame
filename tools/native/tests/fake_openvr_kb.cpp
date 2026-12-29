@@ -48,7 +48,7 @@ struct Script {
         std::string it = left.substr(0, c);
         left = c == std::string::npos ? "" : left.substr(c + 1);
         std::memset(ev, 0, size);
-        VREvent_Keyboard_t& k = ev->data.keyboard;
+        VREvent_Keyboard_t k = {};
         k.uUserValue = 0x4d4c5852;
         k.overlayHandle = 42;
         if (it[0] == 't') {
@@ -58,6 +58,7 @@ struct Script {
             ev->eventType = it == "done" ? VREvent_KeyboardDone : VREvent_KeyboardClosed;
             g_open = false;
         }
+        std::memcpy(&ev->data, &k, sizeof k);   // (packed to 4 bytes on Linux, so not aligned for it)
         return true;
     }
 } g_own = { "FAKE_KB", "" }, g_app = { "FAKE_KB_APP", "" };
