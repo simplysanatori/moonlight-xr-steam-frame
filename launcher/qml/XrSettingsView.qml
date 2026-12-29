@@ -1474,6 +1474,20 @@ Flickable {
             prop: "bitrateUsb"
         }
 
+        // Native (1.6.0): eight tries over about a minute after a lost connection, not two (stream/reconnect.h)
+        VrSwitch {
+            key: "stream.reconnect_longer"
+            title: qsTr("Reconnect for longer")
+            tip: qsTr("After a lost connection, keeps trying to reconnect for about a minute instead of a few seconds.")
+        }
+
+        VrSwitch {
+            key: "stream.reconnect_wake"
+            title: qsTr("Wake the PC while reconnecting")
+            tip: qsTr("Sends the PC a Wake-on-LAN packet when the first try gets no answer.")
+            reason: MlxrPrefs.vr["stream.reconnect_longer"] === true ? "" : qsTr("Reconnect for longer is off")
+        }
+
         VrSwitch {
             key: "stream.lower_bitrate_offer"
             title: qsTr("Offer a lower bitrate")

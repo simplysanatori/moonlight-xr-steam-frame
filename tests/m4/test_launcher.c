@@ -211,11 +211,30 @@ int main(void) {
         if (quit) launcher_exit(&l);
         else launcher_disconnect_bar(&l);
         CHECK(launcher_take_cmd(&l, &c) && c.kind == LCMD_STOP);
+        CHECK(launcher_start_given_up(&l, 0));
         CHECK(launcher_stop_quits_unstarted(&c, 0, 105, 105) == quit);
         CHECK(!launcher_stop_quits_unstarted(&c, 0, 105, 0));    // it wasn't running
         CHECK(!launcher_stop_quits_unstarted(&c, 0, 105, 101));  // another app is
         CHECK(!launcher_stop_quits_unstarted(&c, 0, 0, 0));      // no start was given up: the stream's own stop
         CHECK(!launcher_stop_quits_unstarted(&c, 1, 105, 105));  // on another PC
+    }
+
+    // Native (1.6.0): a stream that reconnects after a drop is still LAUNCH_STREAMING: a try goes on until the user
+    // leaves, by the bar, the chord, the keys or the timers
+    for (int how = 0; how < 5; how++) {
+        launcher_init(&l);
+        hosts(&l);
+        l.state = LAUNCH_STARTING;
+        CHECK(launcher_autostart(&l, 0, 105) && !launcher_start_given_up(&l, 0));
+        launcher_stream_started(&l);
+        CHECK(l.state == LAUNCH_STREAMING && !launcher_start_given_up(&l, 1));
+        if (how == 0) launcher_exit(&l);
+        else if (how == 1) launcher_disconnect(&l);
+        else if (how == 2) launcher_disconnect_keys(&l);
+        else if (how == 3) launcher_disconnect_bar(&l);
+        else launcher_disconnect_doff(&l);
+        CHECK(launcher_start_given_up(&l, 1));
+        CHECK(take(&l, LCMD_STOP, &c) && c.quitHost == (how == 0));
     }
 
     // Offline with a MAC: Wake-on-LAN

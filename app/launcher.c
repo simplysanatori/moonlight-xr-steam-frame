@@ -80,6 +80,10 @@ int launcher_autostart(Launcher* l, int pc, int appId) {
     return 1;
 }
 
+int launcher_start_given_up(const Launcher* l, int reconnect) {
+    return l->state != (reconnect ? LAUNCH_STREAMING : LAUNCH_STARTING);
+}
+
 void launcher_stream_started(Launcher* l) {
     if (l->state == LAUNCH_STARTING) {
         l->state = LAUNCH_STREAMING;

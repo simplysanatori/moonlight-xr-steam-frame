@@ -78,7 +78,7 @@ typedef struct {
 
 static struct {
     pthread_t thread;
-    atomic_int stop, active;
+    atomic_int stop, active, quitOnly;
     atomic_int ungrabbed;      // keyboards forwarded without their grab (their keys reach other apps too)
     EvKbdSend send;
     void* user;
@@ -213,9 +213,10 @@ static void* run(void* arg) {
                     g.mods &= ~modBit(k);
                     g.held[k / 8] &= (unsigned char)~(1 << (k % 8));
                 }
-                if (!active || !vk) continue;
                 // moonlight-qt's KeyComboQuit, matched by scancode as its fallback
-                if (down && k == KEY_Q && (g.mods & 0x07) == 0x07 && g.disconnect) {
+                int quit = down && k == KEY_Q && (g.mods & 0x07) == 0x07 && g.disconnect;
+                if (!vk || !(active || (quit && atomic_load(&g.quitOnly)))) continue;
+                if (quit) {
                     g.held[k / 8] &= (unsigned char)~(1 << (k % 8));
                     releaseAll();
                     MLOG_I("keyboard: Ctrl+Alt+Shift+Q (disconnect your session)");
@@ -251,6 +252,7 @@ int evkbd_start(EvKbdSend send, void* user) {
 }
 
 void evkbd_set_active(int active) { atomic_store(&g.active, active ? 1 : 0); }
+void evkbd_set_quit_only(int on) { atomic_store(&g.quitOnly, on ? 1 : 0); }
 int evkbd_ungrabbed(void) { return atomic_load(&g.ungrabbed); }
 
 void evkbd_stop(void) {

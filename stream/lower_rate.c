@@ -25,7 +25,7 @@ void mlxr_lower_open(MlxrLowerOffer* o, int kbps, int64_t nowMs) {
 
 MlxrLowerChoice mlxr_lower_step(MlxrLowerOffer* o, MlxrLowerChoice choice, int64_t nowMs) {
     if (o->kbps <= 0) return MLXR_LOWER_WAIT;
-    if (choice == MLXR_LOWER_WAIT && nowMs >= o->deadlineMs) choice = MLXR_LOWER_CLOSE;
+    if (choice == MLXR_LOWER_WAIT && nowMs >= o->deadlineMs) choice = MLXR_LOWER_NO_ANSWER;
     if (choice != MLXR_LOWER_WAIT) o->kbps = 0;
     return choice;
 }

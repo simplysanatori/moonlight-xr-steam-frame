@@ -585,6 +585,12 @@ void stream_make_config(const StreamOptions* opt, STREAM_CONFIGURATION* cfg) {
     RAND_bytes((unsigned char*)cfg->remoteInputAesIv, 4); // only the first 4 bytes are used
 }
 
+static atomic_int g_connecting;   // native (1.6.0): inside LiStartConnection
+
+void stream_start_break_off(void) {
+    if (atomic_load(&g_connecting)) LiInterruptConnection();
+}
+
 int stream_start(const StreamHost* host, STREAM_CONFIGURATION* cfg, FrameSlot* video, PAUDIO_RENDERER_CALLBACKS audio,
                  void* audioContext) {
     g_video = video;
@@ -720,7 +726,9 @@ int stream_start(const StreamHost* host, STREAM_CONFIGURATION* cfg, FrameSlot* v
     }
     mlxrMicSetEnabled(micWant);
     xrPadBridgeStart();
+    atomic_store(&g_connecting, 1);
     int r = LiStartConnection(&si, cfg, &cl, &dr, audio ? audio : &noAudio, NULL, 0, audioContext, 0);
+    atomic_store(&g_connecting, 0);
     if (r != 0) {
         MLOG_E("LiStartConnection failed: %d (last error %d)", r, g_lastErr);
         atomic_store(&g_failed, 1);

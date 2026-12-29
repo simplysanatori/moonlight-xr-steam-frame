@@ -68,6 +68,8 @@ mlxr_server *mlxr_server_clone(const mlxr_server *s)
     return c;
 }
 
+void mlxr_server_set_stop(mlxr_server *s, bool (*stop)(void)) { s->stop = stop; }
+
 void mlxr_server_free(mlxr_server *s)
 {
     if (!s) return;
@@ -180,6 +182,13 @@ static size_t write_cb(char *d, size_t sz, size_t nm, void *ud)
     return n;
 }
 
+/* Native (1.6.0) */
+static int stop_cb(void *ud, curl_off_t dt, curl_off_t dn, curl_off_t ut, curl_off_t un)
+{
+    (void)dt; (void)dn; (void)ut; (void)un;
+    return ((mlxr_server *)ud)->stop();
+}
+
 static mlxr_status map_curl(CURLcode rc, const char *what, const char *errbuf, mlxr_error *err)
 {
     switch (rc) {
@@ -210,6 +219,7 @@ static mlxr_status http_request(mlxr_server *s, bool https, const char *command,
 
     if (https && (!s->pinned_pem || !s->https_port))
         return mlxr_fail(err, MLXR_E_ARG, 0, "HTTPS requested without a pinned server certificate / HTTPS port");
+    if (s->stop && s->stop()) return mlxr_fail(err, MLXR_E_NET, 0, "%s: stopped", command);
 
     uint8_t u[16];
     char uuid[33];
@@ -246,6 +256,11 @@ static mlxr_status http_request(mlxr_server *s, bool https, const char *command,
     curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, https ? "https" : "http");
     curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, timeout_ms ? (timeout_ms < 5000 ? timeout_ms : 5000L) : 5000L);
     if (timeout_ms) curl_easy_setopt(c, CURLOPT_TIMEOUT_MS, timeout_ms);
+    if (s->stop) {
+        curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
+        curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, stop_cb);
+        curl_easy_setopt(c, CURLOPT_XFERINFODATA, s);
+    }
 
     if (https) {
         struct curl_blob cert = {s->client_cert, strlen(s->client_cert), CURL_BLOB_COPY};

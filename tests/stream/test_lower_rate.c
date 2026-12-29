@@ -46,11 +46,13 @@ int main(void) {
     CHECK(mlxr_lower_step(&o, MLXR_LOWER_TRY, 0) == MLXR_LOWER_WAIT); // none up
     mlxr_lower_open(&o, 40000, 1000);
     CHECK(mlxr_lower_step(&o, MLXR_LOWER_WAIT, 1000 + MLXR_LOWER_ANSWER_MS - 1) == MLXR_LOWER_WAIT);
-    CHECK(mlxr_lower_step(&o, MLXR_LOWER_WAIT, 1000 + MLXR_LOWER_ANSWER_MS) == MLXR_LOWER_CLOSE);
+    CHECK(mlxr_lower_step(&o, MLXR_LOWER_WAIT, 1000 + MLXR_LOWER_ANSWER_MS) == MLXR_LOWER_NO_ANSWER);
     CHECK(o.kbps == 0);
     CHECK(mlxr_lower_step(&o, MLXR_LOWER_TRY, 999999) == MLXR_LOWER_WAIT); // answered once
     mlxr_lower_open(&o, 40000, 0);
     CHECK(mlxr_lower_step(&o, MLXR_LOWER_TRY, 5) == MLXR_LOWER_TRY && o.kbps == 0);
+    mlxr_lower_open(&o, 40000, 0);
+    CHECK(mlxr_lower_step(&o, MLXR_LOWER_CLOSE, MLXR_LOWER_ANSWER_MS) == MLXR_LOWER_CLOSE); // a press is a press
 
     int held = MLXR_LOWER_HELD_ALL;
     CHECK(mlxr_lower_press(&held, 1, 1) == MLXR_LOWER_WAIT); // held from before

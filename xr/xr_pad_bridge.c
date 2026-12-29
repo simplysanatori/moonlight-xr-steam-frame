@@ -2,6 +2,7 @@
 #include "xr_pad_bridge.h"
 
 #include <pthread.h>
+#include <stdatomic.h>
 
 #include "core/xr_padexit.h"
 
@@ -17,6 +18,9 @@ static int g_backAsGuide; // native (lane headinput-finish)
 static PadExit g_exit = { 1 };
 static void (*g_hook)(void*);
 static void* g_hookUser;
+static atomic_int g_waiting;   // native (1.6.0)
+
+void xrPadBridgeSetWaiting(int on) { atomic_store(&g_waiting, on); }
 
 void xrPadBridgeSetDisconnectHook(void (*fn)(void* user), void* user) {
     pthread_mutex_lock(&g_lock);
@@ -141,6 +145,11 @@ void xrPadBridgeFrame(int plugged, const PadState* s, int64_t nowNs) {
         }
         padOutFrame(&g_out, plugged, send, nowNs);
         if (!plugged && wasPlugged) gamepadsReleaseFramePad();
+    }
+    else if (plugged && atomic_load(&g_waiting) && padExitUpdate(&g_exit, s)) {
+        fire = g_hook;
+        user = g_hookUser;
+        MLOG_I("gamepad: Disconnected: Start+Select+L1+R1 while reconnecting");
     }
     pthread_mutex_unlock(&g_lock);
     // Outside the lock: the hook takes the launcher's, and stopping the stream

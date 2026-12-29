@@ -52,6 +52,8 @@ public:
         // Native (lane sbs-ipd): the profile's 3D source is the PC's own pair (sbs or top-bottom), which wins over a
         // tag such as [SBS] in the app's name. A profile on the depth model leaves the tag in force.
         bool has3dSource = false;
+        // Native (1.6.0): "vr" or "flat", where the profile's streams open; "" as Start streams in says
+        QString startIn;
         // the stream settings (StreamingPreferences) as they were: the property values
         QVariantMap before;
         // config.ini keys the profile changed: what they were and what the profile made them
@@ -88,6 +90,10 @@ public:
     Q_INVOKABLE QString updateFromCurrent(const QString& name);
     // Makes the profile's values the Settings page's own (saved), so they stay without the profile
     Q_INVOKABLE QString loadIntoSettings(const QString& name);
+    // Native (1.6.0): where the profile's streams open: "vr", "flat" or "" (as the Settings page says). The profile's
+    // alone: no copy of a setting, so neither Update nor Load touches it.
+    Q_INVOKABLE QString startIn(const QString& name) const;
+    Q_INVOKABLE QString setStartIn(const QString& name, const QString& mode);
     // Native (lane streamtest-160): one value of the profile (invalid without it), and putting some values into it,
     // the others left as they are
     QVariant value(const QString& name, const char* key) const;

@@ -84,6 +84,9 @@ void launcher_apps(Launcher* l, int pc, const LaunchApp* apps, int n, int ok);
 // --host/--app: launch this as soon as the hosts are known (by the worker). 0, and nothing changed, when the start
 // was given up meanwhile (Disconnect or Exit: no longer LAUNCH_STARTING)
 int launcher_autostart(Launcher* l, int pc, int appId);
+// Native (1.6.0): Disconnect or Exit since the start (or, with reconnect, since the drop of a running stream) began:
+// its stop is queued, and nothing more is asked of the PC
+int launcher_start_given_up(const Launcher* l, int reconnect);
 void launcher_stream_started(Launcher* l);
 void launcher_stream_failed(Launcher* l, const char* why);
 // The stream went down: stopped by the exit, or ended by the host

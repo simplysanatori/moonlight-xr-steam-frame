@@ -140,6 +140,22 @@ static void bridge(void) {
     s = pad(CH, 0, 0);
     xrPadBridgeFrame(1, &s, 388000000);
     CHECK(hooks == 3);
+    // Native (1.6.0): stopped because the stream is reconnecting: it leaves, once a press, and nothing goes to the host
+    xrPadBridgeSetWaiting(1);
+    g_log[0] = '\0';
+    s = pad(0, 0, 0);
+    xrPadBridgeFrame(1, &s, 399000000);
+    s = pad(CH, 0, 0);
+    for (int i = 0; i < 20; i++) xrPadBridgeFrame(1, &s, 410000000 + i * 11000000LL);
+    CHECK(hooks == 4 && strcmp(g_log, "HOOK ") == 0);
+    s = pad(0, 0, 0);
+    xrPadBridgeFrame(1, &s, 700000000);
+    s = pad(CH, 0, 0);
+    xrPadBridgeFrame(0, &s, 711000000);   // in pointer mode the controllers are no pad
+    CHECK(hooks == 4);
+    xrPadBridgeSetWaiting(0);
+    xrPadBridgeFrame(1, &s, 722000000);
+    CHECK(hooks == 4);
 }
 
 // Native (lane wave3-session): the headset comes off, the pad goes to the host at rest at once and stays

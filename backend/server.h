@@ -13,5 +13,6 @@ struct mlxr_server {
     char *client_key;     /* PEM */
     char *pinned_pem;     /* host cert, NULL until paired */
     char *pinned_pin;     /* "sha256//..." of its SPKI */
+    bool (*stop)(void);   /* native (1.6.0): mlxr_server_set_stop */
 };
 #endif

@@ -1078,7 +1078,7 @@ void mlxr_net_probe(mlxr_net_plan *p, const bool *which, int samples, bool first
                 }
             }
         }
-        if (all || win) break;
+        if (all || win || (p->stop && p->stop())) break;
         if (!first_wins) {
             /* auto: one path answered, the other is given a moment, not the whole budget */
             bool got = false;
@@ -1198,7 +1198,7 @@ static bool retry_path(mlxr_net_plan *p, const bool *which)
     int64_t end = mono_ms() + p->retry_ms;
     int saved = p->budget_ms;
     bool got = false;
-    while (!got && mono_ms() < end) {
+    while (!got && mono_ms() < end && !(p->stop && p->stop())) {
         int64_t left = end - mono_ms();
         p->budget_ms = left < 1500 ? (int)left + 50 : 1500;
         mlxr_net_probe(p, which, 2, true);

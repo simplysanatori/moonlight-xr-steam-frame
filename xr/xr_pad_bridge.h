@@ -40,5 +40,7 @@ void xrPadBridgeHostMotionState(uint16_t controllerNumber, uint8_t motionType, u
 // stays at rest until the chord is let go, so one press fires once. fn may be
 // NULL.
 void xrPadBridgeSetDisconnectHook(void (*fn)(void* user), void* user);
+// Native (1.6.0): the stream is reconnecting: the chord fires its hook with the bridge stopped too
+void xrPadBridgeSetWaiting(int on);
 // As xrPadBridgeStart with the sends given (tests)
 void xrPadBridgeStartWithSink(const PadOutSink* sink);
