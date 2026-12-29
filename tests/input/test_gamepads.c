@@ -726,6 +726,40 @@ static void testMotionMirror(void) {
     gpDestroy(&g);
 }
 
+// The real pad drops out and comes back (a new id, the same serial) while Steam's copy stays listed
+static void testMirrorReturn(void) {
+    Gamepads g;
+    reset(&g);
+    GpInfo real = dualsense("DualSense", "X"), copy = xbox("Steam Virtual Gamepad", "");
+    copy.vendor = 0x28de;
+    copy.product = 0x11ff;
+    copy.mirror = 1;
+    CHECK(gpAdd(&g, 20, &real) == 0);
+    CHECK(gpAdd(&g, 21, &copy) == 0);
+    gpStreamStart(&g);
+    gpSetActive(&g, 1);
+    gpMotionState(&g, 0, LI_MOTION_TYPE_GYRO, 250);
+    gpRemove(&g, 20);
+    // in between a look at the desktop: the copy has no sensor to switch
+    gpSetActive(&g, 0);
+    gpSetActive(&g, 1);
+    int arrivals = 0;
+    for (int i = 0; i < eventCount; i++) arrivals += events[i].kind == 1;
+    CHECK(gpAdd(&g, 22, &real) == 0);
+    for (int i = 0; i < eventCount; i++) arrivals -= events[i].kind == 1;
+    CHECK(arrivals == 0); // the host never lost it
+    PadOutPacket pk = pkt(A_FLAG, 0, 0);
+    gpState(&g, 22, &pk);
+    CHECK(events[eventCount - 1].kind == 2 && events[eventCount - 1].pk.buttonFlags == A_FLAG);
+    // the host asked for the gyroscope once, at the arrival
+    CHECK(sensCount > 0 && sensLog[sensCount - 1].id == 22 && sensLog[sensCount - 1].type == LI_MOTION_TYPE_GYRO && sensLog[sensCount - 1].hz == 250);
+    gpMotion(&g, 22, LI_MOTION_TYPE_GYRO, 1, 1, 1, 100);
+    gpTouch(&g, 22, LI_TOUCH_EVENT_DOWN, 0, 0.5f, 0.5f, 1.0f);
+    CHECK(countExtras(1) == 1 && countExtras(3) == 1);
+    CHECK(gpAdd(&g, 23, &real) == -1); // and the same pad twice is still one
+    gpDestroy(&g);
+}
+
 static void testBatteryTouchLed(void) {
     uint8_t st, pct;
     CHECK(gpBatteryFromPowerLevel(-1, &st, &pct) && st == LI_BATTERY_STATE_UNKNOWN && pct == LI_BATTERY_PERCENTAGE_UNKNOWN);
@@ -1659,6 +1693,7 @@ int main(void) {
     testMotionFlow();
     testMotionGating();
     testMotionMirror();
+    testMirrorReturn();
     testBatteryTouchLed();
     testPadMouseConstants();
     testPadMouse();

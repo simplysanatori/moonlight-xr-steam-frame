@@ -555,6 +555,9 @@ int gpAdd(Gamepads* g, int id, const GpInfo* info) {
             o->hasMirror = 1;
             o->virtualOnly = 0;
             if (!o->announced) o->info = *info; // else the host keeps what it was told
+            memcpy(o->info.serial, info->serial, sizeof(o->info.serial));
+            memset(o->sensorHz, 0, sizeof(o->sensorHz)); // the copy has none: the ones asked for start on the pad
+            applySensors(g, o);
             merge(o);
             say(g, 'I', "gamepad: %s (guid %s) is the real pad of #%d, whose Steam Input copy is merged into it",
                 info->name, info->guid, o->number);
@@ -652,7 +655,8 @@ void gpRemove(Gamepads* g, int id) {
             cancelTouches(g, s);
             trackpadRelease(&s->tp, &g->pmSink);
             s->tp.clickDown = 0;
-            memset(s->motionHz, 0, sizeof(s->motionHz));
+            // and may be back, when the host doesn't ask for its sensors again. It is no duplicate then
+            s->info.serial[0] = 0;
             memset(s->sensorHz, 0, sizeof(s->sensorHz));
             memset(s->haveMotion, 0, sizeof(s->haveMotion));
             s->haveBattery = 0;
