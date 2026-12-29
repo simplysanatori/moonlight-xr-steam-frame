@@ -3848,6 +3848,7 @@ int xr_app_run(const XrAppConfig* cfg) {
             vd.swValid = 0;
             vd.draws = 0;
             ctx->videoShown = 0;
+            curve.valid = 0;   // nor its curved or 3D copy: no layer shows that until the next picture
             AVFrame* stale = cfg->video ? frame_slot_take(cfg->video) : NULL;
             av_frame_free(&stale);
             xrWorldVideoGone(ctx);

@@ -1541,6 +1541,8 @@ typedef struct XrCtx {
     int passWinOn;
     PassWin passWin;
     int passWinDirty;
+    PassWin passWinWas;    // both as the grip took it, for a carry the mode shortcut ends
+    int passWinWasDirty;
     XrPosef passWinSeen;   // where the input pass has it, in the screen's frame
     int passWinHost;
     int passWinDrawn;

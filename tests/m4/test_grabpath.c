@@ -1131,6 +1131,19 @@ static void sliderPanelGone(Scene* s) {
     CHECK(c->cogDragSlider == -1 && c->pictureUnits[0] == set);
     trigger(0);
     steps(s, 5);
+    // The lower bitrate offer closes the panel itself: the value is kept too
+    trigger(1);
+    steps(s, 5);
+    set = c->pictureUnits[0];
+    CHECK(c->cogDragSlider == 0 && set != before);
+    xrLowerOfferStep(c, &s->settings, 40000, out);
+    step(s);
+    CHECK(!c->cogOpen && c->cogDragSlider == -1 && (int)out[IN_SETTING] == SETTING_PICTURE_BRIGHTNESS
+          && (int)out[IN_SETTING_VALUE] == set);
+    xrLowerOfferStep(c, &s->settings, 0, out);
+    c->exitConfirmOpen = 0;
+    trigger(0);
+    steps(s, 5);
     c->cogOpen = 0;
     c->pictureUnits[0] = before;
 }
@@ -1484,6 +1497,88 @@ static void settingsRay(Scene* s) {
     steps(s, 3);
 }
 
+// The right grip bound to a key: how often the key went down on the PC since it was asked last
+static int gripKeys(XrCtx* c) {
+    int n = 0;
+    for (int i = 0; i < c->bindKeyCount; i++) {
+        n += c->bindKeys[i].vk == 'R' && c->bindKeys[i].down;
+    }
+    c->bindKeyCount = 0;
+    return n;
+}
+
+// (1.6.0) A bound grip that carried the passthrough window is the window's until it is let go, however the carry ends
+static void passWindowGripBound(Scene* s) {
+    XrCtx* c = s->ctx;
+    for (int end = 0; end < 3; end++) {
+        windowUp(s);
+        steps(s, 3);
+        c->bindRunTable[XR_BIND_MODE_POINTER].single[XR_BIND_SRC_RIGHT_GRIP] =
+                (XrBindAction){ .kind = XR_BIND_ACT_KEY, .code = 'R' };
+        steps(s, 20);
+        gripKeys(c);
+        grip(1);
+        steps(s, 5);
+        CHECK(c->grabMode == GRAB_PASSMOVE);
+        hand[1].pose = aimAt(RIGHT, picturePoint(c, 0.5f, 0.5f));
+        steps(s, 10);
+        switch (end) {
+            case 0: xrPassWinSet(c, 0); break;
+            case 1: c->passthrough = 1; break;
+            case 2: c->grabMode = GRAB_NONE; c->passWin = passwinDefault(); break;   // back in its place, off the ray
+        }
+        steps(s, 30);
+        CHECK(c->grabMode == GRAB_NONE && gripKeys(c) == 0);
+        grip(0);
+        steps(s, 5);
+        grip(1);
+        steps(s, 3);
+        CHECK(gripKeys(c) == 1);   // and the next press is the key
+        grip(0);
+        steps(s, 5);
+        gripKeys(c);
+        c->passthrough = 0;
+        xrPassWinSet(c, 0);
+    }
+    c->bindReady = 0;
+    steps(s, 3);
+}
+
+// (1.6.0) The mode shortcut, the left View and grip in either order, leaves the passthrough window where it was
+static void passWindowLeftAlone(Scene* s) {
+    XrCtx* c = s->ctx;
+    for (int gripFirst = 0; gripFirst < 2; gripFirst++) {
+        windowUp(s);
+        c->padShortcut = PAD_SHORTCUT_MENU_GRIP;
+        c->padButtonReady = 1;
+        hand[1].pose = aimAt(RIGHT, (Vec3){ 3.0f, 2.5f, -0.5f });
+        Vec3 at = posOf(c->passWin.pose);
+        hand[0].pose = aimAt(LEFT, at);
+        steps(s, 20);
+        PassWin was = c->passWin;
+        c->passWinDirty = 0;
+        leftView = !gripFirst;
+        hand[0].grip = 1.0f;
+        steps(s, 1);
+        for (int k = 0; k < 12; k++) {
+            at.x -= 0.03f;
+            hand[0].pose = aimAt(LEFT, at);
+            step(s);
+        }
+        CHECK((c->grabMode == GRAB_PASSMOVE) == gripFirst && (!gripFirst || !sameAs(&was.pose, &c->passWin.pose)));
+        leftView = 1;
+        steps(s, 90);
+        CHECK(c->padMode && c->grabMode == GRAB_NONE);
+        CHECK(sameAs(&was.pose, &c->passWin.pose) && was.width == c->passWin.width && !c->passWinDirty);
+        leftView = 0;
+        hand[0].grip = 0.0f;
+        steps(s, 5);
+        setPadMode(c, 0, "the test");
+        steps(s, 5);
+        xrPassWinSet(c, 0);
+    }
+}
+
 // The mode shortcut, left View and left grip in either order, does not take the menu along; nor does a squeeze
 static void settingsLeftAlone(Scene* s) {
     XrCtx* c = s->ctx;
@@ -1560,20 +1655,10 @@ static void settingsLeftAlone(Scene* s) {
     steps(s, 3);
 }
 
-// The right grip bound to a key: how often the key went down on the PC since it was asked last
-static int gripKeys(XrCtx* c) {
-    int n = 0;
-    for (int i = 0; i < c->bindKeyCount; i++) {
-        n += c->bindKeys[i].vk == 'R' && c->bindKeys[i].down;
-    }
-    c->bindKeyCount = 0;
-    return n;
-}
-
 // However a carry ends, the grip still down is not the PC's; the next press of it is
 static void settingsGripBound(Scene* s) {
     XrCtx* c = s->ctx;
-    for (int end = 0; end < 5; end++) {
+    for (int end = 0; end < 7; end++) {
         setUp(s, 3.6f, 3.0f, 0.0f);
         steps(s, 3);
         c->bindRunTable[XR_BIND_MODE_POINTER].single[XR_BIND_SRC_RIGHT_GRIP] =
@@ -1588,6 +1673,14 @@ static void settingsGripBound(Scene* s) {
         hand[1].pose = aimAt(RIGHT, (Vec3){ -3.0f, 0.5f, -0.5f });
         steps(s, 10);
         switch (end) {
+            case 5:   // the button, then the ray over the passthrough window, or the bar, on its way
+                c->alphaBlendSupported = 1;
+                c->headPoseValid = 0;
+                c->passWin = passwinDefault();
+                xrPassWinSet(c, 1);
+                hand[1].pose = aimAt(RIGHT, posOf(c->passWin.pose));   // fall through
+            case 6:
+                if (end == 6) hand[1].pose = aimAt(RIGHT, barPoint(c));   // fall through
             case 0: c->cogOpen = 0; break;                                      // a binding, or the button
             case 1: c->cogOpen = 0; c->grabMode = GRAB_NONE; break;             // the lower bitrate offer
             case 2: recentreScreen(c); break;                                   // back over its button, off the ray
@@ -1596,7 +1689,9 @@ static void settingsGripBound(Scene* s) {
         }
         steps(s, 10);
         CHECK(c->grabMode == GRAB_NONE);
-        hand[1].pose = aimAt(RIGHT, (Vec3){ 3.0f, 2.5f, -0.5f });
+        CHECK(end < 5 || c->hoverKind == (end == 5 ? HOVER_PASSWIN : HOVER_BAR));
+        xrPassWinSet(c, 0);
+        hand[1].pose = aimAt(RIGHT, end < 5 ? (Vec3){ 3.0f, 2.5f, -0.5f } : picturePoint(c, 0.5f, 0.5f));
         steps(s, 30);
         CHECK(gripKeys(c) == 0);
         grip(0);
@@ -1834,6 +1929,8 @@ int main(void) {
     settingsRay(s);
     settingsLeftAlone(s);
     settingsGripBound(s);
+    passWindowGripBound(s);
+    passWindowLeftAlone(s);
     scene_free(s);
     return checksDone("m4 grabpath");
 }

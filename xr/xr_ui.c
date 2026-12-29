@@ -2230,8 +2230,7 @@ int xrLowerOfferStep(XrCtx* ctx, const Settings* s, int kbps, const float* in) {
         if (kbps) {
             // Nothing else may take the ray first
             ctx->cogOpen = ctx->pickerOpen = ctx->hostOpen = ctx->stereoPickOpen = 0;
-            ctx->hintOpen = ctx->kofiOpen = 0;
-            ctx->cogDragSlider = -1;
+            ctx->hintOpen = ctx->kofiOpen = 0;   // (a slider held then is let go, and kept, by the input pass)
             ctx->grabMode = GRAB_NONE;
             ctx->exitPose = lowerOfferPose(ctx, &ctx->exitW, &ctx->exitH);
             MLOG_I("lower bitrate offer up: %d kbps", kbps);

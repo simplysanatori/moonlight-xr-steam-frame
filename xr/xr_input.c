@@ -1656,7 +1656,7 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         // Native (lane pass-160): switched off, or into passthrough, in the hand
         stillThere &= ctx->grabMode != GRAB_PASSMOVE || xrPassWinShows(ctx);
         // Native (lane ft-aim): View joining the grip makes it the mode shortcut's, which carries nothing
-        int shortcut = ctx->grabMode == GRAB_COGMOVE && shortcutHasGrip(ctx, ctx->grabHand);
+        int shortcut = (ctx->grabMode == GRAB_COGMOVE || ctx->grabMode == GRAB_PASSMOVE) && shortcutHasGrip(ctx, ctx->grabHand);
         if (!stillHeld || !stillThere || shortcut) {
             // Persist where it ended up, not every frame of the drag. The
             // keyboard's place is the session's, not a preference.
@@ -1684,6 +1684,10 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
             }
             else if (ctx->grabMode == GRAB_PASSMOVE) {
                 sayGrabPush(ctx, &ctx->passWinSeen);   // (kept by xrPassWinSave)
+                if (shortcut) {
+                    ctx->passWin = ctx->passWinWas;
+                    ctx->passWinDirty = ctx->passWinWasDirty;
+                }
             }
             else if (ctx->grabMode == GRAB_COGMOVE) {
                 sayGrabPush(ctx, &ctx->cogPose);
@@ -1722,7 +1726,8 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         int keysGrab = hover == HOVER_WRISTKEYS && hand >= 0 && hand < HAND_COUNT && ctx->gripEdge[hand]
                 && keysFloatUp(ctx);
         // Native (lane pass-160): the passthrough window, the same way, and nothing by the trigger
-        int passGrab = !statsGrab && hover == HOVER_PASSWIN && hand >= 0 && hand < HAND_COUNT && ctx->gripEdge[hand];
+        int passGrab = !statsGrab && hover == HOVER_PASSWIN && hand >= 0 && hand < HAND_COUNT && ctx->gripEdge[hand]
+                && !shortcutHasGrip(ctx, hand);
         // Native (lane ft-aim): the settings, as Moonlight XR's: by a grip, with no trigger held, since that is a
         // row's or a slider's. A trigger never takes hold of it
         int cogGrab = hover == HOVER_COGPANEL && hand >= 0 && hand < HAND_COUNT && ctx->gripEdge[hand] && ctx->cogOpen
@@ -1834,6 +1839,8 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         }
         if (passGrab) {
             ctx->grabMode = GRAB_PASSMOVE;
+            ctx->passWinWas = ctx->passWin;
+            ctx->passWinWasDirty = ctx->passWinDirty;
             grabPushStart(ctx, &heldPose, awayFromHead(ctx, &heldPose));
             return;
         }
@@ -5866,13 +5873,14 @@ static void bindPointerStep(XrCtx* ctx, const InputFrame* f, float* out) {
             || f->hover == HOVER_CORNER || f->hover == HOVER_KBBAR || f->hover == HOVER_PASSWIN
             || (f->hover == HOVER_WRISTKEYS && ctx->pcKeysPosition == PC_KEYS_FLOAT)
             || (f->hover == HOVER_COGPANEL && f->hand >= 0)) {   // native (lane ft-aim)
-        // Native (lane ft-aim): a grip down on the settings is theirs until it is let go, however the carry ends
-        // (they were closed, a recentre), or its key would go down as they go
-        int cogHand = ctx->grabMode == GRAB_COGMOVE ? ctx->grabHand
+        // Native (lane ft-aim): a grip down on the settings or the passthrough window is theirs until it is let go,
+        // however the carry ends (they were closed, a recentre) and whatever the ray crosses then, or its key would go
+        // down as they go
+        int cogHand = ctx->grabMode == GRAB_COGMOVE || ctx->grabMode == GRAB_PASSMOVE ? ctx->grabHand
                 : ctx->grabMode == GRAB_NONE && f->hover == HOVER_COGPANEL ? f->hand : -1;
         // Native (lane onehand-160): the other controller's grip is its own, wherever the pointing one is
         for (int h = 0; h < HAND_COUNT; h++) {
-            if (h != keys && h == cogHand) {
+            if (h != keys && (h == cogHand || (ctx->bindRun.ignore & down & XR_BIND_BIT(BIND_SRC_GRIP(h))))) {
                 ctx->bindRun.ignore |= down & XR_BIND_BIT(BIND_SRC_GRIP(h));
             }
             else if (h != keys) {
