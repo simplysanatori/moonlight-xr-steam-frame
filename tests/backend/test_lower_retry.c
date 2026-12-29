@@ -1,11 +1,18 @@
 /* Lane streaming-160: the reconnect series fails on a host that still runs the app, then one try at the lower
  * bitrate resumes it, as app/main.c drives it (offerLowerRate, lowerOfferTick): the real HTTP client against the
- * fake host, the stream itself standing in as a connect that fails above a rate. GPLv3. */
+ * fake host, the stream itself standing in as a connect that fails above a rate. And the user leaving during a try on a
+ * PC that does not answer (app/main.c's leftWhileDown). GPLv3. */
 #include "backend.h"
 #include "check.h"
 #include "fake_host.h"
 
+#include "netpath.h"
+
 #include "../../stream/lower_rate.h"
+
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#include <time.h>
 
 #define APP 881448767
 
@@ -98,11 +105,60 @@ static MlxrReconnectEvent runLonger(Session *se, MlxrLowerChoice press)
     return ev;
 }
 
+static int64_t clockMs(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+static int64_t g_leaveAt;   /* when the user leaves, -1 stays */
+static bool left(void) { return g_leaveAt >= 0 && clockMs() >= g_leaveAt; }
+
+static void testLeaving(const mlxr_identity *id)
+{
+    /* it takes connections and never says a word */
+    int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    socklen_t al = sizeof a;
+    CHECK(bind(fd, (struct sockaddr *)&a, sizeof a) == 0 && listen(fd, 16) == 0);
+    CHECK(getsockname(fd, (struct sockaddr *)&a, &al) == 0);
+    uint16_t port = ntohs(a.sin_port);
+
+    mlxr_error e = {0};
+    mlxr_computer c;
+    mlxr_server *s = mlxr_server_new(id, "127.0.0.1", port);
+    mlxr_server_set_stop(s, left);
+    g_leaveAt = -1;
+    CHECK_EQ_INT(mlxr_server_get_info(s, true, &c, NULL, &e), MLXR_E_TIMEOUT);    /* nobody leaves: its 2 s */
+    g_leaveAt = clockMs() + 100;
+    CHECK_EQ_INT(mlxr_server_get_info(s, false, &c, NULL, &e), MLXR_E_NET);       /* broken off, not its 5 s */
+    CHECK_EQ_INT(mlxr_server_get_info(s, false, &c, NULL, &e), MLXR_E_NET);       /* the next is not made */
+    mlxr_server_free(s);
+
+    /* the probe: nothing is waited for, and a path picked by hand is not asked again and again */
+    static mlxr_net_plan p;
+    mlxr_net_plan_init(&p, MLXR_NET_AUTO, "test", port, "", "");
+    mlxr_net_plan_add(&p, "127.0.0.1", 0);
+    p.stop = left;
+    mlxr_net_probe(&p, NULL, 5, false);
+    CHECK(p.c[0].probed && p.c[0].sent == 0);
+    static mlxr_netifs t;
+    mlxr_net_plan_init(&p, MLXR_NET_HOME, "test", 1, "", "");   /* port 1: refused */
+    mlxr_net_plan_add(&p, "127.0.0.1", 0);
+    p.retry_ms = 60000;
+    p.stop = left;
+    int64_t from = clockMs();
+    CHECK_EQ_INT(mlxr_net_select(&p, &t), -1);
+    CHECK(clockMs() - from < 20000);
+    close(fd);
+}
+
 int main(void)
 {
     mlxr_error e;
     mlxr_identity id;
     CHECK_OK(mlxr_identity_generate(&id, &e));
+    testLeaving(&id);
     fake_opts o = {.pin = "4821", .gen = 7};
     fake_host *h = fake_host_start(&o);
     CHECK(h != NULL);

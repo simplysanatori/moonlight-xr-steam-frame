@@ -179,6 +179,9 @@ void mlxr_server_free(mlxr_server *s);
  * must not share the original's handle. NULL on failure. */
 mlxr_server *mlxr_server_clone(const mlxr_server *s);
 void mlxr_server_set_https_port(mlxr_server *s, uint16_t port);
+/* Native (1.6.0): asked before each request and while it runs, on the thread that made it (about once a second when
+ * nothing moves): true breaks it off, MLXR_E_NET. NULL (the default, and a clone's) never does. */
+void mlxr_server_set_stop(mlxr_server *s, bool (*stop)(void));
 uint16_t mlxr_server_https_port(const mlxr_server *s);
 /* Pin the host's self-signed certificate (PEM). HTTPS is refused until set.
  * Pass NULL to clear. The TLS handshake succeeds only if the server presents

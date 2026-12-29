@@ -1260,6 +1260,18 @@ static void usbWatchTick(int streaming) {
         MLOG_W("USB cable link lost%s: %s", streaming && g_streamOnUsb ? " while streaming over it" : "", u.reason);
 }
 
+// Disconnect or Exit during a start, or (reconnect) since the drop of a running stream; or the app is quitting
+static int startGone(int reconnect) {
+    pthread_mutex_lock(&g_lock);
+    int gone = launcher_start_given_up(&g_launch, reconnect) || atomic_load(&g_workerQuit);
+    pthread_mutex_unlock(&g_lock);
+    return gone;
+}
+
+// Native (1.6.0): the user left while the stream's connection is down: a try still asking for the PC, which takes seconds
+// on one that is gone, is broken off (the worker's; a stop has g_linkDown at 0 again before it asks the PC to quit the app)
+static bool leftWhileDown(void) { return atomic_load(&g_linkDown) && startGone(1); }
+
 // Tries the stored address, then the extra ones; keeps the server on the first that answers as this PC.
 static mlxr_server* connectHost(Net* n, int i, const char* override) {
     mlxr_host_record* rec = &n->hosts.v[i];
@@ -1287,8 +1299,9 @@ static mlxr_server* connectHost(Net* n, int i, const char* override) {
         MLOG_W("%s is not paired here (%s): pair with mlxr-cli pair", rec->name, err.msg);
         return NULL;
     }
-    for (int c = 0; c < nc; c++) {
+    for (int c = 0; c < nc && !leftWhileDown(); c++) {
         mlxr_server* s = mlxr_server_new(&n->id, cands[c], rec->http_port ? rec->http_port : MLXR_DEFAULT_HTTP_PORT);
+        mlxr_server_set_stop(s, leftWhileDown);
         mlxr_server_set_https_port(s, rec->https_port ? rec->https_port : MLXR_DEFAULT_HTTPS_PORT);
         mlxr_server_set_pinned_cert(s, pem, &err);
         mlxr_computer got;
@@ -1364,6 +1377,7 @@ static mlxr_server* connectChosen(Net* n, int i, const char* override) {
     }
     if (override) mlxr_net_plan_add_src(plan, override, 0, "launcher");
     mlxr_net_plan_add_record(plan, rec->address, rec->extra_addresses);
+    plan->stop = leftWhileDown;
     mlxr_server* s = NULL;
     int pick = mlxr_net_select(plan, NULL);
     // Native (lane adapter-detect): the adapter was asked for, none is there, Wi-Fi is used (the toast
@@ -1383,6 +1397,7 @@ static mlxr_server* connectChosen(Net* n, int i, const char* override) {
             const char* addr = plan->c[pick].address;
             uint16_t port = plan->c[pick].port ? plan->c[pick].port : plan->default_port;
             s = mlxr_server_new(&n->id, addr, port);
+            mlxr_server_set_stop(s, leftWhileDown);
             mlxr_server_set_https_port(s, rec->https_port ? rec->https_port : MLXR_DEFAULT_HTTPS_PORT);
             mlxr_server_set_pinned_cert(s, pem, &err);
             if (mlxr_server_get_info(s, true, &n->comp[i], NULL, &err) == MLXR_OK) {
@@ -1580,9 +1595,7 @@ static const char* vrRateAppName(int appId) {
 // Disconnect or Exit before the PC is asked for the app: its stop is queued. Or the app is quitting
 // reconnect: the same during a try after a drop (launchStream's)
 static int startCancelled(int reconnect) {
-    pthread_mutex_lock(&g_lock);
-    int gone = launcher_start_given_up(&g_launch, reconnect) || atomic_load(&g_workerQuit);
-    pthread_mutex_unlock(&g_lock);
+    int gone = startGone(reconnect);
     if (gone) MLOG_I("%s", reconnect ? "reconnect: stopped by the user during the try"
                                      : "the start was cancelled before the app was asked for: not starting it");
     return gone;
@@ -1980,7 +1993,13 @@ static void stopStream(Net* n, int quitHost) {
     mlxr_hotspot_end(&g_hotspotGuard);
     atomic_store(&g_linkDown, 0);
     int pc = n->streamPc;
-    if (quitHost && pc >= 0 && n->srv[pc]) quitHostApp(n, pc);
+    if (!quitHost || pc < 0 || !n->srv[pc]) return;
+    // Native (1.6.0): a PC that is gone is found out first, in 2 s at most: the quit itself waits longer
+    mlxr_error err = { 0 };
+    mlxr_computer c;
+    if (linkDown && mlxr_server_get_info(n->srv[pc], true, &c, NULL, &err) != MLXR_OK)
+        MLOG_W("the host's session is not ended: %s does not answer (%s)", n->hosts.v[pc].name, err.msg);
+    else quitHostApp(n, pc);
 }
 
 // ---- Native (lane wave3-session): auto-reconnect (stream/reconnect.h) ----
@@ -2189,7 +2208,7 @@ static void streamEnded(Net* n) {
 // Native (lane streaming-160): the reconnect series is over (the longer one, 1.6.0, may only wait). When the PC still
 // answers with the same app running, the headset offers one more try at half the bitrate; the stream is held as it is while the offer is up (scene
 // kept, g_streaming and the launcher's state left alone, nothing said to --exit-to-caller's flat window). 1 when the
-// offer is up, 0 for the old way out.
+// offer is up or the user has left, 0 for the old way out.
 static int offerLowerRate(Net* n) {
     MlxrLowerCase c = { .enabled = g_settings.lower_bitrate_offer, .lowered = g_loweredKbps > 0 || g_lowerAsked,
                         .flat = atomic_load(&g_fvFlat),
@@ -2201,6 +2220,7 @@ static int offerLowerRate(Net* n) {
     g_choiceAt[pc] = 0;
     mlxr_server* s = connectChosen(n, pc, NULL);
     int answered = s != NULL && mlxr_server_get_info(s, true, &n->comp[pc], NULL, &err) == MLXR_OK;
+    if (startCancelled(1)) return 1; // native (1.6.0): the user left meanwhile: the queued stop does the rest
     if (!mlxr_lower_pc_ready(answered, answered ? n->comp[pc].current_game : 0, app)) {
         MLOG_I("lower bitrate: not offered (%s)", answered ? "the app is not running on the PC" : "the PC does not answer");
         return 0;

@@ -353,6 +353,8 @@ typedef struct {
                                  * system's table itself; tests with a fake table leave it off) */
     bool vpn_set_aside;         /* the outcome: a VPN candidate answered and was not used, a direct one was */
     char vpn_note[200];         /* the log line about VPN addresses ("" when the PC has none) */
+    /* Native (1.6.0) */
+    bool (*stop)(void);         /* asked while probing, on the caller's thread: true breaks the probe off (NULL never) */
 } mlxr_net_plan;
 
 void mlxr_net_plan_init(mlxr_net_plan *p, mlxr_net_pref pref, const char *source, uint16_t http_port,
