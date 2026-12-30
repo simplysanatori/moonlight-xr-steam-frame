@@ -321,7 +321,7 @@ typedef struct {
 // on against off (the same case without the window; no layer there is the void's clear colour, or black)
 static Seen look(const char* name, const Shot* on, const Shot* off, const uint8_t clear[3]) {
     Seen n = { 0 };
-    int holeBad = 0, underBad = 0, outAlpha = 0, outColour = 0, worst = 0, softBad = 0;
+    int holeBad = 0, underBad = 0, underWorst = 0, outAlpha = 0, outColour = 0, worst = 0, softBad = 0;
     // a pixel is under 5 mm across at the window's 1 m
     const float px = 1.5f * 2.0f * 1.2f * tanf(50.0f * (float)M_PI / 180.0f) / (float)on->w;
     for (int e = 0; e < 2; e++) {
@@ -340,7 +340,9 @@ static Seen look(const char* name, const Shot* on, const Shot* off, const uint8_
                 if (pic) {
                     // The picture, whole, over the opening as anywhere else
                     if (in > px) n.under++;
-                    underBad += p[3] != 255 || d != 0;
+                    // (a step of 255 is rounding: locked to the head it is drawn in the room's space with the window on)
+                    underBad += p[3] != 255 || d > 1;
+                    if (d > underWorst) underWorst = d;
                 }
                 else if (in > PASSWIN_FEATHER * passwinHeight(&worldCtx->passWin) + px) {
                     n.hole++;
@@ -361,8 +363,8 @@ static Seen look(const char* name, const Shot* on, const Shot* off, const uint8_
         }
     }
     printf("  %s: %d pixels in the opening, %d not clear; %d outside, %d not opaque, %d of another colour (most %d); "
-           "%d of the picture over it, %d changed; %d soft\n", name, n.hole, holeBad, n.out, outAlpha, outColour, worst,
-           n.under, underBad, n.soft);
+           "%d of the picture over it, %d changed (most %d); %d soft\n", name, n.hole, holeBad, n.out, outAlpha, outColour, worst,
+           n.under, underBad, underWorst, n.soft);
     CHECK(holeBad == 0 && outAlpha == 0 && outColour == 0 && underBad == 0 && softBad == 0);
     CHECK(n.hole > 300 && n.out > 5000 && n.soft > 50);
     return n;
