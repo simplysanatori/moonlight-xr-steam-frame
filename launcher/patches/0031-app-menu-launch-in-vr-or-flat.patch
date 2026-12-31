@@ -10,7 +10,7 @@ Flat window setting off, one item starts the stream as before. The stream settin
  1 file changed, 34 insertions(+), 23 deletions(-)
 
 diff --git a/app/gui/AppView.qml b/app/gui/AppView.qml
-index d61e23b..3f1209b 100644
+index d61e23b..44bb3b3 100644
 --- a/app/gui/AppView.qml
 +++ b/app/gui/AppView.qml
 @@ -140,6 +140,21 @@ CenteredGridView {
@@ -20,7 +20,7 @@ index d61e23b..3f1209b 100644
 +    function logMenu()
 +    {
 +        var menu = currentItem.appContextMenu
-+        menu.opened.connect(function() {
++        menu.openedChanged.connect(function() { Qt.callLater(function() {   // once the first item has the focus
 +            var items = []
 +            for (var i = 0; i < menu.count; i++) {
 +                var item = menu.itemAt(i)
@@ -29,7 +29,7 @@ index d61e23b..3f1209b 100644
 +                }
 +            }
 +            console.info("MLXR_LAUNCHER_LIBRARY: menu=" + items.join("|"))
-+        })
++        }) })
 +        menu.open()
 +    }
      function refuseQuit()
