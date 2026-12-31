@@ -6,14 +6,14 @@ Split screens, a passthrough window, and a much better keyboard.
 
 ### Added
 
-- **Split screen:** Two, Three or Wide centre, for ultrawide streams.
+- **Split screen:** Two, Three or Wide centre, for ultrawide streams. It works in the void and in passthrough, not in a room.
 - **Passthrough window:** see your keyboard from the void or a room.
 - **Test Stream** in a PC's menu finds stream settings for your network.
 - **Keyboard:** Moonlight XR, Steam (experimental) or Full Keyboard (experimental). Hold a letter for its accents.
 - **Keyboard layouts:** Russian, Ukrainian, Korean and Japanese.
 - **Type as text**, for when the PC's keyboard layout doesn't match.
 - **PC Keys:** Panel, On wrist or Floating. Up to 32 macros, with Hold for push to talk and macros for one app.
-- **Motion aim** for shooters: Right or Left controller.
+- **Motion aim** (gyro) for shooters: Right or Left controller.
 - **Controllers start as:** Pointer or Gamepad.
 - **Gamepad:** dead zone, trigger threshold, stick response and rumble for each hand.
 - **Gyro as mouse** and **Gamepad trackpad** as a mouse.
