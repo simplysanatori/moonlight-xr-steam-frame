@@ -15,8 +15,9 @@ namespace cef {
 
 constexpr int kDefaultPort = 8080;
 enum { kExitFailed = 1, kExitUsage = 2, kExitUnreachable = 3, kExitNoApi = 4 };
-// cef --show / --look: no frame for the window, not shown, cannot tell, the dashboard closed (see below)
-enum { kExitNoFrame = 10, kExitNotShown = 11, kExitCannotTell = 12, kExitClosed = 13 };
+// cef --show / --look: no frame for the window, not shown, cannot tell, the dashboard closed, Steam's overlay page of
+// the app in its place (see below)
+enum { kExitNoFrame = 10, kExitNotShown = 11, kExitCannotTell = 12, kExitClosed = 13, kExitOverlayPage = 14 };
 
 // Steam answered, but not with what was asked for.
 struct CefError : std::runtime_error { using std::runtime_error::runtime_error; };

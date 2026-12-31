@@ -1,8 +1,10 @@
 // A stand-in libopenvr_api.so for the steam-keyboard test, its vtables built from the real openvr.h as
 // fake_openvr_input.cpp's are. FAKE_KB is what comes on the overlay's events once the keyboard is open, FAKE_KB_APP
 // on the application's: tHEX (a character event), closed, done, one a look. FAKE_KB_ERR: the error the call gives.
-// FAKE_KB_NO_OVERLAY: no IVROverlay. FAKE_KB_OTHER: another keyboard's overlay is up for so many looks. The calls go
-// to stderr. GPLv3.
+// FAKE_KB_NO_OVERLAY: no IVROverlay. FAKE_KB_OTHER: another keyboard's overlay is up for so many looks, FAKE_KB_PANEL:
+// Full Keyboard's. FAKE_KB_BUTTON: the button's looks, a letter each: d down, u up, x not given, the last one stays;
+// without it there is no IVRInput. FAKE_KB_KEY: the application SteamVR takes the process for. The calls go to stderr.
+// GPLv3.
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -28,8 +30,8 @@ template <typename F> size_t slotOf(F pmf) {
 
 #define SLOTS 320
 struct FakeObj { void** vtbl; };
-void *g_sysT[SLOTS], *g_ovT[SLOTS];
-FakeObj g_sys = { g_sysT }, g_ov = { g_ovT };
+void *g_sysT[SLOTS], *g_ovT[SLOTS], *g_appT[SLOTS], *g_inT[SLOTS];
+FakeObj g_sys = { g_sysT }, g_ov = { g_ovT }, g_apps = { g_appT }, g_in = { g_inT };
 bool g_open = false;
 std::string g_key;
 
@@ -81,14 +83,15 @@ EVROverlayError Create(void*, const char* key, const char*, VROverlayHandle_t* h
 }
 EVROverlayError Destroy(void*, VROverlayHandle_t) { std::fprintf(stderr, "DestroyOverlay\n"); return VROverlayError_None; }
 EVROverlayError Find(void*, const char* key, VROverlayHandle_t* h) {
-    *h = std::strcmp(key, "valve.steam.gamepadui.keyboard") == 0 ? 7 : std::strcmp(key, "betterframe.keyboard") == 0 && getenv("FAKE_KB_OTHER") ? 8 : 0;
+    *h = std::strcmp(key, "valve.steam.gamepadui.keyboard") == 0 ? 7 : std::strcmp(key, "betterframe.keyboard") == 0 && getenv("FAKE_KB_OTHER") ? 8
+            : std::strcmp(key, "org.framekeyboard.panel") == 0 && getenv("FAKE_KB_PANEL") ? 9 : 0;
     return *h ? VROverlayError_None : VROverlayError_UnknownOverlay;
 }
 int g_looks = 0;   // at Steam's keyboard, said at the end
 bool Visible(void*, VROverlayHandle_t h) {
     g_looks += h == 7;
-    static int looks = atoi(env("FAKE_KB_OTHER", "0"));
-    return h == 7 ? g_open : looks-- > 0;
+    static int looks = atoi(env("FAKE_KB_OTHER", "0")), panel = atoi(env("FAKE_KB_PANEL", "0"));
+    return h == 7 ? g_open : h == 9 ? panel-- > 0 : looks-- > 0;
 }
 const char* ErrName(void*, EVROverlayError e) { return e == VROverlayError_KeyboardAlreadyInUse ? "VROverlayError_KeyboardAlreadyInUse" : "VROverlayError_Fake"; }
 // FAKE_KB_DASH: the dashboard is open from the second look on, for so many looks
@@ -112,8 +115,58 @@ EVROverlayError ShowFor(void*, VROverlayHandle_t, EGamepadTextInputMode, EGamepa
 void Hide(void*) { std::fprintf(stderr, "HideKeyboard\n"); g_open = false; }
 void Place(void*, ETrackingUniverseOrigin, const HmdMatrix34_t* m) { std::fprintf(stderr, "place %.2f %.2f %.2f\n", m->m[0][3], m->m[1][3], m->m[2][3]); }
 
+// The button: only for a process known as itself, with its actions loaded
+std::string g_appKey, g_action;
+bool g_loaded = false;
+int g_buttonLooks = 0;
+EVRApplicationError AddManifest(void*, const char* path, bool) {
+    FILE* f = std::fopen(path, "r");
+    if (f) std::fclose(f);
+    return f ? VRApplicationError_None : VRApplicationError_InvalidManifest;
+}
+EVRApplicationError Identify(void*, uint32_t, const char* key) {
+    g_appKey = env("FAKE_KB_KEY", key);
+    return VRApplicationError_None;
+}
+EVRApplicationError KeyOf(void*, uint32_t, char* out, uint32_t size) {
+    std::snprintf(out, size, "%s", g_appKey.c_str());
+    return VRApplicationError_None;
+}
+EVRInputError SetManifest(void*, const char* path) {
+    FILE* f = std::fopen(path, "r");
+    if (f) std::fclose(f);
+    g_loaded = f != nullptr;
+    return f ? VRInputError_None : VRInputError_NameNotFound;
+}
+EVRInputError SetHandle(void*, const char*, VRActionSetHandle_t* h) { *h = 1; return VRInputError_None; }
+EVRInputError ActionHandle(void*, const char* name, VRActionHandle_t* h) {
+    std::fprintf(stderr, "action %s\n", name);
+    *h = 2;
+    return VRInputError_None;
+}
+EVRInputError Update(void*, VRActiveActionSet_t* s, uint32_t, uint32_t n) {
+    g_buttonLooks++;
+    return g_loaded && n == 1 && s->ulActionSet == 1 ? VRInputError_None : VRInputError_InvalidHandle;
+}
+EVRInputError Digital(void*, VRActionHandle_t, InputDigitalActionData_t* d, uint32_t size, VRInputValueHandle_t) {
+    std::memset(d, 0, size);
+    std::string s = env("FAKE_KB_BUTTON", "x");
+    char c = s[(size_t)g_buttonLooks < s.size() ? (size_t)g_buttonLooks - 1 : s.size() - 1];
+    d->bActive = c != 'x';
+    d->bState = c == 'd';
+    return VRInputError_None;
+}
+
 void build() {
-    for (int i = 0; i < SLOTS; i++) g_sysT[i] = g_ovT[i] = (void*)stub;
+    for (int i = 0; i < SLOTS; i++) g_sysT[i] = g_ovT[i] = g_appT[i] = g_inT[i] = (void*)stub;
+    g_appT[slotOf(&IVRApplications::AddApplicationManifest)] = (void*)AddManifest;
+    g_appT[slotOf(&IVRApplications::IdentifyApplication)] = (void*)Identify;
+    g_appT[slotOf(&IVRApplications::GetApplicationKeyByProcessId)] = (void*)KeyOf;
+    g_inT[slotOf(&IVRInput::SetActionManifestPath)] = (void*)SetManifest;
+    g_inT[slotOf(&IVRInput::GetActionSetHandle)] = (void*)SetHandle;
+    g_inT[slotOf(&IVRInput::GetActionHandle)] = (void*)ActionHandle;
+    g_inT[slotOf(&IVRInput::UpdateActionState)] = (void*)Update;
+    g_inT[slotOf(&IVRInput::GetDigitalActionData)] = (void*)Digital;
     g_sysT[slotOf(&IVRSystem::SetSDKVersion)] = (void*)SetSDKVersion;
     g_sysT[slotOf(&IVRSystem::GetDeviceToAbsoluteTrackingPose)] = (void*)HeadPose;
     g_sysT[slotOf(&IVRSystem::PollNextEvent)] = (void*)PollApp;
@@ -142,6 +195,8 @@ uint32_t VR_InitInternal2(EVRInitError* e, EVRApplicationType type, const char*)
 void* VR_GetGenericInterface(const char* name, EVRInitError* e) {
     *e = VRInitError_None;
     if (std::strcmp(name, IVRSystem_Version) == 0) return &g_sys;
+    if (std::strcmp(name, IVRApplications_Version) == 0 && getenv("FAKE_KB_BUTTON")) return &g_apps;
+    if (std::strcmp(name, IVRInput_Version) == 0 && getenv("FAKE_KB_BUTTON")) return &g_in;
     if (std::strcmp(name, IVROverlay_Version) == 0 && !getenv("FAKE_KB_NO_OVERLAY")) return &g_ov;
     *e = VRInitError_Init_InterfaceNotFound;
     return nullptr;

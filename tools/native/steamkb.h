@@ -24,14 +24,22 @@ int stateMods(unsigned state);
 char chordChar(char c, unsigned state);
 std::string hexOf(const char* bytes, size_t n);
 
-// Steam opens its keyboard on the app's overlay page and brings the dashboard up for it. A dashboard that comes up
-// in the first seconds is closed, three times at the most; one that was open before, or opens later, is the user's.
+// Steam opens its keyboard on the app's overlay page and brings the dashboard up for it, often twice. A dashboard
+// that comes up in the first seconds is closed at once; one that was open before, or opens later, is the user's.
 struct DashWatch {
     bool armed = false;
     int tries = 0;
     double until = 0, last = 0;
     void start(bool open, double now);
     bool close(bool open, double now);   // whether to close it now
+};
+
+// A keyboard in place of Steam's that was hidden on the keyboard itself: up once, and away for a moment. The
+// dashboard over it is no hiding
+struct AwayWatch {
+    bool was = false;
+    double since = -1;
+    bool away(bool visible, bool dashboard, double now);
 };
 
 int run(const std::vector<std::string>& args);

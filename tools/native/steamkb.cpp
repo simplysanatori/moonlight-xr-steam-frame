@@ -6,12 +6,14 @@
 // closes it when the other end of stdin goes.
 //
 // ROUTE:
-//   overlay  IVROverlay::ShowKeyboardForOverlay for an overlay of ours that is never shown. The text comes as that
-//            overlay's events, so nothing else on the headset gets it. What the client uses
+//   overlay [BUTTONS]
+//            IVROverlay::ShowKeyboardForOverlay for an overlay of ours that is never shown. The text comes as that
+//            overlay's events, so nothing else on the headset gets it. What the client uses. BUTTONS, by commas, are
+//            the controller's that open and close it, by the client's names (kbbutton.h)
 //   app      IVROverlay::ShowKeyboard, the text as the application's events
 //   window   steam://open/keyboard, the text as key presses in a small window of ours on gamescope's X display
 //   keys     the same, for a keyboard that Steam opens in place of its own (Full Keyboard): the keys that type nothing
-//            and the ones with Ctrl, Alt or Win come as keys, down and up. That it was closed can't be told
+//            and the ones with Ctrl, Alt or Win come as keys, down and up. That it was closed is told by its overlay
 //   probe    each in turn for PROBE_S seconds, with everything that happens as "log" lines
 //
 // stdout, a line each:
@@ -26,6 +28,9 @@
 //   steams          route keys: Steam's own keyboard is what came up
 //   dash N          route keys: the dashboard that came up with it was closed, for the Nth time
 //   other KEY       closed, with another keyboard's overlay up in its place
+//   panel 0|1       route keys: whether the other keyboard's overlay is drawn
+//   button NAME 0|1 route overlay: whether SteamVR gives us that button now
+//   press NAME      it was pressed and let go of
 //   closed WHY      closed from Steam's side
 //   log TEXT, note TEXT     the probe's: for the log, for the headset
 #include "steamkb.h"
@@ -49,6 +54,7 @@
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
 
+#include "kbbutton.h"
 #include "openvr.h"
 #include "screen.h"
 #include "util.h"
@@ -66,6 +72,8 @@ namespace {
 const char* const kSteamOverlay = "valve.steam.gamepadui.keyboard";
 // BetterFrame Keyboard's (its two copies): it closes Steam's as soon as that opens and shows itself
 const char* const kOthers[] = { "betterframe.keyboard", "betterframe.keyboard.b" };
+// Full Keyboard's, by the name SteamVR lists it under: nobody says that it was hidden
+const char* const kPanel = "org.framekeyboard.panel";
 // Each key as it is pressed, not the whole text at Done; and the arrows with it. Not Modal: that takes all focus,
 // the stream's sound with it, and the client keeps its own ray off the PC
 const uint32_t kFlags = vr::KeyboardFlag_Minimal | vr::KeyboardFlag_ShowArrowKeys;
@@ -101,6 +109,8 @@ typedef const char* (*ErrNameFn)(vr::EVRInitError);
 struct Vr {
     vr::IVRSystem* sys = nullptr;
     vr::IVROverlay* ov = nullptr;
+    vr::IVRApplications* apps = nullptr;
+    vr::IVRInput* in = nullptr;
     ShutFn shut = nullptr;
     vr::VROverlayHandle_t mine = vr::k_ulOverlayHandleInvalid, steam = vr::k_ulOverlayHandleInvalid;
 
@@ -128,6 +138,8 @@ struct Vr {
         }
         sys = (vr::IVRSystem*)getIf(vr::IVRSystem_Version, &e);
         ov = (vr::IVROverlay*)getIf(vr::IVROverlay_Version, &e);
+        apps = (vr::IVRApplications*)getIf(vr::IVRApplications_Version, &e);   // for the button: it goes without
+        in = (vr::IVRInput*)getIf(vr::IVRInput_Version, &e);
         if (!sys || !ov) {
             why = std::string("SteamVR has no ") + (!sys ? vr::IVRSystem_Version : vr::IVROverlay_Version);
             return false;
@@ -142,6 +154,8 @@ struct Vr {
         shut = nullptr;
         ov = nullptr;
         sys = nullptr;
+        apps = nullptr;
+        in = nullptr;
     }
     // Whether Steam's keyboard is drawn: 0, 1, or -1 when SteamVR knows no such overlay
     int visible() {
@@ -152,11 +166,16 @@ struct Vr {
         }
         return ov->IsOverlayVisible(steam) ? 1 : 0;
     }
+    // Whether an overlay of that name is drawn: 0, 1, or -1 when SteamVR knows none
+    int shown(const char* key) {
+        vr::VROverlayHandle_t h = vr::k_ulOverlayHandleInvalid;
+        if (!ov || ov->FindOverlay(key, &h) != vr::VROverlayError_None) return -1;
+        return ov->IsOverlayVisible(h) ? 1 : 0;
+    }
     // Another keyboard that is up in its place, or NULL
     const char* other() {
         for (const char* key : kOthers) {
-            vr::VROverlayHandle_t h = vr::k_ulOverlayHandleInvalid;
-            if (ov && ov->FindOverlay(key, &h) == vr::VROverlayError_None && ov->IsOverlayVisible(h)) return key;
+            if (shown(key) == 1) return key;
         }
         return nullptr;
     }
@@ -281,6 +300,12 @@ struct Opening {
     double visibleS = 0;
     bool steams = false;    // route keys: it is Steam's keyboard that stays
     DashWatch dash;
+    std::vector<std::string> names;   // route overlay: the buttons that close it
+    Buttons buttons;
+    AwayWatch panel;
+    int panelSeen = -1;
+    double panelS = 0;      // the last look at it
+    bool hidden = false;    // it was hidden by hand, and Steam is still to be told
 
     Opening(Vr& v, const std::string& r, bool p) : vr(v), route(r), probe(p) {}
 
@@ -343,6 +368,10 @@ struct Opening {
             return e == vr::VROverlayError_KeyboardAlreadyInUse ? 2 : 1;
         }
         open = true;
+        if (!names.empty()) {
+            std::string no;
+            if (!buttons.start(vr.apps, vr.in, names, no)) say("button %s 0 %s", names[0].c_str(), no.c_str());
+        }
         // Where Steam puts it: SteamVR draws a handle under an overlay's keyboard and moves its own place for the
         // keyboard with it, which one of ours by SetKeyboardTransformAbsolute doesn't follow
         bool ours = getEnv("MLXR_STEAM_KEYBOARD_PLACE", "0") == "1";
@@ -427,6 +456,20 @@ struct Opening {
             screen::hideDashboard();
             say("dash %d", dash.tries);
         }
+        std::vector<const Buttons::One*> changed;
+        const char* over = buttons.look(changed);
+        for (const Buttons::One* b : changed) say("button %s %d", b->name.c_str(), b->press.live);
+        if (over && open) say("press %s", over);
+        if (route == "keys" && vr.ov && nowS() - panelS > 0.1) {
+            panelS = nowS();
+            int p = vr.shown(kPanel);
+            if (p >= 0 && p != panelSeen) say("panel %d", p);
+            panelSeen = p;
+            if (panel.away(p == 1, vr.ov->IsDashboardVisible(), panelS)) {
+                hidden = true;
+                closed("hidden on the keyboard");
+            }
+        }
         int v = vr.visible();
         if (v != visible) {
             if (probe) say("log %s: Steam's keyboard %s", route.c_str(), v < 0 ? "has no overlay SteamVR knows" : v ? "is visible" : "is not visible");
@@ -444,7 +487,7 @@ struct Opening {
     }
 
     void end() {
-        if (open && inWindow()) {
+        if ((open || hidden) && inWindow()) {   // hidden: or Steam takes it for open, and the next call for nothing
             std::string why;
             steamUrl("steam://close/keyboard", why);
         }
@@ -503,17 +546,24 @@ int probeAll(Vr& vr, const std::string& noVr) {
 
 void DashWatch::start(bool open, double now) {
     armed = !open;
-    until = now + 4;
+    until = now + 3;
     tries = 0;
     last = 0;
 }
 
 bool DashWatch::close(bool open, double now) {
-    if (now >= until || tries >= 3) armed = false;
-    if (!armed || !open || (tries > 0 && now - last < 0.6)) return false;
+    if (now >= until || tries >= 12) armed = false;
+    if (!armed || !open || (tries > 0 && now - last < 0.12)) return false;
     tries++;
     last = now;
     return true;
+}
+
+bool AwayWatch::away(bool visible, bool dashboard, double now) {
+    was |= visible;
+    if (visible || dashboard || !was) since = -1;
+    else if (since < 0) since = now;
+    return since >= 0 && now - since >= 0.5;
 }
 
 std::string hexOf(const char* bytes, size_t n) {
@@ -632,7 +682,7 @@ char chordChar(char c, unsigned s) {
 int run(const std::vector<std::string>& args) {
     std::string route = args.empty() ? "" : args[0];
     if (route != "overlay" && route != "app" && route != "window" && route != "keys" && route != "probe") {
-        std::fprintf(stderr, "usage: mlxr-frame-tools steam-keyboard overlay|app|window|keys|probe\n");
+        std::fprintf(stderr, "usage: mlxr-frame-tools steam-keyboard overlay [BUTTONS]|app|window|keys|probe\n");
         return 2;
     }
     signal(SIGPIPE, SIG_IGN);
@@ -661,6 +711,7 @@ int run(const std::vector<std::string>& args) {
     else {
         if (!haveVr) vr.stop();
         Opening o(vr, route, false);
+        if (route == "overlay" && args.size() > 1) o.names = buttonNames(args[1]);
         int res = o.start(why);
         if (res != 0) {
             say("%s %s", res == 2 ? "busy" : "fail", why.c_str());
@@ -671,7 +722,7 @@ int run(const std::vector<std::string>& args) {
             bool gone = false;
             double at = nowS();
             // Let go of: straight to closing it. A step may wait on Steam for the dashboard, and the client stops us soon
-            // Full Keyboard doesn't say that it closed, so this may go on for the whole stream. Keys wake it at once
+            // Full Keyboard may stay up for the whole stream. Keys wake it at once
             while (o.open && !(gone = letGo(o.win.fd < 0 || o.dash.armed ? 15 : 50, o.win.fd))) o.step();
             // Closed as it opened, another keyboard may be in its place: then it is over once that one has gone too
             double last = nowS(), wait = last - at < 1.5 ? 1.0 : 0.0;

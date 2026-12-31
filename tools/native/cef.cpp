@@ -666,9 +666,14 @@ bool vrcmd(const std::vector<std::string>& args, std::string* out = nullptr) {
 class Overlays {
 public:
     explicit Overlays(const std::string& appid)
-        : key("valve.steam.desktopgame." + std::to_string(std::stoull(appid))), start_(std::chrono::steady_clock::now()) {}
+        : key("valve.steam.desktopgame." + std::to_string(std::stoull(appid))),
+          page_("valve.steam.gamepadui.appoverlay." + std::to_string(std::stoull(appid)) + "."), start_(std::chrono::steady_clock::now()) {}
     const std::string key;
     bool known = false, shown = false, framed = false, listed = false;
+    // Steam's overlay page of the app is what the dashboard shows, with nothing on it. SteamVR's frame of the app has
+    // that page, the window's and one for VR; once the first was opened in VR (a keyboard Steam opens does) it can
+    // stay for the window, and then neither asking for the window nor docking it changes a thing: only a new page does
+    bool overlayPage = false;
     int dashboard = -1;   // dashboardOpen()
 
     double elapsed() const {
@@ -696,7 +701,7 @@ public:
     // known: the listing says; listed, framed: the window's overlay is there, and is the dashboard's; shown: it is
     // visible and so is a layer of it; dashboard: open, closed or -1 (dashboardOpen)
     void look() {
-        known = shown = framed = listed = false;
+        known = shown = framed = listed = overlayPage = false;
         dashboard = -1;
         std::string listing;
         if (!vrcmd({"--overlays"}, &listing)) return;
@@ -705,6 +710,7 @@ public:
         if (!any) return;
         std::vector<std::string> by;
         dashboard = dashboardOpen(listing, key, &by);
+        for (const std::string& b : by) overlayPage |= startsWith(b, page_) && b.find(" visible") != std::string::npos;
         OverlayLines o = overlayLines(listing, key);
         if (!o.listed) {
             known = true;
@@ -720,6 +726,7 @@ public:
                     std::to_string(o.layers) + " layers visible [" + headChars(o.own, 300) + "]",
                 "window");
         }
+        overlayPage &= known && framed && !shown;
         std::string joined;
         for (size_t i = 0; i < by.size(); i++) joined += (i ? ", " : "") + by[i];
         say(std::string("the dashboard is ") + (dashboard == 1 ? "open" : dashboard == 0 ? "closed" : "not known to be open or closed") +
@@ -728,6 +735,7 @@ public:
     }
 
 private:
+    const std::string page_;
     std::chrono::steady_clock::time_point start_;
     std::map<std::string, std::string> said_;
 };
@@ -794,7 +802,7 @@ int look(const std::string& appid) {
         o.say("cannot tell from vrcmd --overlays");
         return kExitCannotTell;
     }
-    return o.shown ? 0 : o.framed ? kExitNotShown : kExitNoFrame;
+    return o.shown ? 0 : o.overlayPage ? kExitOverlayPage : o.framed ? kExitNotShown : kExitNoFrame;
 }
 
 int show(const std::string& appid, double seconds) {
@@ -815,6 +823,10 @@ int show(const std::string& appid, double seconds) {
     sleepS(0.75);   // the dashboard makes the frame a moment after the overlay can show
     for (size_t n = 1; n <= kShowTries.size(); n++) {
         std::vector<std::string> docks = kShowTries[n - 1];
+        if (o.overlayPage) {
+            o.say("not shown: Steam's overlay page is up in its place");
+            return kExitOverlayPage;
+        }
         // Nothing here opens a dashboard that is closed: the player closed it, or the headset is off
         if (o.dashboard < 0) {
             o.say("cannot tell whether the dashboard is open, left alone");
@@ -850,7 +862,7 @@ int show(const std::string& appid, double seconds) {
             return kExitCannotTell;
         }
     }
-    return o.framed ? kExitNotShown : kExitNoFrame;
+    return o.overlayPage ? kExitOverlayPage : o.framed ? kExitNotShown : kExitNoFrame;
 }
 
 // ---- the command lines -------------------------------------------------------------------------------

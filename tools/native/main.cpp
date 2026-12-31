@@ -12,7 +12,7 @@
 //   vrtiming SECONDS [OUT]              SteamVR frame timing log (the old tools/vrtiming.py)
 //   screen theater|dashboard APPID ...  where SteamVR shows the client's flat window (flat <-> VR)
 //   steam-controller                    the Steam Controller that Controller Utils tracks, for the client's pointer
-//   steam-keyboard ROUTE                Steam's own keyboard, for typing to the PC from the client
+//   steam-keyboard ROUTE [BUTTONS]      Steam's own keyboard, for typing to the PC from the client
 #include <cstdio>
 #include <cstring>
 #include <string>
