@@ -49,7 +49,7 @@ Split screens, a passthrough window, and a much better keyboard.
 ### Known issues
 
 - Full Keyboard doesn't open every time. The Moonlight XR keyboard opens instead.
-- Media keys do nothing on a Linux PC. On a Windows PC, turn off Always Send Scancodes if they type a letter.
+- Media keys do nothing on Linux. In Windows, turn off Always Send Scancodes if they type a letter.
 - Fast-moving edges can smear a little in 3D.
 
 ### Reporting a problem
