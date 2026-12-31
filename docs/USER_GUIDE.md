@@ -1200,7 +1200,7 @@ The conversion uses Anthy from the headset's SteamOS. Without it the keyboard ty
 
 ### Steam's keyboard
 
-Set **Keyboard** to **Steam** (the cog's Controls tab, or the launcher's Settings page under Input settings) to type to the PC with Steam's own keyboard. If you use another keyboard in place of Steam's, that one opens. The bar's Keyboard button, the `app:keyboard` binding and Y in a gamepad's mouse mode open it.
+This is experimental. Set **Keyboard** to **Steam** (the cog's Controls tab, or the launcher's Settings page under Input settings) to type to the PC with Steam's own keyboard. If you use another keyboard in place of Steam's, that one opens. The bar's Keyboard button, the `app:keyboard` binding and Y in a gamepad's mouse mode open it.
 
 - Accents, emoji and finished Japanese or Korean words go to the PC as text. Plain letters go as the keys of a US keyboard, unless [Type as text](#type-as-text) is on. Enter, Backspace, Tab, Esc and the arrows go as keys.
 - While it's up, the controllers don't click or scroll on the PC, and the gamepad rests.
@@ -1210,7 +1210,7 @@ Set **Keyboard** to **Steam** (the cog's Controls tab, or the launcher's Setting
 
 ### Full Keyboard
 
-Set **Keyboard** to **Full Keyboard** to type to the PC with the [Full Keyboard](https://github.com/TaiKeid/steam-frame-full-keyboard) app. Install and start it first. The bar's Keyboard button, the `app:keyboard` binding and Y in a gamepad's mouse mode ask for it, and a second press closes it.
+This is experimental, and it doesn't open every time. Set **Keyboard** to **Full Keyboard** to type to the PC with the [Full Keyboard](https://github.com/TaiKeid/steam-frame-full-keyboard) app. Install and start it first. The bar's Keyboard button, the `app:keyboard` binding and Y in a gamepad's mouse mode ask for it, and a second press closes it.
 
 - Ctrl, Alt, Win and shortcuts reach the PC, as they do in the flat window.
 - If it isn't installed, you get a notice and your choice stays as it was. If it's removed later, the Moonlight XR keyboard opens.

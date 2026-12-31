@@ -2,62 +2,57 @@
 
 ## 1.6.0 (December 2026)
 
-Split screens, a stream test that finds settings for you, a much better keyboard, and motion aim.
+Split screens, a passthrough window, and a much better keyboard.
 
 ### Added
 
-- **Split screen:** Two, Three or Wide centre. Shows an ultrawide stream as separate screens you can place on their own. Each screen has its own Curve.
-- **Test Stream** in a PC's menu: tries settings for about 90 seconds, then offers Lowest Latency, Balanced and Best Picture.
-- **Motion aim:** the right controller's turn moves the PC's mouse and the buttons press keys.
-- **Pointing controller:** Either, Right or Left. The other controller presses keys.
-- **Keyboard:** hold a letter for its accents. Russian, Ukrainian, Korean and Japanese layouts. Japanese converts to kanji in the headset.
-- **Keyboard:** Moonlight XR, Steam or Full Keyboard.
-- **Accents and symbols:** Text or Compose key, for Linux PCs.
-- **PC Keys position:** Panel, On wrist or Floating. **PC Keys wrist:** Left or Right.
-- **PC Keys macros:** up to 32, and you can add, rename, move and remove them in the headset.
-- **Graphs** in Stats: frame time, GPU, CPU, GPU memory, temperature and network. Pause to look back up to five minutes, with a line on what caused a stutter.
-- **Stats position:** In front, Left wrist, Right wrist or Both wrists.
-- **Wrist glance:** the time, battery and time played.
-- **Look per app:** each app keeps its own picture, room and 3D settings.
-- **Favourites and recent apps** come first in the app list.
-- **View All Apps** for a PC that's asleep. Picking one wakes the PC and starts it.
-- **What's New** page.
-- **3D button:** hold it to pick Depth model, SBS, Top-bottom or Off.
-- **3D from the app's name:** add `[SBS]`, `[HSBS]`, `[TAB]` or `[HTAB]` to an app's name on the PC and it starts in 3D.
+- **Split screen:** Two, Three or Wide centre, for ultrawide streams.
+- **Passthrough window:** see your keyboard from the void or a room.
+- **Test Stream** in a PC's menu finds stream settings for your network.
+- **Keyboard:** Moonlight XR, Steam (experimental) or Full Keyboard (experimental). Hold a letter for its accents.
+- **Keyboard layouts:** Russian, Ukrainian, Korean and Japanese.
+- **Type as text**, for when the PC's keyboard layout doesn't match.
+- **PC Keys:** Panel, On wrist or Floating. Up to 32 macros, with Hold for push to talk and macros for one app.
+- **Motion aim** for shooters: Right or Left controller.
+- **Controllers start as:** Pointer or Gamepad.
+- **Gamepad:** dead zone, trigger threshold, stick response and rumble for each hand.
+- **Gyro as mouse** and **Gamepad trackpad** as a mouse.
+- **Look per app:** each app keeps its own picture, room and 3D.
 - **Depth model:** EdgePad.
-- **Steady depth** and **Swap eyes** in the 3D tab.
-- **Offer a lower bitrate** when a dropped stream can't reconnect.
-- **Seat** in the Room tab: Left, Middle or Right in the Home Theater, Front or Back in the Grand Cinema.
-- **Lighter rooms under load** in the Room tab.
-- **Crop** for each edge of the picture, **Edge fade** and **Rounded corners**.
-- **Gamepad:** dead zone, trigger threshold, stick response and rumble strength for each hand.
-- **Gyro as mouse:** Off, On or While the left trigger is held.
-- **Gamepad trackpad:** Gamepad or Mouse.
-- **Mouse speed** for Relative mouse mode.
+- **3D button:** hold it to pick Depth model, SBS, Top-bottom or Off.
+- **SBS 3D notice**, and 3D from an app's name with `[SBS]` or `[TAB]`.
+- **Picture shape:** As sent, 4:3, 16:10, 16:9, 21:9 or 32:9.
+- **Crop**, **Edge fade** and **Rounded corners**.
+- **Seat:** Left, Middle or Right in the Home Theater, Front or Back in the Grand Cinema.
+- **Graphs** in Stats.
+- **Reconnect for longer** and **Wake the PC while reconnecting**.
+- **Favourites**, **recent apps**, and **View All Apps** for a PC that's asleep.
 - **Back up settings** and **Restore settings**.
+- **Reverse scrolling** and **Swap left and right mouse buttons**.
 
 ### Changed
 
-- You can type with both hands on the Moonlight XR keyboard, and held keys repeat.
-- Press Shift twice for caps lock on the Compact keyboard.
-- Turning 3D off on an SBS or Top-bottom stream shows the whole PC picture.
-- Stats show the codec, 10-bit and HDR.
-- The stats log (`perf-*.csv`) has frame times, CPU, GPU, memory, power and temperatures.
+- **App menu:** Launch in VR and Launch in Flat, in place of Launch Game.
+- You can type with both hands, and held keys repeat.
 - Double clicks are easier to land on a big screen.
-- When the headset gets too hot, SBS and Top-bottom 3D stay on. They don't use the depth model.
+- The room, the glow and the 3D use less of the headset when they have nothing to do.
+- SBS and Top-bottom 3D stay on when the headset gets hot.
 
 ### Fixed
 
-- In the room grid, pointing between two rooms could draw a long line.
-- The bar's hidden buttons could catch the ray while the keyboard was open.
-- With two controllers pointing, a panel could switch between them.
+- Streams started in Flat ran at 90 instead of your refresh rate.
+- Installing an update set the headset's refresh rate back to 90 Hz.
+- Moonlight's window could stay invisible after a stream if you'd opened Steam's overlay in VR.
 - Keys and mouse buttons could stay held on the PC after the headset came off.
+- The sound didn't come back after the headset's sound service restarted.
+- In the room grid, a long line could be drawn between two rooms.
+- Force full range video lost the darkest and brightest shades.
 
 ### Known issues
 
-- Hovering an icon can draw a line across your view.
-- Media keys do nothing on a Linux PC. On a Windows PC with Apollo, Vibepollo or Sunshine they can type a letter instead. If they do, turn off Always Send Scancodes on the PC.
-- Accents need **Accents and symbols** set to Compose key on most Linux PCs.
+- Full Keyboard doesn't open every time. The Moonlight XR keyboard opens instead.
+- Media keys do nothing on a Linux PC. On a Windows PC, turn off Always Send Scancodes if they type a letter.
+- Fast-moving edges can smear a little in 3D.
 
 ## 1.5.0 (December 2026)
 

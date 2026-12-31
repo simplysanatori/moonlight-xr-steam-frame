@@ -5,14 +5,14 @@ Stream games and your desktop from your PC to a big screen on the Steam Frame. I
 ## What it does
 
 - Up to 144 Hz, with 10-bit video and HDR
-- Flat or curved screen, in one of three rooms or in passthrough
+- Flat, curved or split screen, in one of three rooms or in passthrough
 - 3D: 2D games in 3D with ZipDepth, or the PC's own 3D (SBS, Full-size SBS and Top-bottom)
 - Switch between VR and SteamVR's flat theatre window, even mid-stream
 - Designed around the Steam Frame controllers, with mouse and gamepad modes
 - Accessibility options, including Head aim, Eye tracking and Dwell click
 - Wi-Fi, plus the Steam Frame Wireless Adapter and direct connection over USB
 - Ultrawide and other aspect ratios up to 32:9, in VR and in the flat window
-- [Full Keyboard](https://github.com/TaiKeid/steam-frame-full-keyboard) support (in the flat window)
+- Steam's keyboard and [Full Keyboard](https://github.com/TaiKeid/steam-frame-full-keyboard) support (experimental)
 
 ## What I'm working on
 
@@ -31,11 +31,11 @@ Stream games and your desktop from your PC to a big screen on the Steam Frame. I
 
 ## Installing
 
-Grab `moonlight-xr-steam-frame-1.4.0-linux-arm64.tar.gz` and `SHA256SUMS` from [Releases](https://github.com/simplysanatori/moonlight-xr-steam-frame/releases), then:
+Grab `moonlight-xr-steam-frame-1.6.0-linux-arm64.tar.gz` and `SHA256SUMS` from [Releases](https://github.com/simplysanatori/moonlight-xr-steam-frame/releases), then:
 
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS
-tar xzf moonlight-xr-steam-frame-1.4.0-linux-arm64.tar.gz
+tar xzf moonlight-xr-steam-frame-1.6.0-linux-arm64.tar.gz
 cd MoonlightXRNative
 ./install.sh
 ```
