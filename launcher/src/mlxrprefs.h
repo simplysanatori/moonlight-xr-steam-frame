@@ -368,7 +368,7 @@ public:
         if (on != flatWindowOn() && MlxrHandoff::setFlatVrWindow(on)) emit changed();
     }
     bool cpuLimited() const;
-    // The app tile's Start in VR / Start in Flat (patch 0023): the next stream starts there
+    // The app tile's Launch in VR / Launch in Flat (patches 0023 and 0031): the next stream starts there
     Q_INVOKABLE void startNextIn(const QString& mode) { MlxrHandoff::setNextStart(mode); }
 
 signals:

@@ -570,7 +570,7 @@ Plan makePlan(const NvComputer& c, const NvApp& app, const StreamingPreferences&
     if (flatVrWindowOn() && qEnvironmentVariable("MLXR_LAUNCHER_FLAT_VR") != "0") {
         a << "--flat-vr" << "--mode-stdin";
         plan.flatVr = true;
-        // The app tile's Start in VR / Start in Flat, for this stream only
+        // The app tile's Launch in VR / Launch in Flat, for this stream only
         if (!s_nextStart.isEmpty() && s_nextStartSet.isValid() && s_nextStartSet.elapsed() < 120000) {
             a << "--start" << s_nextStart;
         }
@@ -2369,7 +2369,7 @@ static int selfTestPlan(const QString& spec)
     QTextStream out(stdout);
     MlxrProfiles* profiles = MlxrProfiles::get();
     out << "SELFTEST: before: " << profiles->dumpCurrent() << Qt::endl;
-    // Native (lane flatvr-140): the app tile's Start in VR / Start in Flat before this plan (MLXR_LAUNCHER_TEST_NEXT_START)
+    // Native (lane flatvr-140): the app tile's Launch in VR / Launch in Flat before this plan (MLXR_LAUNCHER_TEST_NEXT_START)
     if (qEnvironmentVariableIsSet("MLXR_LAUNCHER_TEST_NEXT_START")) {
         setNextStart(qEnvironmentVariable("MLXR_LAUNCHER_TEST_NEXT_START"));
     }

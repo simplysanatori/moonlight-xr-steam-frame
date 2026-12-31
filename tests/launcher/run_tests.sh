@@ -507,7 +507,7 @@ out="$(pplan "gaming-pc:Desktop")"
 expect "profile: none in force" "$out" "SELFTEST: profile: none"
 refute "profile: none, a tag in the app's name counts too" "$out" "MLXR_3D_SOURCE_FROM"
 expect "profile none: the Settings page's settings" "$out" "--mode 2560x1440x90 --bitrate 80000 --fps match --network auto"
-# where a profile's streams open (--start-profile): the profile's alone, under the app menu's Start in VR and Start in Flat
+# where a profile's streams open (--start-profile): the profile's alone, under the app menu's Launch in VR and Launch in Flat
 out="$(pops 'startin|Game|flat~duplicate|Game~startin|Game copy|vr~startin|Nope|vr~update|Game copy~dump~assign|gaming-pc|Desktop|Game')"
 expect "profile start mode: set" "$out" "startin|Game|flat -> ok"
 expect "profile start mode: of a missing one" "$out" "startin|Nope|vr -> There is no profile called Nope."
@@ -517,7 +517,7 @@ out="$(pplan "gaming-pc:Desktop")"
 expect "profile start mode: Flat handed to the client" "$out" "--flat-vr --mode-stdin --start-profile flat"
 refute "profile start mode: not as the one-time start" "$out" "--start flat"
 out="$(MLXR_LAUNCHER_TEST_NEXT_START=vr MLXR_LAUNCHER_DRYRUN=1 MLXR_NATIVE_CLIENT= MLXR_LAUNCHER_SELFTEST="plan2:gaming-pc:Desktop" "$RUN" 2>"$t/stderr")"
-expect "profile start mode: Start in VR wins once" "$(echo "$out" | grep 'command 1:')" "--mode-stdin --start vr"
+expect "profile start mode: Launch in VR wins once" "$(echo "$out" | grep 'command 1:')" "--mode-stdin --start vr"
 refute "profile start mode: and alone" "$(echo "$out" | grep 'command 1:')" "--start-profile"
 expect "profile start mode: the profile's again after it" "$(echo "$out" | grep 'command 2:')" "--start-profile flat"
 printf 'flat_window = 0\n' > "$MLXR_CONFIG_DIR/flatvr.ini"
@@ -1139,12 +1139,12 @@ FV_LOG="$t/fv.log" MLXR_STEAM_CEF="$t/fv-tools.sh" MLXR_LAUNCHER_FLAT_CHECK=0 ML
 fv="$(cat "$t/fv.log")"
 refute "flat/VR: outside Game Mode Steam is not asked" "$fv" "tools:"
 expect "flat/VR: outside Game Mode the answer comes at once" "$fv" "answer: MLXR_MODE_OK leave-flat"
-# The app tile's Start in VR / Start in Flat: --start for the next stream only, and not with the flat window off
+# The app tile's Launch in VR / Launch in Flat: --start for the next stream only, and not with the flat window off
 out="$(MLXR_LAUNCHER_TEST_NEXT_START=flat MLXR_LAUNCHER_DRYRUN=1 MLXR_NATIVE_CLIENT= MLXR_LAUNCHER_SELFTEST="plan2:gaming-pc:Desktop" "$RUN" 2>"$t/stderr")"
-expect "flat/VR: Start in Flat gives the next stream --start flat" "$(echo "$out" | grep 'command 1:')" "--flat-vr --mode-stdin --start flat"
+expect "flat/VR: Launch in Flat gives the next stream --start flat" "$(echo "$out" | grep 'command 1:')" "--flat-vr --mode-stdin --start flat"
 refute "flat/VR: the stream after it starts as Start streams in says" "$(echo "$out" | grep 'command 2:')" "--start"
 out="$(MLXR_LAUNCHER_TEST_NEXT_START=vr MLXR_LAUNCHER_DRYRUN=1 MLXR_NATIVE_CLIENT= MLXR_LAUNCHER_SELFTEST="plan2:gaming-pc:Desktop" "$RUN" 2>"$t/stderr")"
-expect "flat/VR: Start in VR gives --start vr" "$(echo "$out" | grep 'command 1:')" "--start vr"
+expect "flat/VR: Launch in VR gives --start vr" "$(echo "$out" | grep 'command 1:')" "--start vr"
 # flatvr.ini's flat_window = 0: VR only, as 1.3.4
 printf 'start_mode = flat\nlast_mode = flat\nflat_window = 0\n' > "$MLXR_CONFIG_DIR/flatvr.ini"
 : > "$FAKE_LOG"
@@ -2583,6 +2583,15 @@ PY
     expect "app grid: Yes wakes it" "$(cat "$t/lib8.out")" "MLXR_LAUNCHER_LIBRARY: wake gaming-pc (not sent)"
     # back out of the page: its model goes with it, and nothing on the page asks it for anything after
     lgrid lib9 'logApps;computerLost'
+    # an app's menu: where to start it, then its settings, then the check boxes, with the first one chosen
+    menuof() { grep -o 'MLXR_LAUNCHER_LIBRARY: menu=.*' "$1"; }
+    REST='Stream settings profile...|Favourite[]|Direct Launch[]|Hide Game[]'
+    lgrid menu1 'select:0;logMenu'
+    [ "$(menuof "$t/menu1.out")" = "MLXR_LAUNCHER_LIBRARY: menu=Launch in VR*|Launch in Flat|$REST" ] && ok "app menu: Launch in VR and Launch in Flat, the check boxes last" || fail "app menu: $(menuof "$t/menu1.out")"
+    printf 'flat_window = 0\n' > "$MLXR_CONFIG_DIR/flatvr.ini"
+    lgrid menu2 'select:0;logMenu'
+    rm -f "$MLXR_CONFIG_DIR/flatvr.ini"
+    [ "$(menuof "$t/menu2.out")" = "MLXR_LAUNCHER_LIBRARY: menu=Launch Game*|$REST" ] && ok "app menu: Launch Game with the flat window off" || fail "app menu, flat window off: $(menuof "$t/menu2.out")"
     lib "$HOSTID:forget" >/dev/null
     whatsnew() { # name page file [stick]
         MLXR_LAUNCHER_WHATSNEW_FILE="$3" MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE="$2" MLXR_LAUNCHER_STICK="${4:-}" MLXR_LAUNCHER_IW_FILE=/dev/null \
@@ -2648,11 +2657,13 @@ PY
               MLXR_LAUNCHER_SCREENSHOT="$SHOTS/wake-wait.png@3500,$SHOTS/wake-after.png@20000" "$RUN" > "$e2e/wake.out" 2>&1
           cp "$FAKE_LOG" "$e2e/wake.log"
           MLXR_LAUNCHER_WAKE=0 MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=apps:0 MLXR_LAUNCHER_INVOKE=logApps MLXR_LAUNCHER_SCREENSHOT="$e2e/wake2.png@2500" "$RUN" > "$e2e/wake2.out" 2>&1
-          # Desktop runs on the PC. Start in Flat for the other app, No to quitting Desktop, then Desktop as usual
+          # Desktop runs on the PC. Launch in Flat for the other app, No to quitting Desktop, then Desktop as usual
           MLXR_CONFIG_DIR="$e2e/native" "$CLI" launch fake-host 881448767 1920x1080x60; : > "$FAKE_LOG"
           MLXR_LAUNCHER_WAKE=0 MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=apps:0 MLXR_LAUNCHER_INVOKE='select:0;startAppIn:flat;refuseQuit;select:1;startAppIn:' \
               MLXR_LAUNCHER_SCREENSHOT="$e2e/no.png@5000" "$RUN" > "$e2e/no.out" 2>&1
           cp "$FAKE_LOG" "$e2e/no.log"
+          MLXR_LAUNCHER_WAKE=0 MLXR_NATIVE_CLIENT="$fake" MLXR_LAUNCHER_PAGE=apps:0 MLXR_LAUNCHER_INVOKE='select:1;logMenu' \
+              MLXR_LAUNCHER_SCREENSHOT="$e2e/menu.png@3000" "$RUN" > "$e2e/menu.out" 2>&1
         ) > "$e2e/steps" 2>&1
         exec 7>&-; kill "$FHPID" 2>/dev/null; wait "$FHPID" 2>/dev/null
         st="$(cat "$e2e/steps")"
@@ -2672,9 +2683,10 @@ PY
         expect "offline PC: the picked app starts once the PC answers" "$(cat "$e2e/wake.log")" "--host FAKE-HOST-UUID-0001 --app 1093255277 "
         [ "$(grep -c '^args: ' "$e2e/wake.log")" = 1 ] && ok "offline PC: and once only" || fail "offline PC: started $(grep -c '^args: ' "$e2e/wake.log") times"
         expect "offline PC: the app that streamed comes first next time" "$(cat "$e2e/wake2.out")" "apps=Steam Big Picture+|Desktop+ "
-        expect "Start in Flat: with another app running it asks first" "$(cat "$e2e/no.out")" "MLXR_LAUNCHER_QUIT: Are you sure you want to quit Desktop?"
-        expect "Start in Flat: No, then another app starts" "$(cat "$e2e/no.log")" "--host FAKE-HOST-UUID-0001 --app 881448767 "
-        refute "Start in Flat: and not in Flat" "$(cat "$e2e/no.log")" "--start"
+        expect "Launch in Flat: with another app running it asks first" "$(cat "$e2e/no.out")" "MLXR_LAUNCHER_QUIT: Are you sure you want to quit Desktop?"
+        expect "Launch in Flat: No, then another app starts" "$(cat "$e2e/no.log")" "--host FAKE-HOST-UUID-0001 --app 881448767 "
+        refute "Launch in Flat: and not in Flat" "$(cat "$e2e/no.log")" "--start"
+        [ "$(menuof "$e2e/menu.out")" = "MLXR_LAUNCHER_LIBRARY: menu=Resume in VR*|Resume in Flat|Quit Game|$REST" ] && ok "app menu: a running app's" || fail "a running app's menu: $(menuof "$e2e/menu.out")"
     else
         echo "note: no MLXR_FAKE_HOST (tests/backend's backend_fake_host_main): the end-to-end On start and CLI checks are skipped"
     fi

@@ -1,0 +1,105 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: simplysanatori <149214925+simplysanatori@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:00:00 +0000
+Subject: [PATCH] App tile menu: Launch in VR and Launch in Flat, and the check boxes last
+
+Launch Game did what one of the other two did. A running app has Resume in VR and Resume in Flat. With the
+Flat window setting off, one item starts the stream as before. The stream settings profile goes above the check boxes.
+---
+ app/gui/AppView.qml | 55 ++++++++++++++++++++++++++++++--------------------
+ 1 file changed, 33 insertions(+), 22 deletions(-)
+
+diff --git a/app/gui/AppView.qml b/app/gui/AppView.qml
+index d61e23b..3f1209b 100644
+--- a/app/gui/AppView.qml
++++ b/app/gui/AppView.qml
+@@ -140,6 +140,21 @@ CenteredGridView {
+     function toggleFavourite() { appModel.setAppFavourite(currentIndex, !currentItem.favourite) }
+     function acceptWake() { wakeDialog.accept() }
+     function startAppIn(mode) { currentItem.startIn(mode) }
++    function logMenu()
++    {
++        var menu = currentItem.appContextMenu
++        menu.opened.connect(function() {
++            var items = []
++            for (var i = 0; i < menu.count; i++) {
++                var item = menu.itemAt(i)
++                if (item.visible) {
++                    items.push(item.text + (item.checkable ? "[]" : "") + (item.activeFocus ? "*" : ""))
++                }
++            }
++            console.info("MLXR_LAUNCHER_LIBRARY: menu=" + items.join("|"))
++        })
++        menu.open()
++    }
+     function refuseQuit()
+     {
+         console.info("MLXR_LAUNCHER_QUIT: " + (quitAppDialog.visible ? quitAppDialog.text : "not asked"))
+@@ -430,23 +445,19 @@ CenteredGridView {
+             asynchronous: true
+             sourceComponent: NavigableMenu {
+                 id: appContextMenu
++                // Moonlight XR Native: this stream in VR or in the flat window, whatever Start streams in says. One
++                // item to start it with the Flat window setting off
++                readonly property bool inEither: SystemProperties.nativeVrHandoff && MlxrPrefs.flatWindowOn
+                 NavigableMenuItem {
+                     parentMenu: appContextMenu
+-                    text: model.running ? qsTr("Resume Game") : qsTr("Launch Game")
+-                    onTriggered: launchOrResumeSelectedApp(true)
+-                }
+-                // Moonlight XR Native (lane flatvr-140): this stream in VR or in the flat window, whatever Start
+-                // streams in says (hidden while the Flat window setting is off)
+-                NavigableMenuItem {
+-                    parentMenu: appContextMenu
+-                    text: qsTr("Start in VR")
+-                    visible: SystemProperties.nativeVrHandoff && MlxrPrefs.flatWindowOn
+-                    onTriggered: startIn("vr")
++                    text: appContextMenu.inEither ? (model.running ? qsTr("Resume in VR") : qsTr("Launch in VR"))
++                                                  : (model.running ? qsTr("Resume Game") : qsTr("Launch Game"))
++                    onTriggered: appContextMenu.inEither ? startIn("vr") : launchOrResumeSelectedApp(true)
+                 }
+                 NavigableMenuItem {
+                     parentMenu: appContextMenu
+-                    text: qsTr("Start in Flat")
+-                    visible: SystemProperties.nativeVrHandoff && MlxrPrefs.flatWindowOn
++                    text: model.running ? qsTr("Resume in Flat") : qsTr("Launch in Flat")
++                    visible: appContextMenu.inEither
+                     onTriggered: startIn("flat")
+                 }
+                 NavigableMenuItem {
+@@ -455,6 +466,17 @@ CenteredGridView {
+                     onTriggered: doQuitGame()
+                     visible: model.running
+                 }
++                NavigableMenuItem {
++                    parentMenu: appContextMenu
++                    text: qsTr("Stream settings profile...")
++                    visible: SystemProperties.nativeVrHandoff
++                    onTriggered: stackView.push("qrc:/gui/XrProfilesView.qml", {"initialPcIndex": appGrid.computerIndex, "initialApp": model.name})
++
++                    ToolTip.text: qsTr("Choose which saved stream settings this app uses.")
++                    ToolTip.delay: 1000
++                    ToolTip.timeout: 4000
++                    ToolTip.visible: hovered
++                }
+                 // Moonlight XR Native (lane library-160)
+                 NavigableMenuItem {
+                     parentMenu: appContextMenu
+@@ -482,17 +504,6 @@ CenteredGridView {
+                     ToolTip.timeout: 3000
+                     ToolTip.visible: hovered
+                 }
+-                NavigableMenuItem {
+-                    parentMenu: appContextMenu
+-                    text: qsTr("Stream settings profile...")
+-                    visible: SystemProperties.nativeVrHandoff
+-                    onTriggered: stackView.push("qrc:/gui/XrProfilesView.qml", {"initialPcIndex": appGrid.computerIndex, "initialApp": model.name})
+-
+-                    ToolTip.text: qsTr("Choose which saved stream settings this app uses.")
+-                    ToolTip.delay: 1000
+-                    ToolTip.timeout: 4000
+-                    ToolTip.visible: hovered
+-                }
+                 NavigableMenuItem {
+                     parentMenu: appContextMenu
+                     checkable: true

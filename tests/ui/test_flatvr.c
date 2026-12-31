@@ -100,7 +100,7 @@ static void testProfileStart(void) {
             flatvr_prefs_defaults(&p);
             p.start = (MlxrStartMode)start;
             p.lastFlat = last;
-            // over the setting, whatever it says; under the app menu's Start in VR and Start in Flat
+            // over the setting, whatever it says; under the app menu's Launch in VR and Launch in Flat
             CHECK(flatvr_resolve_start(&p, -1, 0, 0, &why) == 0 && flatvr_resolve_start(&p, -1, 1, 0, &why) == 1);
             CHECK(flatvr_resolve_start(&p, 0, 1, 0, &why) == 0 && flatvr_resolve_start(&p, 1, 0, 0, &why) == 1);
             CHECK(flatvr_resolve_start(&p, 1, 1, 1, &why) == 1);

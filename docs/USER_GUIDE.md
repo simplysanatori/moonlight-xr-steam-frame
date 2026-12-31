@@ -91,7 +91,7 @@ It works like Moonlight on a PC.
 | --- | --- |
 | PC list | Your PCs. A PC on the same network appears by itself. The **+** button (Add PC manually) adds one by address. Select a PC to pair with it or to open its apps. |
 | Pairing | Moonlight shows a PIN. Type it on the Sunshine or Apollo PIN page (`https://localhost:47990` on the PC). The dialog closes when pairing is done. |
-| App list | The apps your PC offers. Select one to start it. A running app has **Resume Game** and **Quit Game** in its menu. Every app's menu has **Stream settings profile...**, which opens the [Stream profiles](#stream-profiles) page for that app, and, with **Flat window** on, **Start in VR** and **Start in Flat** (see [Flat and VR](#flat-and-vr)). **Favourite** in the menu moves an app to the front, see [Favourites and recent apps](#favourites-and-recent-apps). |
+| App list | The apps your PC offers. Select one to start it. An app's menu has **Launch in VR** and **Launch in Flat** (see [Flat and VR](#flat-and-vr)), or **Resume in VR**, **Resume in Flat** and **Quit Game** while the app is running. With **Flat window** off it has **Launch Game** or **Resume Game** instead. **Stream settings profile...** opens the [Stream profiles](#stream-profiles) page for that app. **Favourite** in the menu moves an app to the front, see [Favourites and recent apps](#favourites-and-recent-apps). |
 | Settings | The cog at the top. See [Settings page](#settings-page). |
 
 With a gamepad (in Game Mode the Steam Frame controllers count as one, through Steam Input):
@@ -102,7 +102,7 @@ With a gamepad (in Game Mode the Steam Frame controllers count as one, through S
 | Right thumbstick | Scrolls the page you are on (the PC list, the app list, the Settings page) up and down; not while the window is docked in the SteamVR dashboard, which keeps that input, so undock it first. The further you push it, the faster it scrolls; a light touch does nothing. With a list dialog open it scrolls that list. When you let go and the item you had was scrolled away, the first item in sight takes the focus, so the next press carries on from what you see. |
 | A | Select, or switch a Settings row. |
 | B | Back, or close a dialog. |
-| X | An app's menu (Resume, Quit, Favourite, Stream settings profile...). |
+| X | An app's menu (Launch or Resume, Quit, Stream settings profile..., Favourite). |
 | Y, Menu | Settings. |
 
 While a stream starts, the window shows a tip: "Tip: Press Start+Select+L1+R1 to disconnect your session". With no gamepad connected it names Ctrl+Alt+Shift+Q instead.
@@ -443,7 +443,7 @@ The bar sits under the screen and shows its buttons only while the ray is over i
 | Head aim | Only shown with Head locked on and outside a room. Your head moves the mouse. |
 | Bring here | In the same place as Head aim, shown when Head aim is not: with the screen in the room (Head locked off) and outside a room. A switch between the Screen tab's **Desk** preset and where the screen was before. Pressed anywhere but at Desk, it remembers where the screen is (place, height, direction, tilt, size and curve) and puts it at Desk, exactly as the Screen tab's Desk cell does: 1.2 m away and 1.6 m wide, in the direction it already sat. Pressed at Desk, it puts the screen back exactly where it was. With nothing remembered (the first press ever, at Desk) it goes to the **Cinema** preset, as the Cinema cell does. It never follows your head or where you look. If you move or resize the screen while it is at Desk so that it is no longer the Desk preset, the next press remembers that new place and goes to Desk. The remembered place is kept in `config.ini` (`[screen] back_*`), so it survives a restart. No toast: the screen moving is the sign. |
 | Gamepad / Pointer | Switches the controllers between pointer mode and gamepad mode. |
-| Exit | Asks "Exit the stream?". **Quit App** quits the app on the PC and ends the stream. **Disconnect** ends the stream and leaves the app running on the PC (use **Resume Game** in the flat window to go back). **Switch to Flat** moves the stream to a flat window (see [Flat and VR](#flat-and-vr)); it is there when **Flat window** is on, and the four choices sit two by two: Quit App and Disconnect over Switch to Flat and Cancel. **Cancel** closes the question. |
+| Exit | Asks "Exit the stream?". **Quit App** quits the app on the PC and ends the stream. **Disconnect** ends the stream and leaves the app running on the PC (use **Resume in VR** or **Resume in Flat** in the app's menu to go back). **Switch to Flat** moves the stream to a flat window (see [Flat and VR](#flat-and-vr)); it is there when **Flat window** is on, and the four choices sit two by two: Quit App and Disconnect over Switch to Flat and Cancel. **Cancel** closes the question. |
 | Environment | Opens the Rooms picker. |
 | Move pill | Grab it to move the screen. See [Moving and sizing the screen](#moving-and-sizing-the-screen). |
 | Cog | Opens the cog menu. |
@@ -1200,11 +1200,11 @@ The conversion uses Anthy from the headset's SteamOS. Without it the keyboard ty
 
 ### Steam's keyboard
 
-Set **Keyboard** to **Steam** (the cog's Controls tab, or the launcher's Settings page under Input settings) to type to the PC with Steam's own keyboard. If you use another keyboard in place of Steam's, that one opens. The bar's Keyboard button, the `app:keyboard` binding and Y in a gamepad's mouse mode open and close it.
+Set **Keyboard** to **Steam** (the cog's Controls tab, or the launcher's Settings page under Input settings) to type to the PC with Steam's own keyboard. If you use another keyboard in place of Steam's, that one opens. The bar's Keyboard button, the `app:keyboard` binding and Y in a gamepad's mouse mode open it.
 
 - Accents, emoji and finished Japanese or Korean words go to the PC as text. Plain letters go as the keys of a US keyboard, unless [Type as text](#type-as-text) is on. Enter, Backspace, Tab, Esc and the arrows go as keys.
 - While it's up, the controllers don't click or scroll on the PC, and the gamepad rests.
-- Opening one of the app's menus closes it.
+- Its check mark closes it. Y types a space there. Opening one of the app's menus closes it too.
 - Send keys, **Send text to PC** and the report's note always use the Moonlight XR keyboard. So does typing with your head or eyes.
 - If Steam's keyboard doesn't open, you get a notice the first time and the Moonlight XR keyboard opens. If it can't be used at all, the Keyboard row is greyed and says why, until you start the stream again.
 
@@ -1214,9 +1214,11 @@ Set **Keyboard** to **Full Keyboard** to type to the PC with the [Full Keyboard]
 
 - Ctrl, Alt, Win and shortcuts reach the PC, as they do in the flat window.
 - If it isn't installed, you get a notice and your choice stays as it was. If it's removed later, the Moonlight XR keyboard opens.
+- Steam's dashboard shows for a moment while it opens.
+- If it doesn't open, you get a notice the first time and the Moonlight XR keyboard opens.
 - If Steam's own keyboard comes up in its place, you get a notice: check that Full Keyboard is running.
 - The controllers keep working on the PC while it's up.
-- If you close it with its own button, press the Keyboard button twice to open it again.
+- If you close it with its own button, the next press of the Keyboard button opens it again.
 
 <a id="host-keys-for-the-pc"></a>
 ## PC Keys
@@ -1366,11 +1368,11 @@ The Quick Menu's **Keyboard** is a PC keyboard of its own (above). SteamVR's key
 
 ### Where a stream opens
 
-**Start streams in** (the cog's Picture tab, and the flat window's Settings page): **Last used** (where the last stream was), **VR** or **Flat**. **Start in VR** and **Start in Flat** in an app's menu in the flat window open that one stream there, whatever the setting says.
+**Start streams in** (the cog's Picture tab, and the flat window's Settings page): **Last used** (where the last stream was), **VR** or **Flat**. **Launch in VR** and **Launch in Flat** in an app's menu in the flat window open that one stream there, whatever the setting says.
 
-A [stream profile](#stream-profiles) can have its own **Start streams in**, for an app you always want in Flat or in VR. It wins over the setting, and **Start in VR** and **Start in Flat** win over it. Such a stream doesn't change where **Last used** opens the next one, unless you switch between VR and Flat during it.
+A [stream profile](#stream-profiles) can have its own **Start streams in**, for an app you always want in Flat or in VR. It wins over the setting, and **Launch in VR** and **Launch in Flat** win over it. Such a stream doesn't change where **Last used** opens the next one, unless you switch between VR and Flat during it.
 
-**Flat window** (same places) off keeps every stream in VR, as before 1.4.0: no Switch to Flat, no Start in VR or Start in Flat.
+**Flat window** (same places) off keeps every stream in VR, as before 1.4.0: no Switch to Flat, no Launch in VR or Launch in Flat.
 
 With **Last used**, or a profile that opens in Flat, if a stream in Flat did not end properly, the next one starts in VR once and says "Started in VR: the last Flat session didn't close properly". When a switch cannot be made, the stream stays where it was and says so ("Couldn't switch to Flat: staying in VR", "Couldn't switch to VR: staying in Flat").
 
@@ -1379,9 +1381,9 @@ With **Last used**, or a profile that opens in Flat, if a stream in Flat did not
 | How | What happens on the PC |
 | --- | --- |
 | Bar, Exit, then Quit App | The app on the PC is quit. |
-| Bar, Exit, then Disconnect | The stream ends. The game keeps running on the PC. Use **Resume Game** in the flat window to go back. |
+| Bar, Exit, then Disconnect | The stream ends. The game keeps running on the PC. Use **Resume in VR** or **Resume in Flat** in the app's menu to go back. |
 | Quick Menu, then Quit App or Disconnect (a stream in Flat) | As Bar, Exit, then Quit App or Disconnect. |
-| Start+Select+L1+R1 (gamepad mode, or a Bluetooth gamepad) | In VR: the stream ends. The game keeps running on the PC. Use **Resume Game** in the flat window to go back. In Flat it opens the Quick Menu with Disconnect chosen; press it again to disconnect. |
+| Start+Select+L1+R1 (gamepad mode, or a Bluetooth gamepad) | In VR: the stream ends. The game keeps running on the PC. Use **Resume in VR** or **Resume in Flat** in the app's menu to go back. In Flat it opens the Quick Menu with Disconnect chosen; press it again to disconnect. |
 | Ctrl+Alt+Shift+Q on a Bluetooth keyboard | Same as Start+Select+L1+R1. |
 | The PC ends the stream | The flat window comes back. |
 | The network drops | The headset keeps the room and the screen where they were and tries the same app again, twice (after 2 seconds, then 5 seconds later), or for about a minute with **Reconnect for longer**. The flat window comes back if every try fails. |
@@ -1428,7 +1430,7 @@ These notices are in English in every language.
 
 ### Taking the headset off
 
-When the headset comes off, the sound mutes at once and everything held down on the PC is let go (keys of the headset keyboard, the controllers' mouse buttons, the Frame's gamepad). Put it back on and the sound returns and the stream carries on. If it stays off for `doff_disconnect` seconds (60 by default, in the `[stream]` section of `config.ini`, 0 means never) the stream is disconnected, leaving the game running on the PC, and the flat window comes back; **Resume Game** goes back in. The Settings page has the same choice under **Disconnect when the headset is off**.
+When the headset comes off, the sound mutes at once and everything held down on the PC is let go (keys of the headset keyboard, the controllers' mouse buttons, the Frame's gamepad). Put it back on and the sound returns and the stream carries on. If it stays off for `doff_disconnect` seconds (60 by default, in the `[stream]` section of `config.ini`, 0 means never) the stream is disconnected, leaving the game running on the PC, and the flat window comes back; **Resume in VR** in the app's menu goes back in. The Settings page has the same choice under **Disconnect when the headset is off**.
 
 `idle_disconnect` (minutes, 0 by default which is off; **Disconnect when idle** on the Settings page) does the same when nothing has been pressed or moved for that long: the controllers' ray or buttons, the headset keyboard, a physical keyboard or mouse, or a gamepad. The clock starts over when the headset goes back on or the dashboard is closed. Opening the dashboard also mutes the sound, as it always did.
 
@@ -1476,7 +1478,7 @@ By default the virtual display is made at whatever resolution and rate the heads
 Apollo can run commands when the last client disconnects and again when a client comes back: its global **Pause** and **Resume** commands (not the ones set on a single client): Pause runs when all clients have disconnected, Resume when one reconnects. Use them for the things you would do by hand when you take the headset off: mute the PC's speakers, pause the player, lock the screen, or suspend the game's process.
 
 - They only run when the stream is disconnected, not when the app quits: **Exit, Disconnect**, the Start+Select+L1+R1 chord, the headset left off for `doff_disconnect` seconds, or `idle_disconnect`. **Quit app** ends the game, so there is nothing to pause. See [Ending a stream](#ending-a-stream).
-- Leave **Terminate on Pause** off, or Pause ends the app and **Resume Game** in the flat window has nothing to resume.
+- Leave **Terminate on Pause** off, or Pause ends the app and there is nothing to resume.
 - Apollo gives the command the client's name and the stream's size and rate in `APOLLO_` environment variables, so one script can tell the headset from a phone. A command set on the client itself (rather than the global pair) has been reported not to run after a disconnect in some Apollo versions; if it does not fire, use the global pair.
 - Opening the SteamVR dashboard does not disconnect the stream, so it does not run these. See [The SteamVR dashboard](#the-steamvr-dashboard).
 

@@ -65,7 +65,7 @@ QString flatVrStartMode();               // "last" (default), "vr" or "flat"
 bool flatVrWindowOn();                   // flat_window, default on
 bool setFlatVrStartMode(const QString& mode);
 bool setFlatVrWindow(bool on);
-// The app tile's Start in VR / Start in Flat: the next stream (within two minutes) starts there (--start vr|flat)
+// The app tile's Launch in VR / Launch in Flat: the next stream (within two minutes) starts there (--start vr|flat)
 void setNextStart(const QString& mode);
 
 struct Result {
