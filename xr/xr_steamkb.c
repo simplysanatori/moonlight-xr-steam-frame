@@ -163,26 +163,8 @@ static char** helperEnv(char* appid, size_t cap) {
     return e;
 }
 
-// The controls that open and close the keyboard, by name with commas: the helper watches them while SteamVR keeps the
-// controllers from us. The pointer's table (xr_input.c pointerTable); no chords
-static void keyboardButtons(const XrCtx* ctx, char* out, size_t cap) {
-    const XrBindTable* t = ctx->oneHandKeys != 0 ? &ctx->bindOneHand[ctx->oneHandKeys - 1] : &ctx->bindRunTable[XR_BIND_MODE_POINTER];
-    size_t n = 0;
-    out[0] = 0;
-    for (int i = 0; i < XR_BIND_SRC_COUNT; i++) {
-        if (t->single[i].kind != XR_BIND_ACT_APP || t->single[i].code != XR_BIND_APP_KEYBOARD) continue;
-        int w = snprintf(out + n, cap - n, "%s%s", n ? "," : "", xrBindSourceName(i));
-        if (w < 0 || (size_t)w >= cap - n) {
-            out[n] = 0;
-            return;
-        }
-        n += (size_t)w;
-    }
-}
-
-static int spawnHelper(XrCtx* ctx, const char* route) {
-    XrSteamKb* s = &ctx->steamKb;
-    char tool[1100], appid[64], buttons[256];
+static int spawnHelper(XrSteamKb* s, const char* route) {
+    char tool[1100], appid[64];
     int in[2], out[2];
     if (!toolPath(tool, sizeof(tool))) return ENOENT;
     if (pipe2(in, O_CLOEXEC) != 0) return errno;
@@ -197,8 +179,7 @@ static int spawnHelper(XrCtx* ctx, const char* route) {
     posix_spawn_file_actions_init(&fa);
     posix_spawn_file_actions_adddup2(&fa, in[0], STDIN_FILENO);
     posix_spawn_file_actions_adddup2(&fa, out[1], STDOUT_FILENO);
-    keyboardButtons(ctx, buttons, sizeof(buttons));
-    char* argv[] = { tool, "steam-keyboard", (char*)route, buttons[0] && !strcmp(route, "overlay") ? buttons : NULL, NULL };
+    char* argv[] = { tool, "steam-keyboard", (char*)route, NULL };
     char** env = helperEnv(appid, sizeof(appid));
     pid_t pid = 0;
     int err = env ? posix_spawn(&pid, tool, &fa, NULL, argv, env) : ENOMEM;
@@ -333,8 +314,6 @@ static void takeLine(XrCtx* ctx, const char* l) {
     else if (strncmp(l, "fail ", 5) == 0) fallBack(ctx, l + 5, 1);
     else if (strncmp(l, "busy ", 5) == 0) fallBack(ctx, l + 5, 0);
     else if (strncmp(l, "closed ", 7) == 0) down(ctx, l + 7);
-    else if (strncmp(l, "press ", 6) == 0) down(ctx, "its button again");
-    else if (strncmp(l, "button ", 7) == 0) LOGEV("steam keyboard: its button while it is up: %s", l + 7);
     else if (strncmp(l, "panel ", 6) == 0) LOGEV("steam keyboard: Full Keyboard is %s", l[6] == '1' ? "visible" : "not visible");
     else if (strncmp(l, "visible ", 8) == 0) LOGEV("steam keyboard: %s", l[8] == '1' ? "visible" : "not visible");
     else if (strncmp(l, "other ", 6) == 0) LOGEV("steam keyboard: another keyboard is up in its place (%s)", l + 6);
@@ -457,7 +436,7 @@ void xrSteamKbFrame(XrCtx* ctx, int64_t now) {
     if (s->out < 0) {
         if (s->pid > 0) return;   // the last one first: its closing would close this one's
         const char* route = getenv("MLXR_STEAM_KEYBOARD_ROUTE");
-        int err = spawnHelper(ctx, s->probe == PROBE_RUNS ? "probe" : route && *route ? route : s->fullKb ? "keys" : "overlay");
+        int err = spawnHelper(s, s->probe == PROBE_RUNS ? "probe" : route && *route ? route : s->fullKb ? "keys" : "overlay");
         if (err != 0) {
             fallBack(ctx, strerror(err), 1);
             return;

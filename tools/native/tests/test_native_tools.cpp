@@ -27,7 +27,6 @@
 #include "seedqt.h"
 #include "util.h"
 #include "vrtiming.h"
-#include "kbbutton.h"
 #include "steamctl.h"
 #include "steamkb.h"
 #include "xr_steamwire.h"
@@ -1064,42 +1063,28 @@ static void testSteamKeyboard() {
 
     // The dashboard Steam brings up with its keyboard
     steamkb::DashWatch w;
-    CHECK(!w.close(true, 0), "nothing before a start");
+    CHECK(!w.close(true, -1, 0), "nothing before a start");
     w.start(false, 10);
-    CHECK(!w.close(false, 10.1) && w.close(true, 10.2) && !w.close(true, 10.3) && w.close(true, 10.35), "closed, and again if it stays or comes back");
+    CHECK(!w.close(false, -1, 10.1) && w.close(true, -1, 10.2) && !w.close(true, -1, 10.7) && w.close(true, -1, 10.85), "closed, and again if it stays or comes back");
     w.start(false, 20);
-    CHECK(!w.close(true, 24.1) && !w.close(true, 24.2), "opened later: the user's");
+    CHECK(!w.close(true, -1, 24.1) && !w.close(true, -1, 24.2), "opened later: the user's");
     w.start(true, 30);
-    CHECK(!w.close(true, 30.5), "open before: the user's");
+    CHECK(!w.close(true, -1, 30.5) && !w.close(true, 1, 31), "open before: the user's");
+    w.start(false, 40);
+    CHECK(!w.close(true, 0, 40.2) && !w.close(true, 0, 41.9) && !w.close(true, 1, 42) && !w.close(true, 1, 42.1) && w.close(true, 1, 42.2)
+              && !w.close(true, 1, 42.4) && w.close(true, 1, 44) && !w.close(true, 1, 45.1), "not before the keyboard is up, then for 3 s");
 
-    // A keyboard hidden on the keyboard itself
+    // A keyboard that was up and has gone
     steamkb::AwayWatch a;
-    CHECK(!a.away(false, false, 1) && !a.away(false, false, 9), "never up: nothing to tell");
-    CHECK(!a.away(true, false, 10) && !a.away(false, false, 11) && !a.away(true, false, 11.3) && !a.away(false, false, 11.4), "away for a moment");
-    CHECK(!a.away(false, true, 12.5) && !a.away(false, false, 13) && !a.away(false, false, 13.4) && a.away(false, false, 13.6), "not under the dashboard, then away");
-    // The button that opened Steam's
-    steamkb::Press p;
-    CHECK(!p.look(true, true) && !p.look(true, false) && !p.look(true, true) && !p.look(true, true) && p.look(true, false) && !p.look(true, false),
-          "the press that opened it doesn't count, the next one does once it is let go of");
-    CHECK(!p.look(true, true) && !p.look(false, false) && !p.look(true, false), "taken from us while it was down");
-    CHECK(steamkb::buttonNames("right.y,left.trigger,left.view,") == std::vector<std::string>({ "right.y", "left.view" }) && steamkb::buttonNames("").empty(),
-          "the trigger types");
-    auto acts = Json::parse(steamkb::buttonActions("b.json")), bind = Json::parse(steamkb::buttonBinding());
-    CHECK(acts && bind, "the files are JSON");
-    if (acts && bind) {
-        const auto& sources = bind->find("bindings")->find("/actions/keyboard")->find("sources")->items();
-        const auto& list = acts->find("actions")->items();
-        bool same = sources.size() == list.size() && !list.empty();
-        for (size_t i = 0; same && i < list.size(); i++)
-            same = sources[i].find("inputs")->find("click")->stringOr("output", "") == list[i].stringOr("name", "?");
-        CHECK(same && bind->stringOr("app_key", "") == steamkb::kButtonAppKey && bind->stringOr("controller_type", "") == "frame_controller",
-              "every action has its button");
-    }
+    CHECK(!a.away(false, false, 1, 0.5) && !a.away(false, false, 9, 0.5), "never up: nothing to tell");
+    CHECK(!a.away(true, false, 10, 0.5) && !a.away(false, false, 11, 0.5) && !a.away(true, false, 11.3, 0.5) && !a.away(false, false, 11.4, 0.5), "away for a moment");
+    CHECK(!a.away(false, true, 12.5, 0.5) && !a.away(false, false, 13, 0.5) && !a.away(false, false, 13.4, 0.5) && a.away(false, false, 13.6, 0.5), "not under the dashboard, then away");
 
     if (g_fakeKb.empty()) return;
     int code = 0;
     std::string calls;
-    if (!getEnv("DISPLAY").empty()) {
+    if (getEnv("DISPLAY").empty()) std::printf("no display: Full Keyboard's cases are left out\n");
+    else {
         std::string bin = g_tmp + "/kbbin";
         mkdir(bin.c_str(), 0755);
         writeFileAtomic(bin + "/steam", "#!/bin/sh\necho \"steam $1\" >&2\n");
@@ -1113,12 +1098,28 @@ static void testSteamKeyboard() {
                       && calls.find("steam steam://open/keyboard") != std::string::npos, "through Steam");
             keys = kbRun("keys", env, code, calls, "sleep 0.5");
             CHECK(keys.find("dash") == std::string::npos && srv.expressions.size() == 1, "none came up: nothing closed");
-            // Hidden on the keyboard itself: closed, and Steam told
-            keys = kbRun("keys", env + " FAKE_KB_PANEL=3", code, calls);
-            CHECK(code == 0 && keys.find("panel 1\npanel 0\nclosed hidden on the keyboard\n") != std::string::npos
-                      && calls.find("steam steam://close/keyboard") != std::string::npos, "hidden by hand");
-            keys = kbRun("keys", env + " FAKE_KB_PANEL=0", code, calls, "sleep 1.5");
-            CHECK(keys.find("panel 0\n") != std::string::npos && keys.find("closed") == std::string::npos, "never up: left alone");
+            // Full Keyboard: the dashboard only goes once it is up
+            auto has = [&](const char* t) { return keys.find(t) != std::string::npos; };
+            auto told = [&] {   // the call outlives the helper
+                for (int i = 0; i < 60 && calls.find("steam steam://close/keyboard") == std::string::npos; i++) {
+                    usleep(50000);
+                    readFile(g_tmp + "/kb.err", calls);
+                }
+                return calls.find("steam steam://close/keyboard") != std::string::npos;
+            };
+            keys = kbRun("keys", env + " FAKE_KB_PANEL=15,1000 FAKE_KB_DASH=30", code, calls, "sleep 2");
+            CHECK(keys.find("panel 1\n") < keys.find("dash 1\n") && has("dash 1\n") && !has("busy") && !has("closed") && srv.expressions.size() >= 2, "up, then the dashboard goes");
+            size_t asked = srv.expressions.size();
+            keys = kbRun("keys", env + " FAKE_KB_PANEL=0,0", code, calls);
+            CHECK(code == 0 && has("panel 0\n") && has("busy Full Keyboard didn't come up\n") && !has("dash") && srv.expressions.size() == asked
+                      && told(), "it never comes up: said, and Steam told");
+            keys = kbRun("keys", env + " FAKE_KB_PANEL=0,0 FAKE_KB_DASH=100000", code, calls);
+            CHECK(has("busy Full Keyboard didn't come up\n") && srv.expressions.size() == asked + 1, "nor does the dashboard stay then");
+            keys = kbRun("keys", env + " FAKE_KB_PANEL=0,12 FAKE_KB_DASH=10", code, calls);
+            CHECK(has("panel 1\n") && has("dash 1\n") && has("busy Full Keyboard went with the dashboard\n"), "it goes with the dashboard");
+            keys = kbRun("keys", env + " FAKE_KB_PANEL=0,3", code, calls);
+            CHECK(code == 0 && has("panel 1\n") && has("panel 0\nclosed hidden on the keyboard\n") && !has("busy")
+                      && told(), "hidden by hand");
             // 3 s of looking for the dashboard, then 3 with nothing to look for: it was 200 looks a second
             keys = kbRun("keys", env, code, calls, "sleep 6");
             size_t at = calls.find("looks ");
@@ -1142,18 +1143,8 @@ static void testSteamKeyboard() {
     CHECK(got.find("text 7a") == std::string::npos && got.find("text 61") != std::string::npos, "no text twice");
     got = kbRun("app", "FAKE_KB_APP=t7a,closed", code, calls);
     CHECK(got.find("open\n") == 0 && got.find("text 7a\nvisible 0\nclosed KeyboardClosed\n") != std::string::npos && calls.find("ShowKeyboard flags=5\n") != std::string::npos, "the app route");
-    std::string cache = "XDG_CACHE_HOME='" + g_tmp + "/kbcache' ";
-    got = kbRun("overlay right.y", cache + "FAKE_KB_BUTTON=dduddu FAKE_KB=t61", code, calls, "sleep 0.5");
-    CHECK(code == 0 && got.find("button right.y 1\n") != std::string::npos && got.find("press right.y\n") != std::string::npos
-              && got.find("press right.y\n") == got.rfind("press right.y\n") && got.find("text 61\n") != std::string::npos
-              && calls.find("action /actions/keyboard/in/right_y\n") != std::string::npos, "its button again");
-    got = kbRun("overlay right.y", cache + "FAKE_KB_BUTTON=x FAKE_KB=t61", code, calls, "sleep 0.5");
-    CHECK(got.find("button right.y 0\n") != std::string::npos && got.find("press") == std::string::npos && got.find("text 61\n") != std::string::npos, "SteamVR keeps the button");
-    got = kbRun("overlay right.y", cache + "FAKE_KB_BUTTON=dud FAKE_KB_KEY=some.game FAKE_KB=t61,closed", code, calls);
-    CHECK(code == 0 && got.find("button right.y 0 SteamVR takes this process for some.game (0)\n") != std::string::npos
-              && got.find("text 61\n") != std::string::npos && got.find("press") == std::string::npos, "another application's: without it");
-    got = kbRun("overlay right.y", cache + "FAKE_KB=t61,closed", code, calls);
-    CHECK(code == 0 && got.find("button right.y 0 SteamVR has no ") != std::string::npos && got.find("text 61\n") != std::string::npos, "no IVRInput: without it");
+    got = kbRun("overlay", "FAKE_KB_GONE=8 FAKE_KB=t61", code, calls);
+    CHECK(code == 0 && got == "open\nvisible 1\ntext 61\nvisible 0\nclosed it is gone\n", "gone from Steam's side without an event");
     got = kbRun("overlay", "FAKE_KB_ERR=26", code, calls);
     CHECK(code == 1 && got.find("busy ShowKeyboardForOverlay: ") == 0, "somebody else's keyboard");
     got = kbRun("overlay", "FAKE_KB_ERR=20", code, calls);

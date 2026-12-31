@@ -171,7 +171,7 @@ static void types(void) {
     press();
     CHECK(!c->kbOpen && xrSteamKbUp(c));
     UNTIL(c->steamKb.opened);
-    CHECK(strcmp(calls(), "steam-keyboard overlay right.y\n") == 0);
+    CHECK(strcmp(calls(), "steam-keyboard overlay\n") == 0);
     SAYS("text 68");
     SAYS("text c3");
     SAYS("text a9");
@@ -208,14 +208,6 @@ static void types(void) {
     UNTIL(!xrSteamKbUp(c));
     CHECK(!xrSteamKbFocus(c) && !c->kbOpen && toasts == 0);
     c->sessionState = XR_SESSION_STATE_FOCUSED;
-    UNTIL(c->steamKb.pid == 0);
-    // Its button again, which only the helper sees
-    press();
-    UNTIL(c->steamKb.opened);
-    SAYS("button right.y 1");
-    SAYS("press right.y");
-    UNTIL(!xrSteamKbUp(c));
-    CHECK(!c->kbOpen && toasts == 0);
     UNTIL(c->steamKb.pid == 0);
 }
 
@@ -293,7 +285,7 @@ static void closes(void) {
     press();
     CHECK(xrSteamKbUp(c));
     UNTIL(c->steamKb.opened);
-    CHECK(strcmp(calls(), "steam-keyboard overlay right.y\nend\nsteam-keyboard overlay right.y\n") == 0);
+    CHECK(strcmp(calls(), "steam-keyboard overlay\nend\nsteam-keyboard overlay\n") == 0);
     // Send keys and the rest type on ours: a panel that opens closes it
     c->hostOpen = 1;
     step();
@@ -352,6 +344,18 @@ static void fails(void) {
     kill(c->steamKb.pid, 9);
     UNTIL(!xrSteamKbUp(c));
     CHECK(c->kbOpen && notices() == 1 && row() == COG_LIVE);
+    // Full Keyboard doesn't come up once it was asked for: ours this time, said once, and it is asked for the next
+    setenv("MLXR_FULL_KEYBOARD", "/bin/sh", 1);
+    setUp(KEYBOARD_FULLKB, "echo open\necho panel 0\necho \"busy Full Keyboard didn't come up\"\n");
+    press();
+    UNTIL(!c->steamKb.up);
+    CHECK(c->kbOpen && notices() == 1 && row() == COG_LIVE && !c->steamKb.failed && strcmp(calls(), "steam-keyboard keys\n") == 0);
+    press();
+    CHECK(!c->kbOpen);
+    press();
+    UNTIL(!c->steamKb.up);
+    CHECK(c->kbOpen && notices() == 1 && strcmp(calls(), "steam-keyboard keys\nsteam-keyboard keys\n") == 0);
+    unsetenv("MLXR_FULL_KEYBOARD");
     // A helper that never answers
     setUp(KEYBOARD_STEAM, "cat > /dev/null\n");
     press();
@@ -489,7 +493,7 @@ static void probe(void) {
     put("calls", "");
     press();
     UNTIL(strstr(calls(), "overlay") != NULL);
-    CHECK(strcmp(calls(), "steam-keyboard overlay right.y\n") == 0);
+    CHECK(strcmp(calls(), "steam-keyboard overlay\n") == 0);
 }
 
 // The real helper, against a stand-in for SteamVR's library (tools/native/tests/fake_openvr_kb.cpp)
