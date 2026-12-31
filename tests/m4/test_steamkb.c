@@ -481,6 +481,7 @@ static void probe(void) {
     unsetenv("MLXR_STEAM_KEYBOARD_PROBE");
     steps(1300);
     UNTIL(xrSteamKbUp(c));
+    UNTIL(calls()[0] != 0);   // up before the helper has said so; its line must not land after the log is emptied
     c->headsetOff = 1;
     step();
     CHECK(!xrSteamKbUp(c));
