@@ -37,7 +37,7 @@ PORT="$(sed -n 's/^fake CEF on //p' "$t/cef.out")"
 
 run() { # [install.sh options] -> output
     : > "$t/cef.log"
-    ( cd "$R" && env -i PATH="$PATH" HOME="$H" STEAM_CEF_PORT="$PORT" MLXR_CONFIG_DIR="$t/cfg" DEST="$t/dest" \
+    ( cd "$R" && env -i PATH="$PATH" HOME="$H" STEAM_CEF_PORT="$PORT" MLXR_CONFIG_DIR="$t/cfg" DEST="$t/dest" ${VRCMD:+MLXR_VRCMD="$VRCMD"} \
         MLXR_INSTALL_LOG="$t/install.log" ./install.sh --art "$R/app/assets/branding" "$@" < /dev/null 2>&1 )
 }
 
@@ -74,6 +74,24 @@ expect "the launcher's only PC" "$(run --desktop-shortcut)" 'appid 4242: Desktop
 # without the flat launcher there is nothing to run
 rm "$R/app/moonlight-xr-launcher" "$t/dest/moonlight-xr-launcher"
 expect "no flat launcher: skipped" "$(run --desktop-shortcut)" 'skipped, it needs the flat launcher'
+
+# SteamVR's per-app settings, with a fake vrcmd and vrserver: a refresh rate the app has already is the user's and stays
+mkdir -p "$t/bin" "$H/.config/openvr/config"; VRCMD="$t/bin/vrcmd"; PATH="$t/bin:$PATH"
+printf '#!/bin/bash\necho "$2 $3" >> "%s"\n' "$t/vrcmd.log" > "$VRCMD"
+printf '#!/bin/bash\n[ "$*" = "-x vrserver" ]\n' > "$t/bin/pgrep"; chmod +x "$VRCMD" "$t/bin/pgrep"
+sets() { # what steamvr.vrsettings holds -> what the installer sets
+    printf "$1" > "$H/.config/openvr/config/steamvr.vrsettings"; : > "$t/vrcmd.log"
+    said="$(run | grep 'SteamVR per-app settings:')"
+}
+sets '{\n   "steam.app.1111" : {\n      "preferredRefreshRate" : 144,\n      "resolutionOverride" : 3408\n   },\n   "steam.app.2" : {}\n}\n'
+refute "SteamVR: the app's own 144 Hz stays" "$(cat "$t/vrcmd.log")" "preferredRefreshRate"
+expect "SteamVR: the resolution is still set" "$(cat "$t/vrcmd.log")" "steam.app.1111.resolutionOverride 3408"
+expect "SteamVR: and it says 144 Hz" "$said" "144 Hz, motion smoothing off"
+sets '{\n   "steam.app.11110" : {\n      "preferredRefreshRate" : 120\n   },\n   "steam.app.1111" : {\n      "resolutionOverride" : 3408\n   }\n}\n'
+expect "SteamVR: 90 Hz for an app without one, whatever the others have" "$(cat "$t/vrcmd.log")" "steam.app.1111.preferredRefreshRate 90"
+expect "SteamVR: and it says 90 Hz" "$said" "90 Hz, motion smoothing off"
+sets ''
+expect "SteamVR: 90 Hz on a first install" "$(cat "$t/vrcmd.log")" "steam.app.1111.preferredRefreshRate 90"
 
 echo "failures: $fails"
 [ $fails = 0 ]

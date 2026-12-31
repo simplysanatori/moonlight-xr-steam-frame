@@ -282,18 +282,25 @@ app_resolution "$APPID"
 
 # SteamVR's per-app video settings for the shortcut, as the owner has them for
 # Moonlight XR: 90 Hz (the Frame's default for an app is 72), motion smoothing
-# off, render resolution 3408 per eye (the highest SteamVR allows on the Frame; it makes small text visibly sharper, 2160 left it soft), SteamVR's own sharpening off. Set through the
+# off, render resolution 3408 per eye (the highest SteamVR allows on the Frame; it makes small text visibly sharper, 2160 left it soft), SteamVR's own sharpening off.
+# A refresh rate the app has already is the user's and stays: this runs on every update. Set through the
 # running SteamVR (vrcmd), which keeps steamvr.vrsettings itself; without it
 # running they are set on the next install.
-VRCMD=/opt/steamvr/bin/linuxarm64/vrcmd
+VRCMD="${MLXR_VRCMD:-/opt/steamvr/bin/linuxarm64/vrcmd}"
+VRSETTINGS="${MLXR_VRSETTINGS:-$HOME/.config/openvr/config/steamvr.vrsettings}"
+steamvr_app_rate() {   # steamvr_app_rate <appid>: its own refresh rate in Hz, nothing when it has none
+    tr -d '\n\t ' < "$VRSETTINGS" 2>/dev/null | grep -o "\"steam\.app\.$1\":{[^}]*}" | grep -oE '"preferredRefreshRate":[1-9][0-9]*' | head -n 1 | cut -d: -f2
+}
 steamvr_app_settings() {   # steamvr_app_settings <appid>
-    local ok kv
+    local ok kv rate new=""
     if [ -x "$VRCMD" ] && pgrep -x vrserver >/dev/null; then
         ok=1
-        for kv in preferredRefreshRate:90 motionSmoothingOverride:0 resolutionOverride:3408 sharpeningOverride:0; do
+        rate=$(steamvr_app_rate "$1" || true)
+        [ -n "$rate" ] || new=preferredRefreshRate:90
+        for kv in $new motionSmoothingOverride:0 resolutionOverride:3408 sharpeningOverride:0; do
             env -u LD_LIBRARY_PATH timeout 20 "$VRCMD" --set-settings-int "steam.app.$1.${kv%%:*}" "${kv##*:}" >/dev/null 2>&1 || ok=0
         done
-        [ "$ok" = 1 ] && echo "SteamVR per-app settings: 90 Hz, motion smoothing off, resolution 3408 per eye, sharpening off" \
+        [ "$ok" = 1 ] && echo "SteamVR per-app settings: ${rate:-90} Hz, motion smoothing off, resolution 3408 per eye, sharpening off" \
             || echo "SteamVR per-app settings: could not set them all (set 90 Hz in SteamVR's per-app video settings)"
     else
         echo "SteamVR per-app settings: SteamVR is not running; run this again with it up to set 90 Hz"
