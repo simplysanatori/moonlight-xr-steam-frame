@@ -45,6 +45,7 @@ Split screens, a passthrough window, and a much better keyboard.
 - The sound didn't come back after the headset's sound service restarted.
 - In the room grid, a long line could be drawn between two rooms.
 - Force full range video lost the darkest and brightest shades.
+- In Split screen, resizing a screen also resized the stats window.
 
 ### Known issues
 
