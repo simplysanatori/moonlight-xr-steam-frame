@@ -48,6 +48,16 @@ float xrScreenFrameWidth(const XrCtx* ctx) {
     return wide > ctx->screenWidth ? wide : ctx->screenWidth;
 }
 
+float xrStatsFrameWidth(const XrCtx* ctx) {
+    if (!ctx->split.live) {
+        return ctx->screenWidth;
+    }
+    SplitLayout start;
+    splitArrange(&start, ctx->split.live, (float)ctx->videoWidth / (float)ctx->videoHeight);
+    float shape = (float)regionPx(ctx, start.selected) / (float)ctx->videoHeight;
+    return start.at[start.selected].height * fmaxf(16.0f / 9.0f, shape);
+}
+
 // The selected screen out of the context into its arrangement, and back
 static void pull(XrCtx* ctx) {
     SplitLayout* l = &ctx->split.layout[ctx->split.live];

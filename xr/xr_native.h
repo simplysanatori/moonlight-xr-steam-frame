@@ -116,6 +116,8 @@
 int xrScreenPictureWidth(const XrCtx* ctx);
 float xrScreenHeight(const XrCtx* ctx);
 float xrScreenFrameWidth(const XrCtx* ctx);
+// The same for the stats window: a split's screens as they start, so sizing one of them does not size it too
+float xrStatsFrameWidth(const XrCtx* ctx);
 // Once a frame, after the input and before the picture is drawn: the split up where it can be, and the single screen back
 // where it cannot. xrSplitWhy: what keeps it off, a COG_DEAD_ value, COG_LIVE for nothing.
 void xrSplitStep(XrCtx* ctx);

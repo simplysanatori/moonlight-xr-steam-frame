@@ -29,6 +29,7 @@ static float g_headYaw;   // to the left
 static int64_t g_now = 1000000000LL;
 static float g_out[IN_SLOTS];
 static int g_saves;       // of the single screen's place, as the session would
+static const char* g_stats;   // the stats window's lines, none for most tests
 
 static XrPosef aimAt(Vec3 from, Vec3 target) {
     Vec3 d = vecNorm(vecSub(target, from));
@@ -76,7 +77,7 @@ static void frame(Scene* s) {
     if (g_out[IN_SETTING] >= 0.0f) xrStoreSetting(c, &s->settings, (int)g_out[IN_SETTING], (int)g_out[IN_SETTING_VALUE]);
     xrLayoutFrame(c, &s->settings, g_now);
     xrSplitStep(c);
-    scene_frame(s, NULL);
+    scene_frame(s, g_stats);
 }
 
 static Scene* wide(int w, int h) {
@@ -435,6 +436,61 @@ static void handles(void) {
         }
     }
     scene_free(s);
+}
+
+// ---- the stats window: its own size, whichever screen is sized ----
+
+static void statsKeepSize(void) {
+    static const int SIZES[2][2] = { { 3440, 1440 }, { 5120, 1440 } };
+    for (int k = 0; k < 2 * 2; k++) {
+        Scene* s = wide(SIZES[k / 2][0], SIZES[k / 2][1]);
+        XrCtx* c = s->ctx;
+        int moved = k % 2;
+        g_stats = "stats";
+        s->settings.stats = c->overlayVisible = 1;
+        for (int mode = SPLIT_TWO; mode < SPLIT_MODES; mode++) {
+            split(s, mode);
+            frame(s);
+            CHECK(statsShown(c));
+            if (moved) {
+                // a grip has carried it off, and made it half as big again
+                c->statsMoved = 1;
+                c->statsScale = 1.5f;
+                c->statsMovedPose = (XrPosef){ { 0, 0, 0, 1 }, { 0.0f, 2.2f, -2.0f } };
+                frame(s);
+            }
+            float w = c->statsW, h = c->statsH;
+            CHECK(w > 0.0f && h > 0.0f);
+            for (int i = 0; i < splitCount(mode); i++) {
+                SplitPlace was, now;
+                xrSplitPlace(c, i, &was);
+                int right = i > 0;
+                pointAt(s, onScreen(c, i, right ? 0.9f : 0.1f, 0.8f), 3);
+                pointAt(s, onScreen(c, i, right ? 0.996f : 0.004f, 0.996f), 3);
+                CHECK(c->hoverKind == HOVER_CORNER && xrSplitSelected(c) == i);
+                CHECK_NEAR(c->statsW, w, 1e-4);   // another screen picked
+                g_grip = 1.0f;
+                frame(s);
+                pointAt(s, onScreen(c, i, right ? 1.10f : -0.10f, 1.10f), 5);
+                CHECK(c->grabMode == GRAB_RESIZE);
+                CHECK_NEAR(c->statsW, w, 1e-4);
+                g_grip = 0.0f;
+                frame(s);
+                xrSplitPlace(c, i, &now);
+                CHECK(now.height > was.height * 1.05f);
+                CHECK_NEAR(c->statsW, w, 1e-4);
+                CHECK_NEAR(c->statsH, h, 1e-4);
+                xrSplitReset(c);
+                if (moved) {
+                    c->statsMoved = 1;   // a reset puts it back in the corner
+                }
+                frame(s);
+            }
+            c->statsMoved = 0;
+        }
+        g_stats = NULL;
+        scene_free(s);
+    }
 }
 
 // ---- the single screen, whatever was done to the split ----
@@ -1579,6 +1635,7 @@ int main(void) {
     pixels();
     rounded();
     handles();
+    statsKeepSize();
     untouched();
     bent();
     ours();

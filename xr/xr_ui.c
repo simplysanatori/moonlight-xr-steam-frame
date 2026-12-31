@@ -466,7 +466,7 @@ int xrStatsKeys(XrCtx* ctx) {
 // Native (owner's request): its size, and a moved one's at the multiple its
 // stick resize left it
 void statsSize(XrCtx* ctx) {
-    float metresPerPx = xrScreenFrameWidth(ctx) * 0.30f / 384.0f;
+    float metresPerPx = xrStatsFrameWidth(ctx) * 0.30f / 384.0f;
     if (ctx->statsMoved && ctx->statsScale > 0.0f) {
         metresPerPx *= ctx->statsScale;
     }
