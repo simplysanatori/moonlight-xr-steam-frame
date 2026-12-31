@@ -966,10 +966,13 @@ static QList<QPointer<QProcess>> s_flatHelpers;
 // Native (lane flatvr-140): the last client ended in its flat window, docked in SteamVR's theater: this window comes
 // back there by itself, and the dashboard is not opened over it (Azahar for Frame: never ShowDashboard in flat)
 static bool s_endedInTheater = false;
+// The window is still faded after a stream: SteamVR's Now Playing page is asked for first (fadeFlatWindow)
+static bool s_pageFirst = false;
 
 static void cancelFlatRequests(const QString& why)
 {
     s_flatReturn++;
+    s_pageFirst = false;
     int stopped = 0;
     for (const QPointer<QProcess>& p : std::as_const(s_flatHelpers)) {
         if (!p) {
@@ -1195,6 +1198,10 @@ static void askSteamForFlatScreen(const QString& when)
         qInfo().noquote() << "Flat screen" << when + ": not asked, the client's flat window shows";
         return;
     }
+    if (s_pageFirst) {
+        qInfo().noquote() << "Flat screen" << when + ": not asked yet, the window is still faded";
+        return;
+    }
     const QString js = QString("SteamClient.OpenVR.VROverlay.ShowDashboard('valve.steam.desktopgame.%1')")
                            .arg(qEnvironmentVariable("SteamAppId").trimmed());
     runSteamCef(cef, { js }, nullptr, [when](int code, const QString& out) {
@@ -1251,6 +1258,10 @@ public:
         m_return++;
         m_returning = false;
         m_tick.stop();
+        if (m_out) { // the fade for this stream comes next, where there is one
+            m_out = false;
+            m_window->setOpacity(1.0);
+        }
         cancelFlatRequests("a stream starts");
     }
 
@@ -1260,7 +1271,7 @@ public:
         m_returnClock.start();
         m_framesSinceReturn = 0;
         m_attempt = 0;
-        m_headsetRuns = 0;
+        m_headsetRuns = m_outRuns = 0;
         m_testMiss = qEnvironmentVariableIntValue("MLXR_LAUNCHER_TEST_RETURN_MISS");
         if (!m_window->isVisible()) {
             // quitAfter (the CLI's stream command): stock quits, or shows the error dialog, without showing it
@@ -1426,7 +1437,36 @@ private:
     {
         qInfo().noquote() << QString("flat window in the headset: a reading, %1 ms after the stream, before SteamVR's own "
                                      "dashboard timer").arg(sinceReturn());
-        headsetAsk({ "--look", qEnvironmentVariable("SteamAppId").trimmed() }, [](int, const QString&) {});
+        headsetAsk({ "--look", qEnvironmentVariable("SteamAppId").trimmed() }, [this](int code, const QString&) {
+            if (code == 14) outAndBack();
+        });
+    }
+
+    // Steam's overlay page of the app is up in this window's place, empty (fadeFlatWindow says how that comes). The
+    // window out of SteamVR's sight and back is a new page to its dashboard, and that one is shown. Twice at the most
+    void outAndBack()
+    {
+        if (m_out || m_outRuns >= 2 || !m_window->isVisible() || !fadesFlatWindow()) {
+            return;
+        }
+        m_outRuns++;
+        m_out = true;
+        qInfo().noquote() << QString("flat window in the headset: Steam's empty overlay page is up in its place; out and back (%1)")
+                                 .arg(m_outRuns);
+        m_window->setOpacity(0.0);
+        const int token = m_return;
+        QTimer::singleShot(400, this, [this, token]() {
+            if (token != m_return || !m_out) {
+                return;
+            }
+            m_out = false;
+            m_window->setOpacity(1.0);
+            QTimer::singleShot(300, this, [this, token]() {
+                if (token == m_return) {
+                    askSteamForFlatScreen("once the window was back");
+                }
+            });
+        });
     }
 
     void headsetCheck()
@@ -1451,16 +1491,20 @@ private:
     {
         const QString after = QString("%1 ms after the stream, check %2").arg(sinceReturn()).arg(m_headsetRuns);
         const QString why = code == 10 ? QString("SteamVR has no frame for it") : code == 11 ? QString("asked for and docked again without effect")
-                          : code == 13 ? QString("the dashboard is closed, left alone") : QString("exit %1: %2").arg(code).arg(last);
+                          : code == 13 ? QString("the dashboard is closed, left alone")
+                          : code == 14 ? QString("Steam's overlay page is up in its place") : QString("exit %1: %2").arg(code).arg(last);
         if (code == 0) {
             qInfo().noquote() << QString("flat window in the headset: SHOWN (%1)").arg(after);
         }
         else if (m_headsetRuns == 1) {
             qInfo().noquote() << QString("flat window in the headset: not shown yet, looking once more in %1 ms (%2, %3)")
                                      .arg(headsetTimes().second).arg(why, after);
+            if (code == 14) {
+                outAndBack();
+            }
             headsetAt(int(sinceReturn()) + headsetTimes().second, [this]() { headsetCheck(); });
         }
-        else if (code == 10 || code == 11) {
+        else if (code == 10 || code == 11 || code == 14) {
             qWarning().noquote() << QString("flat window in the headset: NOT SHOWN, nothing more to try (%1, %2)").arg(why, after);
         }
         else if (code == 13) {
@@ -1545,6 +1589,8 @@ private:
     int m_attempt = 0;
     int m_testMiss = 0;
     int m_headsetRuns = 0;      // checks in the headset since the return
+    int m_outRuns = 0;          // outAndBack's since the return
+    bool m_out = false;         // the window is out for it
     bool m_headsetBusy = false; // one of them is running
     int m_framesSinceShow = 0;
     int m_framesSinceReturn = 0;
@@ -1598,6 +1644,49 @@ bool fadesFlatWindow()
     return inGameMode() && qEnvironmentVariable("MLXR_LAUNCHER_FADE_WINDOW") != "0";
 }
 
+static void setFaded(QWindow* window, bool out)
+{
+    window->setProperty("mlxrFaded", out);
+    // On xcb this sets _NET_WM_WINDOW_OPACITY. gamescope rebuilds its list of windows to show and
+    // focus every frame and skips those at opacity 0, so the overlay goes on the next frame.
+    window->setOpacity(out ? 0.0 : 1.0);
+    qInfo().noquote() << (out ? s_flatAside ? QString("flat window faded out for the stream (unmapped meanwhile: the client is in Flat)")
+                                            : QString("flat window faded out for the stream (stays mapped, gamescope keeps a keyboard focus)")
+                              : QString("flat window faded back in after the stream"));
+}
+
+// SteamVR's dashboard has one frame for this app, with a page for VR (Now Playing), one for this window and one for
+// Steam's overlay. When the last one was opened during the stream (a keyboard Steam opens in VR does that, and so can
+// the player), SteamVR drops the switch to this window's page as the window comes back: the frame then falls to
+// Steam's empty page, and every later request for the window is lost (its page, 2026-12-30: SetPageOverride runs
+// before the new page is in). With the frame on Now Playing first the switch goes through. The window stays faded for
+// that long, 1.5 s at the most, whatever Steam says.
+static void nowPlayingFirst(QWindow* window)
+{
+    if (s_pageFirst) {
+        return;
+    }
+    s_pageFirst = true;
+    const int token = s_flatReturn;
+    QPointer<QWindow> w(window);
+    auto back = [w, token]() {
+        if (token != s_flatReturn || !s_pageFirst) {
+            return;
+        }
+        s_pageFirst = false;
+        if (w) {
+            setFaded(w, false);
+            askSteamForFlatScreen("as the window came back");
+        }
+    };
+    QTimer::singleShot(1500, qApp, back);
+    runSteamCef(steamCefHelper(), { "SteamClient.OpenVR.VROverlay.ShowDashboard('system.dashboard.nowplaying')" }, nullptr,
+                [back](int code, const QString& out) {
+        qInfo().noquote() << "Asked Steam for the Now Playing page before the window comes back:" << (code == 0 ? "done" : "failed") << out;
+        QTimer::singleShot(200, qApp, back);
+    });
+}
+
 void fadeFlatWindow(QWindow* window, bool out)
 {
     if (!window || window->property("mlxrFaded").toBool() == out) {
@@ -1612,13 +1701,11 @@ void fadeFlatWindow(QWindow* window, bool out)
         qInfo().noquote() << "flat window not faded back in: the client's flat window shows";
         return;
     }
-    window->setProperty("mlxrFaded", out);
-    // On xcb this sets _NET_WM_WINDOW_OPACITY. gamescope rebuilds its list of windows to show and
-    // focus every frame and skips those at opacity 0, so the overlay goes on the next frame.
-    window->setOpacity(out ? 0.0 : 1.0);
-    qInfo().noquote() << (out ? s_flatAside ? QString("flat window faded out for the stream (unmapped meanwhile: the client is in Flat)")
-                                            : QString("flat window faded out for the stream (stays mapped, gamescope keeps a keyboard focus)")
-                              : QString("flat window faded back in after the stream"));
+    if (!out && !s_endedInTheater && window->isVisible() && !steamCefHelper().isEmpty()) {
+        nowPlayingFirst(window);
+        return;
+    }
+    setFaded(window, out);
 }
 
 // ---- Lane artemis-settings: Artemis's Smart Clipboard Sync with Apollo ------------------
@@ -1897,6 +1984,13 @@ Result run(const Plan& plan, const std::function<void()>& onStarted, const std::
         }
         else if (m == "vr") {
             wasVr = true;
+        }
+        else if (m == "to-flat" && wasVr && !tools.isEmpty()) {
+            // As in nowPlayingFirst, before the client's window is a page of that frame; this call opens no dashboard
+            runSteamCef(tools, { "SteamClient.OpenVR.VROverlay.SwitchToDashboardOverlay('system.dashboard.nowplaying')" }, nullptr,
+                        [](int code, const QString& out) {
+                qInfo().noquote() << "flat/VR: asked Steam for the Now Playing page first:" << (code == 0 ? "done" : "failed") << out;
+            });
         }
     };
     QObject::connect(&proc, &QProcess::readyRead, [&]() {

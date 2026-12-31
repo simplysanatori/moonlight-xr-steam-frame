@@ -124,7 +124,8 @@ void flatWindowReturn(QWindow* window);
 // goes away on the next frame, while the keyboard focus keeps its live wl_surface. At opacity 1
 // the window comes back as a fresh overlay whose focus starts dirty. Needs Qt on xcb (warns
 // otherwise). fadeFlatWindow(w, true) fades it out, fadeFlatWindow(w, false) brings it back
-// (a no-op unless it was faded). MLXR_LAUNCHER_FADE_WINDOW=0 hides it as before.
+// (a no-op unless it was faded; with a Steam to ask, a moment later: nowPlayingFirst). MLXR_LAUNCHER_FADE_WINDOW=0
+// hides it as before.
 // 1.4.0 (Dev 5): while the client's own flat window shows (its "MLXR_MODE flat" line) every launcher window is
 // unmapped instead, since the client's window holds the keyboard focus then; it is mapped again (at opacity 0 once
 // faded, never raised or activated) when the client says "to-vr" or ends. fadeFlatWindow(w, false) does nothing

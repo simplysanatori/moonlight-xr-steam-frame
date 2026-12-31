@@ -1095,6 +1095,7 @@ expect "flat/VR: after VR the dock tries again once" "$fv" "tools: screen theate
 order="$(grep -n 'screen dashboard\|answer:' "$t/fv.log" | head -2 | cut -d: -f2- | tr '\n' '|')"
 expect "flat/VR: the answer comes after the dock back" "$order" "tools: screen dashboard 4242|answer: MLXR_MODE_OK leave-flat 1|"
 refute "flat/VR: a stream that ends in the theater opens no dashboard" "$fv" "ShowDashboard"
+[ "$(grep -c "SwitchToDashboardOverlay('system.dashboard.nowplaying')" "$t/fv.log")" = 2 ] && ok "flat/VR: SteamVR's Now Playing page before each switch from VR to Flat" || fail "flat/VR: Now Playing: $fv"
 refute "flat window: Steam's game resolution is left alone by default (MLXR_FLAT_SET_RES unset)" "$fv" "SetAppResolutionOverride"
 # 1.4.0 (flat window): MLXR_FLAT_SET_RES=1 sets Steam's game resolution for the app to the stream's size before the
 # client starts and back to 1920x1080 after it
@@ -1974,13 +1975,32 @@ PY
         r="$(grep -E "flat window in the headset|Asked Steam|VR client exited|a stream starts|launcher quits" "$t/flatcheck-$n.out")"
         echo "$r" | sed 's/^/    /'
     }
+    ovpage() { echo "'valve.steam.gamepadui.appoverlay.$APPID.$APPID' -- 'x', size=64x64 visible VROverlayType_Dashboard_Main flags=0x29e28000 dashboard"; }
     ovl_new() { rm -rf "$ovl"; mkdir -p "$ovl"; }
     ovl_new; ovline visible visible > "$ovl/state"
     flatcheck shown 9000
     expect "flat check: shown is said, with a size of 0x0" "$r" "flat window in the headset: SHOWN ("
     expect "flat check: the first look is a reading only" "$r" "flat window in the headset: a reading, 1"
-    [ "$(grep -c . "$ovl/cef")" = 4 ] && [ "$(grep -c -- --overlays "$ovl/log")" = 2 ] && ! grep -q dock "$ovl/log" && ok "flat check: shown: the four requests as before, one reading, one look, nothing moved" || fail "flat check shown: $(cat "$ovl/cef" "$ovl/log")"
+    [ "$(grep -c . "$ovl/cef")" = 4 ] && [ "$(grep -c -- --overlays "$ovl/log")" = 2 ] && ! grep -q dock "$ovl/log" && ok "flat check: shown: four requests, one reading, one look, nothing moved" || fail "flat check shown: $(cat "$ovl/cef" "$ovl/log")"
     refute "flat check: no loader noise in the log" "$r" "ERROR: ld.so"
+    # SteamVR's Now Playing page first, the window after it, and only then the window's own page
+    head -1 "$ovl/cef" | grep -q "system.dashboard.nowplaying" && [ "$(grep -c nowplaying "$ovl/cef")" = 1 ] && ok "flat return: Now Playing first, once" || fail "flat return: $(cat "$ovl/cef")"
+    awk '/Asked Steam for the Now Playing/ {n=1} /flat window faded back in/ {if (n) f=1} /Asked Steam to show the flat screen again as the window came back: done/ {if (f) a=1} END {exit !a}' \
+      "$t/flatcheck-shown.out" && ok "flat return: the window comes back after it, then is asked for" || fail "flat return: $(grep -E "Asked|faded" "$t/flatcheck-shown.out")"
+    # Steam doesn't answer: the window comes back all the same
+    ovl_new; ovline visible visible > "$ovl/state"
+    flatcheck nosteam 9000 STEAM_CEF_PORT=1
+    grep -q "flat window faded back in after the stream" "$t/flatcheck-nosteam.out" && ok "flat return: without Steam the window comes back too" || fail "flat return: still faded without Steam"
+    # Steam's empty overlay page in its place: the window out and back, no dock
+    ovl_new; { ovline not_visible visible; ovpage; } > "$ovl/state"; ovline visible visible > "$ovl/state.2"
+    flatcheck page 9000
+    expect "flat check: Steam's overlay page: out and back" "$r" "Steam's empty overlay page is up in its place; out and back (1)"
+    expect "flat check: shown after it" "$r" "flat window in the headset: SHOWN ("
+    [ "$(grep -c . "$ovl/cef")" = 5 ] && ! grep -q dock "$ovl/log" && ok "flat check: overlay page: asked for once more, nothing docked" || fail "flat check page: $(cat "$ovl/cef" "$ovl/log")"
+    ovl_new; { ovline not_visible visible; ovpage; } > "$ovl/state"
+    flatcheck pagestays 13000
+    [ "$(echo "$r" | grep -c "out and back (")" = 2 ] && ok "flat check: out and back twice at the most" || fail "flat check: out and back: $r"
+    expect "flat check: a page that stays is said" "$r" "flat window in the headset: NOT SHOWN, nothing more to try (Steam's overlay page is up in its place"
     # SteamVR's dashboard comes up after the stream: a reading before that is not acted on
     ovl_new; ovline not_visible visible > "$ovl/state"; ovline visible visible > "$ovl/state.2"
     flatcheck late 9000
