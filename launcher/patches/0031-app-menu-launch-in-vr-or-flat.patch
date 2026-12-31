@@ -6,8 +6,8 @@ Subject: [PATCH] App tile menu: Launch in VR and Launch in Flat, and the check b
 Launch Game did what one of the other two did. A running app has Resume in VR and Resume in Flat. With the
 Flat window setting off, one item starts the stream as before. The stream settings profile goes above the check boxes.
 ---
- app/gui/AppView.qml | 55 ++++++++++++++++++++++++++++++--------------------
- 1 file changed, 33 insertions(+), 22 deletions(-)
+ app/gui/AppView.qml | 57 ++++++++++++++++++++++++++++++++-------------------
+ 1 file changed, 34 insertions(+), 23 deletions(-)
 
 diff --git a/app/gui/AppView.qml b/app/gui/AppView.qml
 index d61e23b..3f1209b 100644

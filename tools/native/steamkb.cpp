@@ -291,6 +291,7 @@ struct Opening {
     bool steams = false;    // route keys: it is Steam's keyboard that stays
     DashWatch dash;
     AwayWatch panel, gone;
+    bool brief = false;     // Steam's was only drawn for a moment
     int panelSeen = -1;
     bool keyed = false;     // route keys: something was typed, so a keyboard is up
     double startS = 0, panelS = 0;   // panelS: the last look at it
@@ -444,14 +445,17 @@ struct Opening {
         if (v != visible) {
             if (probe) say("log %s: Steam's keyboard %s", route.c_str(), v < 0 ? "has no overlay SteamVR knows" : v ? "is visible" : "is not visible");
             else if (v >= 0) say("visible %d", v);
+            if (v == 0) brief = visible == 1 && nowS() - visibleS < 0.5;
             visible = v;
             visibleS = nowS();
             // Nobody else says when the window route's is closed
             if (v == 0 && (route == "window" ? wasVisible : steams)) closed("it is gone");
             wasVisible |= v == 1;
         }
-        // Closed with its check mark it is gone, and now and then no event says so
-        if (route == "overlay" && !probe && gone.away(v == 1, vr.ov->IsDashboardVisible(), nowS(), 0.25)) {
+        // Closed with its check mark it is gone, and now and then no event says so. Another keyboard may be up in its
+        // place, and takes a moment to come when Steam's only flashed by
+        if (route == "overlay" && !probe
+            && gone.away(v == 1 || vr.other() || vr.shown(kPanel) == 1, vr.ov->IsDashboardVisible(), nowS(), brief ? 1 : 0.25)) {
             hidden = true;
             closed("it is gone");
         }

@@ -1145,6 +1145,9 @@ static void testSteamKeyboard() {
     CHECK(got.find("open\n") == 0 && got.find("text 7a\nvisible 0\nclosed KeyboardClosed\n") != std::string::npos && calls.find("ShowKeyboard flags=5\n") != std::string::npos, "the app route");
     got = kbRun("overlay", "FAKE_KB_GONE=8 FAKE_KB=t61", code, calls);
     CHECK(code == 0 && got == "open\nvisible 1\ntext 61\nvisible 0\nclosed it is gone\n", "gone from Steam's side without an event");
+    got = kbRun("overlay", "FAKE_KB_GONE=2 FAKE_KB_OTHER=60 FAKE_KB=t61,t62,t63,t64", code, calls);
+    CHECK(code == 0 && got.find("visible 0\n") < got.find("text 64\n") && got.find("text 64\nclosed it is gone\n") != std::string::npos,
+          "another keyboard in its place: closed once that one has gone");
     got = kbRun("overlay", "FAKE_KB_ERR=26", code, calls);
     CHECK(code == 1 && got.find("busy ShowKeyboardForOverlay: ") == 0, "somebody else's keyboard");
     got = kbRun("overlay", "FAKE_KB_ERR=20", code, calls);
